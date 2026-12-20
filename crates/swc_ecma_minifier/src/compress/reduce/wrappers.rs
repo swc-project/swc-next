@@ -93,27 +93,58 @@ pub(super) enum WrapperKind {
 }
 
 impl Reduction {
-    /// Collects newly exposed multi-call wrappers. Cheap body shape checks
-    /// run before inspecting semantic uses or walking bodies.
+    /// Collects candidate trivial multi-call local wrapper functions after the
+    /// initial reduction pass. Cheap body shape checks run first to skip
+    /// non-trivial functions before inspecting semantic uses or walking bodies.
     pub(super) fn collect_wrapper_candidates(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        start: usize,
     ) {
-        if declarations.callee_calls.is_empty() {
+        self.collect_wrapper_candidates_inner::<false>(ast, context, declarations, None);
+    }
+
+    /// Re-collects wrapper candidates after newly resolved returns or newly
+    /// inlined omitted parameters make previously skipped wrappers eligible.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn recollect_wrapper_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let mut existing = IdSet::default();
+        for candidate in &self.wrapper_candidates {
+            existing.insert(candidate.symbol);
+        }
+        let before = self.wrapper_candidates.len();
+        self.collect_wrapper_candidates_inner::<true>(ast, context, declarations, Some(&existing));
+        if self.wrapper_candidates.len() != before {
+            self.wrapper_callee_calls_built = false;
+        }
+    }
+
+    fn collect_wrapper_candidates_inner<const CHECK_EXISTING: bool>(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        existing: Option<&IdSet<SymbolId>>,
+    ) {
+        if declarations.callee_calls.is_empty() || declarations.wrapper_functions.is_empty() {
             return;
         }
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
         let has_dynamic = !context.dynamic.is_empty();
-        for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions[start..]
-        {
+        for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions {
             let Some(symbol) = semantic.symbol_of(name) else {
                 continue;
             };
-            if self.removed_symbols.contains(symbol)
+            if (CHECK_EXISTING && existing.is_some_and(|existing| existing.contains(symbol)))
+                || self.removed_symbols.contains(symbol)
                 || context.not_read_only.contains(symbol)
                 || !context.in_function.contains(symbol)
                 || self.live_use_count(semantic, symbol) < 2
@@ -214,8 +245,6 @@ impl Reduction {
                     false,
                 ),
             };
-            // Extend the lazy call index on the next inlining attempt.
-            self.wrapper_callee_calls_built = false;
             self.wrapper_candidates.push(WrapperCandidate {
                 symbol,
                 binding: name,
@@ -283,7 +312,7 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
-                        match self.eval::<true, true, true>(ast, context, declarations, expr) {
+                        match self.eval::<true, false, true>(ast, context, declarations, expr) {
                             Eval::Constant(value) => {
                                 let constant = match value {
                                     Value::Undefined => Constant::Undefined,
@@ -619,10 +648,9 @@ impl Reduction {
             ExprData::CallExpression(call) => {
                 context.dropped_calls.contains(expr.node_id())
                     || options.inline
-                        && (self
+                        && self
                             .classify_potential_constant_call(ast, context, declarations, call)
                             .is_some()
-                            || self.call_may_resolve(ast, context, declarations, call))
                         && call.arguments(ast).iter().all(|id| {
                             let ArgumentData::Expr(arg) =
                                 ast.argument_data(ast.get_node_in_sub_range(id))

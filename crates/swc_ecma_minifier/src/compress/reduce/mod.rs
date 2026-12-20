@@ -97,6 +97,8 @@ impl Constant {
     }
 }
 
+type ReducedReturns = FxHashMap<NodeId, (FormalParameters, Option<Expr>)>;
+
 #[derive(Default)]
 pub(super) struct Reduction {
     /// The parameters that each function keeps, by function node.
@@ -128,7 +130,12 @@ pub(super) struct Reduction {
     /// declarations and `CallExpression` nodes that may fold to constants).
     constant_calls: RefCell<ConstantCallsState>,
     /// Functions reduced to a single return. A bare return gives `undefined`.
-    reduced_returns: FxHashMap<NodeId, (FormalParameters, Option<Expr>)>,
+    /// Allocated lazily only when a branch or unreachable-code decision
+    /// exposes a return.
+    reduced_returns: Option<Box<ReducedReturns>>,
+    /// Whether `inline()` has run at least once (so dropped inline candidates
+    /// may need re-collection when a return later resolves).
+    inline_ran: bool,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -568,7 +575,10 @@ impl Reduction {
         }
         reduction.ready = ready;
         reduction.reduce(ast, context, declarations);
-        let mut wrappers_scanned = 0;
+        if options.inline {
+            reduction.collect_wrapper_candidates(ast, context, declarations);
+        }
+        let mut returns_scanned = reduction.reduced_returns_len();
         let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
         // Inline trivial multi-call local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
@@ -578,9 +588,9 @@ impl Reduction {
         let mut seen_dropped_args = IdSet::default();
         let (mut prelim_trimmed, mut prelim_iife) = loop {
             let before = reduction.removed_count;
-            if wrappers_scanned < declarations.wrapper_functions.len() {
-                reduction.collect_wrapper_candidates(ast, context, declarations, wrappers_scanned);
-                wrappers_scanned = declarations.wrapper_functions.len();
+            if options.inline && returns_scanned < reduction.reduced_returns_len() {
+                returns_scanned = reduction.reduced_returns_len();
+                reduction.recollect_wrapper_candidates(ast, context, declarations);
             }
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
@@ -664,7 +674,6 @@ impl Reduction {
             reduction.decide_moves(ast, context, &mut move_state);
         }
         let mut moved_calls = reduction.collect_moved_calls(ast, context, declarations);
-        let mut returns_scanned = reduction.reduced_returns.len();
         // A parameter that receives no argument reads `undefined`, which can
         // make a test constant, and dropping pure arguments can remove
         // references. The moves that the parameters depend on stay, so the
@@ -767,14 +776,17 @@ impl Reduction {
             );
             // An omitted argument can expose a wrapper or settle a call
             // in an existing wrapper, even when the callee is an IIFE.
-            while returns_scanned < reduction.reduced_returns.len() {
-                returns_scanned = reduction.reduced_returns.len();
-                reduction.collect_wrapper_candidates(ast, context, declarations, wrappers_scanned);
-                wrappers_scanned = declarations.wrapper_functions.len();
+            let mut recheck_wrappers = options.inline
+                && (returns_scanned < reduction.reduced_returns_len()
+                    || (new_inlined && reduction.reduced_returns.is_some()));
+            while recheck_wrappers {
+                returns_scanned = reduction.reduced_returns_len();
+                reduction.recollect_wrapper_candidates(ast, context, declarations);
                 if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args) {
                     break;
                 }
                 reduction.reduce(ast, context, declarations);
+                recheck_wrappers = returns_scanned < reduction.reduced_returns_len();
             }
             let moved_before = reduction.moved.revision();
             let moved_applied = options.reduce_funcs
@@ -862,6 +874,11 @@ impl Reduction {
         reduction
     }
 
+    #[inline]
+    pub(super) fn reduced_returns_len(&self) -> usize {
+        self.reduced_returns.as_deref().map_or(0, FxHashMap::len)
+    }
+
     /// Removes unused declarations, decides branches and moves, and
     /// inlines constants, until none of them finds more.
     fn reduce(
@@ -903,11 +920,13 @@ impl Reduction {
             }
             let removed_before = self.removed_count;
             let branches_before = self.branches.len();
+            let reduced_before = self.reduced_returns_len();
             let moved_cands_before = self.moved.candidates_len();
             let moved_pending_before = self.moved.pending_len();
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
             let joined = options.dead_code && self.reduce_branches(ast, context, declarations);
+            let reduced_grew = self.reduced_returns_len() != reduced_before;
             if options.unused {
                 self.remove_unused(ast, context, declarations);
             }
@@ -924,6 +943,7 @@ impl Reduction {
                 inline_may_change = true;
             }
             if joined
+                || reduced_grew
                 || self.branches.len() != branches_before
                 || self.removed_count != removed_before
                 || self.moved.candidates_len() != moved_cands_before
@@ -933,12 +953,12 @@ impl Reduction {
             }
             // A newly movable callee can settle a pending test even if
             // scalar inlining makes no progress.
-            let retry_calls = !self.reduced_returns.is_empty()
+            let retry_calls = self.reduced_returns.is_some()
                 && !self.pending_branches.is_empty()
                 && self.moved.candidates_len() != moved_cands_before;
             let try_inline = options.reduce_vars
                 && inline_may_change
-                && (self.removed_count != removed_references || joined);
+                && (self.removed_count != removed_references || joined || reduced_grew);
             removed_references = self.removed_count;
             let inlined = try_inline && self.inline(ast, context, declarations);
             if !inlined && !retry_calls {

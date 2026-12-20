@@ -610,6 +610,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> bool {
+        self.inline_ran = true;
         if self.record_candidates.is_empty() {
             return self.inline_scalars(ast, context, declarations);
         }

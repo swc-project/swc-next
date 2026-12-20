@@ -20,15 +20,16 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, FormalParameterItemData,
-    FormalParameterPatternData, FormalParameters, Function, LogicalOperator, MemberExpression,
-    NodeId, NodeKindData, ReturnStatement, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    ArgumentData, ArrowFunctionBodyData, Ast, BinaryOperator, CallExpression, Expr, ExprData,
+    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionType,
+    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ReturnStatement, ScopeId,
+    Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{
     Context, Declarations, Reduction,
-    declarations::{DECL_TAG_FUNCTION, DECL_TAG_MASK, PendingReturn},
+    declarations::{DECL_TAG_FUNCTION, DECL_TAG_MASK},
 };
 use crate::{
     compress::{
@@ -36,6 +37,7 @@ use crate::{
         function_context::ContextCheck,
         iife,
         inline::noinline,
+        order::Extent,
         quoted_length, substitution_length,
         value::{Value, skip_parentheses},
     },
@@ -138,51 +140,359 @@ enum BodyConstness {
 }
 
 impl Reduction {
-    /// A decided branch can expose a return even when no binding was inlined.
-    /// Promote each such body once, then let the usual call index resolve
-    /// wrappers that depend on it.
+    /// A decided `if` or newly unreachable statement can leave a short function
+    /// body with a single live return. Inspect only affected function scopes,
+    /// promote each such body once, update the constant-call index, and queue
+    /// only the enclosing scopes of newly eligible call sites for rechecking.
+    #[cold]
+    #[inline(never)]
     pub(super) fn resolve_returns(
         &mut self,
         ast: &Ast<'_>,
+        context: &Context<'_, '_>,
         declarations: &mut Declarations,
+        if_start: usize,
+        has_unreachable: bool,
     ) -> bool {
-        if declarations.pending_returns.is_empty() {
+        let semantic = context.semantic;
+        let new_if_starts = &self.decided_if_starts[if_start..];
+        let mut resolved_symbols: Vec<(NodeId, SymbolId, Option<Expr>)> = Vec::new();
+        let mut resolved_anons: Vec<NodeId> = Vec::new();
+        let mut added = false;
+
+        let simple_params = |params: FormalParameters| {
+            params.rest(ast).is_none()
+                && params.items(ast).iter().all(|id| {
+                    matches!(
+                        ast.formal_parameter_item_data(ast.get_node_in_sub_range(id)),
+                        FormalParameterItemData::FormalParameter(param)
+                            if matches!(
+                                ast.formal_parameter_pattern_data(param.pattern(ast)),
+                                FormalParameterPatternData::BindingIdentifier(_)
+                            )
+                    )
+                })
+        };
+
+        for scope in semantic.scopes() {
+            if scope.kind != ScopeKind::Function {
+                continue;
+            }
+            let node = scope.node;
+            if self
+                .reduced_returns
+                .as_deref()
+                .is_some_and(|map| map.contains_key(&node))
+            {
+                continue;
+            }
+            if !has_unreachable {
+                let extent = context.order.extent(node);
+                if !new_if_starts
+                    .iter()
+                    .any(|&start| extent.contains_start(start))
+                {
+                    continue;
+                }
+            }
+            let (params, value, declared_symbol) = match ast.kind_data(node) {
+                NodeKindData::Function(function) => {
+                    if function.r#async(ast) || function.generator(ast) {
+                        continue;
+                    }
+                    let body = function.body(ast);
+                    let stmts = body.body(ast);
+                    if !(1..=4).contains(&stmts.len()) || !body.directives(ast).is_empty() {
+                        continue;
+                    }
+                    let first = stmts.get_node(ast, 0).unwrap();
+                    match ast.node_kind(first.node_id()) {
+                        NodeKind::IfStatement => {}
+                        NodeKind::ReturnStatement if stmts.len() > 1 => {}
+                        _ => continue,
+                    }
+                    let Some(Some(ret)) = self.live_return(ast, stmts) else {
+                        continue;
+                    };
+                    let value = ret.argument(ast);
+                    let params = function.params(ast);
+                    if function.function_type(ast) == FunctionType::FunctionDeclaration {
+                        let Some(id) = function.id(ast) else {
+                            continue;
+                        };
+                        let binding = id.node_id();
+                        let Some(symbol) = semantic.symbol_of(binding) else {
+                            continue;
+                        };
+                        let Some(idx) = declarations.function_index(symbol) else {
+                            continue;
+                        };
+                        let (rec_binding, rec_fn, param_list) = declarations.function_list[idx];
+                        if rec_binding != binding
+                            || rec_fn.is_none_or(|f| f.node_id() != node)
+                            || !param_list.all_simple(&declarations.param_symbols)
+                        {
+                            continue;
+                        }
+                        declarations
+                            .wrapper_functions
+                            .push((binding, function, param_list, value));
+                        (params, value, Some((binding, symbol)))
+                    } else if function.id(ast).is_none()
+                        && simple_params(params)
+                        && !ContextCheck::blocks_inline_body(ast, false, params, value)
+                    {
+                        (params, value, None)
+                    } else {
+                        continue;
+                    }
+                }
+                NodeKindData::ArrowFunctionExpression(arrow) => {
+                    if arrow.r#async(ast) {
+                        continue;
+                    }
+                    let ArrowFunctionBodyData::FunctionBody(body) =
+                        ast.arrow_function_body_data(arrow.body(ast))
+                    else {
+                        continue;
+                    };
+                    let stmts = body.body(ast);
+                    if !(1..=4).contains(&stmts.len()) || !body.directives(ast).is_empty() {
+                        continue;
+                    }
+                    let first = stmts.get_node(ast, 0).unwrap();
+                    match ast.node_kind(first.node_id()) {
+                        NodeKind::IfStatement => {}
+                        NodeKind::ReturnStatement if stmts.len() > 1 => {}
+                        _ => continue,
+                    }
+                    let params = arrow.params(ast);
+                    if !simple_params(params) {
+                        continue;
+                    }
+                    let Some(Some(ret)) = self.live_return(ast, stmts) else {
+                        continue;
+                    };
+                    let value = ret.argument(ast);
+                    if ContextCheck::blocks_inline_body(ast, true, params, value) {
+                        continue;
+                    }
+                    (params, value, None)
+                }
+                _ => continue,
+            };
+            self.reduced_returns
+                .get_or_insert_with(Default::default)
+                .insert(node, (params, value));
+            if let Some((binding, symbol)) = declared_symbol {
+                resolved_symbols.push((binding, symbol, value));
+            } else {
+                resolved_anons.push(node);
+            }
+            added = true;
+        }
+        if !added {
             return false;
         }
-        let before = self.reduced_returns.len();
-        declarations.pending_returns.retain(|&candidate| {
-            let (node, params, body) = match candidate {
-                PendingReturn::Function(f, _) => (f.node_id(), f.params(ast), f.body(ast)),
-                PendingReturn::Arrow(arrow, body) => (arrow.node_id(), arrow.params(ast), body),
-            };
-            let Some(Some(ret)) = self.live_return(ast, body.body(ast)) else {
-                return true;
-            };
-            let value = ret.argument(ast);
-            match candidate {
-                PendingReturn::Function(function, Some(list)) => {
-                    declarations.wrapper_functions.push((
-                        function.id(ast).unwrap().node_id(),
-                        function,
-                        list,
-                        value,
-                    ));
+        self.queue_resolved_return_rechecks(
+            ast,
+            context,
+            declarations,
+            &resolved_symbols,
+            &resolved_anons,
+        );
+        true
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn queue_resolved_return_rechecks(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        resolved_symbols: &[(NodeId, SymbolId, Option<Expr>)],
+        resolved_anons: &[NodeId],
+    ) {
+        let semantic = context.semantic;
+        let mut new_extents: Vec<Extent> = Vec::new();
+        let push_extent = |scope_id: ScopeId, extents: &mut Vec<Extent>| {
+            let mut current = Some(scope_id);
+            while let Some(id) = current {
+                let scope = semantic.scope(id);
+                if matches!(
+                    scope.kind,
+                    ScopeKind::Function
+                        | ScopeKind::Class
+                        | ScopeKind::StaticBlock
+                        | ScopeKind::Module
+                        | ScopeKind::Global
+                ) {
+                    let extent = context.order.extent(scope.node);
+                    if extent.start != 0 {
+                        if !extents.contains(&extent) {
+                            extents.push(extent);
+                        }
+                        break;
+                    }
                 }
-                _ => {
-                    let arrow = matches!(candidate, PendingReturn::Arrow(..));
-                    if ContextCheck::blocks_inline_body(ast, arrow, params, value) {
-                        return false;
+                current = scope.parent;
+            }
+        };
+
+        // Fast incremental patch when only named functions resolved, none of
+        // their uses sit inside a 1-statement wrapper, and `constant_calls` is
+        // already built. Avoids rescanning all existing wrappers on cascades.
+        let mut patched = false;
+        if resolved_anons.is_empty() && !resolved_symbols.is_empty() {
+            let has_dynamic = !context.dynamic.is_empty();
+            let mut can_patch =
+                matches!(self.constant_calls.get_mut(), ConstantCallsState::Some(_));
+            if can_patch {
+                let empty = IdSet::default();
+                let mut eligible = Vec::with_capacity(resolved_symbols.len());
+                for &(binding, symbol, value) in resolved_symbols {
+                    let constness = match value {
+                        Some(expr) => {
+                            let ConstantCallsState::Some(cc) = self.constant_calls.get_mut() else {
+                                unreachable!()
+                            };
+                            let inlinable = std::mem::take(&mut cc.inlinable_symbols);
+                            let res =
+                                self.body_constness(ast, context, expr, Some((&inlinable, &empty)));
+                            if let ConstantCallsState::Some(cc) = self.constant_calls.get_mut() {
+                                cc.inlinable_symbols = inlinable;
+                            }
+                            res
+                        }
+                        None => BodyConstness::Ready,
+                    };
+                    if constness == BodyConstness::HasCall {
+                        can_patch = false;
+                        break;
+                    }
+                    if constness == BodyConstness::Never {
+                        continue;
+                    }
+                    if !context.in_function.contains(symbol)
+                        || context.not_read_only.contains(symbol)
+                        || semantic.uses(symbol).is_empty()
+                    {
+                        continue;
+                    }
+                    let flags = semantic.symbol_flags(symbol);
+                    if !flags.contains(SymbolFlags::FUNCTION)
+                        || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                        || (has_dynamic && context.dynamic.contains(semantic, symbol))
+                        || semantic.declaration_ids(symbol).len() != 1
+                    {
+                        continue;
+                    }
+                    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+                    if declaration.node != binding
+                        || !matches!(
+                            semantic.scope(declaration.scope).kind,
+                            ScopeKind::Function | ScopeKind::FunctionBody
+                        )
+                    {
+                        continue;
+                    }
+                    // If a caller is a 1-statement function declaration or a
+                    // previously reduced wrapper, its constness may now become
+                    // Ready and needs a full `ConstantCalls` rebuild.
+                    for &use_id in semantic.uses(symbol) {
+                        let reference = semantic.reference(use_id);
+                        if reference.symbol == Some(symbol)
+                            && declarations.callees.contains(reference.node)
+                        {
+                            let mut sid = Some(reference.scope);
+                            while let Some(id) = sid {
+                                let scope = semantic.scope(id);
+                                if scope.kind == ScopeKind::Function {
+                                    if let NodeKindData::Function(f) = ast.kind_data(scope.node)
+                                        && (f.body(ast).body(ast).len() == 1
+                                            || self
+                                                .reduced_returns
+                                                .as_deref()
+                                                .is_some_and(|map| map.contains_key(&scope.node)))
+                                    {
+                                        can_patch = false;
+                                    }
+                                    break;
+                                }
+                                sid = scope.parent;
+                            }
+                            if !can_patch {
+                                break;
+                            }
+                        }
+                    }
+                    if !can_patch {
+                        break;
+                    }
+                    eligible.push(symbol);
+                }
+                if can_patch {
+                    if let ConstantCallsState::Some(cc) = self.constant_calls.get_mut() {
+                        for symbol in eligible {
+                            cc.inlinable_symbols.insert(symbol);
+                            for &use_id in semantic.uses(symbol) {
+                                let reference = semantic.reference(use_id);
+                                if reference.symbol == Some(symbol)
+                                    && declarations.callees.contains(reference.node)
+                                {
+                                    cc.callees.insert(reference.node);
+                                    push_extent(reference.scope, &mut new_extents);
+                                }
+                            }
+                        }
+                    }
+                    patched = true;
+                }
+            }
+        }
+
+        if !patched {
+            let prev_inlinable = match self.constant_calls.get_mut() {
+                ConstantCallsState::Some(cc) => std::mem::take(&mut cc.inlinable_symbols),
+                _ => IdSet::default(),
+            };
+            *self.constant_calls.get_mut() = ConstantCallsState::Uninit;
+            self.ensure_constant_calls(ast, context, declarations);
+
+            if let ConstantCallsState::Some(cc) = self.constant_calls.get_mut() {
+                for symbol in cc.inlinable_symbols.iter() {
+                    if prev_inlinable.contains(symbol) {
+                        continue;
+                    }
+                    for &use_id in semantic.uses(symbol) {
+                        let reference = semantic.reference(use_id);
+                        if reference.symbol == Some(symbol)
+                            && declarations.callees.contains(reference.node)
+                        {
+                            push_extent(reference.scope, &mut new_extents);
+                        }
                     }
                 }
             }
-            self.reduced_returns.insert(node, (params, value));
-            false
-        });
-        if before == self.reduced_returns.len() {
-            return false;
+            for &node in resolved_anons {
+                if let Some(parent) = semantic
+                    .scope_of(node)
+                    .and_then(|id| semantic.scope(id).parent)
+                {
+                    push_extent(parent, &mut new_extents);
+                }
+            }
         }
-        *self.constant_calls.get_mut() = ConstantCallsState::Uninit;
-        true
+
+        for extent in new_extents {
+            if !self.recheck_extents.contains(&extent) {
+                self.recheck_extents.push(extent);
+            }
+        }
+        if context.options.reduce_vars && self.inline_ran && !self.recheck_extents.is_empty() {
+            self.recollect_inline_candidates_in_extents(ast, context, declarations);
+        }
     }
 
     /// Follow only decided tests. Any other live statement can have effects
@@ -225,7 +535,11 @@ impl Reduction {
     ) -> Option<(FormalParameters, Option<Expr>)> {
         iife::returned_value(ast, function.body(ast))
             .map(|value| (function.params(ast), Some(value)))
-            .or_else(|| self.reduced_returns.get(&function.node_id()).copied())
+            .or_else(|| {
+                self.reduced_returns
+                    .as_deref()
+                    .and_then(|map| map.get(&function.node_id()).copied())
+            })
     }
 
     fn inlinable_callee(
@@ -235,7 +549,11 @@ impl Reduction {
     ) -> Option<(FormalParameters, Option<Expr>)> {
         iife::inlinable(ast, callee)
             .map(|(params, value)| (params, Some(value)))
-            .or_else(|| self.reduced_returns.get(&callee.node_id()).copied())
+            .or_else(|| {
+                self.reduced_returns
+                    .as_deref()
+                    .and_then(|map| map.get(&callee.node_id()).copied())
+            })
     }
 
     /// Classifies `call` if it is a non-optional call whose callee is an
@@ -264,37 +582,6 @@ impl Reduction {
                 Some(PotentialConstantCall::Iife(params, value))
             }
             _ => None,
-        }
-    }
-
-    /// A direct call can start folding when a short body becomes a single
-    /// return. Keep local calls (including wrappers around that body) and
-    /// IIFEs pending so new returns need no full scan of undecided branches.
-    pub(super) fn call_may_resolve(
-        &self,
-        ast: &Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-        call: CallExpression,
-    ) -> bool {
-        if declarations.pending_returns.is_empty() || call.optional(ast) {
-            return false;
-        }
-        let callee = skip_parentheses(ast, call.callee(ast));
-        match ast.expr_data(callee) {
-            ExprData::IdentifierReference(_) => {
-                let semantic = context.semantic;
-                semantic
-                    .reference_of(callee.node_id())
-                    .and_then(|id| semantic.reference(id).symbol)
-                    .is_some_and(|symbol| {
-                        (context.in_function.contains(symbol)
-                            && declarations.function_index(symbol).is_some())
-                            || self.moved.may_move(symbol)
-                    })
-            }
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => true,
-            _ => false,
         }
     }
 
@@ -402,7 +689,11 @@ impl Reduction {
         for &(binding, function, _, returned_value) in &declarations.wrapper_functions {
             let constness = match returned_value {
                 Some(value) => self.body_constness(ast, context, value, None),
-                None if self.reduced_returns.contains_key(&function.node_id()) => {
+                None if self
+                    .reduced_returns
+                    .as_deref()
+                    .is_some_and(|map| map.contains_key(&function.node_id())) =>
+                {
                     BodyConstness::Ready
                 }
                 None => continue,
@@ -812,6 +1103,25 @@ impl Reduction {
         .flatten()
     }
 
+    #[cold]
+    #[inline(never)]
+    fn eval_call_reduced<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        call: CallExpression,
+        target: PotentialConstantCall,
+    ) -> Eval<'a> {
+        self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+            ast,
+            context,
+            declarations,
+            call,
+            target,
+        )
+    }
+
     /// Single-pass evaluation of a `CallExpression` classified by
     /// `classify_potential_constant_call` during `eval::<true, ...>`.
     fn eval_call<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
@@ -820,7 +1130,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
-        target: Option<PotentialConstantCall>,
+        target: PotentialConstantCall,
     ) -> Eval<'a> {
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
@@ -853,11 +1163,6 @@ impl Reduction {
                 Eval::Never => return Eval::Never,
             }
         }
-        // A pending callee is useful only if all arguments can become
-        // constant. Otherwise even a resolved return cannot fold the call.
-        let Some(target) = target else {
-            return Eval::Pending;
-        };
         if saw_pending {
             let eligible = match target {
                 PotentialConstantCall::Ident(callee_id) => {
@@ -904,11 +1209,7 @@ impl Reduction {
                 {
                     if let Some(func) = self.moved.candidate_function(use_id) {
                         let Some(inlinable) = self.inlinable_callee(ast, func) else {
-                            return if declarations.pending_returns.is_empty() {
-                                Eval::Never
-                            } else {
-                                Eval::Pending
-                            };
+                            return Eval::Never;
                         };
                         inlinable
                     } else {
@@ -1414,32 +1715,37 @@ impl Reduction {
             }
             ExprData::CallExpression(call) => {
                 if context.dropped_calls.contains(expr.node_id()) {
-                    return Eval::Constant(Value::Undefined);
-                }
-                if !options.inline {
-                    return Eval::Never;
-                }
-                let target =
-                    self.classify_potential_constant_call(ast, context, declarations, call);
-                if target.is_none() && !self.call_may_resolve(ast, context, declarations, call) {
-                    return Eval::Never;
-                }
-                if !CALL_MAY_BECOME_CONSTANT
-                    && declarations.pending_returns.is_empty()
-                    && self.reduced_returns.is_empty()
-                    && let Some(target) = target
+                    Eval::Constant(Value::Undefined)
+                } else if options.inline
+                    && let Some(target) =
+                        self.classify_potential_constant_call(ast, context, declarations, call)
                 {
-                    return self
-                        .call_constant_target(ast, context, declarations, call, target, None, 0)
-                        .map_or(Eval::Never, Eval::Constant);
+                    if CALL_MAY_BECOME_CONSTANT {
+                        self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                            ast,
+                            context,
+                            declarations,
+                            call,
+                            target,
+                        )
+                    } else if self.reduced_returns.is_some() {
+                        self.eval_call_reduced::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                            ast,
+                            context,
+                            declarations,
+                            call,
+                            target,
+                        )
+                    } else if let Some(value) =
+                        self.call_constant_target(ast, context, declarations, call, target, None, 0)
+                    {
+                        Eval::Constant(value)
+                    } else {
+                        Eval::Never
+                    }
+                } else {
+                    Eval::Never
                 }
-                self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                    ast,
-                    context,
-                    declarations,
-                    call,
-                    target,
-                )
             }
             ExprData::ChainExpression(_) => {
                 if context.dropped_calls.contains(expr.node_id()) {

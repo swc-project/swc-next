@@ -19,8 +19,7 @@ use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
-    DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, PendingReturn, StatementListInfo,
-    Write,
+    DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, StatementListInfo, Write,
 };
 use crate::{
     CompressOptions,
@@ -1303,24 +1302,6 @@ impl Scan<'_, '_> {
         complex
     }
 
-    fn may_reduce_to_return(&self, body: FunctionBody) -> bool {
-        let ast = self.ast;
-        let statements = body.body(ast);
-        // Keep the pending list small. Most functions cannot become wrappers.
-        if !self.flag(SCAN_BRANCHES)
-            || !(1..=4).contains(&statements.len())
-            || !body.directives(ast).is_empty()
-        {
-            return false;
-        }
-        let first = statements.get_node(ast, 0).unwrap();
-        match ast.node_kind(first.node_id()) {
-            NodeKind::IfStatement => true,
-            NodeKind::ReturnStatement => statements.len() > 1,
-            _ => false,
-        }
-    }
-
     fn walk_function(&mut self, function: Function) -> u8 {
         let ast = self.ast;
         let start = self.order.tick();
@@ -1369,13 +1350,7 @@ impl Scan<'_, '_> {
         if let Some((binding, params)) = declared {
             if self.flag(SCAN_INLINE) && !is_async && !is_generator {
                 let stmts = body.body(ast);
-                if self.may_reduce_to_return(body)
-                    && params.all_simple(&self.declarations.param_symbols)
-                {
-                    self.declarations
-                        .pending_returns
-                        .push(PendingReturn::Function(function, Some(params)));
-                } else if stmts.len() <= 1
+                if stmts.len() <= 1
                     && params.all_simple(&self.declarations.param_symbols)
                     && body.directives(ast).is_empty()
                 {
@@ -1428,17 +1403,6 @@ impl Scan<'_, '_> {
                 function,
                 params,
             );
-        } else if self.flag(SCAN_INLINE)
-            && !is_async
-            && !is_generator
-            && id.is_none()
-            && !complex_params
-            && self.may_reduce_to_return(body)
-            && params.rest(ast).is_none()
-        {
-            self.declarations
-                .pending_returns
-                .push(PendingReturn::Function(function, None));
         }
         self.order.finish(function.node_id(), start);
         JUMP_NONE
@@ -1457,16 +1421,6 @@ impl Scan<'_, '_> {
         let is_expr_body = match ast.arrow_function_body_data(arrow.body(ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => {
                 self.walk_function_body(body, complex_params);
-                if self.flag(SCAN_INLINE)
-                    && !arrow.r#async(ast)
-                    && !complex_params
-                    && self.may_reduce_to_return(body)
-                    && arrow.params(ast).rest(ast).is_none()
-                {
-                    self.declarations
-                        .pending_returns
-                        .push(PendingReturn::Arrow(arrow, body));
-                }
                 false
             }
             ArrowFunctionBodyData::Expr(expr) => {

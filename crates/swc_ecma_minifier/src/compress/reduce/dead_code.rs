@@ -111,13 +111,14 @@ impl Reduction {
     ) -> bool {
         let mut joined = false;
         for round in 0..=MAX_CALL_CONSTANT_DEPTH {
-            let before = (self.decided_if_starts.len(), self.dead_revision);
+            let if_start = self.decided_if_starts.len();
             joined |= self.decide_branches(ast, context, declarations, round != 0);
             let mut ready = std::mem::take(&mut self.ready);
-            self.remove_unreachable(ast, context, declarations, &mut ready);
+            let has_unreachable = self.remove_unreachable(ast, context, declarations, &mut ready);
             self.ready = ready;
-            if before == (self.decided_if_starts.len(), self.dead_revision)
-                || !self.resolve_returns(ast, declarations)
+            if (if_start == self.decided_if_starts.len() && !has_unreachable)
+                || !context.options.inline
+                || !self.resolve_returns(ast, context, declarations, if_start, has_unreachable)
             {
                 break;
             }
@@ -136,7 +137,7 @@ impl Reduction {
         recheck_calls: bool,
     ) -> bool {
         let inputs = (self.inlined.len(), self.moved.candidates_len());
-        if !recheck_calls && self.decided_with == Some(inputs) {
+        if !recheck_calls && self.decided_with == Some(inputs) && self.recheck_extents.is_empty() {
             return false;
         }
         let fresh = self.decided_with.replace(inputs).is_none();
@@ -405,17 +406,17 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         ready: &mut Vec<SymbolId>,
-    ) {
+    ) -> bool {
         // The AST and the semantic model stay fixed during reduction. Only a
         // newly decided `if` branch can change which statements always jump.
         let decided_if_count = self.decided_if_starts.len();
         if self.unreachable_branches.replace(decided_if_count) == Some(decided_if_count) {
-            return;
+            return false;
         }
         let has_always = !declarations.always_jump_lists.is_empty();
         let has_cond = decided_if_count > 0 && !declarations.conditional_jump_lists.is_empty();
         if !has_always && !has_cond {
-            return;
+            return false;
         }
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
@@ -482,7 +483,7 @@ impl Reduction {
             }
         }
         if candidates.is_empty() {
-            return;
+            return false;
         }
         // A use in another removed statement is not a use. A statement that
         // stays makes its uses count again, so this repeats until no more
@@ -502,10 +503,12 @@ impl Reduction {
                 break;
             }
         }
+        let any = !candidates.is_empty();
         for (statement, _) in candidates {
             self.unreachable.insert(statement.node_id());
             self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
         }
+        any
     }
 
     /// Marks the references in skipped code as removed. The skipped code is
