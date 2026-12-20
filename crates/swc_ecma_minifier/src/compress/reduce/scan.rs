@@ -64,6 +64,7 @@ const SCAN_EQ_BINARIES: u32 = 1 << 15;
 const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
 const SCAN_VAR_BLOCKS: u32 = 1 << 18;
+const SCAN_REDUCE_VARS: u32 = 1 << 19;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -1584,6 +1585,7 @@ impl Scan<'_, '_> {
             };
             let mut declarator_tag = DECL_TAG_DECLARATOR;
             let mut maybe_primitive = true;
+            let mut ident_init = None;
             if let Some(mut init_expr) = init {
                 loop {
                     match ast.expr_data(init_expr) {
@@ -1592,6 +1594,9 @@ impl Scan<'_, '_> {
                         }
                         ExprData::IdentifierReference(ident) => {
                             let init_id = ident.node_id();
+                            if self.flag(SCAN_REDUCE_VARS) {
+                                ident_init = Some(init_id);
+                            }
                             self.order.leaf(init_id);
                             declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
                             maybe_primitive = check_typeof_var
@@ -1704,8 +1709,13 @@ impl Scan<'_, '_> {
                     in_loop_head,
                     extent,
                 };
-                self.declarations
-                    .record_declarator(symbol, binding_id, entry, declarator_tag);
+                self.declarations.record_declarator(
+                    symbol,
+                    binding_id,
+                    entry,
+                    declarator_tag,
+                    ident_init,
+                );
             }
         }
         JUMP_NONE
@@ -2587,7 +2597,7 @@ impl Declarations {
         }
         // Constant `var` bindings in blocks are inlined with `reduce_vars`.
         if options.reduce_vars {
-            flags |= SCAN_VAR_BLOCKS;
+            flags |= SCAN_VAR_BLOCKS | SCAN_REDUCE_VARS;
         }
         let mut scan = Scan {
             ast,

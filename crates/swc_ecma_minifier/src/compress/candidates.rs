@@ -445,7 +445,7 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
-        let renames = if let Some(mangle) = mangle {
+        if let Some(mangle) = mangle {
             crate::mangle_private::rename(
                 ast,
                 &semantic,
@@ -453,16 +453,12 @@ impl Candidates {
                 mangle.keep_class_names,
                 &mangle.reserved,
             );
-            let renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
                 let keep_names = (mangle.keep_fn_names, mangle.keep_class_names);
                 candidates.property_renames =
                     PropertyRenames::build(ast, &semantic, &dynamic, props, keep_names);
             }
-            renames
-        } else {
-            Renames::default()
-        };
+        }
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
         let track_globals =
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
@@ -1153,6 +1149,16 @@ impl Candidates {
                     .retain(|(node, _)| !candidates.nullish_rewrites.contains_key(node));
             }
         }
+        let renames = if let Some(mangle) = mangle {
+            let alias_reads = if options.reduce_vars && !declarations.ident_declarators.is_empty() {
+                declarations.alias_references(ast, &semantic, &in_function, &not_read_only)
+            } else {
+                Vec::new()
+            };
+            Renames::build(ast, &semantic, &dynamic, mangle, alias_reads)
+        } else {
+            Renames::default()
+        };
         let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
             .symbol_of(node)
             .and_then(|symbol| renames.symbol_slot(symbol))
