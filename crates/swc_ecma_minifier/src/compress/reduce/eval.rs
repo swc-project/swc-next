@@ -22,7 +22,7 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, Function, LogicalOperator, MemberExpression,
-    NodeId, NodeKindData, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    NodeId, NodeKindData, ReturnStatement, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
@@ -56,7 +56,7 @@ pub(super) struct ConstantCalls {
     inlinable_symbols: IdSet<SymbolId>,
     /// Lazily verified `(params, returned_expr)` for symbols in
     /// `inlinable_symbols` that have passed `uses_function_context`.
-    inlinable_functions: FxHashMap<SymbolId, (FormalParameters, Expr)>,
+    inlinable_functions: FxHashMap<SymbolId, (FormalParameters, Option<Expr>)>,
     /// Number of `Reduction::record_candidates` already synced into `callees`
     /// and `inlinable_symbols` while `has_record_candidates` is true.
     records_synced: usize,
@@ -78,7 +78,7 @@ pub(super) enum PotentialConstantCall {
     /// Direct call to an identifier callee in `ConstantCalls::callees`.
     Ident(NodeId),
     /// Direct inlinable IIFE call (`(function(...) { return ... })(...)`).
-    Iife(FormalParameters, Expr),
+    Iife(FormalParameters, Option<Expr>),
 }
 
 /// Result of single-pass constant evaluation.
@@ -155,21 +155,22 @@ impl Reduction {
                 PendingReturn::Function(f, _) => (f.node_id(), f.params(ast), f.body(ast)),
                 PendingReturn::Arrow(arrow, body) => (arrow.node_id(), arrow.params(ast), body),
             };
-            let Some(value) = self.live_return(ast, body.body(ast)) else {
+            let Some(Some(ret)) = self.live_return(ast, body.body(ast)) else {
                 return true;
             };
+            let value = ret.argument(ast);
             match candidate {
                 PendingReturn::Function(function, Some(list)) => {
                     declarations.wrapper_functions.push((
                         function.id(ast).unwrap().node_id(),
                         function,
                         list,
-                        Some(value),
+                        value,
                     ));
                 }
                 _ => {
                     let arrow = matches!(candidate, PendingReturn::Arrow(..));
-                    if ContextCheck::blocks_inline_body(ast, arrow, params, Some(value)) {
+                    if ContextCheck::blocks_inline_body(ast, arrow, params, value) {
                         return false;
                     }
                 }
@@ -185,8 +186,9 @@ impl Reduction {
     }
 
     /// Follow only decided tests. Any other live statement can have effects
-    /// or prevent the return from running.
-    fn live_return(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<Expr> {
+    /// or prevent the return from running. A block with no live statements
+    /// falls through (`Some(None)`), unlike an unsupported block (`None`).
+    fn live_return(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<Option<ReturnStatement>> {
         let mut result = None;
         for id in list.iter() {
             let mut stmt = ast.get_node_in_sub_range(id);
@@ -202,30 +204,37 @@ impl Reduction {
                         };
                     }
                     StmtData::BlockStatement(block) if result.is_none() => {
-                        result = Some(self.live_return(ast, block.body(ast))?);
+                        result = self.live_return(ast, block.body(ast))?;
                         break;
                     }
                     StmtData::ReturnStatement(ret) if result.is_none() => {
-                        result = Some(ret.argument(ast)?);
+                        result = Some(ret);
                         break;
                     }
                     _ => return None,
                 }
             }
         }
-        result
+        Some(result)
     }
 
-    fn returned_value(&self, ast: &Ast<'_>, function: Function) -> Option<Expr> {
-        iife::returned_value(ast, function.body(ast)).or_else(|| {
-            self.reduced_returns
-                .get(&function.node_id())
-                .map(|&(_, value)| value)
-        })
+    fn function_return(
+        &self,
+        ast: &Ast<'_>,
+        function: Function,
+    ) -> Option<(FormalParameters, Option<Expr>)> {
+        iife::returned_value(ast, function.body(ast))
+            .map(|value| (function.params(ast), Some(value)))
+            .or_else(|| self.reduced_returns.get(&function.node_id()).copied())
     }
 
-    fn inlinable_callee(&self, ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
+    fn inlinable_callee(
+        &self,
+        ast: &Ast<'_>,
+        callee: Expr,
+    ) -> Option<(FormalParameters, Option<Expr>)> {
         iife::inlinable(ast, callee)
+            .map(|(params, value)| (params, Some(value)))
             .or_else(|| self.reduced_returns.get(&callee.node_id()).copied())
     }
 
@@ -359,11 +368,14 @@ impl Reduction {
         // call-free constant bodies directly, and defer call-containing bodies
         // to Pass 2 so wrappers around non-inlinable functions are rejected
         // without scanning their uses.
-        for &(binding, _, _, returned_value) in &declarations.wrapper_functions {
-            let Some(value) = returned_value else {
-                continue;
+        for &(binding, function, _, returned_value) in &declarations.wrapper_functions {
+            let constness = match returned_value {
+                Some(value) => self.body_constness(ast, context, value, None),
+                None if self.reduced_returns.contains_key(&function.node_id()) => {
+                    BodyConstness::Ready
+                }
+                None => continue,
             };
-            let constness = self.body_constness(ast, context, value, None);
             if constness == BodyConstness::Never {
                 continue;
             }
@@ -396,7 +408,7 @@ impl Reduction {
             if constness == BodyConstness::Ready {
                 inlinable_symbols.insert(symbol);
                 record_symbol_callees(symbol, &mut callees);
-            } else {
+            } else if let Some(value) = returned_value {
                 call_wrapper_symbols.insert(symbol);
                 call_wrappers.push((symbol, value));
             }
@@ -595,7 +607,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<(FormalParameters, Expr)> {
+    ) -> Option<(FormalParameters, Option<Expr>)> {
         let mut state = self.constant_calls.borrow_mut();
         let ConstantCallsState::Some(cc) = &mut *state else {
             return None;
@@ -617,8 +629,7 @@ impl Reduction {
                 {
                     return None;
                 }
-                let value = self.returned_value(ast, function)?;
-                Some((function.params(ast), value))
+                self.function_return(ast, function)
             });
         match result {
             Some(entry) => {
@@ -641,7 +652,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         params: FormalParameters,
-        value: Expr,
+        value: Option<Expr>,
         arg_values: &[Value<'a>],
         outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
         depth: u8,
@@ -671,6 +682,9 @@ impl Reduction {
             let argument = arg_values.get(index).copied().unwrap_or(Value::Undefined);
             values.insert(symbol, argument);
         }
+        let Some(value) = value else {
+            return Some(Some(Value::Undefined));
+        };
         let nested = (!values.is_empty()).then_some(&values);
         Some(self.constant_with(ast, context, declarations, value, nested, depth + 1))
     }
@@ -1663,7 +1677,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<(Function, FormalParameters, Expr)> {
+    ) -> Option<()> {
         let semantic = context.semantic;
         let flags = semantic.symbol_flags(symbol);
         if !flags.contains(SymbolFlags::FUNCTION)
@@ -1687,11 +1701,10 @@ impl Reduction {
         if function.generator(ast) || function.r#async(ast) {
             return None;
         }
-        let value = self.returned_value(ast, function)?;
-        if !self.may_become_constant_body(ast, context, value) {
+        let (params, value) = self.function_return(ast, function)?;
+        if value.is_some_and(|value| !self.may_become_constant_body(ast, context, value)) {
             return None;
         }
-        let params = function.params(ast);
         if params.rest(ast).is_some()
             || !params.items(ast).iter().all(|id| {
                 let FormalParameterItemData::FormalParameter(parameter) =
@@ -1708,7 +1721,7 @@ impl Reduction {
         {
             return None;
         }
-        Some((function, params, value))
+        Some(())
     }
 
     /// Whether the value of `expr` can become constant when more bindings are

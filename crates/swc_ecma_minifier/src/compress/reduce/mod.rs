@@ -127,8 +127,8 @@ pub(super) struct Reduction {
     /// Lazily computed call-constant index (eligible local function
     /// declarations and `CallExpression` nodes that may fold to constants).
     constant_calls: RefCell<ConstantCallsState>,
-    /// Functions whose only live statement is now a return with a value.
-    reduced_returns: FxHashMap<NodeId, (FormalParameters, Expr)>,
+    /// Functions reduced to a single return. A bare return gives `undefined`.
+    reduced_returns: FxHashMap<NodeId, (FormalParameters, Option<Expr>)>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,

@@ -183,9 +183,9 @@ pub(in crate::compress) struct Declarations {
     /// The list that holds the parameters of `function_list` and of
     /// `iife_calls`.
     pub(super) param_symbols: Vec<u32>,
-    /// Function declarations with simple parameters and an empty or
-    /// single-`return` body (without directives, async, or generator),
-    /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
+    /// Simple function declarations with an empty body or one live return.
+    /// The scan collects trivial bodies. Reduction adds those exposed by
+    /// branch and reachability decisions. A missing value means `undefined`.
     pub(super) wrapper_functions: Vec<(NodeId, Function, parameters::ParamList, Option<Expr>)>,
     /// Short bodies starting with a conditional or a non-final return.
     pub(super) pending_returns: Vec<PendingReturn>,
