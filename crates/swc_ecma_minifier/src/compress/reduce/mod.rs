@@ -43,7 +43,7 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
 pub(super) use self::{
-    alias::{AliasedRead, apply_aliases},
+    alias::{AliasedRead, apply_aliases, expr_contains_ident},
     declarations::{Declarations, Declarator, FunctionLikeDecl, StatementListInfo},
     eval::keeps_left,
     inline::reads_follow,

@@ -65,6 +65,9 @@ pub(super) struct Collapse {
     /// initializer can move into the last remaining read once the traversal
     /// removed the others, by binding.
     groups: FxHashMap<NodeId, Box<[NodeId]>>,
+    /// Callee aliases that can collapse only if at least one of these
+    /// bindings survives to block a function move on the next pass.
+    pub(super) callee_shadows: FxHashMap<NodeId, Vec<NodeId>>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -1932,6 +1935,15 @@ impl Compressor {
                 if span.start <= span.end && ast.span(read).start >= span.end {
                     break;
                 }
+                let shadows = &self.candidates.collapse.callee_shadows;
+                if !shadows.is_empty()
+                    && let Some(bindings) = shadows.get(&read)
+                    && !bindings
+                        .iter()
+                        .any(|&id| self.shadow_survives(ast, buffers, id, current))
+                {
+                    break;
+                }
             }
             let mut drop_declarator = pending.drop_declarator;
             let walk = self.walk(ast, &pending.search, current, flags);
@@ -1976,6 +1988,54 @@ impl Compressor {
             }
         }
         (collapsed.then_some(current), known_clean)
+    }
+
+    /// A repeated read must actually disappear before its initializer
+    /// can move. An earlier declarator that is still in the list after its
+    /// pending value was discarded also keeps shadowing the capture.
+    fn shadow_survives(
+        &self,
+        ast: &Ast<'_>,
+        buffers: &Buffers,
+        binding: NodeId,
+        target: Expr,
+    ) -> bool {
+        let collapse = &self.candidates.collapse;
+        let removed = self.removed_reads.borrow();
+        if let Some(&(first, second)) = collapse.pairs.get(&binding)
+            && !removed.contains(first)
+            && !removed.contains(second)
+        {
+            return true;
+        }
+        if let Some(group) = collapse.groups.get(&binding)
+            && group
+                .iter()
+                .filter(|&&id| !removed.contains(id))
+                .nth(1)
+                .is_some()
+        {
+            return true;
+        }
+        let Some(i) = buffers.items.iter().rposition(|item| {
+            matches!(item, Some(Item::Declarator(decl)) if decl.id(ast).node_id() == binding)
+        }) else {
+            return false;
+        };
+        if buffers.pure.iter().any(|&(_, item, _)| item == i) {
+            return false;
+        }
+        if let Some(pending) = buffers
+            .strict
+            .iter()
+            .find(|p| p.item == i || p.drop_declarator == Some(i))
+        {
+            // An earlier effectful initializer can move into a call argument
+            // but cannot move past the call to a later read.
+            return matches!(pending.search.target, Target::Read(read)
+                if !super::reduce::expr_contains_ident(ast, target, read));
+        }
+        true
     }
 
     /// The value of a declarator that a later read can take: `Some(None)`

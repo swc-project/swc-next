@@ -888,9 +888,9 @@ impl Reduction {
             .any(|call| callee_nodes.contains(call.callee) && call.arguments() as usize > needed)
     }
 
-    /// A surviving shadow already prevents a second-pass move. Ignore
-    /// the alias itself, since collapsing it removes its binding.
-    pub(super) fn blocks_callee_alias(
+    /// Return the shadows whose survival depends on collapse. A definite
+    /// shadow already prevents a second-pass move and needs no check.
+    pub(super) fn callee_alias_shadows(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -898,8 +898,9 @@ impl Reduction {
         init: NodeId,
         alias: SymbolId,
         call_scope: ScopeId,
-    ) -> bool {
+    ) -> Option<Vec<NodeId>> {
         let semantic = context.semantic;
+        let mut shadows = Vec::new();
         self.moved
             .blocks_callee_alias(context, init, |id, scope, extent| {
                 let reference = semantic.reference(id);
@@ -944,12 +945,17 @@ impl Reduction {
                         let node = semantic
                             .declaration(semantic.symbol_declaration(binding))
                             .node;
-                        !self.collapse_reads.contains_key(&node)
-                            && !self.collapse_pairs.contains_key(&node)
-                            && !self.collapse_groups.contains_key(&node)
-                            && !declarations.statement(binding, node).is_some_and(|decl| {
+                        if self.collapse_reads.contains_key(&node)
+                            || self.collapse_pairs.contains_key(&node)
+                            || self.collapse_groups.contains_key(&node)
+                            || declarations.statement(binding, node).is_some_and(|decl| {
                                 self.single_writes.has_declarator(decl.node.node_id())
                             })
+                        {
+                            shadows.push(node);
+                            return false;
+                        }
+                        true
                     }) {
                         return true;
                     }
@@ -960,6 +966,7 @@ impl Reduction {
                 }
                 false
             })
+            .then_some(shadows)
     }
 
     /// Whether `target_name` is shadowed by a surviving binding between
@@ -1165,7 +1172,7 @@ fn class_expr_initialized_at(
     in_body
 }
 
-fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
+pub(in crate::compress) fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
     struct Finder<'a, 'b> {
         ast: &'b Ast<'a>,
         target: NodeId,

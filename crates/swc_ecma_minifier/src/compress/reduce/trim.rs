@@ -1028,6 +1028,55 @@ impl Reduction {
         }
     }
 
+    /// Even when a shadow prevents moving the function, exposing a direct
+    /// call through collapse can drop trailing arguments on the next pass.
+    pub(super) fn direct_call_would_trim(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        init: NodeId,
+        call: CallExpression,
+    ) -> bool {
+        let semantic = context.semantic;
+        let Some(index) = semantic
+            .reference_of(init)
+            .and_then(|id| semantic.reference(id).symbol)
+            .and_then(|symbol| declarations.function_index(symbol))
+        else {
+            return false;
+        };
+        let params = declarations.function_list[index].2;
+        let TrimEligible::Yes { check_dynamic } =
+            TrimState::eligible(context, declarations, params, index)
+        else {
+            return false;
+        };
+        let Some(needed) = params.max_needed_args(&declarations.param_symbols, |symbol| {
+            !self.is_used(semantic, symbol)
+                && !(check_dynamic && context.dynamic.contains(semantic, symbol))
+        }) else {
+            return false;
+        };
+        let mut dropped = Vec::new();
+        self.trim_single_call(
+            ast,
+            context,
+            call,
+            needed,
+            &mut FxHashMap::default(),
+            &mut dropped,
+        );
+        // A preceding assignment can still collapse into the last argument.
+        // In that case the argument is no longer a pure read on the next pass.
+        dropped.first().is_some_and(|arg| {
+            semantic
+                .reference_of(skip_parentheses(ast, *arg).node_id())
+                .and_then(|id| semantic.reference(id).symbol)
+                .is_none_or(|symbol| !context.not_read_only.contains(symbol))
+        })
+    }
+
     /// Whether `expr` is side-effect-free under current analysis state.
     pub(super) fn expr_is_pure(
         &self,

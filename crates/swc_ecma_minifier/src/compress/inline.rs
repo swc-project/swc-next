@@ -487,7 +487,7 @@ impl MovedFunctions {
         &self,
         context: &Context<'_, '_>,
         init: NodeId,
-        shadowed: impl Fn(ReferenceId, ScopeId, Extent) -> bool,
+        mut shadowed: impl FnMut(ReferenceId, ScopeId, Extent) -> bool,
     ) -> bool {
         let Some(&(extent, scope)) = self
             .inner

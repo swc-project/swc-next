@@ -16,7 +16,7 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{Ast, Expr, ExprData, NodeId, SymbolId, VariableKind};
 use swc_next_ecma_semantic::{Reference, SymbolFlags};
 
@@ -43,6 +43,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         collect_single_writes: bool,
+        callee_shadows: &mut FxHashMap<NodeId, Vec<NodeId>>,
     ) {
         if declarations.declarator_list.is_empty() {
             return;
@@ -67,7 +68,7 @@ impl Reduction {
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
         let mut writes_scratch: Vec<NodeId> = Vec::new();
-        let mut callee_aliases = Vec::new();
+        let mut callee_aliases = FxHashMap::default();
 
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             if declarator.in_loop_head
@@ -246,7 +247,7 @@ impl Reduction {
                             && let init = folded(ast, context, init).node_id()
                             && self.moved.is_callee_alias(init)
                         {
-                            callee_aliases.push((binding, init, symbol, ref1.scope));
+                            callee_aliases.insert(read_node, (binding, init, symbol, ref1.scope));
                         }
                         self.collapse_reads.insert(declaration.node, read_node);
                     }
@@ -366,12 +367,31 @@ impl Reduction {
 
         // Only a binding that survives collapse can keep the direct call
         // from moving on a second pass. Check after collecting all targets.
-        if !callee_aliases.is_empty() {
-            self.alias_reads.sort_unstable_by_key(|read| read.node);
+        if callee_aliases.is_empty() {
+            return;
         }
-        for (binding, init, symbol, scope) in callee_aliases {
-            if self.blocks_callee_alias(ast, context, declarations, init, symbol, scope) {
+        self.alias_reads.sort_unstable_by_key(|read| read.node);
+        for call in &declarations.callee_calls {
+            let Some(&(binding, init, symbol, scope)) = callee_aliases.get(&call.callee) else {
+                continue;
+            };
+            if context.options.side_effects
+                && call.arguments() != 0
+                && self.direct_call_would_trim(ast, context, declarations, init, call.call)
+            {
                 self.collapse_reads.remove(&binding);
+                continue;
+            }
+            if let Some(mut shadows) =
+                self.callee_alias_shadows(ast, context, declarations, init, symbol, scope)
+            {
+                if shadows.is_empty() {
+                    self.collapse_reads.remove(&binding);
+                } else {
+                    shadows.sort_unstable();
+                    shadows.dedup();
+                    callee_shadows.insert(call.callee, shadows);
+                }
             }
         }
     }
