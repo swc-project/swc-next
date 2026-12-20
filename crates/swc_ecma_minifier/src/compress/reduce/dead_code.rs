@@ -124,7 +124,7 @@ impl Reduction {
         self.collect_global_members(ast, context);
         self.remove_initial_reads(ast, context, declarations);
         if context.options.reduce_vars {
-            self.collect_inline_candidates(ast, context, declarations);
+            self.collect_inline_candidates::<true>(ast, context, declarations);
             self.inline(ast, context, declarations);
         }
         let mut joined = Declarations::default();

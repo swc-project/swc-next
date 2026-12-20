@@ -572,7 +572,7 @@ impl Reduction {
                 reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
-            reduction.collect_inline_candidates(ast, context, declarations);
+            reduction.collect_inline_candidates::<false>(ast, context, declarations);
         }
         reduction.remove_initial_reads(ast, context, declarations);
         reduction.reduce(ast, context, declarations);
