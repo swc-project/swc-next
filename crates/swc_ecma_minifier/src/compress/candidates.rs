@@ -1150,7 +1150,7 @@ impl Candidates {
             }
         }
         let renames = if let Some(mangle) = mangle {
-            let alias_reads = if options.reduce_vars {
+            let alias_reads = if options.reduce_vars && !declarations.ident_declarators.is_empty() {
                 declarations.alias_references(ast, &semantic, &in_function, &not_read_only)
             } else {
                 Vec::new()

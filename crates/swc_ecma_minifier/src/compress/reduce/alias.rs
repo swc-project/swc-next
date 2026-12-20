@@ -83,6 +83,7 @@ struct AliasCandidate {
 impl Declarations {
     /// Reserve the target's name where a nested scope could read it after
     /// alias elimination. The reduction still decides which reads to replace.
+    #[inline(never)]
     pub(in crate::compress) fn alias_references(
         &self,
         ast: &Ast<'_>,
@@ -90,26 +91,35 @@ impl Declarations {
         in_function: &IdSet<SymbolId>,
         not_read_only: &IdSet<SymbolId>,
     ) -> Vec<(ScopeId, SymbolId)> {
+        if self.ident_declarators.is_empty() {
+            return Vec::new();
+        }
         let mut reads = Vec::new();
-        for &(alias, _, decl) in &self.declarator_list {
-            let mut current = decl;
-            for _ in 0..MAX_ALIAS_CHAIN {
-                let Some(init) = current.init else { break };
-                let ExprData::IdentifierReference(ident) =
-                    ast.expr_data(skip_parentheses(ast, init))
-                else {
-                    break;
-                };
+        for &(alias, init_id, _) in &self.ident_declarators {
+            if !in_function.contains(alias) || not_read_only.contains(alias) {
+                continue;
+            }
+            let uses = semantic.uses(alias);
+            if uses.is_empty() {
+                continue;
+            }
+            let home = semantic.scope_of_symbol(alias);
+            let Some(first_nested) = uses
+                .iter()
+                .position(|&id| semantic.reference(id).scope != home)
+            else {
+                continue;
+            };
+            let mut cur_init_id = init_id;
+            for hop in 0..MAX_ALIAS_CHAIN {
                 let Some(target) = semantic
-                    .reference_of(ident.node_id())
+                    .reference_of(cur_init_id)
                     .and_then(|id| semantic.reference(id).symbol)
                 else {
                     break;
                 };
                 if target == alias
-                    || !in_function.contains(alias)
                     || !in_function.contains(target)
-                    || not_read_only.contains(alias)
                     || not_read_only.contains(target)
                     || !semantic
                         .symbol_flags(target)
@@ -117,12 +127,16 @@ impl Declarations {
                 {
                     break;
                 }
-                let home = semantic.scope_of_symbol(alias);
-                for &id in semantic.uses(alias) {
+                let mut last_scope = home;
+                for &id in &uses[first_nested..] {
                     let scope = semantic.reference(id).scope;
-                    if scope != home {
+                    if scope != home && scope != last_scope {
                         reads.push((scope, target));
+                        last_scope = scope;
                     }
+                }
+                if hop + 1 == MAX_ALIAS_CHAIN {
+                    break;
                 }
                 let binding = semantic
                     .declaration(semantic.symbol_declaration(target))
@@ -130,7 +144,15 @@ impl Declarations {
                 let Some(next) = self.declarator(target, binding) else {
                     break;
                 };
-                current = next;
+                let Some(next_init) = next.init else {
+                    break;
+                };
+                let ExprData::IdentifierReference(ident) =
+                    ast.expr_data(skip_parentheses(ast, next_init))
+                else {
+                    break;
+                };
+                cur_init_id = ident.node_id();
             }
         }
         reads
@@ -148,7 +170,7 @@ impl Reduction {
         declarations: &Declarations,
         shorthand_values: &mut Option<IdSet<NodeId>>,
     ) {
-        if declarations.declarator_list.is_empty() {
+        if declarations.ident_declarators.is_empty() {
             return;
         }
         let semantic = context.semantic;
@@ -157,15 +179,8 @@ impl Reduction {
         let mut candidates: Vec<AliasCandidate> = Vec::new();
         let mut uses_buf: Vec<ReferenceId> = Vec::new();
 
-        for &(symbol, binding, declarator) in &declarations.declarator_list {
-            let Some(init) = declarator.init else {
-                continue;
-            };
-            let init = skip_parentheses(ast, init);
-            let ExprData::IdentifierReference(init_ident) = ast.expr_data(init) else {
-                continue;
-            };
-            let init_node = init_ident.node_id();
+        for &(_, init_node, idx) in &declarations.ident_declarators {
+            let (symbol, binding, declarator) = declarations.declarator_list[idx as usize];
             if self.moved.has_moved_use(init_node)
                 || self.inlined_set.contains(init_node)
                 || context.globals_filter.contains(init_node)

@@ -242,6 +242,10 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) complex_params: Vec<NodeId>,
     /// Scopes of `catch` clauses that declare a parameter binding.
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
+    /// Single-symbol declarators whose unwrapped initializer is an identifier
+    /// reference, stored as `(symbol, init_node, declarator_list_index)` for
+    /// alias planning and elimination.
+    pub(in crate::compress) ident_declarators: Vec<(SymbolId, NodeId, u32)>,
 }
 
 const CALLEE_CALL_OPTIONAL_BIT: u32 = 1 << 31;
@@ -414,6 +418,7 @@ impl Declarations {
         binding: NodeId,
         decl: Declarator,
         tag: u32,
+        ident_init: Option<NodeId>,
     ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_declarators, binding, decl);
@@ -428,6 +433,9 @@ impl Declarations {
             let idx = self.declarator_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
             self.declarator_list.push((symbol, binding, decl));
+            if let Some(init_id) = ident_init {
+                self.ident_declarators.push((symbol, init_id, idx));
+            }
             self.symbol_decls[symbol_idx] = tag | idx;
         } else {
             if slot != DECL_OVERFLOW {
