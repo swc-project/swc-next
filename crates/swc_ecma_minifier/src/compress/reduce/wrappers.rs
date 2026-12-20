@@ -93,22 +93,23 @@ pub(super) enum WrapperKind {
 }
 
 impl Reduction {
-    /// Collects candidate trivial multi-call local wrapper functions after the
-    /// initial reduction pass. Cheap body shape checks run first to skip
-    /// non-trivial functions before inspecting semantic uses or walking bodies.
+    /// Collects newly exposed multi-call wrappers. Cheap body shape checks
+    /// run before inspecting semantic uses or walking bodies.
     pub(super) fn collect_wrapper_candidates(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        start: usize,
     ) {
-        if declarations.callee_calls.is_empty() || declarations.wrapper_functions.is_empty() {
+        if declarations.callee_calls.is_empty() {
             return;
         }
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
         let has_dynamic = !context.dynamic.is_empty();
-        for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions {
+        for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions[start..]
+        {
             let Some(symbol) = semantic.symbol_of(name) else {
                 continue;
             };
@@ -213,6 +214,8 @@ impl Reduction {
                     false,
                 ),
             };
+            // Extend the lazy call index on the next inlining attempt.
+            self.wrapper_callee_calls_built = false;
             self.wrapper_candidates.push(WrapperCandidate {
                 symbol,
                 binding: name,

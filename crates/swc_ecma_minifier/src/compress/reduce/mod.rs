@@ -112,7 +112,7 @@ pub(super) struct Reduction {
     /// merged into `trimmed_args` at the end, because the later trimming
     /// rounds skip wrapper calls.
     wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Candidate trivial local wrapper functions collected before reduction.
+    /// Multi-call wrappers that can still become eligible for inlining.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
     /// restricted to wrapper candidates' callee uses.
@@ -568,9 +568,7 @@ impl Reduction {
         }
         reduction.ready = ready;
         reduction.reduce(ast, context, declarations);
-        if options.inline {
-            reduction.collect_wrapper_candidates(ast, context, declarations);
-        }
+        let mut wrappers_scanned = 0;
         let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
         // Inline trivial multi-call local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
@@ -580,6 +578,10 @@ impl Reduction {
         let mut seen_dropped_args = IdSet::default();
         let (mut prelim_trimmed, mut prelim_iife) = loop {
             let before = reduction.removed_count;
+            if wrappers_scanned < declarations.wrapper_functions.len() {
+                reduction.collect_wrapper_candidates(ast, context, declarations, wrappers_scanned);
+                wrappers_scanned = declarations.wrapper_functions.len();
+            }
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
                 && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args);
@@ -762,6 +764,16 @@ impl Reduction {
                 declarations,
                 new_inlined || dropped_affects_inline,
             );
+            // Substituting an omitted parameter can expose another wrapper
+            // after the initial inlining and argument-trimming loop.
+            while wrappers_scanned < declarations.wrapper_functions.len() {
+                reduction.collect_wrapper_candidates(ast, context, declarations, wrappers_scanned);
+                wrappers_scanned = declarations.wrapper_functions.len();
+                if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args) {
+                    break;
+                }
+                reduction.reduce(ast, context, declarations);
+            }
             let moved_before = reduction.moved.revision();
             let moved_applied = options.reduce_funcs
                 && (reduction.removed_count != removed || new_removed)
