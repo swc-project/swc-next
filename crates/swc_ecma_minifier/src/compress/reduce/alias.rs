@@ -81,8 +81,9 @@ struct AliasCandidate {
 }
 
 impl Declarations {
-    /// Reserve the target's name where a nested scope could read it after
-    /// alias elimination. The reduction still decides which reads to replace.
+    /// Append alias target reads for the original scopes and possible function
+    /// move destinations. On entry, `reads` holds the free reads from
+    /// `MovedFunctions::free_reads`, sorted by symbol.
     #[inline(never)]
     pub(in crate::compress) fn alias_references(
         &self,
