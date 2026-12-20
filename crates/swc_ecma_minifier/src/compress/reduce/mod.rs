@@ -374,9 +374,9 @@ pub(super) struct Context<'s, 'a> {
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
     pub(super) renames: &'s Renames,
-    /// Code that the traversal removes regardless of declarations, such as
-    /// the calls that `drop_console` removes.
-    pub(super) removed_code: &'s [NodeId],
+    /// Reads that the traversal removes regardless of declarations, such as
+    /// arguments of calls that `drop_console` removes.
+    pub(super) removed_reads: &'s [ReferenceId],
     /// Calls that the traversal replaces with `undefined`.
     pub(super) dropped_calls: &'s IdSet<NodeId>,
     /// Scopes that dynamic lookup can see.
@@ -540,25 +540,9 @@ impl Reduction {
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
         }
-        // The reads in removed code are not uses. The references are found
-        // in the nodes, because a generated call can have the span of other
-        // code.
         let mut ready = Vec::new();
-        for &node in context.removed_code {
-            let mut finder = References {
-                ast,
-                semantic: context.semantic,
-                found: Vec::new(),
-            };
-            match ast.kind_data(node) {
-                NodeKindData::IdentifierReference(read) => read.visit_with(&mut finder),
-                NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
-                NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
-                _ => {}
-            }
-            for id in finder.found {
-                reduction.remove_reference(context, id, &mut ready);
-            }
+        for &id in context.removed_reads {
+            reduction.remove_reference(context, id, &mut ready);
         }
         // The traversal keeps only the arguments of unused annotated calls.
         if options.side_effects {
@@ -1118,6 +1102,29 @@ pub(super) struct References<'a, 'b> {
     pub(super) ast: &'b Ast<'a>,
     pub(super) semantic: &'b Semantic<'a>,
     pub(super) found: Vec<ReferenceId>,
+}
+
+/// Collect these reads once for name planning and reduction. A generated
+/// call can share its source span with other code, so use the actual nodes.
+pub(super) fn removed_reads<'a>(
+    ast: &Ast<'a>,
+    semantic: &Semantic<'a>,
+    removed: &[NodeId],
+) -> Vec<ReferenceId> {
+    let mut finder = References {
+        ast,
+        semantic,
+        found: Vec::new(),
+    };
+    for &node in removed {
+        match ast.kind_data(node) {
+            NodeKindData::IdentifierReference(read) => read.visit_with(&mut finder),
+            NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
+            NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
+            _ => {}
+        }
+    }
+    finder.found
 }
 
 impl<'a> Visit<'a> for References<'a, '_> {

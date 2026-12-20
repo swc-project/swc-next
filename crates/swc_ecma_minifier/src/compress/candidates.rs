@@ -1163,7 +1163,7 @@ impl Candidates {
             globals_filter: reduce::GlobalsFilter::new(&candidates.globals, &candidates.flags),
             name_length: &original_length,
             renames: &Renames::default(),
-            removed_code: &removed_code,
+            removed_reads: &reduce::removed_reads(ast, &semantic, &removed_code),
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
             own_arguments: &own_arguments,

@@ -144,7 +144,10 @@ impl MovedFunctions {
         // A dead call can hide the single live destination.
         let mut skipped = IdSet::default();
         let mut counts = FxHashMap::default();
-        for id in skipped_reads {
+        for id in skipped_reads
+            .into_iter()
+            .chain(context.removed_reads.iter().copied())
+        {
             if let Some(symbol) = semantic.reference(id).symbol
                 && skipped.insert(id)
             {
@@ -221,6 +224,9 @@ impl MovedFunctions {
             // declaration. Mark each binding with the last candidate that saw it.
             seen.resize(semantic.symbol_count(), None);
             refs.find_in_range(first, extent.end, |_, id| {
+                if skipped.contains(id) {
+                    return None;
+                }
                 let binding = semantic.reference(id).symbol?;
                 if seen[binding.index()].replace(symbol) != Some(symbol)
                     && semantic
