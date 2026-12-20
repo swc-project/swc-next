@@ -83,13 +83,9 @@ struct MovedFunctionsInner {
     /// its free names, by binding. `collapse_vars` keeps them, so a repeated
     /// pass makes the same decision.
     blockers: IdSet<NodeId>,
-    /// The only uses of functions that do not move because the use is in a
-    /// nested function or class, paired with the enclosing execution container
-    /// of their declaration when `Boundary::None` rejected the move (`None`
-    /// when unconditionally blocked, e.g. `Boundary::Arrow`). `inline` keeps a
-    /// call that would lift such a use out of its nesting relative to that
-    /// container, which only a second pass would move then; see `iife`.
-    nested_uses: Vec<(NodeId, Option<NodeId>)>,
+    /// Uses blocked by a nested function or class. Keep their boundary
+    /// intact when inlining so a second pass cannot move them.
+    nested_uses: Vec<(NodeId, Option<NestedBoundary>)>,
     /// The function and declaration scope of nested values that could
     /// cross the boundary as direct calls, keyed by the value use.
     callee_aliases: FxHashMap<NodeId, (Extent, ScopeId)>,
@@ -471,7 +467,7 @@ impl MovedFunctions {
     /// nested function or class, paired with their declaration's enclosing
     /// execution container when applicable.
     #[inline]
-    pub(super) fn nested_uses(&self) -> &[(NodeId, Option<NodeId>)] {
+    pub(super) fn nested_uses(&self) -> &[(NodeId, Option<NestedBoundary>)] {
         self.inner
             .as_deref()
             .map_or(&[], |inner| &inner.nested_uses)
@@ -2010,6 +2006,13 @@ fn may_name_function(
     matches_init && semantic.declarations(symbol).len() == 1
 }
 
+/// Boundary that must remain between a use and its declaration's container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NestedBoundary {
+    Any(NodeId),
+    NonArrow(NodeId),
+}
+
 /// Whether a binding names a function that may move to its use.
 enum Found {
     Candidate(Candidate),
@@ -2018,10 +2021,10 @@ enum Found {
     Kept(Expr),
     Never,
     /// The use, which is in a nested function or class, and its declaration's
-    /// enclosing execution container when only `Boundary::None` applies.
+    /// enclosing execution container and required boundary.
     Nested {
         use_node: NodeId,
-        container: Option<NodeId>,
+        container: Option<NestedBoundary>,
         call: Option<(Extent, ScopeId)>,
     },
     /// A recursive function declaration whose callee use is in a nested
@@ -2031,7 +2034,7 @@ enum Found {
     /// `Nested`.
     NestedRecursive {
         use_node: NodeId,
-        container: Option<NodeId>,
+        container: Option<NestedBoundary>,
         waits_on_alias: bool,
     },
     /// The binding is an alias of a function whose binding has more than
@@ -2160,14 +2163,14 @@ fn candidate_with_decl(
         )
     {
         between_scopes.truncate(between_start);
-        // `Boundary::Arrow` can cross arrow functions (including regular
-        // functions later rewritten to arrows), so keep it unconditionally
-        // blocked. `Boundary::None` never crosses any function, class, or
-        // static block, so staying nested inside another container preserves
-        // idempotency.
-        let container = (boundary == Boundary::None)
-            .then(|| super::reduce::enclosing_container(semantic, declaration.scope))
-            .flatten();
+        let container =
+            super::reduce::enclosing_container(semantic, declaration.scope).and_then(|node| {
+                match boundary {
+                    Boundary::None => Some(NestedBoundary::Any(node)),
+                    Boundary::Arrow => Some(NestedBoundary::NonArrow(node)),
+                    Boundary::Any => None,
+                }
+            });
         if is_recursive && callee && arrow_params.is_none() && !exposes {
             return Found::NestedRecursive {
                 use_node: reference.node,

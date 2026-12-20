@@ -24,16 +24,18 @@ use swc_next_ecma_ast::{
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, IdentifierReference,
     JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData, JsxElement,
     JsxElementName, JsxElementNameData, JsxExpression, JsxExpressionData,
-    JsxMemberExpressionObjectData, MetaProperty, NodeId, ObjectPattern, ObjectPropertyKind,
-    ObjectPropertyKindData, PropertyKey, PropertyKeyData, SimpleAssignmentTarget,
-    SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, Super, ThisExpression,
-    UnaryOperator, VariableDeclaration, VariableKind, Visit, VisitWith,
+    JsxMemberExpressionObjectData, MetaProperty, NodeId, NodeKind, ObjectPattern,
+    ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, Super, ThisExpression, UnaryOperator, VariableDeclaration, VariableKind, Visit,
+    VisitWith,
 };
 
 use super::{
     Compressor,
     booleans::{Flags, KEPT_MEMBER, NAMING_POSITION, REFERENCE_POSITION, TYPEOF_MEMBER},
     function_context::ContextCheck,
+    inline::NestedBoundary,
     reduce::{self, Declarations, Reduction},
     undefined,
     value::{Value, skip_parentheses},
@@ -50,13 +52,15 @@ pub(super) struct Inline {
     /// analysis does not see a function there, so `reduce_funcs` would move
     /// it only on a second pass.
     kept: IdSet<NodeId>,
+    /// Last rejected IIFE whose conversion would let a nested arrow move.
+    pub(super) keep_function: Option<NodeId>,
     /// Reads that `collapse_vars` would target outside a function, and
     /// uses that a function would move to; see
     /// `Reduction::nested_collapse_reads` and `MovedFunctions::nested_uses`.
     blocked: IdSet<NodeId>,
-    /// Enclosing execution container of each `blocked` read's declaration, or
+    /// Required boundary for each `blocked` read, or
     /// `None` when the read is unconditionally blocked.
-    blocked_containers: FxHashMap<NodeId, Option<NodeId>>,
+    blocked_containers: FxHashMap<NodeId, Option<NestedBoundary>>,
     /// Whether `blocked` contains at least one read.
     has_blocked: bool,
 }
@@ -83,13 +87,21 @@ impl Inline {
         let blocked_len = reduction.nested_collapse_reads.len() + moved_nested.len();
         if blocked_len > 0 {
             inline.blocked_containers.reserve(blocked_len);
-            for &(node, container) in reduction.nested_collapse_reads.iter().chain(moved_nested) {
+            let collapse = reduction
+                .nested_collapse_reads
+                .iter()
+                .map(|&(node, container)| (node, container.map(NestedBoundary::Any)));
+            for (node, container) in collapse.chain(moved_nested.iter().copied()) {
                 inline.blocked.insert(node);
                 inline
                     .blocked_containers
                     .entry(node)
                     .and_modify(|existing| {
-                        if *existing != container {
+                        // The same read can block both collapse and a move.
+                        // A non-arrow boundary also satisfies the former.
+                        if matches!(container, Some(NestedBoundary::NonArrow(_))) {
+                            *existing = container;
+                        } else if *existing != container {
                             *existing = None;
                         }
                     })
@@ -510,10 +522,14 @@ impl Compressor {
                 in_typeof: false,
                 saw_blocked_droppable: false,
                 saw_blocked_typeof: false,
+                needs_function: false,
                 aborted: false,
             };
             value.visit_with(&mut analyzer);
             if analyzer.aborted {
+                if analyzer.needs_function && !is_arrow {
+                    self.candidates.inline.keep_function = Some(call.node_id());
+                }
                 return None;
             }
             (
@@ -773,7 +789,7 @@ struct AnalyzeInline<'a, 'b> {
     has_nested_read: bool,
     check_blocked: bool,
     blocked: &'b IdSet<NodeId>,
-    containers: &'b FxHashMap<NodeId, Option<NodeId>>,
+    containers: &'b FxHashMap<NodeId, Option<NestedBoundary>>,
     pure_calls: &'b IdSet<NodeId>,
     nesting: &'b [NodeId],
     inner_nesting: Vec<NodeId>,
@@ -782,6 +798,7 @@ struct AnalyzeInline<'a, 'b> {
     in_typeof: bool,
     saw_blocked_droppable: bool,
     saw_blocked_typeof: bool,
+    needs_function: bool,
     aborted: bool,
 }
 
@@ -1070,7 +1087,7 @@ impl<'a> AnalyzeInline<'a, '_> {
             return;
         }
         let still_nested = match self.containers.get(&node_id).copied().flatten() {
-            Some(decl_container) => {
+            Some(NestedBoundary::Any(decl_container)) => {
                 if self.inner_nesting.is_empty() {
                     self.nesting
                         .split_last()
@@ -1082,6 +1099,21 @@ impl<'a> AnalyzeInline<'a, '_> {
                             .split_last()
                             .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
                 }
+            }
+            Some(NestedBoundary::NonArrow(decl_container)) => {
+                // Only the last regular function blocks the arrow's move.
+                // Converting it to an arrow would expose the call on a second pass.
+                self.needs_function = self
+                    .inner_nesting
+                    .iter()
+                    .rev()
+                    .chain(self.nesting.iter().rev())
+                    .find(|&&node| {
+                        node == decl_container
+                            || self.ast.node_kind(node) != NodeKind::ArrowFunctionExpression
+                    })
+                    == Some(&decl_container);
+                false
             }
             None => false,
         };

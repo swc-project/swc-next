@@ -312,7 +312,8 @@ impl Compressor {
         let ExprData::Function(function) = callee_data else {
             return;
         };
-        if function.id(ast).is_some()
+        if self.candidates.inline.keep_function == Some(call.node_id())
+            || function.id(ast).is_some()
             || function.generator(ast)
             || (function.r#async(ast) && self.options.target < 2017)
         {
