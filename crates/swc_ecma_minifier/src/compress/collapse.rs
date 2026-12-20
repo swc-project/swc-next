@@ -1956,6 +1956,19 @@ impl Compressor {
                         collapsed = true;
                     }
                     let alias = &self.candidates.collapse.alias_calls[&read];
+                    // A collapsed argument can expose a dense array after
+                    // walk_arguments. Check the alias against its final arity.
+                    let arguments = alias.call.arguments(ast);
+                    if collapsed
+                        && arguments.iter().any(|slot| {
+                            matches!(ast.argument_data(ast.get_node_in_sub_range(slot)),
+                                ArgumentData::SpreadElement(spread) if self.can_flatten_spread(ast, spread))
+                        })
+                        && super::reduce::expr_contains_ident(ast, current, read)
+                    {
+                        let flat = super::flatten_call_arguments(ast, arguments);
+                        alias.call.set_arguments(ast, flat);
+                    }
                     if alias.shadows.as_ref().is_some_and(|bindings| {
                         !bindings
                             .iter()

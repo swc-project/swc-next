@@ -1254,6 +1254,10 @@ impl Compressor {
         if let Some(replacement) = self.traverse_expr_hot(ast, expr, 0) {
             spread.set_argument(ast, replacement);
         }
+        self.can_flatten_spread(ast, spread)
+    }
+
+    fn can_flatten_spread(&self, ast: &Ast<'_>, spread: SpreadElement) -> bool {
         self.options.evaluate
             && self.options.pristine_globals
             && !self.candidates.array_prototype_used
