@@ -16,6 +16,8 @@
 //! }
 //! ```
 
+use std::cell::OnceCell;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{Ast, Expr, ExprData, NodeId, SymbolId, VariableKind};
 use swc_next_ecma_semantic::{Reference, SymbolFlags};
@@ -372,6 +374,7 @@ impl Reduction {
             return;
         }
         self.alias_reads.sort_unstable_by_key(|read| read.node);
+        let conditional_blocks = OnceCell::new();
         for call in &declarations.callee_calls {
             let Some(&(init, symbol, scope)) = callee_aliases.get(&call.callee) else {
                 continue;
@@ -379,8 +382,14 @@ impl Reduction {
             let trim = context.options.side_effects
                 && call.arguments() != 0
                 && self.direct_call_would_trim(ast, context, declarations, init, call.call);
-            let mut shadows =
-                self.callee_alias_shadows(ast, context, declarations, init, symbol, scope);
+            let mut shadows = self.callee_alias_shadows(
+                ast,
+                context,
+                declarations,
+                init,
+                (symbol, scope),
+                &conditional_blocks,
+            );
             if let Some(bindings) = &mut shadows {
                 bindings.sort_unstable();
                 bindings.dedup();

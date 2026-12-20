@@ -25,6 +25,8 @@
 //! }
 //! ```
 
+use std::cell::OnceCell;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
@@ -897,8 +899,8 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         init: NodeId,
-        alias: SymbolId,
-        call_scope: ScopeId,
+        (alias, call_scope): (SymbolId, ScopeId),
+        conditional_blocks: &OnceCell<IdSet<NodeId>>,
     ) -> Option<Vec<NodeId>> {
         let semantic = context.semantic;
         let mut shadows = Vec::new();
@@ -947,19 +949,24 @@ impl Reduction {
                         let node = semantic
                             .declaration(semantic.symbol_declaration(binding))
                             .node;
-                        // An enclosing initializer cannot cross a call in
-                        // this block to reach a read after the block. Its
-                        // declarator is absent from the block's buffers.
+                        // An effectful initializer outside this list cannot
+                        // move into a conditional arm or past the call to
+                        // a read after the block.
                         if let Some(&read) = self.collapse_reads.get(&node)
                             && let block = semantic.scope(call_scope)
                             && block.kind == ScopeKind::Block
                             && let extent = context.order.extent(block.node)
-                            && context.order.start(read) >= extent.end
+                            && let pos = context.order.start(read)
+                            && pos >= extent.start
                             && let Some(decl) = declarations.statement(binding, node)
                             && decl.extent.end <= extent.start
                             && decl
                                 .init
                                 .is_some_and(|init| may_have_side_effects(ast, init))
+                            && (pos >= extent.end
+                                || conditional_blocks
+                                    .get_or_init(|| self.conditional_blocks(ast, declarations))
+                                    .contains(block.node))
                         {
                             return true;
                         }
@@ -985,6 +992,23 @@ impl Reduction {
                 false
             })
             .then_some(shadows)
+    }
+
+    /// Index the arms that still run conditionally. Only aliases with
+    /// a possible shadow in an enclosing list need this index.
+    fn conditional_blocks(&self, ast: &Ast<'_>, declarations: &Declarations) -> IdSet<NodeId> {
+        let mut blocks = IdSet::default();
+        for &(node, _) in &declarations.branches {
+            if let NodeKindData::IfStatement(stmt) = ast.kind_data(node)
+                && !self.branches_set.contains(node)
+            {
+                blocks.insert(stmt.consequent(ast).node_id());
+                if let Some(alt) = stmt.alternate(ast) {
+                    blocks.insert(alt.node_id());
+                }
+            }
+        }
+        blocks
     }
 
     /// Whether `target_name` is shadowed by a surviving binding between
