@@ -1959,7 +1959,7 @@ impl Compressor {
                     if alias.shadows.as_ref().is_some_and(|bindings| {
                         !bindings
                             .iter()
-                            .any(|&id| self.shadow_survives(ast, buffers, id))
+                            .any(|&id| self.shadow_survives(ast, buffers, id, alias.call))
                     }) || alias.trim.as_ref().is_some_and(|trim| {
                         trim.would_trim(ast, alias.call, &self.candidates.flags)
                     }) {
@@ -2049,7 +2049,13 @@ impl Compressor {
     /// A repeated read must actually disappear before its initializer
     /// can move. An earlier declarator that is still in the list after its
     /// pending value was discarded also keeps shadowing the capture.
-    fn shadow_survives(&self, ast: &Ast<'_>, buffers: &Buffers, binding: NodeId) -> bool {
+    fn shadow_survives(
+        &self,
+        ast: &Ast<'_>,
+        buffers: &Buffers,
+        binding: NodeId,
+        call: CallExpression,
+    ) -> bool {
         let collapse = &self.candidates.collapse;
         let removed = self.removed_reads.borrow();
         if let Some(&(first, second)) = collapse.pairs.get(&binding)
@@ -2072,8 +2078,11 @@ impl Compressor {
         }) else {
             return false;
         };
-        if buffers.pure.iter().any(|&(_, item, _)| item == i) {
-            return false;
+        if let Some((_, _, pending)) = buffers.pure.iter().find(|&&(_, item, _)| item == i) {
+            // Pure values can still reach a later read, but the walk has
+            // already tried every read in these arguments.
+            return matches!(pending.search.target, Target::Read(read)
+                if super::reduce::expr_contains_ident(ast, Expr::CallExpression(call), read));
         }
         // The argument walk already tried the strict initializers. Any
         // remaining one must run before the call, even if an argument
