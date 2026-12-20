@@ -33,7 +33,7 @@ use super::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
-    effects::{may_have_side_effects, may_have_side_effects_with},
+    effects::may_have_side_effects,
     is_initialized,
     order::TreeOrder,
     statements,
@@ -92,8 +92,7 @@ pub(super) struct CalleeAlias {
     /// move. `None` means a binding already guarantees it.
     pub(super) shadows: Option<Vec<NodeId>>,
     pub(super) call: CallExpression,
-    /// A direct call could lose its last argument on the next pass.
-    pub(super) trim: bool,
+    pub(super) trim: Option<super::reduce::AliasTrim>,
 }
 
 /// An uninitialized local `var` or `let` binding with one live read and one or
@@ -1961,8 +1960,9 @@ impl Compressor {
                         !bindings
                             .iter()
                             .any(|&id| self.shadow_survives(ast, buffers, id, current))
-                    }) || alias.trim && self.last_argument_is_pure(ast, alias.call)
-                    {
+                    }) || alias.trim.as_ref().is_some_and(|trim| {
+                        trim.would_trim(ast, alias.call, &self.candidates.flags)
+                    }) {
                         break;
                     }
                 }
@@ -2044,19 +2044,6 @@ impl Compressor {
             }
         }
         (len != buffers.strict.len()).then_some(current)
-    }
-
-    fn last_argument_is_pure(&self, ast: &Ast<'_>, call: CallExpression) -> bool {
-        let args = call.arguments(ast);
-        let Some(last) = args.get_node(ast, args.len().saturating_sub(1)) else {
-            return false;
-        };
-        let ArgumentData::Expr(arg) = ast.argument_data(last) else {
-            return false;
-        };
-        !may_have_side_effects_with(ast, arg, &|node| {
-            self.candidates.flags.is_local_ref(node) || self.candidates.flags.is_pure_read(node)
-        })
     }
 
     /// A repeated read must actually disappear before its initializer

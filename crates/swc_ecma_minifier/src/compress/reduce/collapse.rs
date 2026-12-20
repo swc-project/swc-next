@@ -379,9 +379,11 @@ impl Reduction {
             let Some(&(init, symbol, scope)) = callee_aliases.get(&call.callee) else {
                 continue;
             };
-            let trim = context.options.side_effects
-                && call.arguments() != 0
-                && self.direct_call_would_trim(ast, context, declarations, init, call.call);
+            let trim = if context.options.side_effects && call.arguments() != 0 {
+                self.direct_call_trim(ast, context, declarations, init, call.call)
+            } else {
+                None
+            };
             let shadows = self.callee_alias_shadows(
                 ast,
                 context,
@@ -390,7 +392,7 @@ impl Reduction {
                 (symbol, scope),
                 &conditional_blocks,
             );
-            if shadows.is_some() || trim {
+            if shadows.is_some() || trim.is_some() {
                 alias_calls.insert(
                     call.callee,
                     CalleeAlias {

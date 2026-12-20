@@ -30,8 +30,9 @@ use swc_next_ecma_semantic::{ReferenceId, SymbolFlags};
 use super::{Context, Declarations, Reduction, References};
 use crate::{
     compress::{
-        effects::may_have_side_effects_with, is_initialized, parameters, parameters_end,
-        value::skip_parentheses,
+        effects::may_have_side_effects_with,
+        is_initialized, parameters, parameters_end,
+        value::{has_spread, skip_parentheses},
     },
     id_set::IdSet,
 };
@@ -988,7 +989,7 @@ impl Reduction {
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
-        if !self.can_trim_call(ast, context, call, needed) {
+        if !self.can_trim_call(ast, context, call) || !can_trim_arguments(ast, call, needed) {
             return;
         }
         let arguments = call.arguments(ast);
@@ -1016,73 +1017,70 @@ impl Reduction {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         call: CallExpression,
-        needed: usize,
     ) -> bool {
         let call_node = call.node_id();
-        if call.optional(ast)
+        !(call.optional(ast)
             || context.dropped_calls.contains(call_node)
-            || !self.wrapper_calls.is_empty() && self.wrapper_calls.contains_key(&call_node)
-        {
-            return false;
-        }
-        let arguments = call.arguments(ast);
-        let arg_len = arguments.len();
-        if arg_len <= needed {
-            return false;
-        }
-        // A spread before `needed` can expand to zero elements and shift
-        // later arguments left into needed parameter slots.
-        for index in 0..needed {
-            if matches!(
-                ast.argument_data(arguments.get_node(ast, index).unwrap()),
-                ArgumentData::SpreadElement(_)
-            ) {
-                return false;
-            }
-        }
-        true
+            || !self.wrapper_calls.is_empty() && self.wrapper_calls.contains_key(&call_node))
     }
 
     /// Even when a shadow prevents moving the function, exposing a direct
     /// call through collapse can drop trailing arguments on the next pass.
-    pub(super) fn direct_call_would_trim(
+    pub(super) fn direct_call_trim(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         init: NodeId,
         call: CallExpression,
-    ) -> bool {
+    ) -> Option<AliasTrim> {
         let semantic = context.semantic;
-        let Some(index) = semantic
+        let index = semantic
             .reference_of(init)
             .and_then(|id| semantic.reference(id).symbol)
-            .and_then(|symbol| declarations.function_index(symbol))
-        else {
-            return false;
-        };
+            .and_then(|symbol| declarations.function_index(symbol))?;
         let params = declarations.function_list[index].2;
         let TrimEligible::Yes { check_dynamic } =
             TrimState::eligible(context, declarations, params, index)
         else {
-            return false;
+            return None;
         };
-        let Some(needed) = params.max_needed_args(&declarations.param_symbols, |symbol| {
+        let needed = params.max_needed_args(&declarations.param_symbols, |symbol| {
             !self.is_used(semantic, symbol)
                 && !(check_dynamic && context.dynamic.contains(semantic, symbol))
-        }) else {
-            return false;
-        };
-        if !self.can_trim_call(ast, context, call, needed) {
-            return false;
+        })?;
+        if !self.can_trim_call(ast, context, call)
+            || (call.arguments(ast).len() <= needed && !has_spread(ast, call.arguments(ast)))
+        {
+            return None;
         }
+
+        // Folding and spread expansion can change the last argument. Save
+        // the read facts the traversal needs to test its final expression.
         let args = call.arguments(ast);
-        let ArgumentData::Expr(last) =
-            ast.argument_data(args.get_node(ast, args.len() - 1).unwrap())
-        else {
-            return false;
+        let mut finder = References {
+            ast,
+            semantic,
+            found: Vec::new(),
         };
-        self.expr_is_pure(ast, context, last)
+        for id in args.iter().rev() {
+            let arg = ast.get_node_in_sub_range(id);
+            arg.visit_with(&mut finder);
+            if matches!(ast.argument_data(arg), ArgumentData::Expr(_)) {
+                break;
+            }
+        }
+        let mut reads = finder
+            .found
+            .into_iter()
+            .map(|id| semantic.reference(id).node)
+            .filter(|&node| self.is_pure_read(ast, context, node))
+            .collect::<Vec<_>>();
+        reads.sort_unstable();
+        Some(AliasTrim {
+            needed,
+            pure_reads: reads.into_boxed_slice(),
+        })
     }
 
     /// Whether `expr` is side-effect-free under current analysis state.
@@ -1231,5 +1229,52 @@ pub(super) fn merge_trimmed_args(
 ) {
     for (call_node, entry) in prelim {
         record_trimmed_len(trimmed_args, call_node, entry.len);
+    }
+}
+
+fn can_trim_arguments(ast: &Ast<'_>, call: CallExpression, needed: usize) -> bool {
+    let arguments = call.arguments(ast);
+    let arg_len = arguments.len();
+    if arg_len <= needed {
+        return false;
+    }
+    // A spread before `needed` can expand to zero elements and shift
+    // later arguments left into needed parameter slots.
+    for index in 0..needed {
+        if matches!(
+            ast.argument_data(arguments.get_node(ast, index).unwrap()),
+            ArgumentData::SpreadElement(_)
+        ) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Facts needed to check a direct call after argument rewrites.
+pub(in crate::compress) struct AliasTrim {
+    needed: usize,
+    pure_reads: Box<[NodeId]>,
+}
+
+impl AliasTrim {
+    pub(in crate::compress) fn would_trim(
+        &self,
+        ast: &Ast<'_>,
+        call: CallExpression,
+        flags: &crate::node_flags::NodeFlags,
+    ) -> bool {
+        if !can_trim_arguments(ast, call, self.needed) {
+            return false;
+        }
+        let args = call.arguments(ast);
+        let ArgumentData::Expr(arg) =
+            ast.argument_data(args.get_node(ast, args.len() - 1).unwrap())
+        else {
+            return false;
+        };
+        !may_have_side_effects_with(ast, arg, &|node| {
+            flags.is_pure_read(node) || self.pure_reads.binary_search(&node).is_ok()
+        })
     }
 }

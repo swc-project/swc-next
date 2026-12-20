@@ -47,6 +47,7 @@ pub(super) use self::{
     declarations::{Declarations, Declarator, FunctionLikeDecl, StatementListInfo},
     eval::keeps_left,
     inline::reads_follow,
+    trim::AliasTrim,
     unused::keeps_class,
     wrappers::{WrapperArgument, WrapperBody},
 };
