@@ -154,27 +154,26 @@ impl Reduction {
             self.remove_unreachable(ast, context, declarations, &mut ready);
         }
         if context.options.unused {
-            // An unused helper can contain the only other call to a candidate.
-            // Walk its body as dead code so nested helpers are visited once.
-            let mut ready = Vec::new();
+            // Discarding an unused helper can remove the last call to an
+            // earlier helper. Use the same worklist as unused reduction.
             declarations.for_each_function_like_symbol(|symbol, raw| {
-                if !context.in_function.contains(symbol) || self.is_used(context.semantic, symbol) {
+                if !context.in_function.contains(symbol)
+                    || !declarations.is_pure_callee_candidate(symbol)
+                {
                     return;
                 }
-                let function = match declarations.decode_function_like_decl(raw) {
-                    Some(super::FunctionLikeDecl::Function(_, function)) => {
-                        Expr::Function(function)
-                    }
-                    Some(super::FunctionLikeDecl::FuncDeclarator(_, decl)) => {
-                        let Some(init) = decl.init else { return };
-                        init
+                let extent = match super::removable_kind(ast, context, declarations, symbol, raw) {
+                    Some(super::RemovableKind::Trackable { extent }) => extent,
+                    Some(super::RemovableKind::TrackableVar { declarator, .. }) => {
+                        declarator.extent
                     }
                     _ => return,
                 };
-                if super::removable_kind(ast, context, declarations, symbol, raw).is_some() {
-                    self.remove_dead(ast, context, Skipped::Expr(function), &mut ready);
-                }
+                self.trackable.push((symbol, extent));
             });
+            if !self.trackable.is_empty() {
+                self.remove_unused(ast, context, declarations);
+            }
         }
         joined.top_level
     }
