@@ -366,6 +366,9 @@ impl Reduction {
 
         // Only a binding that survives collapse can keep the direct call
         // from moving on a second pass. Check after collecting all targets.
+        if !callee_aliases.is_empty() {
+            self.alias_reads.sort_unstable_by_key(|read| read.node);
+        }
         for (binding, init, symbol, scope) in callee_aliases {
             if self.blocks_callee_alias(ast, context, declarations, init, symbol, scope) {
                 self.collapse_reads.remove(&binding);

@@ -900,47 +900,66 @@ impl Reduction {
         call_scope: ScopeId,
     ) -> bool {
         let semantic = context.semantic;
-        self.moved.blocks_callee_alias(context, init, |id, scope| {
-            let reference = semantic.reference(id);
-            if self.is_removed(id)
-                || self.inlined_set.contains(reference.node)
-                || self.moved.has_moved_use(reference.node)
-                || self.alias_removed_refs.contains(id)
-            {
-                return false;
-            }
-            let name = reference
-                .symbol
-                .and_then(|symbol| printed_name(ast, semantic, context.renames, symbol))
-                .unwrap_or_else(|| ast.get_utf8(semantic.reference_names()[id]));
-            let mut current = call_scope;
-            while current != scope {
-                if semantic.bindings(current).any(|binding| {
-                    if binding == alias
-                        || printed_name(ast, semantic, context.renames, binding) != Some(name)
-                        || self.is_binding_removed(context, declarations, binding)
-                    {
-                        return false;
-                    }
-                    let node = semantic
-                        .declaration(semantic.symbol_declaration(binding))
-                        .node;
-                    !self.collapse_reads.contains_key(&node)
-                        && !self.collapse_pairs.contains_key(&node)
-                        && !self.collapse_groups.contains_key(&node)
-                        && !declarations.statement(binding, node).is_some_and(|decl| {
-                            self.single_writes.has_declarator(decl.node.node_id())
-                        })
-                }) {
-                    return true;
+        self.moved
+            .blocks_callee_alias(context, init, |id, scope, extent| {
+                let reference = semantic.reference(id);
+                if self.is_removed(id)
+                    || self.inlined_set.contains(reference.node)
+                    || self.moved.has_moved_use(reference.node)
+                    || self.alias_removed_refs.contains(id)
+                {
+                    return false;
                 }
-                let Some(parent) = semantic.scope(current).parent else {
-                    break;
-                };
-                current = parent;
-            }
-            false
-        })
+                // Eliminating a local alias can turn its read into a capture.
+                // Test both locality and the printed name on the final target.
+                let redirected = self
+                    .alias_reads
+                    .binary_search_by_key(&reference.node, |read| read.node)
+                    .ok()
+                    .map(|i| self.alias_reads[i]);
+                let symbol = redirected.map(|read| read.target).or(reference.symbol);
+                if let Some(symbol) = symbol
+                    && semantic
+                        .declarations(symbol)
+                        .all(|decl| extent.contains(context.order.extent(decl.node)))
+                {
+                    return false;
+                }
+                let name = redirected
+                    .map(|read| ast.get_utf8(read.target_name))
+                    .or_else(|| {
+                        symbol
+                            .and_then(|symbol| printed_name(ast, semantic, context.renames, symbol))
+                    })
+                    .unwrap_or_else(|| ast.get_utf8(semantic.reference_names()[id]));
+                let mut current = call_scope;
+                while current != scope {
+                    if semantic.bindings(current).any(|binding| {
+                        if binding == alias
+                            || printed_name(ast, semantic, context.renames, binding) != Some(name)
+                            || self.is_binding_removed(context, declarations, binding)
+                        {
+                            return false;
+                        }
+                        let node = semantic
+                            .declaration(semantic.symbol_declaration(binding))
+                            .node;
+                        !self.collapse_reads.contains_key(&node)
+                            && !self.collapse_pairs.contains_key(&node)
+                            && !self.collapse_groups.contains_key(&node)
+                            && !declarations.statement(binding, node).is_some_and(|decl| {
+                                self.single_writes.has_declarator(decl.node.node_id())
+                            })
+                    }) {
+                        return true;
+                    }
+                    let Some(parent) = semantic.scope(current).parent else {
+                        break;
+                    };
+                    current = parent;
+                }
+                false
+            })
     }
 
     /// Whether `target_name` is shadowed by a surviving binding between

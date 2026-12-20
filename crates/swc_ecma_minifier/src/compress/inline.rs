@@ -487,7 +487,7 @@ impl MovedFunctions {
         &self,
         context: &Context<'_, '_>,
         init: NodeId,
-        shadowed: impl Fn(ReferenceId, ScopeId) -> bool,
+        shadowed: impl Fn(ReferenceId, ScopeId, Extent) -> bool,
     ) -> bool {
         let Some(&(extent, scope)) = self
             .inner
@@ -498,15 +498,7 @@ impl MovedFunctions {
         };
         let refs = context.sorted_references();
         refs.find_in_range(refs.partition_start(extent.start), extent.end, |_, id| {
-            if let Some(symbol) = context.semantic.reference(id).symbol
-                && context
-                    .semantic
-                    .declarations(symbol)
-                    .all(|decl| extent.contains(context.order.extent(decl.node)))
-            {
-                return None;
-            }
-            shadowed(id, scope).then_some(())
+            shadowed(id, scope, extent).then_some(())
         })
         .is_none()
     }
