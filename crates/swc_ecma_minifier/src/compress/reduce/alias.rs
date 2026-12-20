@@ -40,6 +40,7 @@ use super::{Context, Declarations, Declarator, Reduction, reads_follow};
 use crate::{
     compress::{
         annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        effects::may_have_side_effects,
         iife,
         order::TreeOrder,
         parameters_end,
@@ -946,6 +947,22 @@ impl Reduction {
                         let node = semantic
                             .declaration(semantic.symbol_declaration(binding))
                             .node;
+                        // An enclosing initializer cannot cross a call in
+                        // this block to reach a read after the block. Its
+                        // declarator is absent from the block's buffers.
+                        if let Some(&read) = self.collapse_reads.get(&node)
+                            && let block = semantic.scope(call_scope)
+                            && block.kind == ScopeKind::Block
+                            && let extent = context.order.extent(block.node)
+                            && context.order.start(read) >= extent.end
+                            && let Some(decl) = declarations.statement(binding, node)
+                            && decl.extent.end <= extent.start
+                            && decl
+                                .init
+                                .is_some_and(|init| may_have_side_effects(ast, init))
+                        {
+                            return true;
+                        }
                         if self.collapse_reads.contains_key(&node)
                             || self.collapse_pairs.contains_key(&node)
                             || self.collapse_groups.contains_key(&node)
