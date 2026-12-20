@@ -549,7 +549,7 @@ impl Reduction {
 /// in it, which is hoisted out of it. The traversal keeps a branch that
 /// holds one. Expressions are not searched: a function declaration in one
 /// is in a function or class of its own.
-fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
+pub(super) fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
     let list = |list: SubRange<Stmt>| {
         list.iter()
             .any(|id| hoists_function(ast, ast.get_node_in_sub_range(id)))

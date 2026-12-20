@@ -140,7 +140,34 @@ impl MovedFunctions {
         let mut loops = None;
         let mut decl_scope_cache = None;
         let mut between = Vec::new();
-        let live = |symbol| initial_uses(ast, context, declarations, symbol);
+        // Count only uses that survive constant `if` tests. A dead call can
+        // otherwise prevent planning for the single live destination.
+        let mut skipped = IdSet::default();
+        let mut counts = FxHashMap::default();
+        for arm in &declarations.skipped_arms {
+            let refs = context.sorted_references();
+            refs.find_in_range(refs.partition_start(arm.start), arm.end, |_, id| {
+                let symbol = semantic.reference(id).symbol?;
+                skipped.insert(id);
+                *counts
+                    .entry(symbol)
+                    .or_insert_with(|| semantic.uses(symbol).len()) -= 1;
+                None::<()>
+            });
+        }
+        let live = |symbol| {
+            let Some(&count) = counts.get(&symbol) else {
+                return initial_uses(ast, context, declarations, symbol);
+            };
+            live_uses_with_count(
+                ast,
+                context,
+                declarations,
+                count,
+                &|id| skipped.contains(id),
+                symbol,
+            )
+        };
         declarations.for_each_function_like_symbol(|symbol, raw| {
             if !context.in_function.contains(symbol) {
                 return;
@@ -711,7 +738,14 @@ impl MovedFunctionsInner {
         let mut pending = std::mem::take(&mut self.pending);
         let mut decl_scope_cache: Option<(ScopeId, Extent)> = None;
         let live = |symbol: SymbolId| {
-            live_uses_with_count(ast, context, declarations, &live_count, &is_removed, symbol)
+            live_uses_with_count(
+                ast,
+                context,
+                declarations,
+                live_count(symbol),
+                &is_removed,
+                symbol,
+            )
         };
         pending.retain_mut(|(symbol, waits)| {
             let symbol = *symbol;
@@ -1631,7 +1665,7 @@ fn initial_uses(
         ast,
         context,
         declarations,
-        &|s| context.semantic.uses(s).len(),
+        context.semantic.uses(symbol).len(),
         &|_| false,
         symbol,
     )
@@ -1645,12 +1679,11 @@ fn live_uses_with_count(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
-    live_count: &impl Fn(SymbolId) -> usize,
+    count: usize,
     is_removed: &impl Fn(ReferenceId) -> bool,
     symbol: SymbolId,
 ) -> LiveUses {
     let semantic = context.semantic;
-    let count = live_count(symbol);
     if count == 0 {
         return LiveUses::None;
     }

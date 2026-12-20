@@ -127,6 +127,9 @@ pub(in crate::compress) struct Declarations {
     /// expressions, whose tests may become constant, paired with their
     /// pre-order start positions.
     pub(in crate::compress) branches: Vec<(NodeId, u32)>,
+    /// Disjoint arms of constant `if` statements that are already known
+    /// to be dead when planning names for function moves.
+    pub(in crate::compress) skipped_arms: Vec<Extent>,
     /// Per-symbol tagged index into `declarator_list`, `function_list`, or
     /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
     /// and falls back to the `overflow_*` maps.
