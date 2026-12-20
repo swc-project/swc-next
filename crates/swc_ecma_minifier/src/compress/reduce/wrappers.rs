@@ -619,9 +619,10 @@ impl Reduction {
             ExprData::CallExpression(call) => {
                 context.dropped_calls.contains(expr.node_id())
                     || options.inline
-                        && self
+                        && (self
                             .classify_potential_constant_call(ast, context, declarations, call)
                             .is_some()
+                            || self.call_may_resolve(ast, context, declarations, call))
                         && call.arguments(ast).iter().all(|id| {
                             let ArgumentData::Expr(arg) =
                                 ast.argument_data(ast.get_node_in_sub_range(id))

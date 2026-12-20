@@ -664,6 +664,7 @@ impl Reduction {
             reduction.decide_moves(ast, context, &mut move_state);
         }
         let mut moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+        let mut returns_scanned = reduction.reduced_returns.len();
         // A parameter that receives no argument reads `undefined`, which can
         // make a test constant, and dropping pure arguments can remove
         // references. The moves that the parameters depend on stay, so the
@@ -764,9 +765,10 @@ impl Reduction {
                 declarations,
                 new_inlined || dropped_affects_inline,
             );
-            // Substituting an omitted parameter can expose another wrapper
-            // after the initial inlining and argument-trimming loop.
-            while wrappers_scanned < declarations.wrapper_functions.len() {
+            // An omitted argument can expose a wrapper or settle a call
+            // in an existing wrapper, even when the callee is an IIFE.
+            while returns_scanned < reduction.reduced_returns.len() {
+                returns_scanned = reduction.reduced_returns.len();
                 reduction.collect_wrapper_candidates(ast, context, declarations, wrappers_scanned);
                 wrappers_scanned = declarations.wrapper_functions.len();
                 if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args) {
