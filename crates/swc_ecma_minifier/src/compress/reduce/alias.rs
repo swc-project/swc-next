@@ -80,6 +80,63 @@ struct AliasCandidate {
     direct_target: SymbolId,
 }
 
+impl Declarations {
+    /// Reserve the target's name where a nested scope could read it after
+    /// alias elimination. The reduction still decides which reads to replace.
+    pub(in crate::compress) fn alias_references(
+        &self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        in_function: &IdSet<SymbolId>,
+        not_read_only: &IdSet<SymbolId>,
+    ) -> Vec<(ScopeId, SymbolId)> {
+        let mut reads = Vec::new();
+        for &(alias, _, decl) in &self.declarator_list {
+            let mut current = decl;
+            for _ in 0..MAX_ALIAS_CHAIN {
+                let Some(init) = current.init else { break };
+                let ExprData::IdentifierReference(ident) =
+                    ast.expr_data(skip_parentheses(ast, init))
+                else {
+                    break;
+                };
+                let Some(target) = semantic
+                    .reference_of(ident.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                else {
+                    break;
+                };
+                if target == alias
+                    || !in_function.contains(alias)
+                    || !in_function.contains(target)
+                    || not_read_only.contains(alias)
+                    || not_read_only.contains(target)
+                    || !semantic
+                        .symbol_flags(target)
+                        .intersects(ALLOWED_TARGET_FLAGS)
+                {
+                    break;
+                }
+                let home = semantic.scope_of_symbol(alias);
+                for &id in semantic.uses(alias) {
+                    let scope = semantic.reference(id).scope;
+                    if scope != home {
+                        reads.push((scope, target));
+                    }
+                }
+                let binding = semantic
+                    .declaration(semantic.symbol_declaration(target))
+                    .node;
+                let Some(next) = self.declarator(target, binding) else {
+                    break;
+                };
+                current = next;
+            }
+        }
+        reads
+    }
+}
+
 impl Reduction {
     /// Resolves local read-only aliases of never-reassigned bindings after
     /// dead-code, unused, constant-inlining, wrapper-inlining, and function-move
@@ -1399,13 +1456,11 @@ mod tests {
         );
         assert!(out.contains("b=a") && out.contains("b.f"));
 
-        // When mangling assigns `h`'s second parameter the same slot as `a`,
-        // the alias `b` must remain intact so `h` does not read its own parameter.
         let out = compress_mangled(
             "function m(ctx){var a=ctx.i(1);function g(o){return(0,a.f)(o)}var b=a;function h(o,p){return(0,b.f)(o,p)}return[g,h]}",
         );
         let decl_end = out.find(';').unwrap();
-        assert!(out[..decl_end].contains(','));
+        assert!(!out[..decl_end].contains(','));
         let h_start = out.rfind("function(").unwrap();
         let h_body = &out[h_start..];
         let p1 = h_body.as_bytes()[9] as char;

@@ -576,6 +576,7 @@ impl Renames {
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         options: &MangleOptions,
+        alias_reads: Vec<(ScopeId, SymbolId)>,
     ) -> Self {
         let scope_cap = semantic.scope_count();
         let sym_count = semantic.symbol_count();
@@ -598,7 +599,7 @@ impl Renames {
         {
             return renames;
         }
-        Self::build_full(ast, semantic, dynamic, options, scope_cap)
+        Self::build_full(ast, semantic, dynamic, options, scope_cap, alias_reads)
     }
 
     #[inline(never)]
@@ -608,6 +609,7 @@ impl Renames {
         dynamic: &DynamicScopes,
         options: &MangleOptions,
         scope_cap: usize,
+        alias_reads: Vec<(ScopeId, SymbolId)>,
     ) -> Self {
         let program = ast.root_program().node_id();
         let mut reserved = Reserved::default();
@@ -626,6 +628,7 @@ impl Renames {
                 dynamic,
                 options,
                 program,
+                alias_reads,
                 scope_cap,
                 is_ts,
                 char_freq,
@@ -639,6 +642,7 @@ impl Renames {
                 dynamic,
                 options,
                 program,
+                alias_reads,
                 scope_cap,
                 &mut reserved,
                 &mut renamed_chars,
@@ -1354,6 +1358,7 @@ fn collect_and_assign_u16(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
+    mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     is_ts: bool,
     char_freq: bool,
@@ -1454,7 +1459,6 @@ fn collect_and_assign_u16(
     // `1..=65534`, so never colliding with `KEPT = u32::MAX`) until
     // slot assignment overwrites each entry with the assigned slot.
     let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
-    let mut extra_decl_sites: Vec<(u16, SymbolId)> = Vec::new();
     let top_level = options.top_level;
     let has_reserved_opts = !options.reserved.is_empty();
     let mut kept_flags = SymbolFlags::empty();
@@ -1557,7 +1561,7 @@ fn collect_and_assign_u16(
                         decl_kept = true;
                         break;
                     }
-                    extra_decl_sites.push((decl1, id));
+                    extra_sites.push((decl_scope, id));
                 }
                 decl_count += 1;
             }
@@ -1684,7 +1688,7 @@ fn collect_and_assign_u16(
 
     let has_mangled_var = all_mangled_flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR);
     let has_catch_var = all_mangled_flags.contains(SymbolFlags::CATCH_VAR);
-    let frequencies = if active_scope_count == 1 && extra_decl_sites.is_empty() {
+    let frequencies = if active_scope_count == 1 && extra_sites.is_empty() {
         assign_single_scope_slots_u16(
             ast,
             semantic,
@@ -1711,7 +1715,7 @@ fn collect_and_assign_u16(
             &mut scope_meta,
             &own_symbols,
             &mut slots,
-            extra_decl_sites,
+            extra_sites,
             reserved,
             char_freq.then_some(renamed_chars),
         )
@@ -1917,7 +1921,7 @@ fn mark_and_assign_slots_u16(
     scope_meta: &mut [u32],
     own_symbols: &[OwnSymbol],
     slots: &mut [u32],
-    extra_decl_sites: Vec<(u16, SymbolId)>,
+    extra_sites: Vec<(ScopeId, SymbolId)>,
     reserved: &mut Reserved<'_>,
     mut renamed_chars: Option<&mut [i64; 256]>,
 ) -> Vec<u32> {
@@ -1937,15 +1941,16 @@ fn mark_and_assign_slots_u16(
     } else {
         Vec::new()
     };
-    for (decl1, id) in extra_decl_sites {
+    for (scope, id) in extra_sites {
         let packed = slots[id.index()];
         if packed == KEPT {
             continue;
         }
-        let act = nearest_active[decl1 as usize];
+        let act = raw_to_act[scope.index()];
         let last = packed as u16;
         let home = (packed >> 16) as u16;
-        if act == home || act == last {
+        // A hoisted var alias can be read outside its initializer's scope.
+        if act == home || act == last || !is_ancestor(home, act, is_dfs_preorder, scopes) {
             continue;
         }
         let ok = mark_enclosing_path(
@@ -2056,6 +2061,7 @@ fn collect_and_assign_u32(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
+    mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     reserved: &mut Reserved<'_>,
     renamed_chars: &mut [i64; 256],
@@ -2146,7 +2152,6 @@ fn collect_and_assign_u32(
     let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
     let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
     let mut sym_marks: Vec<SymMark32> = Vec::with_capacity(sym_count);
-    let mut extra_decl_sites: Vec<(u32, SymbolId)> = Vec::new();
     let top_level = options.top_level;
     let has_reserved_opts = !options.reserved.is_empty();
     let char_freq = options.char_freq;
@@ -2243,7 +2248,7 @@ fn collect_and_assign_u32(
                         decl_kept = true;
                         break;
                     }
-                    extra_decl_sites.push((decl1, id));
+                    extra_sites.push((decl_scope, id));
                 }
                 decl_count += 1;
             }
@@ -2378,13 +2383,16 @@ fn collect_and_assign_u32(
     );
     let raw_to_act = &nearest_active[1..];
     let mut enclosing_pairs: Vec<EnclosingPair<u32>> = Vec::with_capacity(own_symbols.len() * 2);
-    for (decl1, id) in extra_decl_sites {
+    for (scope, id) in extra_sites {
         let mark = &mut sym_marks[id.index()];
         if mark.last_scope == 0 {
             continue;
         }
-        let act = nearest_active[decl1 as usize];
-        if act == mark.home || act == mark.last_scope {
+        let act = raw_to_act[scope.index()];
+        if act == mark.home
+            || act == mark.last_scope
+            || !is_ancestor(mark.home, act, is_dfs_preorder, &scopes)
+        {
             continue;
         }
         let ok = mark_enclosing_path(

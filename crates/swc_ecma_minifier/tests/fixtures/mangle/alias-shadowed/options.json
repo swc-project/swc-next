@@ -1,0 +1,8 @@
+{
+  "source_type": "script",
+  "minify": {
+    "mangle": {
+      "reserved": ["a", "b"]
+    }
+  }
+}
