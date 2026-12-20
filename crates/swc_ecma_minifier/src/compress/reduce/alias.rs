@@ -1041,11 +1041,15 @@ impl Reduction {
                             (decl.extent.end, read, may_have_side_effects(ast, init))
                         })
                     };
-                    if let Some((start, read, strict)) = value
-                        && start <= extent.start
-                        && blocked(start, read, strict)
-                    {
-                        return None;
+                    if let Some((start, read, strict)) = value {
+                        // An assignment inside the block can move into the
+                        // call, but its outer declarator is in a different
+                        // statement list and stays in the output.
+                        if (assigned && start >= extent.start && start < extent.end)
+                            || (start <= extent.start && blocked(start, read, strict))
+                        {
+                            return None;
+                        }
                     }
                 }
                 if read.is_some()
