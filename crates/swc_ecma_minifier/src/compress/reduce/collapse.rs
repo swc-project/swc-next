@@ -67,6 +67,7 @@ impl Reduction {
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
         let mut writes_scratch: Vec<NodeId> = Vec::new();
+        let mut callee_aliases = Vec::new();
 
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             if declarator.in_loop_head
@@ -228,17 +229,6 @@ impl Reduction {
                         Some((node, start))
                     }
                 };
-                // Collapsing this alias would turn a function value that
-                // cannot cross a scope boundary into a direct call that
-                // could move only on a second pass.
-                if second_info.is_none()
-                    && declarations.callees.contains(read_node)
-                    && self
-                        .moved
-                        .blocks_callee_alias(folded(ast, context, init).node_id())
-                {
-                    continue;
-                }
                 // A function stays out of a call annotated with
                 // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
                 if (declarations.noinline.contains(read_node)
@@ -252,6 +242,12 @@ impl Reduction {
                 }
                 match second_info {
                     None => {
+                        if declarations.callees.contains(read_node)
+                            && let init = folded(ast, context, init).node_id()
+                            && self.moved.is_callee_alias(init)
+                        {
+                            callee_aliases.push((binding, init, symbol, ref1.scope));
+                        }
                         self.collapse_reads.insert(declaration.node, read_node);
                     }
                     Some((second_node, second_start)) => {
@@ -365,6 +361,14 @@ impl Reduction {
                 {
                     self.single_writes.insert(symbol, declarator, read, writes);
                 }
+            }
+        }
+
+        // Only a binding that survives collapse can keep the direct call
+        // from moving on a second pass. Check after collecting all targets.
+        for (binding, init, symbol, scope) in callee_aliases {
+            if self.blocks_callee_alias(ast, context, declarations, init, symbol, scope) {
+                self.collapse_reads.remove(&binding);
             }
         }
     }

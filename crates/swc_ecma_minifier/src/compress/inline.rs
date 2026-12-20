@@ -90,8 +90,9 @@ struct MovedFunctionsInner {
     /// call that would lift such a use out of its nesting relative to that
     /// container, which only a second pass would move then; see `iife`.
     nested_uses: Vec<(NodeId, Option<NodeId>)>,
-    /// Nested value uses that could cross the boundary as direct calls.
-    callee_aliases: IdSet<NodeId>,
+    /// The function and declaration scope of nested values that could
+    /// cross the boundary as direct calls, keyed by the value use.
+    callee_aliases: FxHashMap<NodeId, (Extent, ScopeId)>,
     /// The entries of `nested_uses` that came from `Found::NestedRecursive`,
     /// whose bindings stay pending and can still become candidates.
     nested_recursive_uses: IdSet<NodeId>,
@@ -446,11 +447,40 @@ impl MovedFunctions {
             .map_or(&[], |inner| &inner.nested_uses)
     }
 
-    /// Whether collapsing a callee alias could enable a move on the next pass.
-    pub(super) fn blocks_callee_alias(&self, init: NodeId) -> bool {
+    pub(super) fn is_callee_alias(&self, init: NodeId) -> bool {
         self.inner
             .as_deref()
-            .is_some_and(|inner| inner.callee_aliases.contains(init))
+            .is_some_and(|inner| inner.callee_aliases.contains_key(&init))
+    }
+
+    /// Whether collapsing an alias would expose a call whose free names
+    /// can move into the call's scope on a second pass.
+    pub(super) fn blocks_callee_alias(
+        &self,
+        context: &Context<'_, '_>,
+        init: NodeId,
+        shadowed: impl Fn(ReferenceId, ScopeId) -> bool,
+    ) -> bool {
+        let Some(&(extent, scope)) = self
+            .inner
+            .as_deref()
+            .and_then(|inner| inner.callee_aliases.get(&init))
+        else {
+            return false;
+        };
+        let refs = context.sorted_references();
+        refs.find_in_range(refs.partition_start(extent.start), extent.end, |_, id| {
+            if let Some(symbol) = context.semantic.reference(id).symbol
+                && context
+                    .semantic
+                    .declarations(symbol)
+                    .all(|decl| extent.contains(context.order.extent(decl.node)))
+            {
+                return None;
+            }
+            shadowed(id, scope).then_some(())
+        })
+        .is_none()
     }
 
     /// Whether any symbol is still pending a future `update`.
@@ -690,11 +720,11 @@ impl MovedFunctionsInner {
             Found::Nested {
                 use_node,
                 container,
-                can_call,
+                call,
             } => {
                 moved.nested_uses.push((use_node, container));
-                if can_call {
-                    moved.callee_aliases.insert(use_node);
+                if let Some(call) = call {
+                    moved.callee_aliases.insert(use_node, call);
                 }
             }
             Found::NestedRecursive {
@@ -824,11 +854,11 @@ impl MovedFunctionsInner {
                 Found::Nested {
                     use_node,
                     container,
-                    can_call,
+                    call,
                 } => {
                     self.nested_uses.push((use_node, container));
-                    if can_call {
-                        self.callee_aliases.insert(use_node);
+                    if let Some(call) = call {
+                        self.callee_aliases.insert(use_node, call);
                     }
                     self.may_move.remove(symbol);
                     false
@@ -1961,7 +1991,7 @@ enum Found {
     Nested {
         use_node: NodeId,
         container: Option<NodeId>,
-        can_call: bool,
+        call: Option<(Extent, ScopeId)>,
     },
     /// A recursive function declaration whose callee use is in a nested
     /// function or class only because its own self-references expose its
@@ -2117,7 +2147,7 @@ fn candidate_with_decl(
         blocked = Found::Nested {
             use_node: reference.node,
             container,
-            can_call: false,
+            call: None,
         };
         // Collapsing a callee alias can turn a value into a direct call.
         // Check that hypothetical call against the remaining move rules.
@@ -2220,11 +2250,8 @@ fn candidate_with_decl(
         between_scopes.truncate(between_start);
         return blocked;
     }
-    if let Found::Nested {
-        ref mut can_call, ..
-    } = blocked
-    {
-        *can_call = true;
+    if let Found::Nested { ref mut call, .. } = blocked {
+        *call = Some((extent, declaration.scope));
         between_scopes.truncate(between_start);
         return blocked;
     }
