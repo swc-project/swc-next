@@ -135,6 +135,7 @@ impl MovedFunctions {
         let semantic = context.semantic;
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
+        let mut bindings = Vec::new();
         let mut seen = Vec::new();
         let mut loops = None;
         let mut decl_scope_cache = None;
@@ -150,14 +151,15 @@ impl MovedFunctions {
                 LiveUses::None | LiveUses::Many => return,
             };
             let usage = semantic.reference(use_id);
-            if usage.scope == semantic.scope_of_symbol(symbol) {
-                return;
-            }
             let Some((flags, declaration, resolved)) =
                 match_function_like_decl(ast, context, declarations, symbol, raw)
             else {
                 return;
             };
+            let nested = usage.scope != declaration.scope;
+            if !nested && matches!(resolved, KnownDecl::Function(_)) {
+                return;
+            }
             between.clear();
             let Found::Candidate(candidate) = candidate_with_decl::<true>(
                 ast,
@@ -177,8 +179,17 @@ impl MovedFunctions {
             ) else {
                 return;
             };
+            // A local alias can call a helper declared outside the enclosing
+            // function. The enclosing move sees the source read in the alias
+            // initializer, and checks the helper's extent even if it stays.
+            let outer_source = candidate
+                .source
+                .filter(|&source| semantic.scope_of_symbol(source) != declaration.scope);
+            if !nested && outer_source.is_none() {
+                return;
+            }
             let extent = candidate.extent;
-            let start = reads.len();
+            let start = bindings.len();
             let refs = context.sorted_references();
             let first = refs.partition_start(extent.start);
             // Each reference to a redeclared var would otherwise scan every
@@ -191,12 +202,20 @@ impl MovedFunctions {
                         .declarations(binding)
                         .any(|decl| !extent.contains(context.order.extent(decl.node)))
                 {
-                    reads.push((usage.scope, binding));
+                    bindings.push(binding);
+                    if nested {
+                        reads.push((usage.scope, binding));
+                    }
                 }
                 None::<()>
             });
-            if reads.len() > start {
-                captures.insert(symbol, start..reads.len());
+            if bindings.len() > start {
+                if nested {
+                    captures.insert(symbol, start..bindings.len());
+                }
+                if let Some(source) = outer_source {
+                    captures.insert(source, start..bindings.len());
+                }
             }
         });
 
@@ -212,8 +231,8 @@ impl MovedFunctions {
                 if let Some(range) = captures.get(&symbol)
                     && expanded.insert((scope, symbol))
                 {
-                    for j in range.clone() {
-                        reads.push((scope, reads[j].1));
+                    for &binding in &bindings[range.clone()] {
+                        reads.push((scope, binding));
                     }
                 }
             }
