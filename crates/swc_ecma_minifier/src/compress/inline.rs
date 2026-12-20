@@ -147,7 +147,7 @@ impl MovedFunctions {
         }) {
             return Vec::new();
         }
-        let skipped_reads = Reduction::initially_skipped(ast, context, declarations);
+        let (skipped_reads, joined) = Reduction::plan_branches(ast, context, declarations);
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut bindings = Vec::new();
@@ -204,7 +204,8 @@ impl MovedFunctions {
                 return;
             }
             between.clear();
-            let Found::Candidate(candidate) = candidate_with_decl::<true>(
+            let Found::Candidate(candidate) = candidate_with_decl(
+                Some(&joined),
                 ast,
                 context,
                 declarations,
@@ -673,7 +674,8 @@ impl MovedFunctionsInner {
         };
         let semantic = context.semantic;
         let initial_live = |symbol| initial_uses(ast, context, declarations, symbol);
-        let found = candidate_with_decl::<false>(
+        let found = candidate_with_decl(
+            None,
             ast,
             context,
             declarations,
@@ -800,7 +802,8 @@ impl MovedFunctionsInner {
             let semantic = context.semantic;
             let flags = semantic.symbol_flags(symbol);
             let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            let found = candidate_with_decl::<false>(
+            let found = candidate_with_decl(
+                None,
                 ast,
                 context,
                 declarations,
@@ -1995,7 +1998,8 @@ enum Found {
 /// only use outside removed code, and every check that does not depend on
 /// other moves passes.
 #[expect(clippy::too_many_arguments)]
-fn candidate_with_decl<const PLANNING: bool>(
+fn candidate_with_decl(
+    planned_joins: Option<&IdSet<NodeId>>,
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -2024,7 +2028,8 @@ fn candidate_with_decl<const PLANNING: bool>(
         declarator,
         source,
         recursive_symbol,
-    } = match function_of_resolved::<PLANNING>(
+    } = match function_of_resolved(
+        planned_joins,
         ast,
         context,
         declarations,
@@ -2132,7 +2137,7 @@ fn candidate_with_decl<const PLANNING: bool>(
         };
         // Collapsing a callee alias can turn a value into a direct call.
         // Check that hypothetical call against the remaining move rules.
-        if PLANNING
+        if planned_joins.is_some()
             || !context.options.collapse_vars
             || callee
             || call_boundary == Boundary::None
@@ -2153,7 +2158,7 @@ fn candidate_with_decl<const PLANNING: bool>(
     // enclosing function is async.
     // Only the reduction knows whether a binding will print as `await`.
     let await_params = match arrow_params {
-        _ if PLANNING => false,
+        _ if planned_joins.is_some() => false,
         Some(formal) if !formal.items(ast).is_empty() || formal.rest(ast).is_some() => {
             let slot = *await_slot.get_or_insert_with(|| {
                 context
@@ -2501,7 +2506,8 @@ struct ResolvedFunction {
 /// binding whose only use initializes `symbol` when `symbol` is an alias, and
 /// the recursive function declaration symbol if it has live self-references.
 #[expect(clippy::too_many_arguments)]
-fn function_of_resolved<const PLANNING: bool>(
+fn function_of_resolved(
+    planned_joins: Option<&IdSet<NodeId>>,
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -2559,16 +2565,17 @@ fn function_of_resolved<const PLANNING: bool>(
     // `var` declaration can join the top level when a branch is decided.
     let holder = declarator.holder.node_id();
     let dominates = match declarator.kind {
-        // Name planning precedes branch reduction, so allow either outcome.
-        VariableKind::Var if PLANNING => declarations.joinable(holder),
-        VariableKind::Var if !declarations.top_level.contains(holder) => {
+        VariableKind::Var if declarations.top_level.contains(holder) => true,
+        // A runtime guard keeps the initializer conditional. Reserving its
+        // captures can prevent an unrelated helper from moving.
+        VariableKind::Var if let Some(joined) = planned_joins => joined.contains(holder),
+        VariableKind::Var => {
             return Err(if declarations.joinable(holder) {
                 Found::NotYet
             } else {
                 Found::Never
             });
         }
-        VariableKind::Var => true,
         // A `case` can jump past the declaration.
         VariableKind::Let | VariableKind::Const => {
             ast.node_kind(semantic.scope(scope).node) != NodeKind::SwitchStatement
@@ -2606,7 +2613,8 @@ fn function_of_resolved<const PLANNING: bool>(
             };
             let source_flags = semantic.symbol_flags(source);
             let source_decl = semantic.declaration(semantic.symbol_declaration(source));
-            let resolved = function_of_resolved::<PLANNING>(
+            let resolved = function_of_resolved(
+                planned_joins,
                 ast,
                 context,
                 declarations,

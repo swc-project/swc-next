@@ -70,44 +70,6 @@ pub(super) struct DormantWrittenInline {
 }
 
 impl Reduction {
-    /// Use the normal dominance and size checks for local flags and other
-    /// simple scalar literals before selecting names for function moves.
-    pub(super) fn inline_literals(
-        &mut self,
-        ast: &mut Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-    ) {
-        let semantic = context.semantic;
-        for &(symbol, binding, declarator) in &declarations.declarator_list {
-            let Some(init) = declarator.init else {
-                continue;
-            };
-            if !matches!(
-                ast.node_kind(init.node_id()),
-                NodeKind::BooleanLiteral | NodeKind::NumericLiteral | NodeKind::NullLiteral
-            ) || declarator.in_loop_head
-                || !context.in_function.contains(symbol)
-                || context.not_read_only.contains(symbol)
-                || semantic.declaration_ids(symbol).len() != 1
-            {
-                continue;
-            }
-            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            if declaration.node == binding {
-                self.try_push_inline_candidate(
-                    ast,
-                    context,
-                    declarations,
-                    symbol,
-                    declaration,
-                    declarator,
-                );
-            }
-        }
-        self.inline_scalars(ast, context, declarations);
-    }
-
     /// Collects the bindings declared once by a declarator that runs before
     /// every statement that follows it.
     pub(super) fn collect_inline_candidates(

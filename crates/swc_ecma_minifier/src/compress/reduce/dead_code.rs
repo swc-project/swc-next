@@ -101,18 +101,21 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// Reads that will disappear with literal inlining or constant branches.
+    /// Reads removed by literal inlining and constant branches, and the
+    /// `var` declarations that the kept branches bring to the top level.
     /// Keep call evaluation separate from the reduction, where the cache
     /// depends on which functions can move.
     #[inline(never)]
-    pub(in crate::compress) fn initially_skipped(
+    pub(in crate::compress) fn plan_branches(
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-    ) -> Vec<ReferenceId> {
+    ) -> (Vec<ReferenceId>, IdSet<NodeId>) {
         let mut planning = Self::default();
+        planning.collect_global_members(ast, context);
         if context.options.reduce_vars {
-            planning.inline_literals(ast, context, declarations);
+            planning.collect_inline_candidates(ast, context, declarations);
+            planning.inline(ast, context, declarations);
         }
         let mut references = Vec::new();
         for &node in &planning.inlined_order {
@@ -121,9 +124,8 @@ impl Reduction {
             }
         }
         if !context.options.dead_code || declarations.branches.is_empty() {
-            return references;
+            return (references, IdSet::default());
         }
-        planning.collect_global_members(ast, context);
         let mut cache = BranchCache::default();
         let mut walker = DeadCode {
             ast,
@@ -131,8 +133,12 @@ impl Reduction {
             dead: &mut IdSet::default(),
             references,
         };
+        // Branches follow their children, so a kept branch can already
+        // resolve nested ifs. Keep these declarations local to planning.
+        let check_joins = !declarations.joinable.is_empty();
+        let mut joined = Declarations::default();
         for &(node, _) in &declarations.branches {
-            let BranchDecision::Decided { dead, .. } =
+            let BranchDecision::Decided { first, dead } =
                 planning.branch(ast, context, declarations, node, &mut cache)
             else {
                 continue;
@@ -142,6 +148,16 @@ impl Reduction {
             {
                 continue;
             }
+            if check_joins && let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
+                planning.branches.insert(node, first);
+                if declarations.top_level_ifs.contains(node) {
+                    joined.top_level_statement(
+                        ast,
+                        Stmt::IfStatement(statement),
+                        &planning.branches,
+                    );
+                }
+            }
             for skipped in dead.into_iter().flatten() {
                 match skipped {
                     Skipped::Stmt(stmt) => walker.visit_stmt(stmt),
@@ -149,7 +165,7 @@ impl Reduction {
                 }
             }
         }
-        walker.references
+        (walker.references, joined.top_level)
     }
 
     /// A newly resolved function can decide another test without inlining any
