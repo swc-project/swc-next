@@ -1173,9 +1173,11 @@ impl Candidates {
             flags: &candidates.flags,
             collections: &candidates.collections,
         };
+
         let renames = if let Some(mangle) = mangle {
             let mut reads = if options.reduce_funcs {
-                MovedFunctions::free_reads(ast, &context, &declarations)
+                let skipped = Reduction::initially_skipped(ast, &context, &declarations);
+                MovedFunctions::free_reads(ast, &context, &declarations, skipped)
             } else {
                 Vec::new()
             };

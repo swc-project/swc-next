@@ -101,6 +101,50 @@ impl BranchCache {
 }
 
 impl Reduction {
+    /// References in branches that are already constant before name planning.
+    /// Use the reduction's tests, including user defines, without committing
+    /// branch decisions that can depend on later inlining.
+    #[inline(never)]
+    pub(in crate::compress) fn initially_skipped(
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> Vec<ReferenceId> {
+        if !context.options.dead_code || declarations.branches.is_empty() {
+            return Vec::new();
+        }
+        // Evaluating calls populates a cache that depends on the move
+        // candidates. Keep it separate from the later reduction.
+        let mut planning = Self::default();
+        planning.collect_global_members(ast, context);
+        let mut cache = BranchCache::default();
+        let mut walker = DeadCode {
+            ast,
+            semantic: context.semantic,
+            dead: &mut IdSet::default(),
+            references: Vec::new(),
+        };
+        for &(node, _) in &declarations.branches {
+            let BranchDecision::Decided { dead, .. } =
+                planning.branch(ast, context, declarations, node, &mut cache)
+            else {
+                continue;
+            };
+            if let Some(Skipped::Stmt(stmt)) = dead[0]
+                && hoists_function(ast, stmt)
+            {
+                continue;
+            }
+            for skipped in dead.into_iter().flatten() {
+                match skipped {
+                    Skipped::Stmt(stmt) => walker.visit_stmt(stmt),
+                    Skipped::Expr(expr) => walker.visit_expr(expr),
+                }
+            }
+        }
+        walker.references
+    }
+
     /// A newly resolved function can decide another test without inlining any
     /// new reads. Bound chains of such calls like nested constant evaluation.
     pub(super) fn reduce_branches(
@@ -549,7 +593,7 @@ impl Reduction {
 /// in it, which is hoisted out of it. The traversal keeps a branch that
 /// holds one. Expressions are not searched: a function declaration in one
 /// is in a function or class of its own.
-pub(super) fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
+fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
     let list = |list: SubRange<Stmt>| {
         list.iter()
             .any(|id| hoists_function(ast, ast.get_node_in_sub_range(id)))

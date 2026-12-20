@@ -398,6 +398,16 @@ pub(super) struct Context<'s, 'a> {
 }
 
 impl Reduction {
+    fn collect_global_members(&mut self, ast: &Ast<'_>, context: &Context<'_, '_>) {
+        if !context.globals.is_empty() {
+            for &node in context.globals.keys() {
+                if ast.node_kind(node) == NodeKind::MemberExpression {
+                    self.global_members.insert(node);
+                }
+            }
+        }
+    }
+
     pub(super) fn build<'s, 'a>(
         ast: &mut Ast<'a>,
         context: &Context<'s, 'a>,
@@ -439,13 +449,7 @@ impl Reduction {
             );
             return reduction;
         }
-        if !context.globals.is_empty() {
-            for &node in context.globals.keys() {
-                if ast.node_kind(node) == NodeKind::MemberExpression {
-                    reduction.global_members.insert(node);
-                }
-            }
-        }
+        reduction.collect_global_members(ast, context);
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
             if reduction.moved.has_pending() {

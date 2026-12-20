@@ -765,22 +765,6 @@ impl Scan<'_, '_> {
         JUMP_NONE
     }
 
-    fn walk_if_arm(&mut self, arm: Stmt, skipped: bool) -> u8 {
-        if !skipped || super::dead_code::hoists_function(self.ast, arm) {
-            return self.walk_stmt(arm);
-        }
-        let start = self.order.end();
-        let index = self.declarations.skipped_arms.len();
-        let jump = self.walk_stmt(arm);
-        // This arm also covers any skipped arms nested inside it.
-        self.declarations.skipped_arms.truncate(index);
-        self.declarations.skipped_arms.push(Extent {
-            start,
-            end: self.order.end(),
-        });
-        jump
-    }
-
     #[inline(never)]
     fn walk_if_statement(&mut self, statement: swc_next_ecma_ast::IfStatement) -> u8 {
         let ast = self.ast;
@@ -798,15 +782,10 @@ impl Scan<'_, '_> {
         } else {
             TopLevelState::Joinable
         };
-        let constant = if scan_branches && self.flag(SCAN_REDUCE_FUNCS) {
-            Value::of(ast, test).and_then(Value::to_boolean)
-        } else {
-            None
-        };
-        let cons_jump = self.walk_if_arm(statement.consequent(ast), constant == Some(false));
+        let cons_jump = self.walk_stmt(statement.consequent(ast));
         let alternate = statement.alternate(ast);
         let alt_jump = if let Some(alternate) = alternate {
-            self.walk_if_arm(alternate, constant == Some(true))
+            self.walk_stmt(alternate)
         } else {
             JUMP_NONE
         };

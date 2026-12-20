@@ -131,6 +131,7 @@ impl MovedFunctions {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        skipped_reads: Vec<ReferenceId>,
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
         let mut reads = Vec::new();
@@ -140,20 +141,17 @@ impl MovedFunctions {
         let mut loops = None;
         let mut decl_scope_cache = None;
         let mut between = Vec::new();
-        // Count only uses that survive constant `if` tests. A dead call can
-        // otherwise prevent planning for the single live destination.
+        // A dead call can hide the single live destination.
         let mut skipped = IdSet::default();
         let mut counts = FxHashMap::default();
-        for arm in &declarations.skipped_arms {
-            let refs = context.sorted_references();
-            refs.find_in_range(refs.partition_start(arm.start), arm.end, |_, id| {
-                let symbol = semantic.reference(id).symbol?;
-                skipped.insert(id);
+        for id in skipped_reads {
+            if let Some(symbol) = semantic.reference(id).symbol
+                && skipped.insert(id)
+            {
                 *counts
                     .entry(symbol)
                     .or_insert_with(|| semantic.uses(symbol).len()) -= 1;
-                None::<()>
-            });
+            }
         }
         let live = |symbol| {
             let Some(&count) = counts.get(&symbol) else {
