@@ -164,17 +164,21 @@ impl Reduction {
             self.remove_unreachable(ast, context, declarations, &mut ready);
         }
         if context.options.unused {
-            // Discarding an unused helper can remove the last call to an
-            // earlier helper. Use the same worklist as unused reduction.
+            // An unused helper or alias can account for the only other
+            // read of a function. Use the same worklist as unused reduction.
             declarations.for_each_function_like_symbol(|symbol, raw| {
-                if !context.in_function.contains(symbol)
-                    || !declarations.is_pure_callee_candidate(symbol)
-                {
+                if !context.in_function.contains(symbol) {
                     return;
                 }
                 let extent = match super::removable_kind(ast, context, declarations, symbol, raw) {
                     Some(super::RemovableKind::Trackable { extent }) => extent,
                     Some(super::RemovableKind::TrackableVar { declarator, .. }) => {
+                        if declarations.is_function_var(symbol)
+                            && !declarations.ident_declarators.is_empty()
+                            && declarator.kind != VariableKind::Var
+                        {
+                            self.group_members.push((symbol, declarator.extent, true));
+                        }
                         declarator.extent
                     }
                     _ => return,
@@ -182,6 +186,7 @@ impl Reduction {
                 self.trackable.push((symbol, extent));
             });
             if !self.trackable.is_empty() {
+                self.collect_initialized_function_reads(ast, context, declarations);
                 self.remove_unused(ast, context, declarations);
             }
         }
