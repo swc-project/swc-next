@@ -123,7 +123,7 @@ impl Reduction {
                 references.push(id);
             }
         }
-        if !context.options.dead_code || declarations.branches.is_empty() {
+        if !context.options.dead_code {
             return (references, IdSet::default());
         }
         let mut cache = BranchCache::default();
@@ -137,7 +137,7 @@ impl Reduction {
         // resolve nested ifs. Keep these declarations local to planning.
         let check_joins = !declarations.joinable.is_empty();
         let mut joined = Declarations::default();
-        for &(node, _) in &declarations.branches {
+        for &(node, branch_start) in &declarations.branches {
             let BranchDecision::Decided { first, dead } =
                 planning.branch(ast, context, declarations, node, &mut cache)
             else {
@@ -148,9 +148,11 @@ impl Reduction {
             {
                 continue;
             }
-            if check_joins && let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
+            if let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
                 planning.branches.insert(node, first);
-                if declarations.top_level_ifs.contains(node) {
+                planning.branches_set.insert(node);
+                planning.decided_if_starts.push(branch_start);
+                if check_joins && declarations.top_level_ifs.contains(node) {
                     joined.top_level_statement(
                         ast,
                         Stmt::IfStatement(statement),
@@ -165,7 +167,10 @@ impl Reduction {
                 }
             }
         }
-        (walker.references, joined.top_level)
+        let mut references = walker.references;
+        planning.remove_unreachable(ast, context, declarations, &mut Vec::new());
+        references.extend(planning.removed_references.iter());
+        (references, joined.top_level)
     }
 
     /// A newly resolved function can decide another test without inlining any
