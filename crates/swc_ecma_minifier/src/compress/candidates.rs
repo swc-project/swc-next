@@ -1213,7 +1213,7 @@ impl Candidates {
                 &context,
                 &declarations,
                 options.unused,
-                &mut candidates.collapse.callee_shadows,
+                &mut candidates.collapse.alias_calls,
             );
         }
         if collect_pure {

@@ -988,28 +988,11 @@ impl Reduction {
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
-        let call_node = call.node_id();
-        if call.optional(ast)
-            || context.dropped_calls.contains(call_node)
-            || !self.wrapper_calls.is_empty() && self.wrapper_calls.contains_key(&call_node)
-        {
+        if !self.can_trim_call(ast, context, call, needed) {
             return;
         }
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
-        if arg_len <= needed {
-            return;
-        }
-        // A spread before `needed` can expand to zero elements and shift
-        // later arguments left into needed parameter slots.
-        for index in 0..needed {
-            if matches!(
-                ast.argument_data(arguments.get_node(ast, index).unwrap()),
-                ArgumentData::SpreadElement(_)
-            ) {
-                return;
-            }
-        }
         let mut kept_len = arg_len;
         while kept_len > needed {
             let ArgumentData::Expr(arg) =
@@ -1024,8 +1007,40 @@ impl Reduction {
             kept_len -= 1;
         }
         if kept_len < arg_len {
-            record_trimmed_len(trimmed_args, call_node, kept_len);
+            record_trimmed_len(trimmed_args, call.node_id(), kept_len);
         }
+    }
+
+    fn can_trim_call(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        call: CallExpression,
+        needed: usize,
+    ) -> bool {
+        let call_node = call.node_id();
+        if call.optional(ast)
+            || context.dropped_calls.contains(call_node)
+            || !self.wrapper_calls.is_empty() && self.wrapper_calls.contains_key(&call_node)
+        {
+            return false;
+        }
+        let arguments = call.arguments(ast);
+        let arg_len = arguments.len();
+        if arg_len <= needed {
+            return false;
+        }
+        // A spread before `needed` can expand to zero elements and shift
+        // later arguments left into needed parameter slots.
+        for index in 0..needed {
+            if matches!(
+                ast.argument_data(arguments.get_node(ast, index).unwrap()),
+                ArgumentData::SpreadElement(_)
+            ) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Even when a shadow prevents moving the function, exposing a direct
@@ -1058,23 +1073,16 @@ impl Reduction {
         }) else {
             return false;
         };
-        let mut dropped = Vec::new();
-        self.trim_single_call(
-            ast,
-            context,
-            call,
-            needed,
-            &mut FxHashMap::default(),
-            &mut dropped,
-        );
-        // A preceding assignment can still collapse into the last argument.
-        // In that case the argument is no longer a pure read on the next pass.
-        dropped.first().is_some_and(|arg| {
-            semantic
-                .reference_of(skip_parentheses(ast, *arg).node_id())
-                .and_then(|id| semantic.reference(id).symbol)
-                .is_none_or(|symbol| !context.not_read_only.contains(symbol))
-        })
+        if !self.can_trim_call(ast, context, call, needed) {
+            return false;
+        }
+        let args = call.arguments(ast);
+        let ArgumentData::Expr(last) =
+            ast.argument_data(args.get_node(ast, args.len() - 1).unwrap())
+        else {
+            return false;
+        };
+        self.expr_is_pure(ast, context, last)
     }
 
     /// Whether `expr` is side-effect-free under current analysis state.

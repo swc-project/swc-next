@@ -24,6 +24,7 @@ use swc_next_ecma_semantic::{Reference, SymbolFlags};
 use super::in_nested_code;
 use super::{Context, Declarations, Reduction};
 use crate::compress::{
+    collapse::CalleeAlias,
     inline::folded,
     value::{Value, skip_parentheses},
 };
@@ -43,7 +44,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         collect_single_writes: bool,
-        callee_shadows: &mut FxHashMap<NodeId, Vec<NodeId>>,
+        alias_calls: &mut FxHashMap<NodeId, CalleeAlias>,
     ) {
         if declarations.declarator_list.is_empty() {
             return;
@@ -247,7 +248,7 @@ impl Reduction {
                             && let init = folded(ast, context, init).node_id()
                             && self.moved.is_callee_alias(init)
                         {
-                            callee_aliases.insert(read_node, (binding, init, symbol, ref1.scope));
+                            callee_aliases.insert(read_node, (init, symbol, ref1.scope));
                         }
                         self.collapse_reads.insert(declaration.node, read_node);
                     }
@@ -372,26 +373,27 @@ impl Reduction {
         }
         self.alias_reads.sort_unstable_by_key(|read| read.node);
         for call in &declarations.callee_calls {
-            let Some(&(binding, init, symbol, scope)) = callee_aliases.get(&call.callee) else {
+            let Some(&(init, symbol, scope)) = callee_aliases.get(&call.callee) else {
                 continue;
             };
-            if context.options.side_effects
+            let trim = context.options.side_effects
                 && call.arguments() != 0
-                && self.direct_call_would_trim(ast, context, declarations, init, call.call)
-            {
-                self.collapse_reads.remove(&binding);
-                continue;
+                && self.direct_call_would_trim(ast, context, declarations, init, call.call);
+            let mut shadows =
+                self.callee_alias_shadows(ast, context, declarations, init, symbol, scope);
+            if let Some(bindings) = &mut shadows {
+                bindings.sort_unstable();
+                bindings.dedup();
             }
-            if let Some(mut shadows) =
-                self.callee_alias_shadows(ast, context, declarations, init, symbol, scope)
-            {
-                if shadows.is_empty() {
-                    self.collapse_reads.remove(&binding);
-                } else {
-                    shadows.sort_unstable();
-                    shadows.dedup();
-                    callee_shadows.insert(call.callee, shadows);
-                }
+            if shadows.is_some() || trim {
+                alias_calls.insert(
+                    call.callee,
+                    CalleeAlias {
+                        shadows,
+                        trim,
+                        call: call.call,
+                    },
+                );
             }
         }
     }

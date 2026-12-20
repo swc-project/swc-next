@@ -18,12 +18,12 @@ use std::cell::RefCell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
-    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
-    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
-    YieldExpression,
+    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, CallExpression, Class, Expr,
+    ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function,
+    IdentifierReference, LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SequenceExpression, Stmt,
+    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
 
@@ -33,7 +33,7 @@ use super::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_have_side_effects_with},
     is_initialized,
     order::TreeOrder,
     statements,
@@ -65,9 +65,8 @@ pub(super) struct Collapse {
     /// initializer can move into the last remaining read once the traversal
     /// removed the others, by binding.
     groups: FxHashMap<NodeId, Box<[NodeId]>>,
-    /// Callee aliases that can collapse only if at least one of these
-    /// bindings survives to block a function move on the next pass.
-    pub(super) callee_shadows: FxHashMap<NodeId, Vec<NodeId>>,
+    /// Aliases whose direct calls may change on recompression.
+    pub(super) alias_calls: FxHashMap<NodeId, CalleeAlias>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -86,6 +85,15 @@ pub(super) struct Collapse {
     /// plain assignments, tracked across conditional assignment hoisting so
     /// the final assignment and its declarator can drop together.
     pub(super) single_writes: RefCell<SingleWrites>,
+}
+
+pub(super) struct CalleeAlias {
+    /// A direct call needs a surviving shadow to prevent a second-pass
+    /// move. `None` means a binding already guarantees it.
+    pub(super) shadows: Option<Vec<NodeId>>,
+    pub(super) call: CallExpression,
+    /// A direct call could lose its last argument on the next pass.
+    pub(super) trim: bool,
 }
 
 /// An uninitialized local `var` or `let` binding with one live read and one or
@@ -1935,14 +1943,28 @@ impl Compressor {
                 if span.start <= span.end && ast.span(read).start >= span.end {
                     break;
                 }
-                let shadows = &self.candidates.collapse.callee_shadows;
-                if !shadows.is_empty()
-                    && let Some(bindings) = shadows.get(&read)
-                    && !bindings
-                        .iter()
-                        .any(|&id| self.shadow_survives(ast, buffers, id, current))
+                let calls = &self.candidates.collapse.alias_calls;
+                if !calls.is_empty()
+                    && let Some(alias) = calls.get(&read)
                 {
-                    break;
+                    if buffers.strict.len() > 1
+                        && !alias.call.arguments(ast).is_empty()
+                        && super::reduce::expr_contains_ident(ast, current, read)
+                        && let Some(expr) =
+                            self.collapse_alias_arguments(ast, buffers, current, flags)
+                    {
+                        current = expr;
+                        collapsed = true;
+                    }
+                    let alias = &self.candidates.collapse.alias_calls[&read];
+                    if alias.shadows.as_ref().is_some_and(|bindings| {
+                        !bindings
+                            .iter()
+                            .any(|&id| self.shadow_survives(ast, buffers, id, current))
+                    }) || alias.trim && self.last_argument_is_pure(ast, alias.call)
+                    {
+                        break;
+                    }
                 }
             }
             let mut drop_declarator = pending.drop_declarator;
@@ -1988,6 +2010,53 @@ impl Compressor {
             }
         }
         (collapsed.then_some(current), known_clean)
+    }
+
+    /// A stable callee read lets earlier initializers move into the
+    /// arguments even if the alias has to stay. Check which shadows and
+    /// effects remain after those moves before deciding on the alias.
+    fn collapse_alias_arguments(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        mut current: Expr,
+        flags: Flags,
+    ) -> Option<Expr> {
+        let len = buffers.strict.len();
+        let alias = buffers.strict.last()?.search.value;
+        while buffers.strict.len() > 1 {
+            let i = buffers.strict.len() - 2;
+            let earlier = buffers.strict[i];
+            if !self.is_clean(ast, alias, earlier.search.suspends)
+                || matches!(earlier.search.target, Target::Read(id)
+                    if self.candidates.collapse.alias_calls.contains_key(&id))
+            {
+                break;
+            }
+            let Walk::Found(replacement) = self.walk(ast, &earlier.search, current, flags) else {
+                break;
+            };
+            current = replacement.unwrap_or(current);
+            buffers.strict.remove(i);
+            buffers.items[earlier.item] = None;
+            if let Some(declarator) = earlier.drop_declarator {
+                buffers.items[declarator] = None;
+            }
+        }
+        (len != buffers.strict.len()).then_some(current)
+    }
+
+    fn last_argument_is_pure(&self, ast: &Ast<'_>, call: CallExpression) -> bool {
+        let args = call.arguments(ast);
+        let Some(last) = args.get_node(ast, args.len().saturating_sub(1)) else {
+            return false;
+        };
+        let ArgumentData::Expr(arg) = ast.argument_data(last) else {
+            return false;
+        };
+        !may_have_side_effects_with(ast, arg, &|node| {
+            self.candidates.flags.is_local_ref(node) || self.candidates.flags.is_pure_read(node)
+        })
     }
 
     /// A repeated read must actually disappear before its initializer
@@ -3198,7 +3267,16 @@ impl Compressor {
                     };
                     return Walk::Found(Some(replacement));
                 }
-                if !search.strict || self.is_clean_read(expr, search.suspends) {
+                if !search.strict
+                    || self.is_clean_read(expr, search.suspends)
+                    // A single-use alias here is initialized before the call.
+                    || self.candidates.flags.is_stable_base(expr.node_id())
+                        && self
+                            .candidates
+                            .collapse
+                            .alias_calls
+                            .contains_key(&expr.node_id())
+                {
                     Walk::Clean
                 } else {
                     Walk::Dirty
