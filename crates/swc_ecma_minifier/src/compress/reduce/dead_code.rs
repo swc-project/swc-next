@@ -101,28 +101,35 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// References in branches that are already constant before name planning.
-    /// Use the reduction's tests, including user defines, without committing
-    /// branch decisions that can depend on later inlining.
+    /// Reads that will disappear with literal inlining or constant branches.
+    /// Keep call evaluation separate from the reduction, where the cache
+    /// depends on which functions can move.
     #[inline(never)]
     pub(in crate::compress) fn initially_skipped(
-        ast: &Ast<'_>,
+        ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> Vec<ReferenceId> {
-        if !context.options.dead_code || declarations.branches.is_empty() {
-            return Vec::new();
-        }
-        // Evaluating calls populates a cache that depends on the move
-        // candidates. Keep it separate from the later reduction.
         let mut planning = Self::default();
+        if context.options.reduce_vars {
+            planning.inline_literals(ast, context, declarations);
+        }
+        let mut references = Vec::new();
+        for &node in &planning.inlined_order {
+            if let Some(id) = context.semantic.reference_of(node) {
+                references.push(id);
+            }
+        }
+        if !context.options.dead_code || declarations.branches.is_empty() {
+            return references;
+        }
         planning.collect_global_members(ast, context);
         let mut cache = BranchCache::default();
         let mut walker = DeadCode {
             ast,
             semantic: context.semantic,
             dead: &mut IdSet::default(),
-            references: Vec::new(),
+            references,
         };
         for &(node, _) in &declarations.branches {
             let BranchDecision::Decided { dead, .. } =
