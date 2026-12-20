@@ -820,7 +820,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
-        target: PotentialConstantCall,
+        target: Option<PotentialConstantCall>,
     ) -> Eval<'a> {
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
@@ -853,6 +853,11 @@ impl Reduction {
                 Eval::Never => return Eval::Never,
             }
         }
+        // A pending callee is useful only if all arguments can become
+        // constant. Otherwise even a resolved return cannot fold the call.
+        let Some(target) = target else {
+            return Eval::Pending;
+        };
         if saw_pending {
             let eligible = match target {
                 PotentialConstantCall::Ident(callee_id) => {
@@ -899,7 +904,11 @@ impl Reduction {
                 {
                     if let Some(func) = self.moved.candidate_function(use_id) {
                         let Some(inlinable) = self.inlinable_callee(ast, func) else {
-                            return Eval::Never;
+                            return if declarations.pending_returns.is_empty() {
+                                Eval::Never
+                            } else {
+                                Eval::Pending
+                            };
                         };
                         inlinable
                     } else {
@@ -1410,36 +1419,27 @@ impl Reduction {
                 if !options.inline {
                     return Eval::Never;
                 }
-                let result = if let Some(target) =
-                    self.classify_potential_constant_call(ast, context, declarations, call)
-                {
-                    // A newly exposed return can still depend on a pending
-                    // binding, argument or single-use move.
-                    if CALL_MAY_BECOME_CONSTANT || !self.reduced_returns.is_empty() {
-                        self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                            ast,
-                            context,
-                            declarations,
-                            call,
-                            target,
-                        )
-                    } else if let Some(value) =
-                        self.call_constant_target(ast, context, declarations, call, target, None, 0)
-                    {
-                        Eval::Constant(value)
-                    } else {
-                        Eval::Never
-                    }
-                } else {
-                    Eval::Never
-                };
-                if matches!(result, Eval::Never)
-                    && self.call_may_resolve(ast, context, declarations, call)
-                {
-                    Eval::Pending
-                } else {
-                    result
+                let target =
+                    self.classify_potential_constant_call(ast, context, declarations, call);
+                if target.is_none() && !self.call_may_resolve(ast, context, declarations, call) {
+                    return Eval::Never;
                 }
+                if !CALL_MAY_BECOME_CONSTANT
+                    && declarations.pending_returns.is_empty()
+                    && self.reduced_returns.is_empty()
+                    && let Some(target) = target
+                {
+                    return self
+                        .call_constant_target(ast, context, declarations, call, target, None, 0)
+                        .map_or(Eval::Never, Eval::Constant);
+                }
+                self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                    ast,
+                    context,
+                    declarations,
+                    call,
+                    target,
+                )
             }
             ExprData::ChainExpression(_) => {
                 if context.dropped_calls.contains(expr.node_id()) {
