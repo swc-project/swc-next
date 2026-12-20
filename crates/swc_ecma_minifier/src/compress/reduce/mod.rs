@@ -32,7 +32,7 @@ mod trim;
 mod unused;
 mod wrappers;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -62,7 +62,7 @@ use self::{
 };
 use super::{
     ScopeInfo,
-    inline::{MoveDecisionState, MovedFunctions},
+    inline::{MoveDecisionState, MovedFunctions, SortedReferences},
     order::{Extent, TreeOrder},
     parameters,
     value::Value,
@@ -354,6 +354,8 @@ impl<'a> GlobalsFilter<'a> {
 }
 
 pub(super) struct Context<'s, 'a> {
+    /// Shared by name planning and the shadow check for function moves.
+    pub(super) references: &'s OnceCell<SortedReferences>,
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
     /// Symbols that only local code can see: those declared inside a

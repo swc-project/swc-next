@@ -579,13 +579,16 @@ impl Renames {
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         options: &MangleOptions,
-        alias_reads: Vec<(ScopeId, SymbolId)>,
+        extra_sites: Vec<(ScopeId, SymbolId)>,
     ) -> Self {
         let scope_cap = semantic.scope_count();
         let sym_count = semantic.symbol_count();
         let mut kept = named_bindings(ast, semantic, options);
         let exports = local_exports(ast, semantic, &mut kept);
-        let mut renames = if scope_cap < 16
+        // The tiny planner only assigns names in one scope. Use the full
+        // planner for references that compression can introduce across scopes.
+        let mut renames = if extra_sites.is_empty()
+            && scope_cap < 16
             && kept.is_empty()
             && sym_count <= 16
             && ast.source().len() < SAMPLE_BLOCK
@@ -611,7 +614,7 @@ impl Renames {
                 dynamic,
                 options,
                 scope_cap,
-                alias_reads,
+                extra_sites,
                 &kept,
             )
         };
@@ -626,7 +629,7 @@ impl Renames {
         dynamic: &DynamicScopes,
         options: &MangleOptions,
         scope_cap: usize,
-        alias_reads: Vec<(ScopeId, SymbolId)>,
+        extra_sites: Vec<(ScopeId, SymbolId)>,
         kept: &FxHashSet<SymbolId>,
     ) -> Self {
         let program = ast.root_program().node_id();
@@ -647,7 +650,7 @@ impl Renames {
                 options,
                 program,
                 kept,
-                alias_reads,
+                extra_sites,
                 scope_cap,
                 is_ts,
                 char_freq,
@@ -662,7 +665,7 @@ impl Renames {
                 options,
                 program,
                 kept,
-                alias_reads,
+                extra_sites,
                 scope_cap,
                 &mut reserved,
                 &mut renamed_chars,

@@ -124,6 +124,75 @@ struct MovedFunctionsInner {
 }
 
 impl MovedFunctions {
+    /// Plan for the free names that single-use functions can bring into a
+    /// nested scope. The reduction decides whether each move is safe later.
+    #[inline(never)]
+    pub(super) fn free_reads(
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> Vec<(ScopeId, SymbolId)> {
+        let semantic = context.semantic;
+        let mut reads = Vec::new();
+        let live = |symbol| match semantic.uses(symbol) {
+            [id] => LiveUses::One(*id),
+            [] => LiveUses::None,
+            _ => LiveUses::Many,
+        };
+        declarations.for_each_function_like_symbol(|symbol, raw| {
+            if !context.in_function.contains(symbol) {
+                return;
+            }
+            let [use_id] = semantic.uses(symbol) else {
+                return;
+            };
+            let usage = semantic.reference(*use_id);
+            if usage.scope == semantic.scope_of_symbol(symbol) || !usage.flags.is_read_only() {
+                return;
+            }
+            let Some((flags, declaration, resolved)) =
+                match_function_like_decl(ast, context, declarations, symbol, raw)
+            else {
+                return;
+            };
+            let Ok(candidate) = function_of_resolved::<true>(
+                ast,
+                context,
+                declarations,
+                &live,
+                symbol,
+                flags,
+                declaration,
+                resolved,
+                false,
+                0,
+            ) else {
+                return;
+            };
+            let extent = context.order.extent(candidate.function.node_id());
+            if extent.contains(context.order.extent(usage.node)) {
+                return;
+            }
+            let refs = context.sorted_references();
+            let first = refs.partition_start(extent.start);
+            refs.find_in_range(first, extent.end, |_, id| {
+                let symbol = semantic.reference(id).symbol?;
+                if semantic
+                    .declarations(symbol)
+                    .any(|decl| !extent.contains(context.order.extent(decl.node)))
+                {
+                    reads.push((usage.scope, symbol));
+                }
+                None::<()>
+            });
+        });
+        // Group destinations by symbol for alias planning. Multiple reads
+        // at the same destination need only one reservation.
+        reads.sort_unstable_by_key(|&(scope, symbol)| (symbol.index(), scope.index()));
+        reads.dedup();
+        reads
+    }
+
     /// Collects the local bindings that may name a function that moves, and
     /// immediately evaluates those that already have a single use.
     #[inline(never)]
@@ -456,11 +525,8 @@ impl MovedFunctionsInner {
         raw: u32,
         uses: &[ReferenceId],
     ) {
-        let Some(decl) = declarations.decode_function_like_decl(raw) else {
-            return;
-        };
         let Some((flags, declaration, resolved)) =
-            match_function_like_decl(ast, context, declarations, symbol, decl)
+            match_function_like_decl(ast, context, declarations, symbol, raw)
         else {
             return;
         };
@@ -800,7 +866,7 @@ impl MovedFunctionsInner {
                         }
                         None => {
                             state.shadow_ctx = Some(Box::new(ShadowContext::new(
-                                context.order,
+                                context.sorted_references(),
                                 semantic,
                                 &candidates,
                             )));
@@ -1632,10 +1698,10 @@ fn match_function_like_decl(
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
-    decl: FunctionLikeDecl,
+    raw: u32,
 ) -> Option<(SymbolFlags, Declaration, KnownDecl)> {
     let semantic = context.semantic;
-    match decl {
+    match declarations.decode_function_like_decl(raw)? {
         FunctionLikeDecl::Function(recorded, function) => {
             let flags = semantic.symbol_flags(symbol);
             if !flags.contains(SymbolFlags::FUNCTION)
@@ -1818,7 +1884,7 @@ fn candidate_with_decl(
         declarator,
         source,
         recursive_symbol,
-    } = match function_of_resolved(
+    } = match function_of_resolved::<false>(
         ast,
         context,
         declarations,
@@ -2275,7 +2341,7 @@ struct ResolvedFunction {
 /// binding whose only use initializes `symbol` when `symbol` is an alias, and
 /// the recursive function declaration symbol if it has live self-references.
 #[expect(clippy::too_many_arguments)]
-fn function_of_resolved(
+fn function_of_resolved<const PLANNING: bool>(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -2333,6 +2399,8 @@ fn function_of_resolved(
     // `var` declaration can join the top level when a branch is decided.
     let holder = declarator.holder.node_id();
     let dominates = match declarator.kind {
+        // Name planning precedes branch reduction, so allow either outcome.
+        VariableKind::Var if PLANNING => declarations.joinable(holder),
         VariableKind::Var if !declarations.top_level.contains(holder) => {
             return Err(if declarations.joinable(holder) {
                 Found::NotYet
@@ -2378,7 +2446,7 @@ fn function_of_resolved(
             };
             let source_flags = semantic.symbol_flags(source);
             let source_decl = semantic.declaration(semantic.symbol_declaration(source));
-            let resolved = function_of_resolved(
+            let resolved = function_of_resolved::<PLANNING>(
                 ast,
                 context,
                 declarations,
@@ -2940,7 +3008,7 @@ const REF_BLOCK_SHIFT: usize = 7;
 const REF_BLOCK_SIZE: usize = 1 << REF_BLOCK_SHIFT;
 
 /// All references, ordered by tree position.
-enum SortedReferences {
+pub(super) enum SortedReferences {
     /// `semantic.iter_references()` is already sorted by tree position and
     /// densely indexed `0..len`, so `starts[i]` corresponds to
     /// `ReferenceId::from_usize(i)`. `blocks[k] == starts[k << REF_BLOCK_SHIFT]`
@@ -2951,6 +3019,13 @@ enum SortedReferences {
         refs: Vec<(u32, ReferenceId)>,
         blocks: Vec<u32>,
     },
+}
+
+impl<'s> Context<'s, '_> {
+    fn sorted_references(&self) -> &'s SortedReferences {
+        self.references
+            .get_or_init(|| SortedReferences::new(self.order, self.semantic))
+    }
 }
 
 impl SortedReferences {
@@ -3056,7 +3131,7 @@ impl SortedReferences {
 /// and repeated `decide` calls.
 struct ShadowContext<'a> {
     /// All references, by tree position.
-    references: SortedReferences,
+    references: &'a SortedReferences,
     /// `(use_extent.start, candidate_index)` sorted by `use_extent.start`.
     by_use: Vec<(u32, usize)>,
     /// The `visit_stamp` that last visited each candidate.
@@ -3070,11 +3145,10 @@ struct ShadowContext<'a> {
 
 impl<'a> ShadowContext<'a> {
     fn new(
-        order: &super::order::TreeOrder,
+        references: &'a SortedReferences,
         semantic: &Semantic<'_>,
         candidates: &[Candidate],
     ) -> Self {
-        let references = SortedReferences::new(order, semantic);
         let mut by_use: Vec<(u32, usize)> = candidates
             .iter()
             .enumerate()

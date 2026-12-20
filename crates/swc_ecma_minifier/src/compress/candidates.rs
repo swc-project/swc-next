@@ -1149,35 +1149,20 @@ impl Candidates {
                     .retain(|(node, _)| !candidates.nullish_rewrites.contains_key(node));
             }
         }
-        let renames = if let Some(mangle) = mangle {
-            let alias_reads = if options.reduce_vars && !declarations.ident_declarators.is_empty() {
-                declarations.alias_references(ast, &semantic, &in_function, &not_read_only)
-            } else {
-                Vec::new()
-            };
-            Renames::build(ast, &semantic, &dynamic, mangle, alias_reads)
-        } else {
-            Renames::default()
+        let original_length = |ast: &Ast<'_>, node: NodeId| match ast.kind_data(node) {
+            NodeKindData::BindingIdentifier(binding) => ast.get_utf8(binding.name(ast)).len(),
+            _ => usize::MAX / 4,
         };
-        let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
-            .symbol_of(node)
-            .and_then(|symbol| renames.symbol_slot(symbol))
-        {
-            Some(slot) => renames.names[slot].len() as usize,
-            None => match ast.kind_data(node) {
-                NodeKindData::BindingIdentifier(binding) => ast.get_utf8(binding.name(ast)).len(),
-                _ => usize::MAX / 4,
-            },
-        };
-        let context = reduce::Context {
+        let mut context = reduce::Context {
+            references: &Default::default(),
             semantic: &semantic,
             options,
             in_function: &in_function,
             exposed_consts: &exposed_consts,
             globals: &candidates.globals,
             globals_filter: reduce::GlobalsFilter::new(&candidates.globals, &candidates.flags),
-            name_length: &name_length,
-            renames: &renames,
+            name_length: &original_length,
+            renames: &Renames::default(),
             removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
@@ -1188,6 +1173,28 @@ impl Candidates {
             flags: &candidates.flags,
             collections: &candidates.collections,
         };
+        let renames = if let Some(mangle) = mangle {
+            let mut reads = if options.reduce_funcs {
+                MovedFunctions::free_reads(ast, &context, &declarations)
+            } else {
+                Vec::new()
+            };
+            if options.reduce_vars && !declarations.ident_declarators.is_empty() {
+                declarations.alias_references(ast, &context, &mut reads);
+            }
+            Renames::build(ast, &semantic, &dynamic, mangle, reads)
+        } else {
+            Renames::default()
+        };
+        let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
+            .symbol_of(node)
+            .and_then(|symbol| renames.symbol_slot(symbol))
+        {
+            Some(slot) => renames.names[slot].len() as usize,
+            None => original_length(ast, node),
+        };
+        context.name_length = &name_length;
+        context.renames = &renames;
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {
             candidates

@@ -87,14 +87,12 @@ impl Declarations {
     pub(in crate::compress) fn alias_references(
         &self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-        in_function: &IdSet<SymbolId>,
-        not_read_only: &IdSet<SymbolId>,
-    ) -> Vec<(ScopeId, SymbolId)> {
-        if self.ident_declarators.is_empty() {
-            return Vec::new();
-        }
-        let mut reads = Vec::new();
+        context: &Context<'_, '_>,
+        reads: &mut Vec<(ScopeId, SymbolId)>,
+    ) {
+        let (semantic, in_function, not_read_only) =
+            (context.semantic, context.in_function, context.not_read_only);
+        let moved_len = reads.len();
         for &(alias, init_id, _) in &self.ident_declarators {
             if !in_function.contains(alias) || not_read_only.contains(alias) {
                 continue;
@@ -110,6 +108,10 @@ impl Declarations {
             else {
                 continue;
             };
+            // Free reads at possible move destinations precede the alias
+            // reads we append below and are sorted by symbol.
+            let start = reads[..moved_len].partition_point(|&(_, id)| id.index() < alias.index());
+            let end = start + reads[start..moved_len].partition_point(|&(_, id)| id == alias);
             let mut cur_init_id = init_id;
             for hop in 0..MAX_ALIAS_CHAIN {
                 let Some(target) = semantic
@@ -135,6 +137,9 @@ impl Declarations {
                         last_scope = scope;
                     }
                 }
+                for i in start..end {
+                    reads.push((reads[i].0, target));
+                }
                 if hop + 1 == MAX_ALIAS_CHAIN {
                     break;
                 }
@@ -155,7 +160,6 @@ impl Declarations {
                 cur_init_id = ident.node_id();
             }
         }
-        reads
     }
 }
 
