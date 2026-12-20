@@ -158,7 +158,8 @@ impl MovedFunctions {
             return Vec::new();
         };
         let mut reads = Vec::new();
-        let mut captures = FxHashMap::default();
+        let mut captures = Vec::new();
+        let mut ranges = Vec::new();
         let mut bindings = Vec::new();
         let mut seen = Vec::new();
         let mut record = |candidate: &Candidate, propagate: bool| {
@@ -176,6 +177,17 @@ impl MovedFunctions {
             }
             let extent = candidate.extent;
             let start = bindings.len();
+            // A JS reference resolves in its scope or an ancestor. Parents
+            // precede their children, so a binding outside the function has a
+            // smaller scope id. The declaration's own name is inside its
+            // extent even though it binds in the parent. TS declarations
+            // can merge across scopes, so check their extents individually.
+            let own = candidate.own_scope.filter(|_| !ast.is_ts());
+            let local_name = if candidate.declarator.is_none() {
+                Some(symbol)
+            } else {
+                candidate.recursive_symbol
+            };
             let refs = context.sorted_references();
             let first = refs.partition_start(extent.start);
             // Each reference to a redeclared var would otherwise scan every
@@ -183,11 +195,20 @@ impl MovedFunctions {
             seen.resize(semantic.symbol_count(), None);
             refs.find_in_range(first, extent.end, |_, id| {
                 let binding = semantic.reference(id).symbol?;
-                if seen[binding.index()].replace(symbol) != Some(symbol)
-                    && semantic
+                if seen[binding.index()].replace(symbol) == Some(symbol) {
+                    return None;
+                }
+                let declared_outside = || {
+                    semantic
                         .declarations(binding)
                         .any(|decl| !extent.contains(context.order.extent(decl.node)))
-                {
+                };
+                let external = own.map_or_else(declared_outside, |scope| {
+                    semantic.scope_of_symbol(binding).index() < scope.index()
+                        && Some(binding) != local_name
+                });
+                debug_assert_eq!(external, declared_outside());
+                if external {
                     if propagate {
                         bindings.push(binding);
                     }
@@ -198,11 +219,16 @@ impl MovedFunctions {
                 None::<()>
             });
             if bindings.len() > start {
+                // Each symbol contributes at most one range. Keep only a
+                // one-based index per symbol, even for large function bodies.
+                captures.resize(semantic.symbol_count(), 0u32);
+                ranges.push(start..bindings.len());
+                let range = ranges.len() as u32;
                 if nested {
-                    captures.insert(symbol, start..bindings.len());
+                    captures[symbol.index()] = range;
                 }
                 if let Some(source) = outer_source {
-                    captures.insert(source, start..bindings.len());
+                    captures[source.index()] = range;
                 }
             }
         };
@@ -262,16 +288,18 @@ impl MovedFunctions {
         // A helper that moves into another candidate brings its captures
         // to that candidate's destination too. Follow each helper once per
         // destination, up to the same nesting limit as the move decision.
+        if captures.is_empty() {
+            return reads;
+        }
         let mut expanded = FxHashSet::default();
         let mut start = 0;
         for _ in 1..MAX_MOVE_DEPTH {
             let end = reads.len();
             for i in start..end {
                 let (scope, symbol) = reads[i];
-                if let Some(range) = captures.get(&symbol)
-                    && expanded.insert((scope, symbol))
-                {
-                    for &binding in &bindings[range.clone()] {
+                let index = captures[symbol.index()] as usize;
+                if index != 0 && expanded.insert((scope, symbol)) {
+                    for &binding in &bindings[ranges[index - 1].clone()] {
                         reads.push((scope, binding));
                     }
                 }
