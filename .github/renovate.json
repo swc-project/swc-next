@@ -6,16 +6,13 @@
   "timezone": "Asia/Shanghai",
   "schedule": ["* * * * 1"],
   "rangeStrategy": "bump",
+  "minimumReleaseAge": "5 days",
   "packageRules": [
     {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "cargo non-major dependencies",
       "groupSlug": "cargo-minor-patch"
-    },
-    {
-      "matchManagers": ["npm"],
-      "minimumReleaseAge": "1 day"
     },
     {
       "matchManagers": ["npm"],
