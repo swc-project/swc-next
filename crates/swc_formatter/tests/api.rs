@@ -912,8 +912,17 @@ fn css_templates() {
     let output = format_checked("css`.${name}{content:'${left}-${right}'}`", parser, options);
     assert_eq!(
         output,
-        "css`\n  .${name} {\n    content: \"${left}-${right}\";\n  }\n`;\n"
+        "css`\n  .${name} {\n    content: '${left}-${right}';\n  }\n`;\n"
     );
+
+    let single = FormatOptions {
+        quote_style: QuoteStyle::Single,
+        ..options
+    };
+    let source = "css`content:\"size: ${text}\";font-family:\"label\"`";
+    let output = format_checked(source, parser, single);
+    assert!(output.contains("content: \"size: ${text}\";"));
+    assert!(output.contains("font-family: 'label';"));
 
     let output = format_checked("css`--x: ${a // note\n};`", parser, options);
     assert_eq!(output, "css`\n  --x: ${\n    a // note\n  };\n`;\n");

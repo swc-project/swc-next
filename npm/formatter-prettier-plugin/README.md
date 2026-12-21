@@ -102,10 +102,14 @@ In Less, SWC preserves the spelling of CSS keywords in variables and mixin
 arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
 3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
 
-In CSS templates, SWC keeps an interpolated function name next to `(`.
-Prettier 3.10.1 can insert a line break at this boundary, turning a call
-such as `translateX(30px)` into an invalid transform. The [plugin report](test/prettier-plugin-conformance.json)
-records this difference for [interpolated functions](../../crates/swc_formatter/tests/fixtures/js/templates/css/function.js).
+In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
+tracks two differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
+
+- SWC keeps an [interpolated function name](../../crates/swc_formatter/tests/fixtures/js/templates/css/function.js)
+  next to `(`. A line break there turns `translateX(30px)` into an invalid transform.
+- SWC keeps the original quotes around [interpolated strings](../../crates/swc_formatter/tests/fixtures/js/templates/css/string.js).
+  Changing `content: '${text}'` to `content: "${text}"` breaks the declaration
+  when `text` is `12"`. Static strings still follow `singleQuote`.
 
 ```js
 import * as css from "@swc-next/formatter-prettier-plugin/css";

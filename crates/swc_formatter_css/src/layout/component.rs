@@ -186,6 +186,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             // Backticks carry a separate language in Less. Preserve script
             // bytes, including the spacing of operators and quoted strings.
             Token(K::String) if EXTENDED && text.starts_with('`') => w.literal_text(text),
+            // Every host placeholder contains U+E001. Its runtime value may
+            // contain the other quote, so keep the original delimiters.
+            Token(K::String) if EXTENDED && self.template && text.contains('\u{e001}') => {
+                w.literal_text(text)
+            }
             Token(K::String)
                 if EXTENDED && self.options.dialect == Dialect::Scss && text.contains("#{") =>
             {

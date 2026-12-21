@@ -38736,6 +38736,16 @@
         "prettierNative": "css`\n  transform: ${translate}\n    (${offset}px);\n`;\n"
       }
     ],
+    "js/templates/css/string.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  &::before {\n    content: '${text}';\n  }\n`;\n",
+        "prettierNative": "css`\n  &::before {\n    content: \"${text}\";\n  }\n`;\n"
+      }
+    ],
     "js/templates/released-comment-tail-assignment.js": [
       {
         "options": {
