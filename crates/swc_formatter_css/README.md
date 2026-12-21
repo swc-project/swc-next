@@ -22,4 +22,4 @@ first diagnostic with its UTF-8 byte span. A successful result does not imply
 that every selector or declaration is valid in a browser.
 
 Run `cargo test --locked -p swc_next_formatter --test api css` for the public
-API tests.
+API tests or see the [CSS benchmarks](../../tasks/benchmark/css.md).

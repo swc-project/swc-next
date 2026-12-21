@@ -42,7 +42,7 @@ use swc_next_ecma_transformer_v1::{
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
 use swc_next_formatter::markdown::{Document, parse_document};
-use swc_next_formatter::{graphql, json, markdown, yaml};
+use swc_next_formatter::{css, graphql, json, markdown, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser as markdown_parser;
 use swc_next_type_strip::strip_types;
@@ -371,6 +371,22 @@ mod formatter_benches {
     }
 
     #[library_benchmark]
+    #[bench::css_starlight_util(STARLIGHT_UTIL, CssDialect::Css)]
+    #[bench::css_primer_dialog(PRIMER_DIALOG, CssDialect::Css)]
+    #[bench::css_pico(PICO, CssDialect::Css)]
+    #[bench::scss_sass_grid(SASS_GRID, CssDialect::Scss)]
+    #[bench::scss_bootstrap_functions(BOOTSTRAP_FUNCTIONS, CssDialect::Scss)]
+    #[bench::scss_bulma_navbar(BULMA_NAVBAR, CssDialect::Scss)]
+    #[bench::less_bootstrap_grid(BOOTSTRAP_GRID, CssDialect::Less)]
+    #[bench::less_ant_design_button(ANT_DESIGN_BUTTON, CssDialect::Less)]
+    #[bench::less_semantic_ui_dropdown(SEMANTIC_UI_DROPDOWN, CssDialect::Less)]
+    pub fn bench_css(source: &str, dialect: CssDialect) -> String {
+        let mut options = css::FormatOptions::default();
+        options.syntax.dialect = dialect;
+        css::format(black_box(source), options).unwrap()
+    }
+
+    #[library_benchmark]
     #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
     #[bench::vscode_emmet(VSCODE_EMMET)]
     #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
@@ -430,6 +446,7 @@ mod formatter_benches {
             .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
         benchmarks = [
             bench_javascript,
+            bench_css,
             bench_json,
             bench_jsonc,
             bench_graphql,
