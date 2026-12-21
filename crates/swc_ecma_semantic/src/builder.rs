@@ -3018,6 +3018,18 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
     fn visit_ts_js_doc_nullable_type(&mut self, node: TsJsDocNullableType) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
+        if self.check_syntax.ts_jsdoc_types() {
+            let message = if node.postfix(self.ast) {
+                ts::POSTFIX_NULLABLE_TYPE_ERROR
+            } else {
+                "'?' at the start of a type is not valid TypeScript syntax"
+            };
+            self.report(
+                self.ast.span(node.node_id()),
+                message,
+                ReportOptions::default(),
+            );
+        }
         node.visit_children_with(self);
         self.leave_node(NodeKindData::TsJsDocNullableType(node));
         self.exit_type_position(type_position);
@@ -3027,13 +3039,33 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
     fn visit_ts_js_doc_non_nullable_type(&mut self, node: TsJsDocNonNullableType) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
+        if self.check_syntax.ts_jsdoc_types() {
+            let message = if node.postfix(self.ast) {
+                "'!' at the end of a type is not valid TypeScript syntax"
+            } else {
+                "'!' at the start of a type is not valid TypeScript syntax"
+            };
+            self.report(
+                self.ast.span(node.node_id()),
+                message,
+                ReportOptions::default(),
+            );
+        }
         node.visit_children_with(self);
         self.leave_node(NodeKindData::TsJsDocNonNullableType(node));
         self.exit_type_position(type_position);
     }
 
-    #[inline(always)]
-    fn visit_ts_js_doc_unknown_type(&mut self, _node: swc_next_ecma_ast::TsJsDocUnknownType) {}
+    #[inline]
+    fn visit_ts_js_doc_unknown_type(&mut self, node: swc_next_ecma_ast::TsJsDocUnknownType) {
+        if self.check_syntax.ts_jsdoc_types() {
+            self.report(
+                self.ast.span(node.node_id()),
+                "Type expected",
+                ReportOptions::default(),
+            );
+        }
+    }
 
     #[inline]
     fn visit_ts_union_type(&mut self, node: TsUnionType) {

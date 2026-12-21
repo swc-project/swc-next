@@ -93,6 +93,8 @@ bitflags::bitflags! {
         const CLASS_MEMBER_NAMES = 1 << 48;
         /// Labels on declaration statements in TypeScript.
         const TS_LABELED_DECLARATIONS = 1 << 49;
+        /// JSDoc-only type syntax in TypeScript type positions.
+        const TS_JSDOC_TYPES = 1 << 50;
 
         /// Checks that inspect identifier references.
         const IDENTIFIER_REFERENCES = Self::STRICT_RESERVED_WORDS.bits()
@@ -371,6 +373,12 @@ impl SyntaxChecks {
     #[inline]
     pub const fn ts_labeled_declarations(&self) -> bool {
         self.contains(Self::TS_LABELED_DECLARATIONS)
+    }
+
+    /// Whether [`Self::TS_JSDOC_TYPES`] is enabled.
+    #[inline]
+    pub const fn ts_jsdoc_types(&self) -> bool {
+        self.contains(Self::TS_JSDOC_TYPES)
     }
 
     /// Whether any of the [`Self::IDENTIFIER_REFERENCES`] checks are enabled.

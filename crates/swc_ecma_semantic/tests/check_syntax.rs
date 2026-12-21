@@ -708,6 +708,32 @@ fn regular_expression_diagnostics() {
 
 #[test]
 #[rustfmt::skip]
+fn ts_jsdoc_types() {
+    let ts = TestOptions::new(Lang::Ts, SourceType::Module);
+    let checks = SyntaxChecks::TS_JSDOC_TYPES;
+    let without_jsdoc = ts.syntax(SyntaxChecks::all() - checks);
+
+    let actual = error_spans("let x: string?;", ts);
+    assert_eq!(actual, [(7, 14)]);
+
+    let actual = error_spans("let x: !string;", ts);
+    assert_eq!(actual, [(7, 14)]);
+
+    let actual = error_spans("type T = Array<?>;", ts);
+    assert_eq!(actual, [(15, 16)]);
+
+    let actual = error_spans("type T = [...string?];", ts.syntax(checks));
+    assert_eq!(actual, [(13, 20)]);
+
+    let actual = error_spans("type T = [string?];", ts);
+    assert_eq!(actual, []);
+
+    let actual = error_spans("type T = [...string?];", without_jsdoc);
+    assert_eq!(actual, []);
+}
+
+#[test]
+#[rustfmt::skip]
 fn ts_labeled_declarations() {
     let js_script = TestOptions::new(Lang::Js, SourceType::Script);
     let js_module = TestOptions::new(Lang::Js, SourceType::Module);
