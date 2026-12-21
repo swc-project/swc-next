@@ -339,32 +339,39 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     // A Less mixin can have exactly the same head as a qualified rule.
     fn before_block(&mut self, mut i: usize, statement: S) -> S {
         let mut empty = true;
-        let mut spaced = false;
         let start = i;
         loop {
             let k = self.ahead(i);
             i += 1;
             match k {
                 K::Eof | K::Semicolon | K::RBrace | K::RParen | K::RBracket => break,
-                K::LBrace
-                    if statement == S::Declaration
-                        && (POSTCSS || EXTENDED && self.lexer.dialect == Dialect::Scss)
-                        && (empty || spaced) =>
-                {
-                    return S::PropertyGroup;
+                K::LBrace if statement == S::Declaration => {
+                    // In SCSS only an adjacent pseudo-class or pseudo-element
+                    // can turn this property prefix into a nested selector.
+                    if EXTENDED && self.lexer.dialect == Dialect::Scss {
+                        return match self.ahead(start) {
+                            K::Ident | K::Function | K::Colon | K::InterpolationStart => {
+                                S::QualifiedRule
+                            }
+                            _ => S::PropertyGroup,
+                        };
+                    }
+                    if POSTCSS && (empty || self.ahead(start) == K::Whitespace) {
+                        return S::PropertyGroup;
+                    }
+                    // A lone block is allowed as a declaration value.
+                    if empty {
+                        break;
+                    }
+                    return S::QualifiedRule;
                 }
-                // A lone block is allowed as a declaration value.
-                K::LBrace if empty && statement == S::Declaration => break,
                 K::LBrace => return S::QualifiedRule,
                 K::Function | K::LParen | K::LBracket | K::InterpolationStart => {
                     if !self.lookahead_group(&mut i, k) {
                         break;
                     }
                 }
-                k if k.is_trivia() => {
-                    spaced |= i == start + 1 && k == K::Whitespace;
-                    continue;
-                }
+                k if k.is_trivia() => continue,
                 _ => {}
             }
             empty = false;

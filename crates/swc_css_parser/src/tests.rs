@@ -120,6 +120,23 @@ fn scss() {
     );
     assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
 
+    let parsed = stylesheet("a{font:1em{weight:bold}}", Dialect::Scss);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::PropertyGroup, "font:1em{weight:bold}"))
+    );
+
+    let parsed = stylesheet("a{font:/*base*/italic{size:1em}}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Value, "/*base*/italic")));
+
+    let parsed = stylesheet("a{a:#{$state}::before{color:red}}", Dialect::Scss);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Selector, "a:#{$state}::before"))
+    );
+
     let parsed = stylesheet(".#{$a}#{$b}, // last\n{}", Dialect::Scss);
     assert!(parsed.regions.contains(&(S::Selector, ".#{$a}#{$b}")));
     assert!(!parsed.regions.contains(&(S::Selector, "")));
