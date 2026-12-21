@@ -413,6 +413,17 @@ fn stylesheet_extensions() {
 
 #[test]
 fn media_queries() {
+    let parsed = valid(r"@m\65 dia screen{a{color:red}}");
+    assert!(parsed.tokens.contains(&(K::AtKeyword, r"@m\65 dia")));
+    assert!(parsed.regions.contains(&(
+        S::AtRule(AtRuleKind::Media),
+        r"@m\65 dia screen{a{color:red}}"
+    )));
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+
+    let parsed = valid(r"@\4d edia-extra{a{}}");
+    assert!(parsed.regions.contains(&(S::Braces, "{a{}}")));
+
     let parsed = inspect("@media (");
     assert_eq!(
         parsed.errors[0],

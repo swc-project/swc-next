@@ -7,7 +7,7 @@ use smallvec::SmallVec;
 use crate::{
     AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, Sink, SyntaxKind as S,
     TokenKind as K,
-    lexer::{Lexer, Token, custom_name},
+    lexer::{Lexer, Token, ascii_prefix, custom_name},
     span_text,
 };
 
@@ -974,10 +974,19 @@ fn at_rule_kind(name: &str) -> At {
         ("import", At::Import),
         ("namespace", At::Namespace),
     ];
-    NAMES
-        .iter()
-        .find_map(|&(word, kind)| name.eq_ignore_ascii_case(word).then_some(kind))
-        .unwrap_or(At::Unknown)
+    for &(word, kind) in NAMES {
+        if name.eq_ignore_ascii_case(word) {
+            return kind;
+        }
+    }
+    if name.contains('\\') {
+        for &(word, kind) in NAMES {
+            if ascii_prefix(name, word.as_bytes()) == Some(name.len()) {
+                return kind;
+            }
+        }
+    }
+    At::Unknown
 }
 
 fn directive(name: &str) -> bool {

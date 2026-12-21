@@ -101,9 +101,9 @@ fn escape(source: &str, slash: usize) -> (char, usize) {
     )
 }
 
-// Only two lexical decisions depend on decoded names. Keep the original
-// spelling and decode at most three characters without allocating a string.
-fn ascii_prefix(name: &str, prefix: &[u8]) -> Option<usize> {
+// Compare a token's decoded name to a lowercase ASCII prefix. Return the
+// end of the match in the original spelling, without allocating a string.
+pub(super) fn ascii_prefix(name: &str, prefix: &[u8]) -> Option<usize> {
     let mut i = 0;
     for expected in prefix {
         let byte = *name.as_bytes().get(i)?;
