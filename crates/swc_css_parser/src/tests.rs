@@ -192,6 +192,22 @@ fn less() {
     assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
     assert!(parsed.regions.contains(&(S::MixinCall, "@rules()")));
 
+    let parsed = stylesheet("@media:{color:red};a{@media()}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::MixinCall, "@media()")));
+
+    let parsed = stylesheet("@page:{margin:0};a{@page()}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::VariableDeclaration, "@page:{margin:0};"))
+    );
+
+    let parsed = stylesheet("@page:left{margin:0}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Prelude, ":left")));
+
+    let parsed = stylesheet("@future (width > 0) {a{}}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Prelude, " (width > 0) ")));
+
     let parsed = stylesheet(".m(@x) when (@x > 0){@{name}+_:${prop}}", Dialect::Less);
     assert!(
         parsed

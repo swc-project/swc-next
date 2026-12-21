@@ -345,6 +345,8 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
             i += 1;
             match k {
                 K::Eof | K::Semicolon | K::RBrace | K::RParen | K::RBracket => break,
+                // A Less detached ruleset can be assigned to @page too.
+                K::LBrace if empty && statement == S::VariableDeclaration => break,
                 K::LBrace if statement == S::Declaration => {
                     // In SCSS only an adjacent pseudo-class or pseudo-element
                     // can turn this property prefix into a nested selector.
@@ -801,7 +803,11 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                     {
                         return self.declaration(S::VariableDeclaration);
                     }
-                    K::LParen if at == At::Unknown => return self.mixin_call(),
+                    // A detached ruleset call has an adjacent empty argument
+                    // list. Its variable name can also be a CSS keyword.
+                    K::LParen if i == 0 && self.ahead(1) == K::RParen => {
+                        return self.mixin_call();
+                    }
                     _ => {}
                 }
             }
