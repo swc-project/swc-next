@@ -490,28 +490,32 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 self.comment(line, offset, at);
                 return;
             }
-        } else if self.flow.is_empty() && indent == 0 && line.get(at) == Some(&b'%') {
-            let end = line
-                .iter()
-                .enumerate()
-                .skip(at + 1)
-                .find(|&(idx, &b)| b == b'#' && line[idx - 1].is_ascii_whitespace())
-                .map_or(line.len(), |(idx, _)| idx);
-            self.item(EventKind::Directive, offset, at, trimmed_end(line, at, end));
-            self.comment(line, offset, end);
-            return;
         }
 
         if self.flow.is_empty() {
-            if matches!(line.get(at), None | Some(b'#')) {
-                self.comment(line, offset, at);
-                return;
+            match line.get(at) {
+                None => {}
+                Some(b'#') => self.comment(line, offset, at),
+                Some(b'%') if at == 0 => self.directive(line, offset),
+                _ => {
+                    self.close_block_collections(offset, |column, _| column > at as u32);
+                    self.block_entry(line, offset, next_line, indent, at, probe);
+                }
             }
-            self.close_block_collections(offset, |column, _| column > at as u32);
-            self.block_entry(line, offset, next_line, indent, at, probe);
         } else {
             self.flow_entries(line, offset, at, false);
         }
+    }
+
+    fn directive(&mut self, line: &[u8], offset: u32) {
+        let end = line
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|&(idx, &b)| b == b'#' && line[idx - 1].is_ascii_whitespace())
+            .map_or(line.len(), |(idx, _)| idx);
+        self.item(EventKind::Directive, offset, 0, trimmed_end(line, 0, end));
+        self.comment(line, offset, end);
     }
 
     fn block_entry(

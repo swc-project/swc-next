@@ -2830,6 +2830,9 @@ fn yaml_scalars() {
     use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
 
     let mut options = FormatOptions::default();
+    let output = format_yaml("\t%YAML\t1.1\n---\non\n", options);
+    assert_eq!(output, " %YAML\t1.1\n---\non\n");
+
     let output = format_yaml("? |\n  hello  \n: value\n", options);
     assert_eq!(output, "? |\n  hello  \n: value\n");
 
