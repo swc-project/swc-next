@@ -126,6 +126,18 @@ fn scss() {
 
     let parsed = stylesheet(r##"a{content:"#{f("}")}"}"##, Dialect::Scss);
     assert!(parsed.tokens.contains(&(K::String, r##""#{f("}")}""##)));
+
+    let parsed = stylesheet(
+        r##"a{content:"#{url(//cdn/a)}";color:red}b{}"##,
+        Dialect::Scss,
+    );
+    assert!(
+        parsed
+            .tokens
+            .contains(&(K::String, r##""#{url(//cdn/a)}""##))
+    );
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+    assert!(parsed.regions.contains(&(S::Selector, "b")));
 }
 
 #[test]
@@ -424,6 +436,10 @@ fn editing() {
     let parsed = inspect_dialect("a{.m(1}b{top:0}", Dialect::Less);
     assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
     assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
+
+    let source = format!("a{{src:{}x{}}}", "url(#{".repeat(256), "})".repeat(256));
+    let parsed = inspect_dialect(&source, Dialect::Scss);
+    assert_eq!(parsed.errors[0].0, ErrorKind::InvalidUrl);
 
     let source = format!(
         "a{{left:{}0{}}}b{{top:0}}",

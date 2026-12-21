@@ -135,6 +135,8 @@ pub(super) struct Lexer<'a, const EXTENDED: bool, const POSTCSS: bool> {
     bytes: &'a [u8],
     pos: usize,
     pub dialect: Dialect,
+    // Only strings and URLs can recurse while scanning a single token.
+    interpolation_depth: u8,
     // In a Sass custom property only interpolation enters SassScript.
     pub raw_value: bool,
 }
@@ -146,6 +148,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             bytes: source.as_bytes(),
             pos: 0,
             dialect,
+            interpolation_depth: 0,
             raw_value: false,
         }
     }
@@ -235,8 +238,8 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
                 self.name();
                 K::Variable
             }
-            b'\'' | b'"' => self.string(first, 0),
-            b'`' if EXTENDED && self.dialect == Dialect::Less => self.string(first, 0),
+            b'\'' | b'"' => self.string(first),
+            b'`' if EXTENDED && self.dialect == Dialect::Less => self.string(first),
             b'<' if rest.starts_with(b"<!--") => {
                 self.pos += 3;
                 K::Cdo
@@ -383,7 +386,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             }
     }
 
-    fn string(&mut self, quote: u8, depth: usize) -> K {
+    fn string(&mut self, quote: u8) -> K {
         // A byte in the unmarked run cannot end a string, start an
         // escape or begin a nested SCSS interpolation.
         const SPECIAL: [bool; 256] = {
@@ -429,7 +432,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
                 if EXTENDED
                     && self.dialect == Dialect::Scss
                     && self.interpolation_start(c)
-                    && !self.interpolation(depth)
+                    && !self.interpolation()
                 {
                     return K::BadString;
                 }
@@ -438,34 +441,32 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         K::BadString
     }
 
-    // An expression can quote a string using the outer string's own delimiter.
-    // Bound recursion through nested strings, and count ordinary braces iteratively.
-    fn interpolation(&mut self, depth: usize) -> bool {
-        if depth >= crate::parser::MAX_DEPTH {
+    // Scan the expression with the normal token rules. In particular, braces
+    // and double slashes inside an unquoted URL are part of the URL.
+    fn interpolation(&mut self) -> bool {
+        if usize::from(self.interpolation_depth) == crate::parser::MAX_DEPTH {
             return false;
         }
         self.pos += 1;
-        let mut braces = 1;
-        while let Some(&c) = self.bytes.get(self.pos) {
-            self.pos += 1;
-            match c {
-                b'{' => braces += 1,
-                b'}' => {
+        self.interpolation_depth += 1;
+        let raw = std::mem::replace(&mut self.raw_value, false);
+        let mut braces = 1u32;
+        let closed = loop {
+            match self.scan() {
+                K::LBrace | K::InterpolationStart => braces += 1,
+                K::RBrace => {
                     braces -= 1;
                     if braces == 0 {
-                        return true;
+                        break true;
                     }
                 }
-                b'\'' | b'"' if self.string(c, depth + 1) != K::String => return false,
-                b'\\' if self.pos < self.bytes.len() => {
-                    self.pos = escape(self.source, self.pos - 1).1
-                }
-                b'/' if self.eat(b'/') => self.line_comment(),
-                b'/' if self.eat(b'*') && self.block_comment() != K::Comment => return false,
+                K::Eof | K::BadString | K::BadUrl | K::BadComment => break false,
                 _ => {}
             }
-        }
-        false
+        };
+        self.raw_value = raw;
+        self.interpolation_depth -= 1;
+        closed
     }
 
     fn url(&mut self) -> K {
@@ -544,8 +545,8 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
                 b'\\' if self.pos < self.bytes.len() => {
                     self.pos = escape(self.source, self.pos - 1).1
                 }
-                b'\'' | b'"' if self.string(c, 0) != K::String => return K::BadUrl,
-                _ if self.interpolation_start(c) && !self.interpolation(0) => return K::BadUrl,
+                b'\'' | b'"' if self.string(c) != K::String => return K::BadUrl,
+                _ if self.interpolation_start(c) && !self.interpolation() => return K::BadUrl,
                 _ => {}
             }
         }
