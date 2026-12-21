@@ -1,0 +1,27 @@
+formatter * prettier 3.10.1 * css
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 159/164 (96.95%)
+Snapshot matched: 159/164
+Mismatched: 5/164
+Known mismatches: 5/164
+Unexplained mismatches: 0/164
+Parse errors: 0/164
+Not idempotent: 0/163
+
+# Known divergences
+
+## Format selected CSS rules where Prettier leaves the range unchanged
+
+- css/range/issue2267.css
+
+## Keep a PostCSS variable substitution joined to the following word
+
+- css/postcss-plugins/postcss-simple-vars.css
+
+## Preserve whitespace observable in custom property style queries
+
+- css/font/font.css
+- css/parens/parens.css
+- css/trailing-comma/var-func.css

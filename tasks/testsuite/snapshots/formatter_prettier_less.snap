@@ -1,0 +1,34 @@
+formatter * prettier 3.10.1 * less
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 236/242 (97.52%)
+Snapshot matched: 236/242
+Mismatched: 5/242
+Known mismatches: 5/242
+Unexplained mismatches: 0/242
+Parse errors: 1/242
+Not idempotent: 0/241
+
+# Parse errors
+
+- less/no-semicolon/url.less
+
+# Known divergences
+
+## Keep comments that distinguish Less at-rules from variable bindings
+
+- less/case/variable.less
+
+## Keep embedded Less scripts verbatim
+
+- less/less-test-suite/snippet: tests-unit/javascript/javascript.less
+
+## Keep the case of Less arguments that can be interpolated into selectors
+
+- less/case/15460.less
+- less/case/case.less
+
+## Preserve the contents of unknown Less at-rule blocks
+
+- less/less-test-suite/snippet: tests-unit/css-3/css-3.less

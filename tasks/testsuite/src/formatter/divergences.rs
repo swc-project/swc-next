@@ -1,4 +1,6 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
+
+use sha2::{Digest, Sha256};
 
 use super::{CaseResult, CaseStatus, ConformanceConfig};
 
@@ -12,7 +14,28 @@ struct Divergence {
 struct Fixture {
     path: &'static str,
     options: &'static [&'static str],
-    output: Option<&'static str>,
+    output: Option<ExpectedOutput>,
+}
+
+enum ExpectedOutput {
+    Text(&'static str),
+    Sha256(&'static str),
+}
+
+impl ExpectedOutput {
+    fn matches(&self, actual: &str) -> bool {
+        match *self {
+            Self::Text(text) => actual == text,
+            Self::Sha256(hash) => {
+                let digest = Sha256::digest(actual);
+                let mut hex = String::with_capacity(digest.len() * 2);
+                for byte in digest {
+                    write!(hex, "{byte:02x}").unwrap();
+                }
+                hex == hash
+            }
+        }
+    }
 }
 
 const DEFAULT: &[&str] = &[""];
@@ -20,6 +43,7 @@ const BOTH_SEMI_OPTIONS: &[&str] = &["", "semi: false"];
 
 const NO_SEMI: &[&str] = &["semi: false"];
 const BOTH_ARROW_PARENS: &[&str] = &["arrowParens: \"always\"", "arrowParens: \"avoid\""];
+const SCSS_TRAILING_COMMA: &[&str] = &[r#"{"trailingComma":"es5"}"#, r#"{"trailingComma":"none"}"#];
 const ES5_TRAILING_COMMA: &[&str] = &["trailingComma: \"es5\""];
 
 const fn fixture(path: &'static str, options: &'static [&'static str]) -> Fixture {
@@ -34,13 +58,157 @@ const fn markdown_fixture(path: &'static str, output: &'static str) -> Fixture {
     Fixture {
         path,
         options: &[r#"{"proseWrap":"always"}"#],
-        output: Some(output),
+        output: Some(ExpectedOutput::Text(output)),
+    }
+}
+
+// Pin the whole formatted document without duplicating the upstream corpus.
+const fn stylesheet_fixture(
+    path: &'static str,
+    options: &'static [&'static str],
+    sha256: &'static str,
+) -> Fixture {
+    Fixture {
+        path,
+        options,
+        output: Some(ExpectedOutput::Sha256(sha256)),
     }
 }
 
 // List only snapshot mismatches with a verified reason. Use normalized options for
-// JS/TS and the Jest snapshot's option suffix for Markdown. Empty means default options.
+// JS/TS and the Jest option suffix for snapshots. Empty means default options.
 pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
+    Divergence {
+        reason: "Format selected CSS rules where Prettier leaves the range unchanged",
+        fixtures: &[Fixture {
+            path: "css/range/issue2267.css",
+            options: DEFAULT,
+            output: Some(ExpectedOutput::Text(".x {\n} \n")),
+        }],
+    },
+    Divergence {
+        reason: "Preserve whitespace observable in custom property style queries",
+        fixtures: &[
+            stylesheet_fixture(
+                "css/font/font.css",
+                DEFAULT,
+                "32510bdbcb80c074aeede25a7a1d9d4b7e1d7cc330ef7146b7f07a6f4289b347",
+            ),
+            stylesheet_fixture(
+                "css/parens/parens.css",
+                DEFAULT,
+                "7f81b212a12863a06b1521076b69da3fd078972b7f5f5a6f3e3035e5fb0f509c",
+            ),
+            stylesheet_fixture(
+                "css/trailing-comma/var-func.css",
+                DEFAULT,
+                "4266cde3edaa7eac6c2b1faff7073b530078a904cfb0be4cbb5fc5cbbeaa28eb",
+            ),
+            stylesheet_fixture(
+                "scss/parens/parens.scss",
+                DEFAULT,
+                "fbc88f64f98a5e8c9db4fe3e6f750f5dacc36fa8758b64b7aa25fbbb3e145381",
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Keep a PostCSS variable substitution joined to the following word",
+        fixtures: &[stylesheet_fixture(
+            "css/postcss-plugins/postcss-simple-vars.css",
+            DEFAULT,
+            "43e11398b884e92cfbf81d6b892b51d8222002d9397a9c214a4939ab7b1d90d3",
+        )],
+    },
+    Divergence {
+        reason: "Keep the case of Sass directives and interpolated expressions",
+        fixtures: &[stylesheet_fixture(
+            "scss/case/case.scss",
+            DEFAULT,
+            "485b52a677b70a92b77587ca481f65f839bd48225ef9a4a78c34191a0c794ad4",
+        )],
+    },
+    Divergence {
+        reason: "Retain the spelling of Sass variables that can be interpolated as text",
+        fixtures: &[
+            stylesheet_fixture(
+                "scss/comments/CRLF.scss",
+                DEFAULT,
+                "af8ce75eed65ade24e0faec25bae2c50042b92787dbddfe3ec319288c3cf37ee",
+            ),
+            stylesheet_fixture(
+                "scss/scss/3757.scss",
+                SCSS_TRAILING_COMMA,
+                "f21169f7e5832647977794fce2ef1c0bc5ba0f14571e97770225c5bafb0e134e",
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Keep quoted text literal inside Sass string interpolation",
+        fixtures: &[stylesheet_fixture(
+            "scss/interpolation/4294.scss",
+            SCSS_TRAILING_COMMA,
+            "a42c4eb51191bfb106f44d211281cf350b1ddc224034599b9b228d3b571f2509",
+        )],
+    },
+    Divergence {
+        reason: "Retain the comma that makes a Sass variable a single-element list",
+        fixtures: &[
+            stylesheet_fixture(
+                "scss/trailing-comma/list.scss",
+                &[r#"{"trailingComma":"es5"}"#],
+                "687060700c7c457d63191972d19e1c3aa35111f57f5c04fd1bcd88cdead44b92",
+            ),
+            stylesheet_fixture(
+                "scss/trailing-comma/list.scss",
+                &[r#"{"trailingComma":"none"}"#],
+                "4ad19e746a41f477bfe23afb38d1b6ef7d421a5d9d252d5798691ebfe3484226",
+            ),
+            stylesheet_fixture(
+                "scss/trailing-comma/variable.scss",
+                SCSS_TRAILING_COMMA,
+                "02cfbe86a23a388fb95141fb2a121aac6ee46228b620bcf60498c0a879d2473b",
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Keep the case of Less arguments that can be interpolated into selectors",
+        fixtures: &[
+            stylesheet_fixture(
+                "less/case/15460.less",
+                DEFAULT,
+                "7f99ab9b0a552ccb0766e5ebed80b2f4981077e8eeb6e81dc8a1e9aa4ad694d6",
+            ),
+            stylesheet_fixture(
+                "less/case/case.less",
+                DEFAULT,
+                "a72422546c4be2788d3a824af1d104a002d3b70b95236329ba8686eb65158fee",
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments that distinguish Less at-rules from variable bindings",
+        fixtures: &[stylesheet_fixture(
+            "less/case/variable.less",
+            DEFAULT,
+            "8756733ced09aab04cbc68a3d97ed26b653bce624ecfe252dcaf005532d9e9a0",
+        )],
+    },
+    Divergence {
+        reason: "Preserve the contents of unknown Less at-rule blocks",
+        fixtures: &[stylesheet_fixture(
+            "less/less-test-suite/snippet: tests-unit/css-3/css-3.less",
+            DEFAULT,
+            "30407f68549b47d6c462bac129b44d2b3f15005b43b44dcfb167949370899cfa",
+        )],
+    },
+    Divergence {
+        reason: "Keep embedded Less scripts verbatim",
+        fixtures: &[stylesheet_fixture(
+            "less/less-test-suite/snippet: tests-unit/javascript/javascript.less",
+            DEFAULT,
+            "e6eb7bcd5951017859c6cc67a20392ccb0e44d9a9b5cda28753df24c515f59e4",
+        )],
+    },
     Divergence {
         reason: "Preserve comments on their original side of operator and terminator tokens",
         fixtures: &[
@@ -295,9 +463,9 @@ impl Divergences {
                 divergence.fixtures.iter().any(|fixture| {
                     fixture.path == path
                         && fixture.options.contains(&options)
-                        && fixture
-                            .output
-                            .is_none_or(|expected| output == Some(expected))
+                        && fixture.output.as_ref().is_none_or(|expected| {
+                            output.is_some_and(|text| expected.matches(text))
+                        })
                 })
             })
             .map(|divergence| divergence.reason)
@@ -354,7 +522,7 @@ pub(super) fn option_label(options: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT, Divergence, Divergences, fixture, markdown_fixture};
+    use super::{DEFAULT, Divergence, Divergences, fixture, markdown_fixture, stylesheet_fixture};
     use crate::formatter::{CaseResult, CaseStatus, JAVASCRIPT};
 
     const PATH: &str = "js/example.js";
@@ -413,6 +581,26 @@ mod tests {
 
         let panic = case_result("", CaseStatus::Panic(String::new()));
         assert_eq!(DIVERGENCES.reason_for(&panic), None);
+    }
+
+    #[test]
+    fn pinned_stylesheet_output() {
+        const PATH: &str = "less/example.less";
+        const SPELLING: Divergences = Divergences(&[Divergence {
+            reason: "Keep case in interpolated units",
+            fixtures: &[stylesheet_fixture(
+                PATH,
+                DEFAULT,
+                "d5ada38e5b4a044042ebbfe270bd0abda5fc8d7279197c45f51defbc25773533",
+            )],
+        }]);
+
+        let preserved = SPELLING.reason_for_fixture(PATH, "", Some("@size: 1X;\n"));
+        assert_eq!(preserved, Some("Keep case in interpolated units"));
+
+        let changed = SPELLING.reason_for_fixture(PATH, "", Some("@size: 1x;\n"));
+        assert_eq!(changed, None);
+        assert_eq!(SPELLING.reason_for_fixture(PATH, "", None), None);
     }
 
     #[test]

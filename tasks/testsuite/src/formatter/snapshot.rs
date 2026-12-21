@@ -1,5 +1,6 @@
 //! Prettier's Jest snapshots contain both file fixtures and inline snippets.
 use std::{
+    collections::BTreeMap,
     env,
     fmt::Write,
     fs,
@@ -7,12 +8,14 @@ use std::{
 };
 
 use super::{
-    OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION, SNAPSHOT_DIR_NAME,
-    SNAPSHOT_FILE_NAME, collect_test_dirs_recursive, print_text_diff,
+    KNOWN_DIVERGENCES, OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION,
+    SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME, collect_test_dirs_recursive, print_text_diff,
     range::{bound_literal, extract_markers, strip_snapshot_gutter},
     validate_fixture_version,
 };
 use crate::util::crate_root;
+
+mod css;
 
 pub(super) fn snapshot_dirs(language: &str) -> Result<Vec<(String, PathBuf)>, String> {
     let suite = crate_root().join("fixtures/prettier");
@@ -138,6 +141,7 @@ pub(super) struct Results {
     pub rejected: Vec<String>,
     pub mismatched: Vec<String>,
     pub unstable: Vec<String>,
+    known: BTreeMap<&'static str, Vec<String>>,
 }
 
 impl Results {
@@ -147,14 +151,25 @@ impl Results {
             return Err(format!("no {language} formatting comparisons"));
         }
         let formatted = tested - self.rejected.len();
-        let matched = formatted - self.mismatched.len();
+        let known = self.known.values().map(Vec::len).sum::<usize>();
+        let mismatched = self.mismatched.len() + known;
+        let matched = formatted - mismatched;
         let rate = 100.0 * self.passed as f64 / tested as f64;
         let mut report = format!(
             "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * {language}\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: {scope} (files and snippets)\n"
         );
         writeln!(report, "Passed: {}/{tested} ({rate:.2}%)", self.passed).unwrap();
         writeln!(report, "Snapshot matched: {matched}/{tested}").unwrap();
-        writeln!(report, "Mismatched: {}/{tested}", self.mismatched.len()).unwrap();
+        writeln!(report, "Mismatched: {mismatched}/{tested}").unwrap();
+        if known > 0 {
+            writeln!(report, "Known mismatches: {known}/{tested}").unwrap();
+            writeln!(
+                report,
+                "Unexplained mismatches: {}/{tested}",
+                self.mismatched.len()
+            )
+            .unwrap();
+        }
         writeln!(report, "Parse errors: {}/{tested}", self.rejected.len()).unwrap();
         writeln!(
             report,
@@ -176,8 +191,32 @@ impl Results {
                 writeln!(report, "- {id}").unwrap();
             }
         }
+        if known > 0 {
+            report.push_str("\n# Known divergences\n");
+            for (reason, ids) in &self.known {
+                writeln!(report, "\n## {reason}\n").unwrap();
+                for id in ids {
+                    writeln!(report, "- {id}").unwrap();
+                }
+            }
+        }
         println!("{language} passed {}/{tested} ({rate:.2}%)", self.passed);
         Ok(report)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Scope {
+    Documents,
+    DocumentsAndRanges,
+}
+
+impl Scope {
+    fn description(self) -> &'static str {
+        match self {
+            Self::Documents => "whole-document format snapshots",
+            Self::DocumentsAndRanges => "whole-document and range format snapshots",
+        }
     }
 }
 
@@ -185,7 +224,7 @@ impl Results {
 /// on its own output. A selection cannot reuse offsets after an edit.
 pub(super) fn run_snapshots<F, E>(
     language: &str,
-    scope: &str,
+    scope: Scope,
     configure: impl Fn(&str, &mut OptionSet) -> Result<F, String>,
 ) -> Result<Option<String>, String>
 where
@@ -221,9 +260,16 @@ where
             if filter.as_ref().is_some_and(|filter| !id.contains(filter)) {
                 continue;
             }
-            let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;
             let range =
                 case.options.contains_key("rangeStart") || case.options.contains_key("rangeEnd");
+            // A cursor position or a selection needs its own API. Formatting
+            // the whole input would measure a different operation.
+            if case.options.contains_key("cursorOffset")
+                || (range && matches!(scope, Scope::Documents))
+            {
+                continue;
+            }
+            let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;
             let format = configure(&source, &mut case.options).map_err(|e| format!("{id}: {e}"))?;
             results.tested += 1;
             let actual = match format(&source) {
@@ -254,6 +300,16 @@ where
                 }
             }
             if actual != expected {
+                // A divergence only describes stable output. Never classify
+                // a rejected or non-idempotent result as intentional.
+                let (path, options) = snapshot_key(&id);
+                if unstable.is_none()
+                    && let Some(reason) =
+                        KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
+                {
+                    results.known.entry(reason).or_default().push(id);
+                    continue;
+                }
                 results.mismatched.push(id.clone());
             }
             if unstable.is_some() {
@@ -264,5 +320,12 @@ where
     if filter.is_some() {
         return Ok(None);
     }
-    results.report(language, scope).map(Some)
+    let stale = KNOWN_DIVERGENCES.stale_fixtures(
+        &[language],
+        results.known.values().flatten().map(|id| snapshot_key(id)),
+    );
+    if !stale.is_empty() {
+        return Err(stale.join("\n"));
+    }
+    results.report(language, scope.description()).map(Some)
 }

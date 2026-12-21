@@ -3,36 +3,51 @@ use std::{fs, process::ExitCode};
 use clap::Parser;
 use testsuite::{
     formatter::{
-        ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_graphql_conformance,
+        ConformanceOutput, JAVASCRIPT, TYPESCRIPT, run_conformance, run_graphql_conformance,
         run_json_conformance, run_markdown_conformance, run_yaml_conformance,
     },
     util::crate_root,
 };
 
-#[derive(Parser)]
+#[derive(Default, PartialEq, Eq, Parser)]
 #[command(about = "Compare SWC formatter output with Prettier snapshots")]
 struct Args {
-    /// Run only the GraphQL conformance suite.
+    /// Run the CSS conformance suite.
+    #[arg(long)]
+    css: bool,
+    /// Run the SCSS conformance suite.
+    #[arg(long)]
+    scss: bool,
+    /// Run the Less conformance suite.
+    #[arg(long)]
+    less: bool,
+    /// Run the GraphQL conformance suite.
     #[arg(long)]
     graphql: bool,
-    /// Run only the JSON, JSONC and JSON.stringify conformance suites.
+    /// Run the JSON, JSONC and JSON.stringify conformance suites.
     #[arg(long)]
     json: bool,
-    /// Run only the Markdown suite, including MDX.
+    /// Run the Markdown suite, including MDX.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
-    /// Run only the YAML conformance suite.
+    /// Run the YAML conformance suite.
     #[arg(long)]
     yaml: bool,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let all = !args.graphql && !args.json && !args.markdown && !args.yaml;
+    let all = args == Args::default();
     let mut failed = false;
     if all {
         for config in [JAVASCRIPT, TYPESCRIPT] {
-            failed |= update_snapshot(config);
+            println!("Running Prettier conformance for {}...", config.language);
+            failed |= update_snapshot(config.language, run_conformance(config));
+        }
+    }
+    for (enabled, language) in [(args.css, "css"), (args.scss, "scss"), (args.less, "less")] {
+        if all || enabled {
+            failed |= update_snapshot(language, ConformanceOutput::stylesheet(language));
         }
     }
     if all || args.graphql {
@@ -76,16 +91,14 @@ fn update_report(language: &str, result: Result<Option<String>, String>) -> bool
     }
 }
 
-fn update_snapshot(config: ConformanceConfig) -> bool {
-    println!("Running Prettier conformance for {}...", config.language);
-    let output = run_conformance(config);
+fn update_snapshot(language: &str, output: ConformanceOutput) -> bool {
     let mut failed = !output.structural_errors.is_empty();
     for error in output.structural_errors {
         eprintln!("{error}");
     }
 
     if let Some(report) = output.report {
-        failed |= write_report(config.language, report);
+        failed |= write_report(language, report);
     }
     failed
 }
