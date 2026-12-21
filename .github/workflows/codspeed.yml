@@ -85,11 +85,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2
         with:
-          tool: cargo-codspeed@6.1.0
+          tool: cargo-codspeed@6.2.0
       # codspeed-changes.mjs makes `bench-args` only from the fixed target
       # names in its TARGETS list.
       - name: Build walltime benchmarks
@@ -127,13 +127,13 @@ jobs:
           persist-credentials: false
       # `cargo codspeed run` reads `cargo metadata`, so it needs the toolchain.
       # It does not compile, so the build cache is not necessary.
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
           cache: false
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2
         with:
-          tool: cargo-codspeed@6.1.0
+          tool: cargo-codspeed@6.2.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: codspeed-walltime-${{ matrix.arch }}
@@ -141,7 +141,7 @@ jobs:
       - name: Unpack walltime benchmarks
         run: tar -xzf "$RUNNER_TEMP/codspeed-walltime.tar.gz"
       - name: Run walltime benchmarks
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
         with:
           mode: walltime
           run: cargo codspeed run -m walltime -p benchmark ${{ needs.changes.outputs.bench-args }}
