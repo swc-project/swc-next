@@ -717,47 +717,6 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         }
     }
 
-    // In an unquoted import a protocol-relative reference can consume
-    // both the closing parenthesis and terminator as one silent comment.
-    // Keep that last component opaque. A real unclosed group must still
-    // produce its normal diagnostic, and recovery cannot cross a rule.
-    fn import_reference(&mut self) -> bool {
-        if self.token.kind != K::Function {
-            return false;
-        }
-        let mut i = 0;
-        while self.ahead(i) == K::Whitespace {
-            i += 1;
-        }
-        if self.ahead(i) == K::Semicolon {
-            i += 1;
-            while self.ahead(i) == K::Whitespace {
-                i += 1;
-            }
-        }
-        if self.ahead(i) != K::LineComment {
-            return false;
-        }
-        let comment = span_text(self.source, self.pending.get(self.pending.read + i).span);
-        let Some(target) = comment.trim_end().strip_suffix(");") else {
-            return false;
-        };
-        if target.len() <= 2 || target.contains(char::is_whitespace) {
-            return false;
-        }
-        let mut next = i + 1;
-        while self.ahead(next) == K::Whitespace {
-            next += 1;
-        }
-        if self.ahead(next) != K::Eof {
-            return false;
-        }
-        for _ in 0..=i + 1 {
-            self.bump();
-        }
-        true
-    }
-
     fn at_rule(&mut self, parent: Body) {
         let name = &span_text(self.source, self.token.span)[1..];
         let mut at = if EXTENDED && self.lexer.dialect == Dialect::Scss && directive(name) {
@@ -844,21 +803,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 self.error(Error::ExpectedValue);
             }
         }
-        if EXTENDED && at == At::Import {
-            while !matches!(
-                self.token.kind,
-                K::Eof | K::Semicolon | K::LBrace | K::RBrace
-            ) {
-                if self.import_reference() {
-                    self.end(S::Prelude);
-                    self.end(S::AtRule(at));
-                    return;
-                }
-                self.component();
-            }
-        } else {
-            self.prelude();
-        }
+        self.prelude();
         self.end(S::Prelude);
         if self.token.kind == K::LBrace {
             match at {

@@ -244,6 +244,14 @@ fn comments() {
         assert!(parsed.tokens.contains(&(K::LineComment, "// 图 }")));
         assert!(parsed.tokens.contains(&(K::Whitespace, "\r\n")));
         assert!(parsed.tokens.contains(&(K::Url, "url(//cdn/x)")));
+
+        let parsed = stylesheet("@import url(//cdn/a.css);\nb{}", dialect);
+        assert!(parsed.tokens.contains(&(K::Url, "url(//cdn/a.css)")));
+        assert_eq!(qualified_rules(&parsed), ["b{}"]);
+
+        let parsed = inspect_dialect("@import fn(//note);", dialect);
+        assert!(parsed.tokens.contains(&(K::LineComment, "//note);")));
+        assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
     }
 }
 
