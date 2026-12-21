@@ -1,10 +1,12 @@
+import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { builders } from "prettier/doc";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
-import { documentBuffer, withLocation } from "../result.js";
+import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import { withLocation } from "../result.js";
+import { formatYamlDoc, proseWrapModes } from "./format.js";
 
 const astFormat = "SWCFMT_YAML";
-const proseWrap = ["preserve", "always", "never"];
 const configFiles = [".prettierrc", ".stylelintrc", ".lintstagedrc"];
 const prettierMarkdownParsers = new Set(["markdown", "mdx", "remark"]);
 
@@ -32,7 +34,7 @@ export const options = {
     category: "Common",
     default: "preserve",
     description: "How to wrap prose.",
-    choices: proseWrap.map((value) => ({ value })),
+    choices: proseWrapModes.map((value) => ({ value })),
   },
 };
 
@@ -54,10 +56,12 @@ export const printers = {
     async preprocess(node) {
       return { ...node, binding: await import("../binding.js") };
     },
+    getRangeNodes,
     getVisitorKeys: () => [],
     massageAstNode: () => true,
     insertPragma: (source) => "# @format\n\n" + source,
     embed({ node }, options) {
+      if (options[requestedRange]) return;
       // These extensionless configuration files prefer JSON when it parses.
       const name = options.filepath?.split(/[/\\]/u).at(-1);
       if (!configFiles.includes(name)) return;
@@ -67,22 +71,31 @@ export const printers = {
       };
     },
     print({ node }, options) {
-      const { binding } = node;
+      const range = options[requestedRange];
       // Prettier's Markdown printers pass the logical code lines without
       // the LF before the closing fence. SWC Markdown sends the full body.
-      const source = prettierMarkdownParsers.has(options.parentParser)
-        ? node.source + "\n"
-        : node.source;
+      const source =
+        range?.root.source ??
+        (prettierMarkdownParsers.has(options.parentParser)
+          ? node.source + "\n"
+          : node.source);
       try {
-        const result = binding.formatYamlDocBufferSync(
+        const buffer = formatYamlDoc(
+          node.binding,
           source,
-          options.tabWidth,
-          proseWrap.indexOf(options.proseWrap),
-          options.singleQuote,
-          options.bracketSpacing,
-          options.trailingComma !== "none",
+          {
+            indentWidth: options.tabWidth,
+            proseWrap: options.proseWrap,
+            singleQuote: options.singleQuote,
+            bracketSpacing: options.bracketSpacing,
+            trailingCommas: options.trailingComma,
+          },
+          range,
         );
-        return decodeDoc(documentBuffer(result, source), options).doc;
+        const { doc, labelData } = decodeDoc(buffer, options);
+        if (!range) return doc;
+        const bounds = decodeRangeRecord(labelData, source.length);
+        return printRange(source, node.source.length, doc, bounds, options);
       } catch (error) {
         throw withLocation(error, source, /\r\n?|\n/u);
       }

@@ -36,6 +36,10 @@ impl FlowEnd {
 }
 
 impl<'a> Formatter<'a> {
+    pub(super) fn set_tag(&self, node: &Node) -> bool {
+        node.kind == Kind::Tag && matches!(self.text(node), "!!set" | "!<tag:yaml.org,2002:set>")
+    }
+
     /// A value consists of tags and anchors, one content node, and the
     /// comments between them. Keep properties in their original order.
     pub(super) fn value(&self, w: &mut Writer<'a>, nodes: &[Node]) -> ResultDoc {
@@ -96,8 +100,7 @@ impl<'a> Formatter<'a> {
                 return Err(node.error("Unexpected YAML value"));
             }
             content = !node.property();
-            set |= node.kind == Kind::Tag
-                && matches!(self.text(node), "!!set" | "!<tag:yaml.org,2002:set>");
+            set |= self.set_tag(node);
             if ignore && content {
                 self.verbatim(w, std::slice::from_ref(node));
                 continue;
@@ -110,7 +113,8 @@ impl<'a> Formatter<'a> {
                     style: CollectionStyle::Block,
                 } => {
                     let root = matches!(position, ValuePosition::Root);
-                    self.block(w, node, kind, PairContext::Block { root, set })?;
+                    let entries = (0..self.tree.children(node).len()).into();
+                    self.block(w, node, kind, PairContext::Block { root, set }, entries)?;
                 }
                 Kind::CollectionStart {
                     kind,
@@ -125,18 +129,20 @@ impl<'a> Formatter<'a> {
         Ok(())
     }
 
-    fn block(
+    pub(super) fn block(
         &self,
         w: &mut Writer<'a>,
         node: &Node,
         kind: CollectionKind,
         context: PairContext,
+        entries: std::range::Range<usize>,
     ) -> ResultDoc {
         let nodes = self.tree.children(node);
-        let mut i = 0;
+        let mut i = entries.start;
         let mut ignore = false;
-        while let Some(first) = nodes.get(i) {
-            if i > 0 {
+        while i < entries.end {
+            let first = &nodes[i];
+            if i > entries.start {
                 let prev = &nodes[i - 1];
                 self.newline(w, prev);
                 if self.blank_line(prev, first) {
@@ -270,6 +276,11 @@ impl<'a> Formatter<'a> {
         })
     }
 
+    pub(super) fn flow_ignore(&self, nodes: &[Node], i: usize) -> bool {
+        // A comment following a comma on the same line belongs to the preceding entry.
+        self.ignore(&nodes[i]) && (i == 0 || !self.same_line(&nodes[i - 1], &nodes[i]))
+    }
+
     fn flow_entries(
         &self,
         w: &mut Writer<'a>,
@@ -297,9 +308,7 @@ impl<'a> Formatter<'a> {
             if node.kind == Kind::Comment {
                 w.break_parent();
                 w.text(self.text(node));
-                // A comment following a comma on the same line belongs to the
-                // preceding entry, not the next one.
-                ignore = self.ignore(node) && (i == 0 || !self.same_line(&nodes[i - 1], node));
+                ignore = self.flow_ignore(nodes, i);
                 i += 1;
                 continue;
             }

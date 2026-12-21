@@ -19,6 +19,7 @@ const components = {
     "markdown/index",
     "markdown/native",
     "yaml/index",
+    "yaml/native",
   ],
 };
 

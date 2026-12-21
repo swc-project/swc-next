@@ -6,6 +6,7 @@
 mod collection;
 mod lines;
 mod mapping;
+mod range;
 mod scalar;
 mod syntax;
 
@@ -17,6 +18,7 @@ use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
 use swc_next_yaml_parser::{CollectionStyle, EventKind as Kind, Span, bom_len, span_text};
 
 use lines::{last_line_start, split_lines, strip_line_break};
+pub use range::{FormatRangeError, format_range};
 use syntax::Node;
 
 /// Options independent of the shared document layout.
@@ -114,13 +116,13 @@ impl YamlDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
-        if source.len() > u32::MAX as usize {
-            return Err(Error {
-                span: (0..0).into(),
-                message: "YAML source exceeds u32::MAX bytes",
-            });
-        }
-        Formatter::write(context, source, options)
+        let formatter = Formatter::new(context, source, options)?;
+        let mut writer = Writer::new(context.allocator());
+        // Estimate one token and one spacing instruction per node. Long
+        // scalar text is borrowed, so its byte length is a poor size hint.
+        writer.reserve_instructions(formatter.tree.len().saturating_mul(2));
+        formatter.stream(&mut writer, &formatter.tree.roots, true)?;
+        Ok(writer)
     }
 }
 
@@ -156,24 +158,24 @@ fn starts_document_marker(text: &str) -> bool {
 }
 
 impl<'a> Formatter<'a> {
-    fn write(
+    fn new(
         context: FormatContext<'a, '_>,
         source: &'a str,
         options: SyntaxOptions,
-    ) -> Result<Writer<'a>, Error> {
-        let formatter = Self {
+    ) -> Result<Self, Error> {
+        if source.len() > u32::MAX as usize {
+            return Err(Error {
+                span: (0..0).into(),
+                message: "YAML source exceeds u32::MAX bytes",
+            });
+        }
+        Ok(Self {
             tree: syntax::parse(source)?,
             source,
             options,
             // Block structure requires at least one space, even with tabWidth 0.
             width: usize::from(context.print_options().indent_width.value()).max(1),
-        };
-        let mut writer = Writer::new(context.allocator());
-        // Estimate one token and one spacing instruction per node. Long
-        // scalar text is borrowed, so its byte length is a poor size hint.
-        writer.reserve_instructions(formatter.tree.len().saturating_mul(2));
-        formatter.stream(&mut writer, &formatter.tree.roots)?;
-        Ok(writer)
+        })
     }
 
     fn text(&self, node: &Node) -> &'a str {
@@ -242,7 +244,23 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    fn stream(&self, w: &mut Writer<'a>, nodes: &[Node]) -> ResultDoc {
+    fn stream_item_end(&self, nodes: &[Node], start: usize) -> usize {
+        let mut i = start + 1;
+        if nodes[start].property() {
+            while nodes
+                .get(i)
+                .is_some_and(|n| n.property() || n.kind == Kind::Comment)
+            {
+                i += 1;
+            }
+            if nodes.get(i).is_some_and(Node::content) {
+                i += 1;
+            }
+        }
+        i
+    }
+
+    fn stream(&self, w: &mut Writer<'a>, nodes: &[Node], complete: bool) -> ResultDoc {
         let mut ignored = false;
         let mut i = 0;
         let mut kept_block = None;
@@ -278,17 +296,7 @@ impl<'a> Formatter<'a> {
                     ignored = self.ignore(node);
                 }
                 _ => {
-                    if node.property() {
-                        while nodes
-                            .get(i)
-                            .is_some_and(|n| n.property() || n.kind == Kind::Comment)
-                        {
-                            i += 1;
-                        }
-                        if nodes.get(i).is_some_and(Node::content) {
-                            i += 1;
-                        }
-                    }
+                    i = self.stream_item_end(nodes, start);
                     let content = &nodes[i - 1];
                     let last = self.tree.last_content(content);
                     kept_block = (last.kind == Kind::BlockHeader
@@ -317,7 +325,7 @@ impl<'a> Formatter<'a> {
                 }
             }
         }
-        if let Some(last) = nodes.last() {
+        if complete && let Some(last) = nodes.last() {
             self.finish_stream(w, last, kept_block);
         }
         Ok(())

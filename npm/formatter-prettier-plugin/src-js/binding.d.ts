@@ -112,3 +112,6 @@ export declare function formatMarkdownRangeDocBufferSync(source: string, proseWr
 
 /** Produces a YAML document with space-only indentation. */
 export declare function formatYamlDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array
+
+/** Produces a YAML selection with its actual UTF-16 bounds. */
+export declare function formatYamlRangeDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean, start: number, end: number): Uint8Array

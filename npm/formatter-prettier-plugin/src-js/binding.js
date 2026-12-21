@@ -574,5 +574,5 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { formatGraphqlDocBufferSync, formatGraphqlRangeDocBufferSync, formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatJsonDocBufferSync, formatJsonRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync, formatYamlDocBufferSync } = nativeBinding
-export { formatGraphqlDocBufferSync, formatGraphqlRangeDocBufferSync, formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatJsonDocBufferSync, formatJsonRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync, formatYamlDocBufferSync }
+const { formatGraphqlDocBufferSync, formatGraphqlRangeDocBufferSync, formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatJsonDocBufferSync, formatJsonRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync, formatYamlDocBufferSync, formatYamlRangeDocBufferSync } = nativeBinding
+export { formatGraphqlDocBufferSync, formatGraphqlRangeDocBufferSync, formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatJsonDocBufferSync, formatJsonRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync, formatYamlDocBufferSync, formatYamlRangeDocBufferSync }

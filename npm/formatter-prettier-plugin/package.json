@@ -33,6 +33,10 @@
       "types": "./dist/yaml/index.d.ts",
       "import": "./dist/yaml/index.js"
     },
+    "./yaml/native": {
+      "types": "./dist/yaml/native.d.ts",
+      "import": "./dist/yaml/native.js"
+    },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "module-sync": "./dist/markdown/index.js",
@@ -57,7 +61,8 @@
     "dist/markdown/index.d.ts",
     "dist/markdown/native.d.ts",
     "dist/markdown/index.js",
-    "dist/yaml/index.d.ts"
+    "dist/yaml/index.d.ts",
+    "dist/yaml/native.d.ts"
   ],
   "license": "Apache-2.0",
   "peerDependencies": {

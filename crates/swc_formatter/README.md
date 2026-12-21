@@ -57,7 +57,9 @@ let output = swc_next_formatter::graphql::format("query Q{viewer{id}}", Default:
 assert_eq!(output, "query Q {\n  viewer {\n    id\n  }\n}\n");
 ```
 
-Use `yaml::format` for complete YAML streams. Indentation always uses spaces,
+Use `yaml::format` for complete YAML streams. `yaml::format_range` expands
+UTF-8 byte selections to complete mapping pairs or sequence items in the
+innermost block covering the selection. Indentation always uses spaces,
 including when the surrounding document uses tabs. The event parser tolerates
 incomplete syntax, so formatting is not a substitute for validation.
 
