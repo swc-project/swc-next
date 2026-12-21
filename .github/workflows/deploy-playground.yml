@@ -22,7 +22,7 @@ jobs:
       CARGO_BUILD_WARNINGS: deny
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2v1
         with:
           target: wasm32-unknown-unknown
           rustflags: "" # Use the workspace's target-specific flags.
@@ -45,7 +45,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: website/playground
           packageManager: pnpm
-          wranglerVersion: 4.173.1
+          wranglerVersion: 4.176.0
           command: >-
             pages deploy dist
             --project-name=swc-next-playground
