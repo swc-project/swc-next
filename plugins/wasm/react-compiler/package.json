@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/react-compiler",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "React Compiler Wasm plugin for the SWC Next AST runtime",
   "repository": {

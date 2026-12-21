@@ -6,7 +6,7 @@ keywords             = ["graphql", "parser"]
 license.workspace    = true
 name                 = "swc_next_graphql_parser"
 repository.workspace = true
-version              = "0.11.0"
+version              = "0.12.0"
 
 [dependencies]
 memchr = { workspace = true }
