@@ -39,7 +39,7 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
     let mut parser = Parser {
         source,
         sink,
-        token: lexer.next(),
+        token: lexer.first(),
         lexer,
         pending: Lookahead::new(),
         depth: 0,

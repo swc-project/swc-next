@@ -266,6 +266,10 @@ fn tokens() {
     assert!(parsed.tokens.contains(&(K::Ident, "\\31 2😀")));
     assert!(parsed.tokens.contains(&(K::Hash, "#aBc")));
 
+    let parsed = valid("\u{feff}a{font-family:x\u{feff}y}");
+    assert_eq!(parsed.tokens[0].0, K::Bom);
+    assert!(parsed.tokens.contains(&(K::Ident, "x\u{feff}y")));
+
     let parsed = valid(".col-2_图:hover{color:#09af}");
     assert!(parsed.tokens.contains(&(K::Ident, "col-2_图")));
     assert!(parsed.tokens.contains(&(K::Hash, "#09af")));
@@ -285,6 +289,10 @@ fn tokens() {
     let parsed = valid("a{src:url( \"图\\\r\n片\" )}");
     assert!(parsed.tokens.contains(&(K::Function, "url(")));
     assert!(parsed.tokens.contains(&(K::String, "\"图\\\r\n片\"")));
+
+    let parsed = valid(r"a{src:\55 RL(//cdn/图);width:url-size(1px)}");
+    assert!(parsed.tokens.contains(&(K::Url, r"\55 RL(//cdn/图)")));
+    assert!(parsed.tokens.contains(&(K::Function, "url-size(")));
 }
 
 #[test]

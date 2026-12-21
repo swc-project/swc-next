@@ -153,6 +153,17 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         }
     }
 
+    pub fn first(&mut self) -> Token {
+        if self.source.starts_with('\u{feff}') {
+            self.pos = '\u{feff}'.len_utf8();
+            return Token {
+                kind: K::Bom,
+                span: (0..self.pos as u32).into(),
+            };
+        }
+        self.next()
+    }
+
     pub fn next(&mut self) -> Token {
         let start = self.pos;
         let kind = self.scan();
@@ -275,19 +286,16 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
 
     #[inline(never)]
     fn ident(&mut self, start: usize) -> K {
-        if start == 0 && self.source.starts_with('\u{feff}') {
-            self.pos = '\u{feff}'.len_utf8();
-            return K::Bom;
-        }
-        self.name();
-        if !self.eat(b'(') {
+        if self.name() != Some(b'(') {
             return K::Ident;
         }
-        let name = &self.source[start..self.pos - 1];
-        if name.eq_ignore_ascii_case("url")
+        // Only a possible escaped URL name needs a UTF-8 slice and decoding.
+        let name = &self.bytes[start..self.pos];
+        self.pos += 1;
+        if name.eq_ignore_ascii_case(b"url")
             || name.len() > 3
-                && name.contains('\\')
-                && ascii_prefix(name, b"url") == Some(name.len())
+                && matches!(name[0], b'u' | b'U' | b'\\')
+                && ascii_prefix(&self.source[start..self.pos - 1], b"url") == Some(name.len())
         {
             return self.url();
         }
@@ -326,8 +334,10 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         K::BadComment
     }
 
+    // Return the terminator so an identifier can recognize a function
+    // without reading the byte after the name a second time.
     #[inline]
-    fn name(&mut self) {
+    fn name(&mut self) -> Option<u8> {
         let mut pos = self.pos;
         while let Some(&c) = self.bytes.get(pos) {
             if name_char(c) {
@@ -335,10 +345,12 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             } else if c == b'\\' && valid_escape(&self.bytes[pos..]) {
                 pos = escape(self.source, pos).1;
             } else {
-                break;
+                self.pos = pos;
+                return Some(c);
             }
         }
         self.pos = pos;
+        None
     }
 
     fn digits(&mut self) {
