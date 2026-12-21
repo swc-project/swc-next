@@ -7,6 +7,7 @@ mod component;
 mod declaration;
 mod directive;
 mod preprocessor;
+mod range;
 mod selector;
 mod text;
 mod value;
@@ -76,6 +77,20 @@ struct Items {
     owns_closing_gap: bool,
 }
 
+impl Items {
+    fn finish_document(&self, w: &mut Writer<'_>, source: &str) {
+        if self.end.is_some() {
+            if self.owns_closing_gap {
+                if !source.ends_with(['\n', '\r']) {
+                    w.literal_line();
+                }
+            } else {
+                w.hard_line();
+            }
+        }
+    }
+}
+
 fn module_selector(head: &str) -> bool {
     let Some(pseudo) = head.strip_prefix(':') else {
         return false;
@@ -85,6 +100,10 @@ fn module_selector(head: &str) -> bool {
             let tail = tail.trim_start_matches(CSS_SPACE);
             tail.is_empty() || tail.starts_with(['{', '/'])
         })
+}
+
+fn control_directive(name: &str) -> bool {
+    matches!(name, "@if" | "@else" | "@while" | "@for" | "@each")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -217,16 +236,18 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             self.item(w, &mut items, node);
         })?;
-        if items.end.is_some() {
-            if items.owns_closing_gap {
-                if !self.source.ends_with(['\n', '\r']) {
-                    w.literal_line();
-                }
-            } else {
-                w.hard_line();
-            }
-        }
+        items.finish_document(w, self.source);
         Ok(())
+    }
+
+    fn ignore_comment(&self, node: Node<'_>) -> bool {
+        let text = self.text(node.span);
+        let body = if EXTENDED && node.kind == Token(K::LineComment) {
+            &text[2..]
+        } else {
+            &text[2..text.len() - 2]
+        };
+        body.trim() == "prettier-ignore"
     }
 
     fn item(&self, w: &mut Writer<'a>, items: &mut Items, node: Node<'_>) {
@@ -255,12 +276,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         if comment {
             let text = self.text(node.span);
             w.literal_text(text);
-            let body = if EXTENDED && node.kind == Token(K::LineComment) {
-                &text[2..]
-            } else {
-                &text[2..text.len() - 2]
-            };
-            items.ignore |= body.trim() == "prettier-ignore";
+            items.ignore |= self.ignore_comment(node);
             return;
         }
         let ignore = std::mem::take(&mut items.ignore);
@@ -317,6 +333,14 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
     }
 
+    fn nested(&self) -> Self {
+        Self {
+            width: self.width.saturating_sub(self.indent),
+            spelling: Spelling::Css,
+            ..*self
+        }
+    }
+
     fn block(&self, w: &mut Writer<'a>, block: Node<'_>) {
         let body = inside(block);
         w.text("{");
@@ -326,11 +350,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             let mut items = Items::default();
             w.indent(|w| {
                 w.hard_line();
-                let nested = Self {
-                    width: self.width.saturating_sub(self.indent),
-                    spelling: Spelling::Css,
-                    ..*self
-                };
+                let nested = self.nested();
                 for node in siblings(body) {
                     nested.item(w, &mut items, node);
                 }
@@ -617,7 +637,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 self.list(w, parts, Mode::Selector);
             } else if EXTENDED
                 && at == At::Scss
-                && matches!(name, "@if" | "@else" | "@while" | "@for" | "@each")
+                && control_directive(name)
                 && let Some(body) = block
             {
                 self.control(w, name, parts);

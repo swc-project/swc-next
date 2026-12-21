@@ -3,7 +3,9 @@
 Format CSS, SCSS and Less using the [CSS event parser](../swc_css_parser)
 and the shared layout printer. Use the [standalone formatting
 API](../swc_formatter/README.md) or pass `CssDocumentProducer` to
-`FormatSession::produce` in a custom host.
+`FormatSession::produce` in a custom host. For partial edits, use
+`css::format_range` or `FormatSession::produce_range`. Ranges expand to
+complete rules or declarations and leave unselected text intact.
 
 `FormatOptions::syntax` defaults to CSS. Set `options.syntax.dialect` to
 `Dialect::Scss` or `Dialect::Less` to format preprocessor source. Both

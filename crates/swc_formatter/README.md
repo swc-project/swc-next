@@ -47,8 +47,9 @@ use the JSON.stringify layout. Set `options.syntax.sort_package_json` to
 Sorting preserves script order and puts the `default` export condition last,
 which can change the resolved entry point.
 
-Use `css::format` for a complete stylesheet. It formats selectors, declarations
-and component values, preserving opaque custom values and unknown at-rules.
+Use `css::format` for a complete stylesheet or `css::format_range` for a UTF-8
+byte selection. Both format selectors, declarations and component values
+while preserving opaque custom values and unknown at-rules.
 The built-in host formats YAML front matter when embedded formatting is enabled.
 A syntax error returns a diagnostic before the command-line example writes the file.
 

@@ -76,7 +76,13 @@ fn starts_charset(source: &str) -> bool {
         .is_some_and(|p| p.eq_ignore_ascii_case(b"@charset"))
 }
 
-fn has_pragma(source: &str) -> bool {
+/// Whether the stylesheet body starts with a format pragma.
+pub fn has_pragma(source: &str) -> bool {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    body_has_pragma(FrontMatter::parse(source).map_or(source, |header| header.rest))
+}
+
+fn body_has_pragma(source: &str) -> bool {
     source
         .trim_start()
         .strip_prefix("/*")
@@ -111,7 +117,7 @@ fn format_standalone(
     let content = source.strip_prefix('\u{feff}').unwrap_or(source);
     let header = FrontMatter::parse(content);
     let body = header.map_or(content, |h| h.rest);
-    let pragma = (options.require_pragma || options.insert_pragma) && has_pragma(body);
+    let pragma = (options.require_pragma || options.insert_pragma) && body_has_pragma(body);
     if options.require_pragma && !pragma {
         return Ok(source.to_owned());
     }
@@ -149,6 +155,9 @@ fn format_standalone(
     let capacity = source.len().saturating_add(extra + 1);
     Ok(writer.with_doc(|doc| doc.print_with_capacity(options.layout, capacity)))
 }
+
+/// Invalid byte selection or stylesheet diagnostic.
+pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<Error>;
 
 /// Produce a CSS document without a file-leading BOM or pragma insertion.
 #[derive(Clone, Copy, Debug, Default)]

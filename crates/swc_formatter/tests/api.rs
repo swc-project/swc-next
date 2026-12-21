@@ -3069,16 +3069,27 @@ fn css_selectors() {
 
 #[test]
 fn css_modules() {
-    use swc_next_formatter::css::Dialect;
+    use swc_next_formatter::css::{Dialect, FormatOptions, format_range};
 
     for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let mut options = FormatOptions::default();
+        options.syntax.dialect = dialect;
+
         let source = ":export{themeColor:red;}";
         let output = format_stylesheet(source, dialect);
         assert_eq!(output, ":export {\n  themeColor: red;\n}\n");
+        let edit = format_range(source, text_range(source, "red"), options)
+            .unwrap()
+            .unwrap();
+        assert_eq!(edit.replacement, "themeColor: red;");
 
         let source = ":export{iconScale:1X  2X;}";
         let output = format_stylesheet(source, dialect);
         assert!(output.contains("iconScale: 1X  2X;"));
+        let edit = format_range(source, text_range(source, "1X"), options)
+            .unwrap()
+            .unwrap();
+        assert_eq!(edit.replacement, "iconScale: 1X  2X;");
 
         let output = format_stylesheet(":export /* api */ {colorCode:'#ABC';}", dialect);
         assert!(output.contains("colorCode: '#ABC';"));
@@ -3087,6 +3098,10 @@ fn css_modules() {
         let output = format_stylesheet(source, dialect);
         assert!(output.contains("brandRed: primary;"));
         assert!(output.contains("color: brandRed;"));
+        let edit = format_range(source, text_range(source, "primary"), options)
+            .unwrap()
+            .unwrap();
+        assert_eq!(edit.replacement, "brandRed: primary;");
     }
 }
 
@@ -3341,6 +3356,101 @@ fn css_front_matter() {
     let source = "\u{feff}---\ntitle: 图\n---\na{width:rgb(1}";
     let error = format(source, options).unwrap_err();
     assert_eq!(error.span, text_range(source, "}"));
+}
+
+#[test]
+fn css_ranges() {
+    use swc_next_formatter::css::{Dialect, FormatOptions, format, format_range};
+
+    let options = FormatOptions::default();
+    let source = "/*😀*/@media print{.x{width:0; color:red  }}.y{display:flex}";
+    let edit = format_range(source, text_range(source, "red"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "color:red");
+    assert_eq!(
+        apply_edit(source, edit),
+        "/*😀*/@media print{.x{width:0; color: red;  }}.y{display:flex}"
+    );
+
+    let result = format_range(source, 3..4, options);
+    assert!(result.is_err());
+
+    let edit = format_range(source, 0..0, options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "a { color: red;  display:block }";
+    let edit = format_range(source, text_range(source, "  "), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "red"), options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "a{before:1;\n  x:1;/* c */y:2;after:0}";
+    let edit = format_range(source, text_range(source, "1;/* c */y"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "x:1;/* c */y:2;");
+    assert_eq!(edit.replacement, "x: 1; /* c */\n  y: 2;");
+
+    let source = "/* prettier-ignore */a{color:red}b{display:flex}";
+    let edit = format_range(source, text_range(source, "red"), options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "a{/* prettier-ignore */ color:red; background:black}";
+    let edit = format_range(source, text_range(source, "red"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "black"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "background: black;");
+
+    let source = "a{--x:hover {} .b {}}";
+    let edit = format_range(source, text_range(source, ".b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "--x:hover {} .b {}");
+    assert_eq!(edit.replacement, "--x:hover {} .b {};");
+
+    let source = "a{color:red}";
+    let edit = format_range(source, 0..1, options).unwrap().unwrap();
+    let output = apply_edit(source, edit);
+    assert_eq!(output, format(source, options).unwrap());
+    let edit = format_range(&output, 0..output.len() as u32, options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "\u{feff}---\nfoo: [1,2]\n---\na{x:y}";
+    let edit = format_range(source, text_range(source, "x:y"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "x:y");
+    assert_eq!(edit.replacement, "x: y;");
+
+    let edit = format_range(source, 0..source.len() as u32, options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(apply_edit(source, edit), format(source, options).unwrap());
+
+    let source = "a{x:y}b{";
+    let result = format_range(source, text_range(source, "x:y"), options);
+    assert!(result.is_err());
+
+    let mut scss = options;
+    scss.syntax.dialect = Dialect::Scss;
+    let source = "$n:1;.a{&:hover{color:$fg}}";
+    let edit = format_range(source, text_range(source, "$fg"), scss)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "color: $fg;");
+
+    let mut less = options;
+    less.syntax.dialect = Dialect::Less;
+    let source = "@n:1;.a{color:@fg}";
+    let edit = format_range(source, text_range(source, "@fg"), less)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "color: @fg;");
 }
 
 #[test]
