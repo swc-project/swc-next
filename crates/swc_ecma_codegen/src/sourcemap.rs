@@ -3,7 +3,6 @@ use std::{
     str,
 };
 
-use memchr::memrchr2;
 use rustc_hash::FxHashMap;
 use swc_next_simd::prelude::*;
 
@@ -600,6 +599,8 @@ pub(crate) struct ChunkBuilder<'a> {
     names_map: FxHashMap<NameKey<'a>, u32>,
     line_offset_tables: LineOffsetTables,
     prev_state: SourceMapState,
+    // Buffer length and delta bases before the first segment of the current column.
+    column_start: (usize, SourceMapState),
     prev_line_start: i32,
     prev_line_width: u32,
     prev_line_non_ascii_start: i32,
@@ -623,6 +624,7 @@ pub(crate) fn make_chunk_builder<'a>(
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
         prev_state: SourceMapState::default(),
+        column_start: (0, SourceMapState::default()),
         prev_line_start: 0,
         prev_line_width: 0,
         prev_line_non_ascii_start: i32::MAX,
@@ -700,7 +702,19 @@ impl<'a> ChunkBuilder<'a> {
         }
         let gen_col = if start == self.last_generated_update && self.prev_original_loc != u32::MAX {
             let gen_col = self.prev_state.generated_column;
-            self.remove_mappings_at_current_column();
+            // The dummy actually emitted text. Discard all fallbacks at this
+            // column in one step, keeping the generated position for its replacement.
+            let (offset, state) = self.column_start;
+            self.source_map.truncate(offset);
+            self.prev_state = state;
+            self.prev_line_width = 0;
+            self.has_mapping_on_line = self.source_map.last().is_some_and(|&b| b != b';');
+            if self
+                .first_name_offset
+                .is_some_and(|first| first as usize >= offset)
+            {
+                self.first_name_offset = None;
+            }
             gen_col
         } else {
             let mut scan_prefix = needs_column_scan;
@@ -725,41 +739,6 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_state.generated_column = gen_col;
         self.prev_original_loc = u32::MAX;
         self.prev_state.has_original_name = false;
-    }
-
-    // A synthetic token can supersede several mappings at one column. Undo
-    // just that column's VLQ deltas instead of checkpointing every token.
-    fn remove_mappings_at_current_column(&mut self) {
-        loop {
-            let delimiter = memrchr2(b',', b';', &self.source_map);
-            let start = delimiter.map_or(0, |index| index + 1);
-            let segment = &self.source_map[start..];
-            let mut values = segment.iter().copied();
-            let generated_delta = decode_vlq(&mut values).unwrap();
-            // The single-byte source index delta is always zero within this chunk.
-            if let Some(source) = values.next() {
-                debug_assert_eq!(source, b'A');
-                self.prev_state.original_line -= decode_vlq(&mut values).unwrap();
-                self.prev_state.original_column -= decode_vlq(&mut values).unwrap();
-                self.prev_state.original_name -= decode_vlq(&mut values).unwrap_or(0);
-            }
-            self.prev_state.generated_column -= generated_delta;
-
-            let follows_segment = delimiter.is_some_and(|index| self.source_map[index] == b',');
-            self.source_map
-                .truncate(start - usize::from(follows_segment));
-            if self
-                .first_name_offset
-                .is_some_and(|offset| offset as usize >= start)
-            {
-                self.first_name_offset = None;
-            }
-            if !follows_segment || generated_delta != 0 {
-                break;
-            }
-        }
-        self.has_mapping_on_line = matches!(self.source_map.last(), Some(&b) if b != b';');
-        self.prev_line_width = 0;
     }
 
     #[inline]
@@ -850,7 +829,6 @@ impl<'a> ChunkBuilder<'a> {
             (line, line as i32 - self.prev_state.original_line)
         };
         self.prev_original_loc = original_loc;
-        self.prev_state.has_original_name = HAS_NAME;
 
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
@@ -863,9 +841,15 @@ impl<'a> ChunkBuilder<'a> {
         let gen_col_delta = gen_col - self.prev_state.generated_column;
         let orig_col_delta = original_column - self.prev_state.original_column;
 
+        // Multiple nodes can start at the same column. A newline resets the
+        // generated delta, so column zero on a new line also starts a new group.
+        if gen_col_delta != 0 || !self.has_mapping_on_line {
+            self.column_start = (self.source_map.len(), self.prev_state);
+        }
         self.prev_state.generated_column = gen_col;
         self.prev_state.original_line = original_line as i32;
         self.prev_state.original_column = original_column;
+        self.prev_state.has_original_name = HAS_NAME;
         self.has_prev_state = true;
 
         let orig_name_delta = if HAS_NAME {
@@ -1079,32 +1063,6 @@ impl<'a> ChunkBuilder<'a> {
         self.last_generated_update = len;
         generated_column
     }
-}
-
-fn decode_vlq(bytes: &mut impl Iterator<Item = u8>) -> Option<i32> {
-    let mut value = 0i64;
-    let mut shift = 0;
-    for byte in bytes {
-        let digit = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => unreachable!(),
-        };
-        value |= i64::from(digit & 31) << shift;
-        if digit < 32 {
-            let magnitude = value >> 1;
-            return Some(if value & 1 == 0 {
-                magnitude
-            } else {
-                -magnitude
-            } as i32);
-        }
-        shift += 5;
-    }
-    None
 }
 
 #[cold]
@@ -1524,6 +1482,24 @@ mod tests {
             map.tokens()
                 .any(|token| token.get_dst_col() == 6 && token.get_name() == Some("kept"))
         );
+    }
+
+    #[test]
+    fn unmapped_segments_at_line_starts() {
+        let source = b"first\nold\nlast";
+        let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
+        builder.add_source_mapping_for_name(0, "first", b"", &mut false);
+        builder.add_statement(6, b"first;\n", &mut true);
+        builder.add_unmapped_source_mapping(b"first;\n", false);
+        builder.add_source_mapping_for_name(10, "last", b"first;\nx;", &mut false);
+        let chunk = builder.generate_chunk(b"first;\nx;last;", &mut false);
+        let json = chunk.finalize("input.js".into()).to_json_string(None);
+        let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+        assert_eq!(map.lookup_token(0, 0).unwrap().get_name(), Some("first"));
+        assert!(!map.lookup_token(1, 0).unwrap().has_source());
+        let last = map.lookup_token(1, 2).unwrap();
+        assert_eq!(last.get_src(), (2, 0));
+        assert_eq!(last.get_name(), Some("last"));
     }
 
     #[test]
