@@ -3220,6 +3220,9 @@ fn css_selectors() {
 fn css_modules() {
     use swc_next_formatter::css::{Dialect, FormatOptions, format_range};
 
+    let output = format_stylesheet("@keyframes :global(FadeIn){to{opacity:1}}", Dialect::Scss);
+    assert!(output.starts_with("@keyframes :global(FadeIn) {"));
+
     for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
         let mut options = FormatOptions::default();
         options.syntax.dialect = dialect;

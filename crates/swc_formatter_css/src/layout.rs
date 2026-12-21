@@ -624,13 +624,14 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             {
                 w.space();
             }
-            // An interpolated name is not a Sass value expression. Its
-            // interior and any comments separating name fragments stay raw.
+            // Interpolation and CSS Modules scope operators form part of
+            // the name. Keep their token boundaries and comments intact.
             let raw_name = EXTENDED
                 && self.options.dialect == crate::Dialect::Scss
                 && matches!(at, At::Descriptors | At::Layer | At::Keyframes | At::Media)
                 && parts.iter().any(|part| {
                     matches!(part.kind, Region(S::Interpolation) | Token(K::LineComment))
+                        || at == At::Keyframes && part.kind == Token(K::Colon)
                 });
             if raw_name
                 // An escaped at-keyword can denote @page. Keep its prelude
