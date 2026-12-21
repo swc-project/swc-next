@@ -32,6 +32,7 @@ pub(super) struct Formatter<'a, const EXTENDED: bool> {
     width: usize,
     indent: usize,
     properties: Properties,
+    pub(super) template: bool,
     context: Context,
     flat: bool,
     spelling: Spelling,
@@ -73,6 +74,7 @@ struct Items {
     end: Option<u32>,
     ignore: bool,
     conditional: bool,
+    template_prefix: bool,
     // Verbatim, unterminated declarations own all trivia up to the '}'.
     owns_closing_gap: bool,
 }
@@ -138,6 +140,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             width: layout.line_width.into(),
             indent: layout.indent_width.value().into(),
             properties: Properties::Style,
+            template: false,
             context: Context::Normal,
             flat: false,
             spelling: Spelling::Css,
@@ -276,10 +279,24 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         if comment {
             let text = self.text(node.span);
             w.literal_text(text);
-            items.ignore |= self.ignore_comment(node);
+            if EXTENDED && self.template && text.starts_with("/*\u{e001}") {
+                items.template_prefix = true;
+                items.ignore = false;
+            } else {
+                items.ignore |= self.ignore_comment(node);
+            }
             return;
         }
         let ignore = std::mem::take(&mut items.ignore);
+        if EXTENDED && self.template {
+            let prefixed = std::mem::take(&mut items.template_prefix);
+            if !ignore
+                && node.kind == Region(S::Declaration)
+                && self.open_template_declaration(w, node, prefixed)
+            {
+                return;
+            }
+        }
         match node.kind {
             Region(S::VariableDeclaration) if EXTENDED => {
                 self.binding().declaration(w, node, items, ignore)
@@ -442,6 +459,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             w.space();
         } else {
             let mut after_comma = false;
+            let mut interpolated = false;
             for selector in siblings(list.children) {
                 if selector.kind == Token(K::Comma) {
                     if EXTENDED
@@ -455,7 +473,21 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     w.text(",");
                     after_comma = true;
                 } else {
+                    // An interpolation can itself expand to a selector list.
+                    // Keep the author's inline comma spacing after it.
+                    if after_comma
+                        && interpolated
+                        && let Some(first) = selector.children.first()
+                        && !self.newline(selector.span.start, first.span.start)
+                    {
+                        if selector.span.start < first.span.start {
+                            w.space();
+                        }
+                        after_comma = false;
+                    }
                     self.selector(w, selector, after_comma);
+                    interpolated =
+                        EXTENDED && self.template && self.text(selector.span).contains('\u{e000}');
                     after_comma = false;
                 }
             }

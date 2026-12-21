@@ -5904,6 +5904,18 @@ fn document_composition_layout() {
 #[test]
 fn document_interpolation() {
     let allocator = Allocator::new();
+    let guest = doc(&allocator, |w| w.text("a#0#1z")).mark_interpolations(|text| {
+        let at = text.find('#')?;
+        Some(((at..at + 2).into(), text[at + 1..at + 2].parse().ok()?))
+    });
+    assert!(guest.has_interpolation_slots(2));
+    let mut writer = Writer::new(&allocator);
+    let left = writer.import_doc(&doc(&allocator, |w| w.text("x")));
+    let right = writer.import_doc(&doc(&allocator, |w| w.text("y")));
+    let body = writer.interpolate(&guest, &[left, right]).unwrap();
+    writer.write_fragment(body);
+    assert_eq!(writer.finish().print(PrintOptions::default()), "axyz");
+
     let mut writer = Writer::new(&allocator);
     let expression = doc(&allocator, |w| w.text("value"));
     let hole = writer.import_doc(&expression);

@@ -82,7 +82,7 @@ pub(super) enum Operation<'a, 'op> {
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
     Labels(&'op [Option<Fragment<'a>>]),
-    Text(&'op dyn Fn(&'a str) -> std::borrow::Cow<'a, str>),
+    Text(&'op dyn Fn(&'a str) -> Option<Fragment<'a>>),
     Clean,
 }
 
@@ -398,17 +398,9 @@ pub(super) fn map_element<'a>(
                     if let Some(&cached) = texts.get(source) {
                         cached
                     } else {
-                        let mapped = map(source);
-                        if mapped == source {
-                            return None;
-                        }
-                        let text = match mapped {
-                            std::borrow::Cow::Borrowed(text) => text,
-                            std::borrow::Cow::Owned(text) => allocator.alloc_str(&text),
-                        };
-                        *texts.entry(source).or_insert_with(|| {
-                            summarize_array(allocator, [I::text(Text::new(text))])
-                        })
+                        let fragment = map(source)?;
+                        texts.insert(source, fragment);
+                        fragment
                     }
                 }
                 Operation::ReplaceEndOfLine(replacement) if source.contains('\n') => {

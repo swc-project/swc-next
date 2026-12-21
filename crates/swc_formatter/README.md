@@ -20,10 +20,10 @@ to replace and its replacement text.
 
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
-The JavaScript APIs use the built-in formatters for GraphQL (`gql` and
+The JavaScript APIs use the built-in formatters for CSS, GraphQL (`gql` and
 `graphql`) and Markdown (`md` and `markdown`) templates. GraphQL interpolations
 can separate complete documents. Incomplete queries retain their template text.
-To supply guests for CSS in JS (`css`), GraphQL, HTML,
+To supply custom guests for CSS in JS (`css`), GraphQL, HTML,
 Angular templates, or Markdown, use `js::format_with_dispatcher` or
 `js::format_ast_with_dispatcher`. The dispatcher returns a template Doc with
 interpolation slots. The JS formatter fills them with its `${…}` Docs before
@@ -55,7 +55,8 @@ A syntax error returns a diagnostic before the command-line example writes the f
 
 The example uses the same CSS formatter for `.css`, `.wxss`, `.pcss` and `.postcss`.
 Use `.scss` or `.less` for preprocessor syntax. Indented Sass (`.sass`) is
-unsupported. CSS-in-JS templates still require a custom dispatcher.
+unsupported. CSS-in-JS templates use the SCSS grammar for declarations and
+nested rules. Escaped templates and unsupported fragments keep their raw parts.
 
 ```rust
 use swc_next_formatter::css::{self, Dialect, FormatOptions};

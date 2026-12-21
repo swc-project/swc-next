@@ -90,6 +90,33 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         Some((self.text(first.span), important))
     }
 
+    // Interpolations can supply a property name or a prefix for the next
+    // declaration. Keep an omitted terminator on that final declaration.
+    pub(super) fn open_template_declaration(
+        &self,
+        w: &mut Writer<'a>,
+        declaration: Node<'_>,
+        prefixed: bool,
+    ) -> bool {
+        let mut parts = siblings(declaration.children);
+        let (Some(name), Some(colon), Some(value), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return false;
+        };
+        if name.kind != Token(K::Ident)
+            || colon.kind != Token(K::Colon)
+            || !(prefixed || self.text(name.span).contains('\u{e000}'))
+            || value.children.iter().any(comment)
+        {
+            return false;
+        }
+        w.text(self.text(name.span));
+        w.text(": ");
+        self.declaration_value(w, name, value, value.children, false);
+        true
+    }
+
     pub(super) fn declaration(
         &self,
         w: &mut Writer<'a>,

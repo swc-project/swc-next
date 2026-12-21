@@ -183,6 +183,23 @@ impl CssDocumentProducer {
         Ok(writer)
     }
 
+    /// Format a CSS-in-JS template using SCSS syntax. The host reserves
+    /// U+E000 and U+E001 for inline and standalone substitutions.
+    pub fn write_template<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        mut options: SyntaxOptions,
+    ) -> Result<Writer<'a>, Error> {
+        options.dialect = Dialect::Scss;
+        let mut writer = Writer::new(context.allocator());
+        let mut formatter =
+            layout::Formatter::<true>::new(source, options, context.print_options());
+        formatter.template = true;
+        formatter.document(&mut writer, syntax::Root::StyleBlock)?;
+        Ok(writer)
+    }
+
     /// Build instructions for immediate printing or encoding.
     pub fn write<'a>(
         &self,

@@ -878,10 +878,128 @@ fn javascript_template_dispatch() {
     assert_eq!(output, "md`\n  [link](https://example.com 'title')\n`;\n");
     let edit = range_edit(source, 0..source.len() as u32, single).unwrap();
     assert_eq!(apply_edit(source, edit), output);
+}
+
+#[test]
+fn css_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let narrow = FormatOptions {
+        line_width: 25,
+        ..options
+    };
+    let output = format_checked("css`transform:${translate}(30px)`", parser, narrow);
+    assert!(output.contains("${translate}("));
+
+    let output = format_checked("css`transform:${translate} (30px)`", parser, narrow);
+    assert!(!output.contains("${translate}("));
 
     let source = "css`color:${a+b};`";
     let output = format_checked(source, parser, options);
-    assert_eq!(output, "css`color:${a + b};`;\n");
+    assert_eq!(output, "css`\n  color: ${a + b};\n`;\n");
+
+    let output = format_checked(
+        "styled.button`width:${n}px;color:${p=>p.fg}`",
+        parser,
+        options,
+    );
+    assert_eq!(
+        output,
+        "styled.button`\n  width: ${n}px;\n  color: ${(p) => p.fg};\n`;\n"
+    );
+
+    let output = format_checked("css`.${name}{content:'${left}-${right}'}`", parser, options);
+    assert_eq!(
+        output,
+        "css`\n  .${name} {\n    content: \"${left}-${right}\";\n  }\n`;\n"
+    );
+
+    let output = format_checked("css`--x: ${a // note\n};`", parser, options);
+    assert_eq!(output, "css`\n  --x: ${\n    a // note\n  };\n`;\n");
+
+    let output = format_checked(
+        "css`${base}\n${shared}\n@media (width:${n}px){color:red}`",
+        parser,
+        options,
+    );
+    assert_eq!(
+        output,
+        "css`\n  ${base}\n  ${shared}\n  @media (width: ${n}px) {\n    color: red;\n  }\n`;\n"
+    );
+
+    let output = format_checked("css`/*${note}*/color:${theme}`", parser, options);
+    assert_eq!(output, "css`\n  /*${note}*/\n  color: ${theme};\n`;\n");
+
+    let output = format_checked("css`font: ${weight} ${size} ${family}\n`", parser, options);
+    assert_eq!(output, "css`\n  font: ${weight} ${size} ${family};\n`;\n");
+
+    let output = format_checked("css`${base};${extra};color:red`", parser, options);
+    assert_eq!(output, "css`\n  ${base};\n  ${extra};\n  color: red;\n`;\n");
+
+    let output = format_checked("css`a{${reset};/*note*/color:red}`", parser, options);
+    assert_eq!(
+        output,
+        "css`\n  a {\n    ${reset}; /*note*/\n    color: red;\n  }\n`;\n"
+    );
+
+    let output = format_checked(
+        "css`/* prettier-ignore */ ${reset};color:red`",
+        parser,
+        options,
+    );
+    assert_eq!(
+        output,
+        "css`\n  /* prettier-ignore */\n  ${reset};\n  color: red;\n`;\n"
+    );
+
+    let output = format_checked("css`prefix-${name};color:red`", parser, options);
+    assert_eq!(output, "css`prefix-${name};color:red`;\n");
+
+    let output = format_checked("css`${prop}:\n${value}`", parser, options);
+    assert_eq!(output, "css`\n  ${prop}: ${value}\n`;\n");
+
+    let output = format_checked("css`${prop}:${value};`", parser, options);
+    assert_eq!(output, "css`\n  ${prop}: ${value};\n`;\n");
+
+    let output = format_checked("css`${prefix}\ncolor:${value}`", parser, options);
+    assert_eq!(output, "css`\n  ${prefix}\n  color: ${value}\n`;\n");
+
+    let output = format_checked("css`${prefix}\ncolor:red;width:${n}px`", parser, options);
+    assert_eq!(
+        output,
+        "css`\n  ${prefix}\n  color: red;\n  width: ${n}px;\n`;\n"
+    );
+
+    let output = format_checked(
+        "css`.${name}:hover,.${name}:focus{color:red}`",
+        parser,
+        options,
+    );
+    assert_eq!(
+        output,
+        "css`\n  .${name}:hover,.${name}:focus {\n    color: red;\n  }\n`;\n"
+    );
+
+    let output = format_checked("css`.x .${name}, .y .${name}{color:red}`", parser, options);
+    assert!(output.contains(".x .${name}, .y .${name} {"));
+
+    let output = format_checked("css`.x,.${name}{color:red}`", parser, options);
+    assert!(output.contains(".x,\n  .${name} {"));
+
+    let source = "const B=styled.button`${p=>p.active && css`color:red;`}`;";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains("css`\n    color: red;\n  `"));
+
+    let output = format_checked("css`a{color:${x+y}`", parser, options);
+    assert_eq!(output, "css`a{color:${x + y}`;\n");
+
+    let output = format_checked(r#"css`content:"\\f00e";`"#, parser, options);
+    assert_eq!(output, "css`content:\"\\\\f00e\";`;\n");
+
+    let source = "css`content:'\u{e000}0\u{e001}';color:${x}`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source};\n"));
 }
 
 #[test]
@@ -1057,7 +1175,7 @@ fn native_template_fallback() {
             .has_labels()
     };
 
-    let source = "const B = styled.button`${p => p.active && css`color:red;`}`;";
+    let source = "const B = styled.button`${p => p.active && css`color:{`}`;";
     let fallback = session
         .produce(&producer, source, &syntax)
         .unwrap()

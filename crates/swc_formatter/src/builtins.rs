@@ -1,3 +1,4 @@
+mod css_template;
 mod graphql_template;
 pub(crate) mod markdown_template;
 
@@ -30,7 +31,7 @@ use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentPr
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
     pub js: JsSyntaxOptions,
-    /// Options for stylesheet fences. The fence language selects the dialect.
+    /// Options for stylesheet fences and templates. The host selects the dialect.
     pub css: CssSyntaxOptions,
     /// Options for GraphQL templates and fenced documents.
     pub graphql: GraphqlSyntaxOptions,
@@ -158,6 +159,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
         match (request.language, request.quasis) {
+            ("css", quasis) => css_template::format(context, quasis, self.css),
             ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
             ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
             _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
