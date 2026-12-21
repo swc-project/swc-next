@@ -43,7 +43,18 @@ jobs:
       - name: Setup rust toolchain and cache
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
-          cache-key: profile-perf-gungraun
+          cache-shared-key: profile-perf-gungraun
+          cache-workspace-crates: true
+
+      - name: Install Valgrind
+        id: valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes valgrind
+          valgrind_version="$(valgrind --version)"
+          echo "$valgrind_version"
+          cache_key="$(printf '%s' "$valgrind_version" | tr -cs '[:alnum:]._-' '-' | sed 's/^-//;s/-$//')"
+          echo "cache-key=$cache_key" >> "$GITHUB_OUTPUT"
 
       - name: Resolve toolchain and runner version
         id: toolchain
@@ -63,15 +74,17 @@ jobs:
           restore-keys: |
             gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache base Gungraun benchmark
-        id: cache-base
+      - name: Cache base Gungraun baseline
+        id: cache-base-baseline
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/gungraun-bin/base
-          key: profile-perf-gungraun-base-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ github.sha }}
+          path: ${{ runner.temp }}/gungraun-base-cache
+          key: profile-perf-gungraun-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ github.sha }}
 
-      - name: Build base Gungraun benchmark
-        if: steps.cache-base.outputs.cache-hit != 'true'
+      - name: Build and save base Gungraun baseline
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
+        env:
+          GUNGRAUN_COLOR: never
         run: |
           set -o pipefail
           bin="$RUNNER_TEMP/gungraun-bin/base"
@@ -89,6 +102,19 @@ jobs:
             jq -er 'select(.executable != null and .target.name == "gungraun") | .executable')"
           cp "$executable" "$bin/gungraun"
 
+          # Keep the data layout of `cargo bench`, which sets CARGO_PKG_NAME.
+          CARGO_PKG_NAME=benchmark PATH="$bin:$PATH" "$bin/gungraun" --bench \
+            --workspace-root="$GITHUB_WORKSPACE" \
+            --home="$RUNNER_TEMP/gungraun" \
+            --callgrind-metrics=Ir \
+            --save-baseline=base 2>&1 | tee "$RUNNER_TEMP/gungraun-base.txt"
+
+          cache_dir="$RUNNER_TEMP/gungraun-base-cache"
+          rm -rf "$cache_dir"
+          mkdir -p "$cache_dir"
+          cp -a "$RUNNER_TEMP/gungraun" "$cache_dir/gungraun"
+          cp "$RUNNER_TEMP/gungraun-base.txt" "$cache_dir/gungraun-base.txt"
+
   gungraun:
     name: Measure Gungraun instruction counts
     if: github.event_name != 'push'
@@ -97,8 +123,6 @@ jobs:
     env:
       BENCHMARK_FILTER: ${{ inputs.filter }}
       GUNGRAUN_ARTIFACT_NAME: gungraun-valgrind-${{ github.run_id }}-${{ github.run_attempt }}
-      # Keep the data layout of `cargo bench`, which sets this variable.
-      CARGO_PKG_NAME: benchmark
       GUNGRAUN_COLOR: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -170,7 +194,8 @@ jobs:
       - name: Setup rust toolchain and cache
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
-          cache-key: profile-perf-gungraun
+          cache-shared-key: profile-perf-gungraun
+          cache-workspace-crates: true
 
       - name: Keep the same Rust toolchain for base and head
         id: toolchain
@@ -185,6 +210,16 @@ jobs:
             echo "runner-version=$runner_version"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Install Valgrind
+        id: valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes valgrind
+          valgrind_version="$(valgrind --version)"
+          echo "$valgrind_version"
+          cache_key="$(printf '%s' "$valgrind_version" | tr -cs '[:alnum:]._-' '-' | sed 's/^-//;s/-$//')"
+          echo "cache-key=$cache_key" >> "$GITHUB_OUTPUT"
+
       - name: Cache gungraun-runner
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -193,20 +228,20 @@ jobs:
           restore-keys: |
             gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache base Gungraun benchmark
-        id: cache-base
+      - name: Cache base Gungraun baseline
+        id: cache-base-baseline
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/gungraun-bin/base
-          key: profile-perf-gungraun-base-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.revisions.outputs.base-sha }}
+          path: ${{ runner.temp }}/gungraun-base-cache
+          key: profile-perf-gungraun-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ steps.revisions.outputs.base-sha }}
 
       - name: Check out base
-        if: steps.cache-base.outputs.cache-hit != 'true'
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
         run: git checkout --detach "$BASE_SHA"
 
       - name: Build base Gungraun benchmark
         id: gungraun-base
-        if: steps.cache-base.outputs.cache-hit != 'true'
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           bin="$GUNGRAUN_BIN/base"
@@ -225,7 +260,7 @@ jobs:
           cp "$executable" "$bin/gungraun"
 
       - name: Check out head
-        if: steps.cache-base.outputs.cache-hit != 'true'
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
         run: git checkout --detach "$HEAD_SHA"
 
       - name: Build head Gungraun benchmark
@@ -247,16 +282,20 @@ jobs:
             jq -er 'select(.executable != null and .target.name == "gungraun") | .executable')"
           cp "$executable" "$bin/gungraun"
 
-      - name: Install Valgrind
-        id: prepare
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes valgrind
-          valgrind --version
-
       # Each revision runs with its own `gungraun-runner`. An explicit
       # workspace root keeps Gungraun from running `cargo metadata`.
+      - name: Restore base Gungraun baseline
+        if: steps.cache-base-baseline.outputs.cache-hit == 'true'
+        run: |
+          rm -rf "$RUNNER_TEMP/gungraun"
+          cp -a "$RUNNER_TEMP/gungraun-base-cache/gungraun" "$RUNNER_TEMP/gungraun"
+          cp "$RUNNER_TEMP/gungraun-base-cache/gungraun-base.txt" "$RUNNER_TEMP/gungraun-base.txt"
+
       - name: Save base Gungraun benchmark
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
+        env:
+          # Keep the data layout of `cargo bench`, which sets this variable.
+          CARGO_PKG_NAME: benchmark
         run: |
           set -o pipefail
 
@@ -271,8 +310,19 @@ jobs:
             --callgrind-metrics=Ir \
             --save-baseline=base "${filter_args[@]}" 2>&1 | tee "$RUNNER_TEMP/gungraun-base.txt"
 
+          if [[ -z "$BENCHMARK_FILTER" ]]
+          then
+            cache_dir="$RUNNER_TEMP/gungraun-base-cache"
+            rm -rf "$cache_dir"
+            mkdir -p "$cache_dir"
+            cp -a "$RUNNER_TEMP/gungraun" "$cache_dir/gungraun"
+            cp "$RUNNER_TEMP/gungraun-base.txt" "$cache_dir/gungraun-base.txt"
+          fi
+
       - name: Compare head Gungraun benchmark
         env:
+          # Keep the data layout of `cargo bench`, which sets this variable.
+          CARGO_PKG_NAME: benchmark
           GUNGRAUN_SHOW_INTERMEDIATE: true
         run: |
           report="$RUNNER_TEMP/gungraun-diff.txt"
@@ -326,7 +376,7 @@ jobs:
           exit "$summary_status"
 
       - name: Prepare Valgrind artifact metadata
-        if: always() && steps.prepare.outcome == 'success'
+        if: always() && steps.gungraun-head.outcome == 'success'
         env:
           BASE_REF: ${{ inputs.base || github.event.pull_request.base.ref }}
           HEAD_REF: ${{ inputs.head || github.event.pull_request.head.ref || github.ref }}
@@ -442,7 +492,7 @@ jobs:
 
       - name: Upload Valgrind analysis bundle
         id: upload-valgrind
-        if: always() && steps.prepare.outcome == 'success'
+        if: always() && steps.gungraun-head.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.GUNGRAUN_ARTIFACT_NAME }}
