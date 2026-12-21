@@ -4,7 +4,6 @@
 //!
 //! [WebAssembly dynamic linking ABI]: https://github.com/WebAssembly/tool-conventions/blob/b4f708d1b3f0e8d9a238eb07c202c6bdab9c8ba1/DynamicLinking.md
 
-use wasm_encoder::{CustomSection, Encode};
 use wasmparser::{
     DataKind, Dylink0Subsection, ElementItems, ElementKind, Import, KnownCustom, Operator, Parser,
     Payload, TypeRef,
@@ -19,31 +18,37 @@ pub(super) enum Binding {
 }
 
 #[derive(Clone, Copy)]
-pub(in super::super) struct Allocation {
+pub(super) struct Allocation {
     pub memory_size: u32,
     pub memory_align: u32,
     pub table_size: u32,
     pub table_align: u32,
 }
 
-impl Allocation {
-    pub fn header(self) -> CustomSection<'static> {
-        let mut mem_info = Vec::new();
-        for n in [
-            self.memory_size,
-            self.memory_align.trailing_zeros(),
-            self.table_size,
-            self.table_align.trailing_zeros(),
-        ] {
-            n.encode(&mut mem_info);
-        }
-        let mut data = vec![1]; // dylink.0 MemInfo subsection
-        mem_info.encode(&mut data);
-        CustomSection {
-            name: "dylink.0".into(),
-            data: data.into(),
-        }
-    }
+pub(super) fn offset(
+    expr: wasmparser::ConstExpr<'_>,
+    bindings: &[Binding],
+    base: Binding,
+) -> Result<u32> {
+    let mut ops = expr.get_operators_reader();
+    ensure!(
+        matches!(ops.read()?, Operator::GlobalGet { global_index } if bindings.get(global_index as usize) == Some(&base)),
+        "expected a base-relative plugin segment"
+    );
+    let offset = if ops.is_end_then_eof() {
+        0
+    } else {
+        let Operator::I32Const { value } = ops.read()? else {
+            bail!("expected a constant segment offset")
+        };
+        ensure!(
+            matches!(ops.read()?, Operator::I32Add),
+            "expected a base-relative plugin segment"
+        );
+        value as u32
+    };
+    ensure!(ops.is_end_then_eof(), "invalid plugin segment offset");
+    Ok(offset)
 }
 
 pub(super) struct SideModule {
@@ -171,25 +176,7 @@ impl SideModule {
     }
 
     fn offset(&self, expr: wasmparser::ConstExpr<'_>, base: Binding) -> Result<u32> {
-        let mut ops = expr.get_operators_reader();
-        ensure!(
-            matches!(ops.read()?, Operator::GlobalGet { global_index } if self.bindings.get(global_index as usize) == Some(&base)),
-            "expected a base-relative plugin segment"
-        );
-        let offset = if ops.is_end_then_eof() {
-            0
-        } else {
-            let Operator::I32Const { value } = ops.read()? else {
-                bail!("expected a constant segment offset")
-            };
-            ensure!(
-                matches!(ops.read()?, Operator::I32Add),
-                "expected a base-relative plugin segment"
-            );
-            value as u32
-        };
-        ensure!(ops.is_end_then_eof(), "invalid plugin segment offset");
-        Ok(offset)
+        offset(expr, &self.bindings, base)
     }
 
     pub fn elements(&self, element: wasmparser::Element<'_>) -> Result<()> {

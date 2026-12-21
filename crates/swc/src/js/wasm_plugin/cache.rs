@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use swc_next_ecma_ast_provider::abi::ABI_VERSION;
 use wasmtime::{Engine, Module};
 
-/// On-disk cache of compiled Wasmtime modules, keyed before linking.
+/// On-disk cache of compiled Wasmtime modules, keyed by the linked plugin chain.
 pub(super) struct Cache {
     dir: PathBuf,
     key_prefix: Sha256,
@@ -26,13 +26,17 @@ impl Cache {
         key_prefix.update(compatibility.finish().to_le_bytes());
         key_prefix.update(provider_hash);
         key_prefix.update(ABI_VERSION.to_le_bytes());
+        key_prefix.update(2u32.to_le_bytes());
 
         Self { dir, key_prefix }
     }
 
-    pub(super) fn key(&self, plugin: &[u8]) -> [u8; 32] {
+    pub(super) fn key(&self, plugin_hashes: &[[u8; 32]]) -> [u8; 32] {
         let mut hasher = self.key_prefix.clone();
-        hasher.update(plugin);
+        hasher.update((plugin_hashes.len() as u64).to_le_bytes());
+        for hash in plugin_hashes {
+            hasher.update(hash);
+        }
         hasher.finalize().into()
     }
 

@@ -1,10 +1,9 @@
-use std::{collections::HashMap, convert::Infallible};
+use std::convert::Infallible;
 
-use sha2::{Digest, Sha256};
 use wasm_encoder::{
-    CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, EntityType, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
-    Instruction, MemorySection, Module, NameMap, NameSection, StartSection, TableSection,
+    BlockType, CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, ExportKind,
+    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, Instruction,
+    MemorySection, MemoryType, Module, NameMap, NameSection, StartSection, TableSection,
     TypeSection, ValType,
     reencode::{self, Error, Reencode},
 };
@@ -13,21 +12,12 @@ use wasmparser::{
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
-use self::{
-    inline::Accessors,
-    layout::{Binding, SideModule},
-    library::Library,
-};
+use self::layout::{Allocation, Binding, SideModule};
 
-mod inline;
 mod layout;
-mod library;
 
-pub(super) use layout::Allocation;
-pub(super) const PRIMARY: &str = "swc_main";
-
-pub(super) fn allocation(guest: &[u8]) -> Result<Allocation> {
-    Ok(SideModule::read_header(guest)?.allocation())
+pub(super) fn transform_export(index: usize) -> String {
+    format!("swc_guest_transform_{index}")
 }
 
 pub(super) struct Prepared {
@@ -35,15 +25,8 @@ pub(super) struct Prepared {
     info: ModuleInfo,
     stack_pointer: u32,
     heap: HeapExports,
-    library: Library,
-    // Local provider code uses absolute addresses into the first module's statics.
-    // Import its stack under a fingerprinted name so even a loader of saved .wasm
-    // files cannot accidentally bind to another build with a different layout.
-    stack_export: String,
 }
 
-// Bound once for the whole chain, including allocator functions the first
-// guest may not import. Later guests alias these indices, not guest wrappers.
 struct HeapExports {
     alloc: u32,
     dealloc: u32,
@@ -64,101 +47,27 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
         dealloc: info.defined_export("swc_provider_heap_dealloc")?,
         realloc: info.defined_export("swc_provider_heap_realloc")?,
     };
-    let library = Library::read(bytes, &heap, stack_pointer)?;
     Ok(Prepared {
-        library,
-        stack_export: format!("__swc_stack_{}", super::hex(&Sha256::digest(bytes))),
-        heap,
         info,
         bytes,
         stack_pointer,
+        heap,
     })
 }
 
-pub(super) fn relink_provider(provider: &Prepared) -> Result<Vec<u8>> {
-    let main = &provider.info;
-    let mut sections = Sections::default();
-    let mut init = Function::new([]);
-    sections.add(
-        main,
-        provider.bytes,
-        &mut Indices::default(),
-        &Accessors::default(),
-        None,
-    )?;
-    sections.memories.memory(main.memory.into());
-    let table = wasm_encoder::TableType {
-        element_type: wasm_encoder::RefType::FUNCREF,
-        table64: false,
-        minimum: main.table.map_or(1, |t| t.initial.max(1)),
-        maximum: None,
-        shared: false,
-    };
-    sections.tables.table(table);
-    sections.exports.export("memory", ExportKind::Memory, 0);
-    sections.exports.export(
-        &provider.stack_export,
-        ExportKind::Global,
-        provider.stack_pointer,
-    );
-    sections
-        .exports
-        .export("__indirect_function_table", ExportKind::Table, 0);
-    for name in [
-        "swc_provider_host_abi_version",
-        "swc_provider_host_alloc_descriptor",
-        "swc_provider_host_prepare_input",
-        "swc_provider_host_commit_input",
-        "swc_provider_host_describe_output",
-    ] {
-        sections
-            .exports
-            .export(name, ExportKind::Func, main.defined_export(name)?);
-    }
-    provider
-        .library
-        .export_shared(&mut sections.exports, &provider.heap);
-    if let Some(start) = main.start {
-        Indices::default().call_init(&mut init, main, start)?;
-    }
-    let start = StartSection {
-        function_index: sections.function(init, &[], &[]),
-    };
-    let mut names = NameSection::new();
-    names.functions(&sections.names);
-    let mut module = Module::new();
-    module.section(&sections.types);
-    if !sections.imports.is_empty() {
-        module.section(&sections.imports);
-    }
-    module.section(&sections.functions);
-    if !sections.tables.is_empty() {
-        module.section(&sections.tables);
-    }
-    if !sections.memories.is_empty() {
-        module.section(&sections.memories);
-    }
-    module
-        .section(&sections.globals)
-        .section(&sections.exports)
-        .section(&start)
-        .section(&sections.elements);
-    if sections.needs_data_count {
-        module.section(&DataCountSection {
-            count: sections.data.len(),
-        });
-    }
-    module
-        .section(&sections.code)
-        .section(&sections.data)
-        .section(&names);
-    Ok(module.finish())
-}
-
-pub(super) fn relink_plugin(provider: &Prepared, bytes: &[u8]) -> Result<Vec<u8>> {
+/// Validate a single PIC plugin without linking it.
+pub(super) fn validate_plugin(provider: &Prepared, bytes: &[u8]) -> Result<()> {
     let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
     let guest = ModuleInfo::read(bytes, Some(&mut side))?;
-    let roots = resolve(&guest, provider)?;
+    validate_guest(provider, &guest, &side)?;
+    Ok(())
+}
+
+fn validate_guest(
+    provider: &Prepared,
+    guest: &ModuleInfo,
+    side: &SideModule,
+) -> Result<(u32, Vec<u32>)> {
     let entry = guest.defined_export("swc_guest_transform")?;
     let ty = guest.function_type(entry)?;
     ensure!(
@@ -173,39 +82,120 @@ pub(super) fn relink_plugin(provider: &Prepared, bytes: &[u8]) -> Result<Vec<u8>
         side.table.is_none_or(|t| t.maximum.is_none()),
         "plugin must accept a growable table"
     );
+    let roots = resolve(guest, provider)?;
+    Ok((entry, roots))
+}
 
+/// Relink the provider and every plugin into one self-contained module.
+pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
+    ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
     let mut sections = Sections::default();
     let mut init = Function::new([]);
-    let (mut map, external_funcs) = sections.side_indices(provider, &guest, &side, &roots)?;
-    let accessors = Accessors::find(provider, bytes, &roots, &map.imports, external_funcs)?;
-    sections.add(&guest, bytes, &mut map, &accessors, None)?;
-    for index in [
-        guest.start,
-        guest.exports.get("__wasm_apply_data_relocs").copied(),
-        guest.exports.get("__wasm_call_ctors").copied(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        map.call_init(&mut init, &guest, index)?;
-    }
-    let start = StartSection {
-        function_index: external_funcs + sections.function(init, &[], &[]),
+
+    sections.add(
+        &provider.info,
+        provider.bytes,
+        &mut Indices::default(),
+        None,
+    )?;
+    let mut memory = MemoryType::from(provider.info.memory);
+    let mut table_min = match provider.info.table {
+        Some(t) => u32::try_from(t.initial)
+            .context("provider table exceeds wasm32 limits")?
+            .max(1),
+        None => 1,
     };
-    sections.exports.export(
-        "swc_guest_transform",
-        ExportKind::Func,
-        map.functions + entry,
-    );
+    if let Some(start) = provider.info.start {
+        Indices::default().call_init(&mut init, &provider.info, start)?;
+    }
+
+    for (plugin_index, bytes) in plugins.iter().enumerate() {
+        let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
+        let guest = ModuleInfo::read(bytes, Some(&mut side))?;
+        let (entry, roots) = validate_guest(provider, &guest, &side)?;
+        let layout = side.allocation();
+
+        memory.minimum = memory.minimum.max(guest.memory.initial);
+        if let Some(maximum) = memory.maximum {
+            ensure!(
+                memory.minimum <= maximum,
+                "plugin memory exceeds provider memory maximum"
+            );
+        }
+
+        let table_base = table_min
+            .max(1)
+            .checked_next_multiple_of(layout.table_align)
+            .context("plugin table alignment overflow")?;
+        if layout.table_size != 0 {
+            table_min = table_base
+                .checked_add(layout.table_size)
+                .context("plugin table overflow")?;
+        }
+
+        let memory_base = sections.globals.len();
+        sections
+            .globals
+            .global(i32_global(true), &ConstExpr::i32_const(0));
+        let mut map = Indices {
+            bindings: &side.bindings,
+            memory_base,
+            stack_pointer: provider.stack_pointer,
+            table_base,
+            imports: roots,
+            functions: sections.functions.len(),
+            types: sections.types.len(),
+            globals: sections.globals.len(),
+            data: sections.data.len(),
+            elements: sections.elements.len(),
+        };
+        emit_allocation(&mut init, &layout, memory_base, provider.heap.alloc);
+        sections.add(&guest, bytes, &mut map, Some(&mut init))?;
+        for index in [
+            guest.start,
+            guest.exports.get("__wasm_apply_data_relocs").copied(),
+            guest.exports.get("__wasm_call_ctors").copied(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            map.call_init(&mut init, &guest, index)?;
+        }
+        sections.exports.export(
+            &transform_export(plugin_index),
+            ExportKind::Func,
+            map.functions + entry,
+        );
+    }
+
+    sections.memories.memory(memory);
+    sections.tables.table(wasm_encoder::TableType {
+        element_type: wasm_encoder::RefType::FUNCREF,
+        table64: false,
+        minimum: u64::from(table_min),
+        maximum: None,
+        shared: false,
+    });
+    sections.exports.export("memory", ExportKind::Memory, 0);
+    for name in [
+        "swc_provider_host_abi_version",
+        "swc_provider_host_alloc_descriptor",
+        "swc_provider_host_prepare_input",
+        "swc_provider_host_describe_output",
+        "swc_provider_ast_ctx_drop",
+    ] {
+        sections
+            .exports
+            .export(name, ExportKind::Func, provider.info.defined_export(name)?);
+    }
+
+    let start = StartSection {
+        function_index: sections.function(init, &[], &[]),
+    };
     let mut names = NameSection::new();
     names.functions(&sections.names);
     let mut module = Module::new();
-    // Preserve allocation requirements, not stale input import/export metadata.
-    module.section(&side.allocation().header());
     module.section(&sections.types);
-    if !sections.imports.is_empty() {
-        module.section(&sections.imports);
-    }
     module.section(&sections.functions);
     if !sections.tables.is_empty() {
         module.section(&sections.tables);
@@ -230,6 +220,39 @@ pub(super) fn relink_plugin(provider: &Prepared, bytes: &[u8]) -> Result<Vec<u8>
     Ok(module.finish())
 }
 
+fn emit_allocation(init: &mut Function, layout: &Allocation, base: u32, alloc: u32) {
+    if layout.memory_size == 0 {
+        return;
+    }
+    let size = layout.memory_size;
+    let align = layout.memory_align;
+    init.instruction(&Instruction::I32Const(size as i32));
+    init.instruction(&Instruction::I32Const(align as i32));
+    init.instruction(&Instruction::Call(alloc));
+    init.instruction(&Instruction::GlobalSet(base));
+    // The provider allocator returns 0 on failure; trap during instantiation
+    // instead of letting the plugin run against an invalid base.
+    init.instruction(&Instruction::GlobalGet(base));
+    init.instruction(&Instruction::I32Eqz);
+    init.instruction(&Instruction::If(BlockType::Empty));
+    init.instruction(&Instruction::Unreachable);
+    init.instruction(&Instruction::End);
+    if align > 1 {
+        init.instruction(&Instruction::GlobalGet(base));
+        init.instruction(&Instruction::I32Const((align - 1) as i32));
+        init.instruction(&Instruction::I32And);
+        init.instruction(&Instruction::I32Const(0));
+        init.instruction(&Instruction::I32Ne);
+        init.instruction(&Instruction::If(BlockType::Empty));
+        init.instruction(&Instruction::Unreachable);
+        init.instruction(&Instruction::End);
+    }
+    init.instruction(&Instruction::GlobalGet(base));
+    init.instruction(&Instruction::I32Const(0));
+    init.instruction(&Instruction::I32Const(size as i32));
+    init.instruction(&Instruction::MemoryFill(0));
+}
+
 struct Import {
     module: Box<str>,
     name: Box<str>,
@@ -238,7 +261,7 @@ struct Import {
 
 struct ModuleInfo {
     imports: Vec<Import>,
-    exports: HashMap<Box<str>, u32>,
+    exports: std::collections::HashMap<Box<str>, u32>,
     types: Vec<FuncType>,
     functions: Vec<u32>,
     table: Option<wasmparser::TableType>,
@@ -251,10 +274,10 @@ struct ModuleInfo {
 impl ModuleInfo {
     fn read(bytes: &[u8], mut side: Option<&mut SideModule>) -> Result<Self> {
         let mut imports = Vec::new();
-        let mut exports = HashMap::new();
+        let mut exports = std::collections::HashMap::new();
         let mut types = Vec::new();
         let mut functions = Vec::new();
-        let mut globals = None;
+        let mut globals = Vec::new();
         let mut stack_pointer = None;
         let mut table = None;
         let mut memory = None;
@@ -321,7 +344,11 @@ impl ModuleInfo {
                     );
                     memory = section.into_iter().next().transpose()?;
                 }
-                Payload::GlobalSection(section) => globals = Some(section),
+                Payload::GlobalSection(section) => {
+                    for global in section {
+                        globals.push(global?.ty);
+                    }
+                }
                 Payload::ExportSection(section) => {
                     for export in section {
                         let export = export?;
@@ -358,11 +385,8 @@ impl ModuleInfo {
         }
         if let Some(i) = stack_pointer {
             let ty = globals
-                .context("missing provider globals")?
-                .into_iter()
-                .nth(i as usize)
-                .context("invalid provider stack pointer")??
-                .ty;
+                .get(i as usize)
+                .context("invalid provider stack pointer")?;
             ensure!(
                 ty.content_type == wasmparser::ValType::I32 && ty.mutable && !ty.shared,
                 "expected mutable wasm32 __stack_pointer"
@@ -470,7 +494,7 @@ impl Reencode for Indices<'_> {
         match self.bindings.get(i as usize) {
             Some(Binding::Stack) => Ok(self.stack_pointer),
             Some(Binding::MemoryBase) => Ok(self.memory_base),
-            Some(_) => Err(Error::InvalidConstExpr),
+            Some(Binding::TableBase) => Err(Error::InvalidConstExpr),
             None => Ok(self.globals + (i - self.bindings.len() as u32)),
         }
     }
@@ -478,7 +502,7 @@ impl Reencode for Indices<'_> {
         if let Operator::GlobalGet { global_index } = op
             && self.bindings.get(global_index as usize) == Some(&Binding::TableBase)
         {
-            return Ok(Instruction::GlobalGet(self.table_base));
+            return Ok(Instruction::I32Const(self.table_base as i32));
         }
         reencode::utils::instruction(self, op)
     }
@@ -492,7 +516,6 @@ impl Reencode for Indices<'_> {
 
 #[derive(Default)]
 struct Sections {
-    imports: ImportSection,
     exports: ExportSection,
     memories: MemorySection,
     needs_data_count: bool,
@@ -515,50 +538,8 @@ fn i32_global(mutable: bool) -> GlobalType {
 }
 
 impl Sections {
-    fn side_indices<'a>(
-        &mut self,
-        provider: &Prepared,
-        guest: &ModuleInfo,
-        side: &'a SideModule,
-        roots: &[u32],
-    ) -> Result<(Indices<'a>, u32)> {
-        self.imports
-            .import(PRIMARY, "memory", EntityType::Memory(guest.memory.into()));
-        self.imports.import(
-            PRIMARY,
-            "__indirect_function_table",
-            EntityType::Table(wasm_encoder::TableType {
-                element_type: wasm_encoder::RefType::FUNCREF,
-                table64: false,
-                minimum: side.table.map_or(0, |t| t.initial),
-                maximum: None,
-                shared: false,
-            }),
-        );
-        self.imports
-            .import(PRIMARY, &provider.stack_export, i32_global(true));
-        self.imports
-            .import("env", "__memory_base", i32_global(false));
-        self.imports
-            .import("env", "__table_base", i32_global(false));
-        let bindings = provider.library.link(provider, roots, self)?;
-        Ok((
-            Indices {
-                bindings: &side.bindings,
-                stack_pointer: 0,
-                memory_base: 1,
-                table_base: 2,
-                globals: 3,
-                functions: bindings.first_guest,
-                types: self.types.len(),
-                imports: bindings.imports,
-                ..Indices::default()
-            },
-            bindings.imported,
-        ))
-    }
-    // A side module may initialize a global from __memory_base. After linking,
-    // that base is assigned by the allocator, not a valid Wasm constant expression.
+    // A plugin global initialized from a base global cannot remain a constant
+    // expression after merging, so initialize it from the start function.
     fn relocated_global(
         &mut self,
         map: &mut Indices,
@@ -586,6 +567,80 @@ impl Sections {
         Ok(())
     }
 
+    fn plugin_elements(
+        &mut self,
+        map: &mut Indices,
+        section: wasmparser::ElementSectionReader<'_>,
+    ) -> Result<()> {
+        for element in section {
+            let wasmparser::Element { kind, items, .. } = element?;
+            let items = map.element_items(items)?;
+            match kind {
+                wasmparser::ElementKind::Active {
+                    table_index,
+                    offset_expr,
+                } => {
+                    let offset = layout::offset(offset_expr, map.bindings, Binding::TableBase)?;
+                    let base = map
+                        .table_base
+                        .checked_add(offset)
+                        .context("plugin table overflow")?;
+                    self.elements
+                        .active(table_index, &ConstExpr::i32_const(base as i32), items);
+                }
+                wasmparser::ElementKind::Passive => {
+                    self.elements.passive(items);
+                }
+                wasmparser::ElementKind::Declared => {
+                    self.elements.declared(items);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn plugin_data(
+        &mut self,
+        map: &mut Indices,
+        section: wasmparser::DataSectionReader<'_>,
+        init: &mut Function,
+    ) -> Result<()> {
+        for datum in section {
+            let wasmparser::Data { kind, data, .. } = datum?;
+            let index = self.data.len();
+            match kind {
+                wasmparser::DataKind::Active {
+                    memory_index,
+                    offset_expr,
+                } => {
+                    ensure!(memory_index == 0, "expected data in the shared memory");
+                    let offset = layout::offset(offset_expr, map.bindings, Binding::MemoryBase)?;
+                    let len = u32::try_from(data.len())?;
+                    self.data.passive(data.iter().copied());
+                    if len != 0 {
+                        init.instruction(&Instruction::GlobalGet(map.memory_base));
+                        if offset != 0 {
+                            init.instruction(&Instruction::I32Const(offset as i32));
+                            init.instruction(&Instruction::I32Add);
+                        }
+                        init.instruction(&Instruction::I32Const(0));
+                        init.instruction(&Instruction::I32Const(len as i32));
+                        init.instruction(&Instruction::MemoryInit {
+                            mem: 0,
+                            data_index: index,
+                        });
+                        init.instruction(&Instruction::DataDrop(index));
+                        self.needs_data_count = true;
+                    }
+                }
+                wasmparser::DataKind::Passive => {
+                    self.data.passive(data.iter().copied());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn function(&mut self, mut body: Function, params: &[ValType], results: &[ValType]) -> u32 {
         let index = self.functions.len();
         self.functions.function(self.types.len());
@@ -602,11 +657,9 @@ impl Sections {
         info: &ModuleInfo,
         bytes: &[u8],
         map: &mut Indices,
-        accessors: &Accessors<'_>,
         mut start: Option<&mut Function>,
     ) -> Result<()> {
         self.needs_data_count |= info.needs_data_count;
-        let mut defined = 0;
         for payload in Parser::new(0).parse_all(bytes) {
             match payload? {
                 Payload::TypeSection(s) => map.parse_type_section(&mut self.types, s)?,
@@ -628,19 +681,23 @@ impl Sections {
                         }
                     }
                 }
-                Payload::ElementSection(s) => map.parse_element_section(&mut self.elements, s)?,
-                Payload::CodeSectionEntry(body) => {
-                    let params = info.function_type(defined)?.params().len() as u32;
-                    accessors.encode_body(&mut self.code, map, body, params)?;
-                    defined += 1;
-                }
-                Payload::DataSection(s) if start.is_some() => {
-                    // The guest allocation address is not known until the start function runs.
-                    for segment in s {
-                        self.data.passive(segment?.data.iter().copied());
+                Payload::ElementSection(s) => {
+                    if start.is_some() {
+                        self.plugin_elements(map, s)?;
+                    } else {
+                        map.parse_element_section(&mut self.elements, s)?;
                     }
                 }
-                Payload::DataSection(s) => map.parse_data_section(&mut self.data, s)?,
+                Payload::CodeSectionEntry(body) => {
+                    map.parse_function_body(&mut self.code, body)?;
+                }
+                Payload::DataSection(s) => {
+                    if let Some(init) = start.as_deref_mut() {
+                        self.plugin_data(map, s, init)?;
+                    } else {
+                        map.parse_data_section(&mut self.data, s)?;
+                    }
+                }
                 Payload::CustomSection(s) => {
                     // Preserve backtrace names, but not DWARF with stale offsets.
                     if let KnownCustom::Name(names) = s.as_known() {

@@ -551,5 +551,5 @@ pub unsafe fn run(
         // replacement, which preserves the source and still has live borrows.
         unsafe { swc_provider_ast_ctx_adopt_replacement(handle, result_handle) };
     }
-    result_handle
+    handle
 }

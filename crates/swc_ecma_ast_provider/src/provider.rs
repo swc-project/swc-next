@@ -54,12 +54,6 @@ impl OwnedAst {
     }
 }
 
-struct ReservedInput {
-    input: Input<'static>,
-    arena: AstArena,
-    source: Vec<MaybeUninit<u8>>,
-}
-
 fn descriptor(
     root: u32,
     flags: u32,
@@ -86,50 +80,32 @@ extern "C" fn swc_provider_host_alloc_descriptor() -> u32 {
     Box::into_raw(Box::new([0u32; DESCRIPTOR_WORDS])) as u32
 }
 
-/// Prepares linear-memory buffers for the next input AST and reclaims the previous one.
+/// Allocates a new `OwnedAst` and the backing storage for its input tables.
 ///
-/// Called by the **host** at the start of every `transform` (contrast with
-/// [`swc_provider_ast_table_reserve`], which is called by a **guest** to grow an already-live AST):
-/// 1. If `previous != 0`, drops the previous transform's `OwnedAst` and resets its arena.
-/// 2. Allocates uninitialized backing storage for the incoming AST tables (`nodes`, `extra`,
-///    `source`, `strings`, `comments`) and writes their 8 `(offset, len)` ranges into `out`.
-/// 3. Returns a `ReservedInput` handle that the host must pass to
-///    [`swc_provider_host_commit_input`] after copying the table bytes into linear memory.
+/// Called by the **host** before copying the host AST tables into linear memory.
+/// Writes the 8 `(offset, len)` ranges into `out` and returns
+/// `pack(ast_handle, arena_handle)`. Once the host has copied the tables, the AST
+/// is immediately usable by guests.
 ///
 /// # Safety
 ///
-/// A nonzero `previous` must own its arena and have no remaining borrowers.
-/// The call consumes this handle.
+/// The host must initialize all table ranges written to `out` before passing the
+/// returned handle to a guest. The handle must eventually be released with
+/// [`swc_provider_ast_ctx_drop`].
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_host_prepare_input(
-    previous: u32,
     out: &mut [u32; DESCRIPTOR_WORDS],
     nodes: u32,
     extra: u32,
     source: u32,
     strings: u32,
     comments: u32,
-) -> u32 {
-    let (arena, mut source_buffer) = if previous == 0 {
-        (AstArena::new(), Vec::new())
-    } else {
-        // SAFETY: The host transfers ownership of the previous AST.
-        let (mut arena, source) = {
-            let OwnedAst {
-                ctx: _ctx,
-                arena,
-                source,
-            } = *unsafe { Box::from_raw(previous as *mut OwnedAst) };
-            (arena.expect("the previous result owns its arena"), source)
-        };
-        arena.reset();
-        (arena, source)
-    };
+    root: u32,
+    flags: u32,
+) -> u64 {
+    let arena = AstArena::new();
     let source_len = source as usize;
-    if source_len > source_buffer.capacity() {
-        drop(source_buffer);
-        source_buffer = Vec::with_capacity(source_len);
-    }
+    let mut source_buffer = Vec::with_capacity(source_len);
     source_buffer.resize(source_len, MaybeUninit::uninit());
     let source = (
         NonNull::from(source_buffer.as_mut_slice()).cast(),
@@ -144,47 +120,21 @@ unsafe extern "C" fn swc_provider_host_prepare_input(
         strings as usize,
         comments as usize,
     );
+    let tables = input.tables();
     *out = descriptor(
-        0,
-        0,
-        input
-            .tables()
-            .into_iter()
-            .map(|(ptr, size)| (ptr.as_ptr() as u32, size as u32)),
+        root,
+        flags,
+        tables
+            .iter()
+            .map(|(ptr, size)| (ptr.as_ptr() as u32, *size as u32)),
     );
-    Box::into_raw(Box::new(ReservedInput {
-        input,
-        arena,
-        source: source_buffer,
-    })) as u32
-}
-
-/// Finalizes a reserved input into a live `OwnedAst` after the host has copied all
-/// 8 AST sections into linear memory.
-///
-/// Returns `pack(ast_handle, arena_handle)` — low 32 bits are the `OwnedAst` handle,
-/// high 32 bits are the borrowed transform arena handle — both passed straight to each
-/// plugin's `swc_guest_transform(ast, arena)`.
-///
-/// # Safety
-///
-/// `reserved` must be an owned input handle from [`swc_provider_host_prepare_input`] with all
-/// input tables initialized with valid AST data. The call consumes the handle.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn swc_provider_host_commit_input(reserved: u32, root: u32, flags: u32) -> u64 {
-    // SAFETY: The host transfers ownership of the initialized input.
-    let ReservedInput {
-        input,
-        arena,
-        source,
-    } = *unsafe { Box::from_raw(reserved as *mut ReservedInput) };
     let ctx = unsafe { input.into_ast(root, flags) };
     // SAFETY: The AST owns the arena for the duration of all guest borrows.
     let allocator = unsafe { arena.borrow() } as *const Allocator as u32;
     let ast = Box::into_raw(Box::new(OwnedAst {
         ctx,
         arena: Some(arena),
-        source,
+        source: source_buffer,
     })) as u32;
     pack(ast, allocator)
 }
@@ -192,9 +142,8 @@ unsafe extern "C" fn swc_provider_host_commit_input(reserved: u32, root: u32, fl
 /// Writes the final `OwnedAst`'s `root`, `flags`, and 8 section `(offset, len)` ranges
 /// into `out` so the host can copy the transformed tables back out of linear memory.
 ///
-/// Called by the host after the last plugin in the chain returns. The caller must keep
-/// `ast` alive while reading the described ranges (it is kept as `previous` until the
-/// next [`swc_provider_host_prepare_input`]).
+/// Called by the host after the last plugin returns. The caller must keep `ast`
+/// alive while reading the described ranges.
 #[unsafe(no_mangle)]
 extern "C" fn swc_provider_host_describe_output(ast: &OwnedAst, out: &mut [u32; DESCRIPTOR_WORDS]) {
     let result = Sections::from_ast(&ast.ctx).expect("plugin must return a program");
@@ -398,7 +347,8 @@ unsafe extern "C" fn swc_provider_ast_ctx_new(ptr: *const u8, len: usize, alloca
     })) as u32
 }
 
-/// Consumes the input AST and transfers its arena and source buffer to `result`.
+/// Replaces the input AST's contents with a guest-created replacement in place,
+/// keeping the input handle address stable.
 ///
 /// Called by `run_wasm_plugin` only when a guest replaced `*ctx` with a brand-new AST
 /// created via [`swc_provider_ast_ctx_new`] (in-place transforms return the original handle
@@ -411,6 +361,7 @@ unsafe extern "C" fn swc_provider_ast_ctx_new(ptr: *const u8, len: usize, alloca
 ///     *ctx = next;
 /// }
 /// // on return, run_wasm_plugin calls swc_provider_ast_ctx_adopt_replacement(old, new)
+/// // and keeps returning `old`.
 /// ```
 ///
 /// # Safety
@@ -419,18 +370,24 @@ unsafe extern "C" fn swc_provider_ast_ctx_new(ptr: *const u8, len: usize, alloca
 /// remaining guest users. The replacement must borrow the input's arena,
 /// use identical source bytes, and still hold a live source borrow.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_provider_ast_ctx_adopt_replacement(input: u32, result: &mut OwnedAst) {
-    let input = unsafe { Box::from_raw(input as *mut OwnedAst) };
-    let ast = unsafe { result.ast_mut() };
-    // SAFETY: The source bytes are identical and the result takes ownership
-    // of the input buffer before the input is destroyed.
-    unsafe { repr::rebind_source(ast, input.ctx.source()) };
-    result.arena = input.arena;
-    result.source = input.source;
+unsafe extern "C" fn swc_provider_ast_ctx_adopt_replacement(input: u32, result: u32) {
+    let mut input = unsafe { Box::from_raw(input as *mut OwnedAst) };
+    let OwnedAst {
+        ctx: mut result_ctx,
+        arena: result_arena,
+        source: result_source,
+    } = *unsafe { Box::from_raw(result as *mut OwnedAst) };
+    assert!(result_arena.is_none());
+    assert!(result_source.is_empty());
+    // SAFETY: The source bytes are identical and the input keeps ownership of
+    // its arena and source buffer.
+    unsafe { repr::rebind_source(result_ctx.ast_mut(), input.ctx.source()) };
+    let old_ctx = std::mem::replace(&mut input.ctx, result_ctx);
+    drop(old_ctx);
 }
 
-/// Drops a guest-created temporary `OwnedAst` allocated by [`swc_provider_ast_ctx_new`] that
-/// was not returned as the transform result.
+/// Drops an `OwnedAst` allocated by [`swc_provider_host_prepare_input`] or
+/// [`swc_provider_ast_ctx_new`].
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_ctx_drop(ctx: u32) {
     drop(unsafe { Box::from_raw(ctx as *mut OwnedAst) });

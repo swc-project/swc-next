@@ -48,7 +48,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
     let Some(fixture) = plugin_fixture() else {
         return;
     };
-    let mut instance = fixture
+    let instance = fixture
         .runtime
         .instantiation(std::slice::from_ref(&fixture.plugin))
         .unwrap();
@@ -66,8 +66,14 @@ fn run_snapshots(subdir: &str, comments: bool) {
         let mut ast = Parser::init(&arena, &source, parser, NoTokenParserConfig)
             .parse()
             .ast;
+        let handle = instance
+            .read_ast(&ast)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         instance
-            .transform(&mut ast)
+            .transform(&fixture.plugin, &handle)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        instance
+            .write_ast(&mut ast, &handle)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let code = generate(
             &ast,

@@ -38,10 +38,14 @@ fn main() -> Result<()> {
     let plugin = unsafe { runtime.compile(&wasm) }?;
     let compile_ns = start.elapsed().as_nanos();
     let start = Instant::now();
-    let mut instance = runtime.instantiation(std::slice::from_ref(&plugin))?;
+    let instance = runtime.instantiation(std::slice::from_ref(&plugin))?;
     let instantiate_ns = start.elapsed().as_nanos();
 
-    let wasm = benchmark(&files, warmup, samples, |ast| instance.transform(ast))?;
+    let wasm = benchmark(&files, warmup, samples, |ast| {
+        let handle = instance.read_ast(ast)?;
+        instance.transform(&plugin, &handle)?;
+        instance.write_ast(ast, &handle)
+    })?;
     let native = benchmark(&files, warmup, samples, |ast| {
         let allocator = ast.with(|ast| ast.allocator());
         transform(allocator, ast);

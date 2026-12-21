@@ -5,7 +5,7 @@ use std::{
 
 use swc_next_allocator::Allocator;
 
-// Provider AST functions are also linked into secondary modules. Keep all
+// Provider AST functions are relinked with the plugins into one module. Keep all
 // Rust heap operations behind the same three non-inlined owner entry points.
 struct ProviderHeap;
 
@@ -28,9 +28,8 @@ static HEAP: ProviderHeap = ProviderHeap;
 /// Allocates memory from the worker's shared global Rust heap (`GlobalAlloc`).
 ///
 /// Unlike [`swc_provider_arena_alloc`], allocations here are long-lived and freed
-/// individually via [`swc_provider_heap_dealloc`]. Both the provider, secondary relinked
-/// guest modules, and the host (when allocating static data for secondary
-/// modules) share this heap so all modules use one allocator.
+/// individually via [`swc_provider_heap_dealloc`]. The provider, relinked guests,
+/// and the relinker (when allocating plugin static data) share this heap.
 #[inline(never)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_heap_alloc(size: usize, align: usize) -> *mut u8 {
@@ -69,11 +68,6 @@ impl AstArena {
     pub(super) unsafe fn borrow(&self) -> &'static Allocator {
         unsafe { self.0.as_ref() }
     }
-
-    pub(super) fn reset(&mut self) {
-        // SAFETY: The previous transform has ended and its AST is dropped.
-        unsafe { self.0.as_mut().reset() };
-    }
 }
 
 impl Drop for AstArena {
@@ -86,8 +80,8 @@ impl Drop for AstArena {
 /// Allocates from the per-transform bump arena (`&Allocator`) passed to a guest
 /// via `swc_guest_transform`.
 ///
-/// Unlike [`swc_provider_heap_alloc`], individual allocations are never freed; the entire
-/// arena is reset in bulk by the next `swc_provider_host_prepare_input` call.
+/// Unlike [`swc_provider_heap_alloc`], individual allocations are never freed;
+/// the entire arena is dropped with its owning AST.
 ///
 /// # Safety
 ///
