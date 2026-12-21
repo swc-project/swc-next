@@ -79,7 +79,7 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     let library = Library::read(bytes, &heap, stack_pointer)?;
     Ok(Prepared {
         library,
-        stack_export: format!("__swc_stack_{:x}", Sha256::digest(bytes)),
+        stack_export: format!("__swc_stack_{}", super::hex(&Sha256::digest(bytes))),
         heap,
         info,
         bytes,
