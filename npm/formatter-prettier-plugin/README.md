@@ -129,6 +129,10 @@ const text = await prettier.format("items:  [tea,coffee]", {
 
 Load both the Markdown and YAML plugins to use SWC for YAML fences and front matter.
 
+For `.prettierrc`, `.stylelintrc` and `.lintstagedrc`, the plugin tries JSON
+first for both whole files and selections. Set `embeddedLanguageFormatting`
+to `"off"` to use YAML directly.
+
 On a Prettier host with `printer.getRangeNodes`, selections expand to complete
 mapping pairs or sequence items. Flow collections and multiline scalars stay
 with their entry. For native or Wasm formatting, pass the result of
