@@ -80,16 +80,21 @@ pub struct JsTransformApiOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMinifyApiOptions {
-    /// Source filename used for source maps.
+    /// Used to infer the source type, and for diagnostics and source maps.
     pub filename: Option<String>,
     /// Source map generation.
     ///
     /// @default false
     pub source_map: Option<bool>,
-    /// Comment policy for generated output.
+    /// Comment policy for generated output. When `parser.comments` is omitted, `"all"`
+    /// parses all comments and `"none"` still reads optimizer annotations (such as `/*#__PURE__*/`).
     ///
     /// @default "none"
     pub comments: Option<CommentsOption>,
+    /// Parser configuration. Defaults `sourceType` from `filename` (or `"unambiguous"` when
+    /// omitted) and `preserveParens` to `false`.
+    #[cfg(feature = "js_parser")]
+    pub parser: Option<parser::JsParserConfig>,
     /// Minifier configuration.
     #[cfg(feature = "js_minifier")]
     pub minifier: Option<minifier::JsMinifierConfig>,

@@ -7,12 +7,15 @@ export type {
   DiagnosticLabel,
   GeneratorConfig,
   JsOutput,
+  Lang,
   MangleConfig,
   ManglePropsConfig,
   MinifierConfig,
   MinifyApiOptions,
   MinifyTarget,
+  ParserConfig,
   SourceMap,
+  SourceType,
 } from "./binding.js";
 
 export interface DiagnosticError extends SyntaxError {

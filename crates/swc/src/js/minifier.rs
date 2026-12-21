@@ -5,7 +5,7 @@ use swc_next_allocator::Allocator;
 use swc_next_bridge::bridge;
 #[cfg(all(feature = "bridge", not(target_family = "wasm")))]
 use swc_next_bridge::napi;
-use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
     CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
@@ -421,16 +421,29 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
             .any(|diagnostic| diagnostic.severity == Severity::Error)
     }
 
+    let parser_options = options.parser.unwrap_or_default();
+    let output_comments = options.comments.unwrap_or(CommentsOption::None);
+
     // ======================= Parse =======================
     let allocator = Allocator::default();
     let mut ast = {
-        let comments = match options.comments {
-            Some(CommentsOption::All) => CommentMode::Flat,
-            _ => CommentMode::Annotations,
+        let comments = match parser_options.comments {
+            Some(comments) => comments.into(),
+            None if output_comments == CommentsOption::All => CommentMode::Flat,
+            None => CommentMode::Annotations,
         };
+        let source_type = {
+            let inferred = options.filename.as_deref().map(SourceType::from_path);
+            let explicit = parser_options.source_type.map(Into::into);
+            explicit.or(inferred).unwrap_or(SourceType::Unambiguous)
+        };
+        let lang = parser_options.lang.map(Into::into).unwrap_or_default();
+        let preserve_parens = parser_options.preserve_parens.unwrap_or(false);
         let parser = ParserOptions {
+            source_type,
+            lang,
             comments,
-            preserve_parens: false,
+            preserve_parens,
             ..ParserOptions::default()
         };
         let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
@@ -442,7 +455,7 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     };
 
     // ======================= Analyze =======================
-    {
+    if parser_options.semantic_errors.unwrap_or(false) {
         let diagnostics = check_syntax(&ast, SyntaxChecks::all());
         output.diagnostics.extend(diagnostics);
         if has_errors(&output.diagnostics) {
@@ -761,5 +774,99 @@ mod tests {
         let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
         assert!(!has_error(&output));
         assert!(!output.code.contains("_b"));
+    }
+
+    #[test]
+    fn parser_options() {
+        use crate::js::parser::{JsParserConfig, JsSourceType};
+
+        let compact = |filename: Option<&str>, parser: Option<JsParserConfig>| JsMinifyApiOptions {
+            filename: filename.map(Into::into),
+            parser,
+            generator: Some(crate::js::generator::JsGeneratorConfig {
+                minify: Some(true),
+                ..Default::default()
+            }),
+            ..JsMinifyApiOptions::default()
+        };
+        let with_source_type = |source_type| {
+            Some(JsParserConfig {
+                source_type: Some(source_type),
+                ..Default::default()
+            })
+        };
+
+        let iife = "(() => { 'use strict'; a(); })();";
+        let output = minify_js(iife, compact(None, None));
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_js(iife, compact(Some("bundle.js"), None));
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_js(iife, compact(Some("bundle.mjs"), None));
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "a();");
+
+        let output = minify_js(
+            iife,
+            compact(Some("bundle.mjs"), with_source_type(JsSourceType::Script)),
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_js(
+            iife,
+            compact(Some("bundle.js"), with_source_type(JsSourceType::Module)),
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "a();");
+
+        let sloppy = "var x = { a: 1 }; with (x) { f(a); }";
+        let output = minify_js(sloppy, compact(Some("bundle.js"), None));
+        assert!(!has_error(&output));
+        assert!(output.code.contains("with("));
+
+        let output = minify_js(
+            sloppy,
+            compact(
+                Some("bundle.js"),
+                Some(JsParserConfig {
+                    source_type: Some(JsSourceType::Module),
+                    semantic_errors: Some(true),
+                    ..Default::default()
+                }),
+            ),
+        );
+        assert!(has_error(&output));
+
+        let output = minify_js("let a = 1; let a = 2;", compact(None, None));
+        assert!(!has_error(&output));
+
+        let output = minify_js(
+            "let a = 1; let a = 2;",
+            compact(
+                None,
+                Some(JsParserConfig {
+                    semantic_errors: Some(true),
+                    ..Default::default()
+                }),
+            ),
+        );
+        assert!(has_error(&output));
+
+        let output = minify_js(
+            "/* #__PURE__ */ foo();",
+            compact(
+                None,
+                Some(JsParserConfig {
+                    comments: Some(CommentsOption::None),
+                    ..Default::default()
+                }),
+            ),
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "foo();");
     }
 }
