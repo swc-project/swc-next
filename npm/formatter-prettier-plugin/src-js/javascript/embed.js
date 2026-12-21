@@ -43,23 +43,53 @@ function markInterpolations(doc, pattern, text) {
   });
 }
 
-function css({ quasis }) {
+// An opaque at-rule owns its semicolon and consumes a preceding ignore
+// directive. Use a comment for standalone lines without a terminator.
+function cssMarkers(quasis) {
+  let boundary = true;
+  return (index) => {
+    let left = quasis[index].raw.trimEnd();
+    while (left.endsWith("*/")) {
+      const start = left.lastIndexOf("/*", left.length - 2);
+      if (start < 0) break;
+      left = left.slice(0, start).trimEnd();
+    }
+    const after = quasis[index + 1].raw;
+    const start = /[;{}]$/u.test(left) || (boundary && !left);
+    boundary = start && after.length > 0 && /^[ \t]*(?:[\r\n]|$)/u.test(after);
+    if (start && after.trimStart().startsWith(";"))
+      return `@\uE001${index}\uE001`;
+    return boundary ? `/*\uE001${index}*/` : `\uE000${index}\uE001`;
+  };
+}
+
+function css({ quasis }, options) {
+  const swc = options.plugins.some((plugin) => plugin.parsers?.["swc-scss"]);
+  // Keep CSS identifiers intact across holes. The SWC guest treats these
+  // private-use characters as part of an identifier, including after a number.
   if (
-    quasis.length > 1 &&
-    quasis.some(({ raw }) => raw.includes("@prettier-placeholder-"))
+    swc
+      ? quasis.some(({ raw }) => /[\\\uE000\uE001]/u.test(raw))
+      : quasis.length > 1 &&
+        quasis.some(({ raw }) => raw.includes("@prettier-placeholder-"))
   )
     return;
   const source = withMarkers(
     quasis,
     "raw",
-    (i) => `@prettier-placeholder-${i}-id`,
+    swc ? cssMarkers(quasis) : (i) => `@prettier-placeholder-${i}-id`,
   );
+  const marker = swc
+    ? /(?:\uE000|(?:\/\*|@)\uE001)(\d+)(?:\uE001|\*\/)/gu
+    : /@prettier-placeholder-(\d+)-id/gu;
   return async (textToDoc) => {
-    const doc = await textToDoc(source, { parser: "scss" });
+    const doc = await textToDoc(source, {
+      parser: swc ? "swc-scss" : "scss",
+      __swcCssTemplate: swc,
+      [requestedRange]: undefined,
+    });
     const body =
-      quasis.length === 1
-        ? doc
-        : markInterpolations(doc, /@prettier-placeholder-(\d+)-id/gu, (s) => s);
+      quasis.length === 1 ? doc : markInterpolations(doc, marker, (s) => s);
     return ["`", indent([hardline, body]), softline, "`"];
   };
 }
@@ -138,7 +168,9 @@ function graphqlComments(lines) {
 }
 
 function graphql({ quasis }, options) {
-  const parser = options.plugins.some((plugin) => plugin.parsers?.["swc-graphql"])
+  const parser = options.plugins.some(
+    (plugin) => plugin.parsers?.["swc-graphql"],
+  )
     ? "swc-graphql"
     : "graphql";
   return async (textToDoc) => {
@@ -219,7 +251,7 @@ export function embedTemplate(site, options) {
   if (site.quasis.length === 1 && !site.quasis[0].raw.trim()) return "``";
   switch (site.language) {
     case "css":
-      return css(site);
+      return css(site, options);
     case "html":
     case "angular":
       return html(site, options);

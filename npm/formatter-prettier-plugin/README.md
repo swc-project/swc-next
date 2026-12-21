@@ -28,7 +28,10 @@ Prettier checks the leading block comment after an optional shebang. Skipped fil
 - `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
 - `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
 
-Prettier formats these embedded languages. SWC formats the surrounding JavaScript or TypeScript and each `${…}` interpolation.
+Prettier selects a guest for each embedded language. Load the CSS plugin to
+use `swc-scss` for CSS templates. Without it the JavaScript plugin requests
+`scss`. SWC formats the surrounding JavaScript or TypeScript and each
+`${…}` interpolation.
 
 | Language | Recognized templates |
 | --- | --- |
@@ -94,6 +97,11 @@ fences. `swc-css` infers the dialect from `filepath` and defaults to CSS.
 It accepts `.css`, `.wxss`, `.pcss`, `.postcss`, `.scss` and `.less`.
 Use `swc-scss` or `swc-less` to force a dialect for snippets without a
 filename. Indented Sass is unsupported.
+
+In CSS templates, SWC keeps an interpolated function name next to `(`.
+Prettier 3.10.1 can insert a line break at this boundary, turning a call
+such as `translateX(30px)` into an invalid transform. The [plugin report](test/prettier-plugin-conformance.json)
+records this difference for [interpolated functions](../../crates/swc_formatter/tests/fixtures/js/templates/css/function.js).
 
 ```js
 import * as css from "@swc-next/formatter-prettier-plugin/css";

@@ -38726,6 +38726,16 @@
         "prettierNative": "let x = /* prettier-ignore */ 1+2\n"
       }
     ],
+    "js/templates/css/function.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  transform: ${translate}(${offset}px);\n`;\n",
+        "prettierNative": "css`\n  transform: ${translate}\n    (${offset}px);\n`;\n"
+      }
+    ],
     "js/templates/released-comment-tail-assignment.js": [
       {
         "options": {

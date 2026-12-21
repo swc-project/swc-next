@@ -7,6 +7,7 @@ import * as html from "prettier/plugins/html";
 import * as markdownGuest from "prettier/plugins/markdown";
 import * as postcss from "prettier/plugins/postcss";
 import { printDocBufferSync } from "@swc-next/formatter";
+import * as css from "@swc-next/formatter-prettier-plugin/css";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 import * as jsonPlugin from "@swc-next/formatter-prettier-plugin/json";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
@@ -19,6 +20,7 @@ import { toFormatterConfig } from "../src-js/javascript/options.js";
 import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
+const swcPlugins = [plugin, css, ...guestPlugins];
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtureRoot = join(workspace, "crates/swc_formatter/tests/fixtures");
@@ -185,7 +187,7 @@ async function formatSwcWithSwcFormatter(
     const doc = await prettier.__debug.printToDoc(normalized.source, {
       ...normalized.options,
       filepath,
-      plugins: [plugin, ...guestPlugins],
+      plugins: swcPlugins,
     });
     buffer = encodeDoc(doc).buffer;
   }
@@ -232,7 +234,7 @@ for (const { relative, filepath, source, options } of await fixtureCases()) {
       filepath,
       ...(jsonParser
         ? { parser: `swc-${jsonParser}`, plugins: [jsonPlugin] }
-        : { plugins: [plugin, ...guestPlugins] }),
+        : { plugins: swcPlugins }),
     }),
   );
   const parser =

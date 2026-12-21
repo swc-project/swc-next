@@ -91,6 +91,7 @@ export const printers = {
             indentWidth: options.tabWidth,
             indentStyle: options.useTabs ? "tab" : "space",
             includeEmbeds: options.embeddedLanguageFormatting !== "off",
+            styleBlock: options.__swcCssTemplate === true,
           },
           range,
         );
