@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, hint::black_box};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
 use swc_next_allocator::Allocator;
+use swc_next_css_parser::Dialect as CssDialect;
 use swc_next_ecma_ast::{
     Ast, AstCtx, BindingIdentifier, Decorator, IdentifierName, IdentifierReference,
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
@@ -66,6 +67,15 @@ const HONO_TYPES: &str = include_str!("../files/hono-types.ts");
 const EXCALIDRAW_APP: &str = include_str!("../files/App.tsx");
 const RADIX_UI_ADOPTION: &str = include_str!("../files/RadixUIAdoptionSection.jsx");
 const KITCHEN_SINK: &str = include_str!("../files/kitchen-sink.tsx");
+const STARLIGHT_UTIL: &str = include_str!("../fixtures/css/starlight-util.css");
+const PRIMER_DIALOG: &str = include_str!("../fixtures/css/primer-dialog.css");
+const PICO: &str = include_str!("../fixtures/css/pico.css");
+const SASS_GRID: &str = include_str!("../fixtures/css/sass-grid.scss");
+const BOOTSTRAP_FUNCTIONS: &str = include_str!("../fixtures/css/bootstrap-functions.scss");
+const BULMA_NAVBAR: &str = include_str!("../fixtures/css/bulma-navbar.scss");
+const BOOTSTRAP_GRID: &str = include_str!("../fixtures/css/bootstrap-grid.less");
+const ANT_DESIGN_BUTTON: &str = include_str!("../fixtures/css/ant-design-button.less");
+const SEMANTIC_UI_DROPDOWN: &str = include_str!("../fixtures/css/semantic-ui-dropdown.less");
 const GRAPHQL_BASE_INTROSPECTION: &str =
     include_str!("../fixtures/graphql/base-introspection.graphql");
 const GRAPHQL_SUPERGRAPH: &str = include_str!("../fixtures/graphql/supergraph.graphql");
@@ -117,6 +127,27 @@ mod parser_benches {
     }
 
     // Keep parser calls outside the function where Callgrind toggles collection.
+    #[inline(never)]
+    fn parse_css(source: &str, dialect: CssDialect) {
+        dialect.parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::css_starlight_util(STARLIGHT_UTIL, CssDialect::Css)]
+    #[bench::css_primer_dialog(PRIMER_DIALOG, CssDialect::Css)]
+    #[bench::css_pico(PICO, CssDialect::Css)]
+    #[bench::scss_sass_grid(SASS_GRID, CssDialect::Scss)]
+    #[bench::scss_bootstrap_functions(BOOTSTRAP_FUNCTIONS, CssDialect::Scss)]
+    #[bench::scss_bulma_navbar(BULMA_NAVBAR, CssDialect::Scss)]
+    #[bench::less_bootstrap_grid(BOOTSTRAP_GRID, CssDialect::Less)]
+    #[bench::less_ant_design_button(ANT_DESIGN_BUTTON, CssDialect::Less)]
+    #[bench::less_semantic_ui_dropdown(SEMANTIC_UI_DROPDOWN, CssDialect::Less)]
+    pub fn bench_css(source: &str, dialect: CssDialect) {
+        parse_css(black_box(source), dialect);
+    }
+
     #[inline(never)]
     fn parse_graphql(source: &str) {
         swc_next_graphql_parser::parse(source, |event| {
@@ -191,6 +222,7 @@ mod parser_benches {
         name = parser,
         benchmarks = [
             bench_javascript,
+            bench_css,
             bench_graphql,
             bench_json,
             bench_jsonc,

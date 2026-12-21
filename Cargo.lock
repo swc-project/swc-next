@@ -210,6 +210,7 @@ dependencies = [
  "mimalloc",
  "self_cell",
  "swc_next_allocator",
+ "swc_next_css_parser",
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_minifier",
@@ -3970,6 +3971,14 @@ dependencies = [
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
+]
+
+[[package]]
+name = "swc_next_css_parser"
+version = "0.12.0"
+dependencies = [
+ "memchr",
+ "smallvec",
 ]
 
 [[package]]

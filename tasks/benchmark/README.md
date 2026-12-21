@@ -10,7 +10,7 @@ pipelines. Run commands from the workspace root.
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `graphql`,
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `css`, `graphql`,
 `json`, `markdown`, or `yaml` instead of `parser` for those components.
 The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
@@ -51,7 +51,7 @@ cargo bench --locked -p benchmark --bench yaml
 ```
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `graphql`, `json`,
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `css`, `graphql`, `json`,
 `markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
 benchmarks, so the Macro Runners only run them. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.

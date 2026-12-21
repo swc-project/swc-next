@@ -1,0 +1,436 @@
+use super::{
+    AtRuleKind, Dialect, ErrorKind, Event, EventKind, Span, SyntaxKind as S, TokenKind as K,
+    span_text,
+};
+
+#[derive(Default)]
+struct Parsed<'a> {
+    regions: Vec<(S, &'a str)>,
+    tokens: Vec<(K, &'a str)>,
+    errors: Vec<(ErrorKind, Span)>,
+}
+
+fn inspect(source: &str) -> Parsed<'_> {
+    inspect_dialect(source, Dialect::Css)
+}
+
+fn inspect_dialect(source: &str, dialect: Dialect) -> Parsed<'_> {
+    collect(source, |sink| dialect.parse(source, sink))
+}
+
+fn postcss(source: &str) -> Parsed<'_> {
+    collect(source, |sink| super::parse_postcss(source, sink))
+}
+
+fn collect<'a>(source: &'a str, parse: impl FnOnce(&mut dyn FnMut(Event))) -> Parsed<'a> {
+    let mut result = Parsed::default();
+    let mut stack = Vec::new();
+    let mut cursor = 0;
+    parse(&mut |Event { kind, span }| {
+        assert_eq!(span.start, cursor);
+        let text = span_text(source, span);
+        match kind {
+            EventKind::Start(kind) => stack.push((kind, cursor)),
+            EventKind::End(kind) => {
+                let (open, start) = stack.pop().unwrap();
+                assert_eq!(open, kind);
+                result
+                    .regions
+                    .push((kind, span_text(source, start..cursor)));
+            }
+            EventKind::Token(kind) => {
+                assert!(!text.is_empty());
+                result.tokens.push((kind, text));
+                cursor = span.end;
+            }
+            EventKind::Error(kind) => result.errors.push((kind, span)),
+        }
+        assert_eq!(cursor, span.end);
+    });
+    assert!(stack.is_empty());
+    assert_eq!(cursor as usize, source.len());
+    result
+}
+
+fn valid(source: &str) -> Parsed<'_> {
+    stylesheet(source, Dialect::Css)
+}
+
+fn stylesheet(source: &str, dialect: Dialect) -> Parsed<'_> {
+    let parsed = inspect_dialect(source, dialect);
+    assert!(parsed.errors.is_empty());
+    parsed
+}
+
+#[test]
+fn scss() {
+    let parsed = stylesheet("@#{$name} value; .next{}", Dialect::Scss);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::AtRule(AtRuleKind::Unknown), "@#{$name} value;"))
+    );
+    assert!(parsed.regions.contains(&(S::Selector, ".next")));
+
+    let parsed = stylesheet("a{--#{$name}: // (\n );color:red}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Value, " // (\n )")));
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+
+    let parsed = stylesheet("a{--x: #{1 // }\n }; // tail\n}", Dialect::Scss);
+    assert!(parsed.tokens.contains(&(K::LineComment, "// }")));
+    assert!(parsed.tokens.contains(&(K::LineComment, "// tail")));
+
+    let parsed = stylesheet("a{--x: \"#{1 // }\n }\"}", Dialect::Scss);
+    assert!(parsed.tokens.contains(&(K::String, "\"#{1 // }\n }\"")));
+
+    let parsed = stylesheet("a{src:url($base+'x')}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Function, "url($base+'x')")));
+    assert!(parsed.tokens.contains(&(K::Variable, "$base")));
+
+    let parsed = stylesheet("$图:(a:1,b:2);", Dialect::Scss);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::VariableDeclaration, "$图:(a:1,b:2);"))
+    );
+    assert!(parsed.tokens.contains(&(K::Variable, "$图")));
+
+    let parsed = stylesheet("@mixin m($side){border-#{$side}:0}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Prelude, " m($side)")));
+    assert!(parsed.regions.contains(&(S::Interpolation, "#{$side}")));
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Declaration, "border-#{$side}:0"))
+    );
+    assert_eq!(
+        parsed
+            .regions
+            .iter()
+            .filter(|(k, _)| *k == S::AtRule(AtRuleKind::Scss))
+            .count(),
+        1
+    );
+
+    let parsed = stylesheet("a{font: 1em {weight:bold}a:hover{}}", Dialect::Scss);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::PropertyGroup, "font: 1em {weight:bold}"))
+    );
+    assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
+
+    let parsed = stylesheet(".#{$a}#{$b}, // last\n{}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Selector, ".#{$a}#{$b}")));
+    assert!(!parsed.regions.contains(&(S::Selector, "")));
+
+    let parsed = stylesheet(r##"a{content:"#{f("}")}"}"##, Dialect::Scss);
+    assert!(parsed.tokens.contains(&(K::String, r##""#{f("}")}""##)));
+}
+
+#[test]
+fn less() {
+    let parsed = stylesheet("a{src:url(~ 'font.woff')}", Dialect::Less);
+    assert!(parsed.tokens.contains(&(K::Delim('~'), "~")));
+    assert!(parsed.tokens.contains(&(K::String, "'font.woff'")));
+
+    let parsed = stylesheet("a{src:url(~/font.woff)}", Dialect::Less);
+    assert!(parsed.tokens.contains(&(K::Url, "url(~/font.woff)")));
+
+    let parsed = stylesheet("each(@items,{.a{color:red}})\n.b{}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::MixinCall, "each(@items,{.a{color:red}})"))
+    );
+    assert!(parsed.regions.contains(&(S::Selector, ".b")));
+
+    let parsed = stylesheet("@map:{fg:red}a{color:@map[fg]}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::VariableDeclaration, "@map:{fg:red}"))
+    );
+    assert!(parsed.regions.contains(&(S::Selector, "a")));
+    assert!(parsed.regions.contains(&(S::Brackets, "[fg]")));
+
+    let parsed = stylesheet("@rules:{color:red};a{@rules()}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::VariableDeclaration, "@rules:{color:red};"))
+    );
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+    assert!(parsed.regions.contains(&(S::MixinCall, "@rules()")));
+
+    let parsed = stylesheet(".m(@x) when (@x > 0){@{name}+_:${prop}}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Selector, ".m(@x) when (@x > 0)"))
+    );
+    assert!(parsed.regions.contains(&(S::Interpolation, "@{name}")));
+    assert!(parsed.regions.contains(&(S::Interpolation, "${prop}")));
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Declaration, "@{name}+_:${prop}"))
+    );
+
+    let parsed = stylesheet("a{.m(1;2);&:hover{color:@x}}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::MixinCall, ".m(1;2);")));
+    assert!(parsed.regions.contains(&(S::Selector, "&:hover")));
+}
+
+#[test]
+fn comments() {
+    let parsed = valid("a{foo://x}");
+    assert_eq!(
+        parsed
+            .tokens
+            .iter()
+            .filter(|t| t.0 == K::Delim('/'))
+            .count(),
+        2
+    );
+
+    for dialect in [Dialect::Scss, Dialect::Less] {
+        let parsed = stylesheet("a{// 图 }\r\nsrc:url(//cdn/x)}", dialect);
+        assert!(parsed.tokens.contains(&(K::LineComment, "// 图 }")));
+        assert!(parsed.tokens.contains(&(K::Whitespace, "\r\n")));
+        assert!(parsed.tokens.contains(&(K::Url, "url(//cdn/x)")));
+    }
+}
+
+#[test]
+fn tokens() {
+    let parsed = valid("\u{feff}/*π*/\r\n.\\31 2😀{--颜色: #aBc}");
+    assert!(parsed.tokens.starts_with(&[
+        (K::Bom, "\u{feff}"),
+        (K::Comment, "/*π*/"),
+        (K::Whitespace, "\r\n")
+    ]));
+    assert!(parsed.tokens.contains(&(K::Ident, "\\31 2😀")));
+    assert!(parsed.tokens.contains(&(K::Hash, "#aBc")));
+
+    let parsed = valid(".col-2_图:hover{color:#09af}");
+    assert!(parsed.tokens.contains(&(K::Ident, "col-2_图")));
+    assert!(parsed.tokens.contains(&(K::Hash, "#09af")));
+
+    let parsed = valid("a{inset:-.4e+2px +5% 0 .25rem}");
+    assert!(parsed.tokens.contains(&(K::Dimension, "-.4e+2px")));
+    assert!(parsed.tokens.contains(&(K::Percentage, "+5%")));
+    assert!(parsed.tokens.contains(&(K::Number, "0")));
+
+    let parsed = valid(r"a{background:u\72l(data:image/svg+xml;utf8,<svg>\))}");
+    assert!(
+        parsed
+            .tokens
+            .contains(&(K::Url, r"u\72l(data:image/svg+xml;utf8,<svg>\))"))
+    );
+
+    let parsed = valid("a{src:url( \"图\\\r\n片\" )}");
+    assert!(parsed.tokens.contains(&(K::Function, "url(")));
+    assert!(parsed.tokens.contains(&(K::String, "\"图\\\r\n片\"")));
+}
+
+#[test]
+fn nesting() {
+    let parsed = valid(".a{a:hover,b:is(.x,.y){color:red}left:calc(2px + var(--n))}");
+    assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
+    assert!(parsed.regions.contains(&(S::Selector, "b:is(.x,.y)")));
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+    assert!(parsed.regions.contains(&(S::Function, "var(--n)")));
+
+    let parsed = valid(r".a{\2d -x/**/: a{b;c} [d]  ;color:blue}");
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::CustomProperty, r"\2d -x/**/: a{b;c} [d]  ;"))
+    );
+    assert!(parsed.regions.contains(&(S::Value, " a{b;c} [d]  ")));
+    assert!(parsed.regions.contains(&(S::Declaration, "color:blue")));
+
+    let parsed = valid(".a{@MEDIA (width>2px){@supports(display:grid){display:grid}}}");
+    assert!(
+        parsed
+            .regions
+            .iter()
+            .any(|(k, _)| *k == S::AtRule(AtRuleKind::Media))
+    );
+    assert!(parsed.regions.contains(&(S::Prelude, "(display:grid)")));
+    assert!(parsed.regions.contains(&(S::Declaration, "display:grid")));
+
+    let parsed = valid("@scope{--tag:Red;a:hover{color:blue}display:grid}");
+    assert!(parsed.regions.contains(&(S::CustomProperty, "--tag:Red;")));
+    assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
+    assert!(parsed.regions.contains(&(S::Declaration, "display:grid")));
+
+    let parsed = valid("@future a(x;y){a:b;c:d}");
+    assert!(parsed.regions.contains(&(S::Braces, "{a:b;c:d}")));
+    assert!(!parsed.regions.iter().any(|(k, _)| *k == S::Declaration));
+}
+
+fn qualified_rules<'a>(parsed: &Parsed<'a>) -> Vec<&'a str> {
+    parsed
+        .regions
+        .iter()
+        .filter_map(|&(kind, text)| (kind == S::QualifiedRule).then_some(text))
+        .collect()
+}
+
+#[test]
+fn custom_properties() {
+    let parsed = valid("div { .a {} --x:hover {} .b {} }");
+    assert!(parsed.regions.contains(&(S::Value, "hover {} .b {} ")));
+    assert!(!qualified_rules(&parsed).contains(&".b {}"));
+
+    let parsed = valid("div { .a {} --x:hover {}; .b {} }");
+    assert!(parsed.regions.contains(&(S::Value, "hover {}")));
+    assert!(qualified_rules(&parsed).contains(&".b {}"));
+
+    let parsed = inspect(".a {} --x:hover {} .b {}");
+    assert!(!parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::InvalidRule, "--x:hover {}")));
+    assert_eq!(qualified_rules(&parsed), [".a {}", ".b {}"]);
+
+    let parsed = inspect("div { .a {} --x:hover { ] } .b {} }");
+    assert!(!parsed.errors.is_empty());
+    assert!(!qualified_rules(&parsed).contains(&".b {}"));
+}
+
+#[test]
+fn stylesheet_extensions() {
+    let source = "@utility frame{display:flex;}";
+    let parsed = postcss(source);
+    assert!(parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::Declaration, "display:flex;")));
+
+    let parsed = valid(source);
+    assert!(parsed.regions.contains(&(S::Braces, "{display:flex;}")));
+
+    let parsed = postcss("a{margin-$(dir):1px;$(var)-size:2px;}");
+    assert!(parsed.errors.is_empty());
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Declaration, "margin-$(dir):1px;"))
+    );
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Declaration, "$(var)-size:2px;"))
+    );
+
+    let parsed = postcss("$empty /* note */:;");
+    assert!(parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::Value, "")));
+
+    let parsed = inspect("a{color:;}");
+    assert_eq!(parsed.errors[0].0, ErrorKind::ExpectedValue);
+
+    let parsed = postcss("a{.x:hover{color:red} @apply dark:flex}");
+    assert!(parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::Selector, ".x:hover")));
+
+    let parsed = inspect("width: 1px;");
+    assert!(!parsed.errors.is_empty());
+
+    let parsed = postcss("width: 1px;");
+    assert!(parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::Declaration, "width: 1px;")));
+
+    let parsed = postcss("a:hover");
+    assert!(!parsed.errors.is_empty());
+
+    let parsed = postcss("a{--theme:{color:blue} .x{};top:0}");
+    assert!(parsed.errors.is_empty());
+    assert!(parsed.regions.contains(&(S::Value, "{color:blue} .x{}")));
+    assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
+
+    let parsed = postcss(".a{} --x:hover{} .b{}");
+    assert!(!parsed.errors.is_empty());
+    assert_eq!(qualified_rules(&parsed), [".a{}", ".b{}"]);
+
+    let parsed = postcss("a{src:url(var(--图)}b{}");
+    assert!(!parsed.errors.is_empty());
+    assert!(qualified_rules(&parsed).contains(&"b{}"));
+}
+
+#[test]
+fn media_queries() {
+    let parsed = inspect("@media (");
+    assert_eq!(
+        parsed.errors[0],
+        (ErrorKind::Expected(K::RParen), (8..8).into())
+    );
+    assert_eq!(parsed.tokens.last(), Some(&(K::LParen, "(")));
+
+    let parsed = valid("@media print /* :( */ { .x { color: red; } }");
+    assert!(parsed.tokens.contains(&(K::Comment, "/* :( */")));
+    assert!(!parsed.tokens.iter().any(|(kind, _)| *kind == K::LParen));
+}
+
+#[test]
+fn recovery() {
+    let parsed = inspect("é{bad;top:0}");
+    assert_eq!(parsed.errors[0].1, (6..6).into());
+    assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
+
+    let parsed = inspect("a{color:rgb(1}b{width:0}");
+    assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
+    assert!(parsed.regions.contains(&(S::QualifiedRule, "b{width:0}")));
+
+    let parsed = inspect("a{content:'bad\n;left:0}");
+    assert_eq!(parsed.errors[0].0, ErrorKind::InvalidString);
+    assert!(parsed.regions.contains(&(S::Declaration, "left:0")));
+
+    let parsed = inspect("a{background:url(bad x);top:2px}");
+    assert_eq!(parsed.errors[0].0, ErrorKind::InvalidUrl);
+    assert!(parsed.regions.contains(&(S::Declaration, "top:2px")));
+
+    let parsed = inspect("a{color:/*");
+    assert_eq!(parsed.errors[0].0, ErrorKind::UnterminatedComment);
+    assert_eq!(parsed.errors.last().unwrap().1, (10..10).into());
+}
+
+#[test]
+fn editing() {
+    fn edits(source: &str, dialect: Dialect) {
+        for (i, c) in source.char_indices() {
+            inspect_dialect(&source[..i], dialect);
+            let mut edited = source.to_owned();
+            edited.replace_range(i..i + c.len_utf8(), "");
+            inspect_dialect(&edited, dialect);
+        }
+    }
+
+    edits(
+        "@media (width > 0px){.图:hover{--x: [a {b;c}];content:'😀';color:var(--x)}}",
+        Dialect::Css,
+    );
+    edits("@mixin x($图:1){.#{$图}{font:{size:1em}}}", Dialect::Scss);
+    edits("@rules:{.@{图}{.m(1;2)}};//😀\na{@rules()}", Dialect::Less);
+
+    let layers = "url(a),".repeat(64);
+    let source = format!("a{{background:{layers}blue;mask:{layers}none;color:red}}");
+    let parsed = valid(&source);
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+
+    let parsed = inspect_dialect("$x:;a{color:red}", Dialect::Scss);
+    assert_eq!(parsed.errors[0], (ErrorKind::ExpectedValue, (3..3).into()));
+    assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
+
+    let parsed = inspect_dialect("a{.m(1}b{top:0}", Dialect::Less);
+    assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
+    assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
+
+    let source = format!(
+        "a{{left:{}0{}}}b{{top:0}}",
+        "calc(".repeat(4096),
+        ")".repeat(4096)
+    );
+    let parsed = inspect(&source);
+    assert_eq!(parsed.errors[0].0, ErrorKind::NestingLimit);
+    assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
+}

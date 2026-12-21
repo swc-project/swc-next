@@ -241,6 +241,29 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
+## CSS, SCSS and Less benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/css` include the following files.
+
+- `starlight-util.css` comes from
+  [Starlight](https://github.com/withastro/starlight/blob/84f557fbf1c96484dbd61e62d67ae956d8302ee3/packages/starlight/src/style/util.css).
+- `primer-dialog.css` comes from
+  [Primer React](https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/Dialog/Dialog.module.css).
+- `pico.css` comes from
+  [Pico CSS](https://github.com/picocss/pico/blob/1039a4788d6abc368d5485ae6bac84a8f0e3096f/css/pico.css).
+- `sass-grid.scss` comes from
+  [the Sass website](https://github.com/sass/sass-site/blob/21d2df0099c4b9bc054944e71bfbf9f14abbf333/source/assets/sass/layout/_grid-system.scss).
+- `bootstrap-functions.scss` comes from
+  [Bootstrap](https://github.com/twbs/bootstrap/blob/25aa8cc0b32f0d1a54be575347e6d84b70b1acd7/scss/_functions.scss).
+- `bulma-navbar.scss` comes from
+  [Bulma](https://github.com/jgthms/bulma/blob/e133d45b7a829b278d2613cd0591b793f2f69f13/sass/components/navbar.scss).
+- `bootstrap-grid.less` comes from
+  [Bootstrap](https://github.com/twbs/bootstrap/blob/68b0d231a13201eb14acd3dc84e51543d16e5f7e/less/mixins/grid-framework.less).
+- `ant-design-button.less` comes from
+  [Ant Design](https://github.com/ant-design/ant-design/blob/7c060247516925f48175d7f29cd43b626632665e/components/button/style/mixin.less).
+- `semantic-ui-dropdown.less` comes from
+  [Semantic UI](https://github.com/Semantic-Org/Semantic-UI/blob/decf1883804ef205db0ce0ea7d73b9cb6aaf31c1/src/definitions/modules/dropdown.less).
+
 ## GraphQL benchmark fixtures
 
 The fixtures in `tasks/benchmark/fixtures/graphql` include the following files.
@@ -323,10 +346,11 @@ The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
 `crates/swc_formatter_js` adapts Prettier's
 [JSX whitespace handling for MDX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-js/print/jsx.js).
 
-The following license covers these Prettier rules, the GraphQL fixtures
-from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
-and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
-from Biome, Prettier, and nix.
+The following license covers these Prettier rules and all the CSS, SCSS and
+Less fixtures listed above. It also covers the GraphQL fixtures from Apollo
+Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON and YAML
+fixtures from Biome and Visual Studio Code, and the Markdown fixtures from
+Biome, Prettier, and nix.
 
 ```text
 MIT License
@@ -338,6 +362,15 @@ Copyright (c) 2015 - present Microsoft Corporation
 Copyright (c) Microsoft Corporation. All rights reserved.
 Copyright © James Long and contributors
 Copyright (c) 2015 Carl Lerche + nix-rust Authors
+Copyright (c) 2023 [Astro contributors](https://github.com/withastro/starlight/graphs/contributors)
+Copyright (c) 2018 GitHub, Inc.
+Copyright (c) 2019-2024 Pico
+Copyright (c) 2006-2023 Hampton Lintorn-Catlin, Natalie Weizenbaum, Chris
+Eppstein, and Jina Anne
+Copyright (c) 2011-2025 The Bootstrap Authors
+Copyright (c) 2023 Jeremy Thomas
+Copyright (c) 2011-2019 Twitter, Inc.
+Copyright (c) 2015-present Ant UED, https://xtech.antfin.com/
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
