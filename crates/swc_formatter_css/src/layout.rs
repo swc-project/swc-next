@@ -618,8 +618,9 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
         if !prelude.children.is_empty() {
             let parts = prelude.children;
+            let page = at == At::Descriptors && name.eq_ignore_ascii_case("@page");
             if !(EXTENDED && at == At::Unknown && !known && parts[0].kind == Token(K::Colon)
-                || !EXTENDED && name == "@page" && self.text(prelude.span).starts_with(':'))
+                || !EXTENDED && page && self.text(prelude.span).starts_with(':'))
             {
                 w.space();
             }
@@ -632,6 +633,9 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     matches!(part.kind, Region(S::Interpolation) | Token(K::LineComment))
                 });
             if raw_name
+                // An escaped at-keyword can denote @page. Keep its prelude
+                // intact without decoding the name a second time.
+                || at == At::Descriptors && name.contains('\\')
                 || at == At::Keyframes && parts[0].kind == Token(K::Delim('~'))
                 || matches!(name, "@charset" | "@apply")
                 || !EXTENDED
@@ -644,9 +648,9 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 || (at == At::Import && !EXTENDED && parts[0].kind == Token(K::Ident))
             {
                 w.literal_text(self.text(prelude.span).trim_matches(CSS_SPACE));
-            } else if at == At::Scope || EXTENDED && name == "@page" {
+            } else if at == At::Scope || EXTENDED && page {
                 self.sequence(w, parts, Mode::Selector);
-            } else if at == At::Namespace || name == "@page" || at == At::Keyframes {
+            } else if at == At::Namespace || page || at == At::Keyframes {
                 self.sequence(w, parts, Mode::Value);
             } else if !EXTENDED && matches!(name, "@mixin" | "@include" | "@function") {
                 self.signature(w, parts);

@@ -3252,10 +3252,26 @@ fn css_nesting() {
 
 #[test]
 fn css_at_rules() {
-    use swc_next_formatter::css::Dialect;
+    use swc_next_formatter::css::{Dialect, format};
 
     let output = format_css(r"@m\65 dia screen{a{color:red}}");
     assert!(output.starts_with("@m\\65 dia screen {\n  a {\n    color: red;"));
+
+    let output = format("@PAGE :left{margin:1cm}", Default::default()).unwrap();
+    assert!(output.starts_with("@page :left {"));
+    assert_eq!(format(&output, Default::default()).unwrap(), output);
+
+    let output = format("@PaGe Invoice:right{margin:0}", Default::default()).unwrap();
+    assert!(output.starts_with("@page Invoice:right {"));
+
+    let output = format_css(r"@p\61 ge :first{margin:0}");
+    assert!(output.starts_with(r"@p\61 ge :first {"));
+
+    let output = format_stylesheet("@PAGE :left{margin:0}", Dialect::Scss);
+    assert_eq!(output, "@PAGE :left{margin:0}\n");
+
+    let output = format_stylesheet("@PAGE:red;", Dialect::Less);
+    assert_eq!(output, "@PAGE: red;\n");
 
     let output = format_css("@container style(--tag: #ABC){a{color:red}}");
     assert!(output.starts_with("@container style(--tag: #ABC) {"));
