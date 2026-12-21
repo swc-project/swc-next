@@ -593,14 +593,21 @@ enum PendingKind {
     StatementWithDummy(u32),
 }
 
+// All provisional mappings at the same output byte share a single checkpoint.
+#[derive(Clone, Copy)]
+struct ColumnStart {
+    output_offset: usize,
+    mappings_len: usize,
+    state: SourceMapState,
+}
+
 pub(crate) struct ChunkBuilder<'a> {
     source_map: Vec<u8>,
     quoted_names: Vec<&'a str>,
     names_map: FxHashMap<NameKey<'a>, u32>,
     line_offset_tables: LineOffsetTables,
     prev_state: SourceMapState,
-    // Buffer length and delta bases before the first segment of the current column.
-    column_start: (usize, SourceMapState),
+    fallback: Option<ColumnStart>,
     prev_line_start: i32,
     prev_line_width: u32,
     prev_line_non_ascii_start: i32,
@@ -624,7 +631,7 @@ pub(crate) fn make_chunk_builder<'a>(
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
         prev_state: SourceMapState::default(),
-        column_start: (0, SourceMapState::default()),
+        fallback: None,
         prev_line_start: 0,
         prev_line_width: 0,
         prev_line_non_ascii_start: i32::MAX,
@@ -700,23 +707,28 @@ impl<'a> ChunkBuilder<'a> {
         if start == output.len() {
             return;
         }
-        let gen_col = if start == self.last_generated_update && self.prev_original_loc != u32::MAX {
+        let gen_col = if let Some(column) = self.fallback.take()
+            && column.output_offset == start
+        {
             let gen_col = self.prev_state.generated_column;
             // The dummy actually emitted text. Discard all fallbacks at this
             // column in one step, keeping the generated position for its replacement.
-            let (offset, state) = self.column_start;
-            self.source_map.truncate(offset);
-            self.prev_state = state;
+            debug_assert_eq!(self.last_generated_update, start);
+            self.source_map.truncate(column.mappings_len);
+            self.prev_state = column.state;
             self.prev_line_width = 0;
             self.has_mapping_on_line = self.source_map.last().is_some_and(|&b| b != b';');
             if self
                 .first_name_offset
-                .is_some_and(|first| first as usize >= offset)
+                .is_some_and(|first| first as usize >= column.mappings_len)
             {
                 self.first_name_offset = None;
             }
             gen_col
         } else {
+            debug_assert!(
+                self.prev_original_loc == u32::MAX || start != self.last_generated_update
+            );
             let mut scan_prefix = needs_column_scan;
             self.update_generated_line_and_column(&output[..start], &mut scan_prefix)
         };
@@ -741,6 +753,7 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_state.has_original_name = false;
     }
 
+    // Parent mappings may be replaced by a child at the same offset.
     #[inline]
     pub(crate) fn add_source_mapping(
         &mut self,
@@ -748,7 +761,7 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
-        self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
+        self.add_source_mapping_for_name(original_loc, "", output, needs_column_scan);
     }
 
     #[inline]
@@ -759,10 +772,38 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        self.add_mapping::<true>(original_loc, original_name, output, needs_column_scan);
+    }
+
+    // Called immediately before printing a nonempty token.
+    #[inline]
+    pub(crate) fn add_token_mapping(
+        &mut self,
+        original_loc: u32,
+        original_name: &'a str,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
+        self.add_mapping::<false>(original_loc, original_name, output, needs_column_scan);
+    }
+
+    #[inline]
+    fn add_mapping<const FALLBACK: bool>(
+        &mut self,
+        original_loc: u32,
+        original_name: &'a str,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
         if original_name.is_empty() {
-            self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
+            self.add_source_mapping_inner::<false, FALLBACK>(
+                original_loc,
+                "",
+                output,
+                needs_column_scan,
+            );
         } else {
-            self.add_source_mapping_inner::<true>(
+            self.add_source_mapping_inner::<true, FALLBACK>(
                 original_loc,
                 original_name,
                 output,
@@ -789,7 +830,7 @@ impl<'a> ChunkBuilder<'a> {
                 })
     }
 
-    fn add_source_mapping_inner<const HAS_NAME: bool>(
+    fn add_source_mapping_inner<const HAS_NAME: bool, const FALLBACK: bool>(
         &mut self,
         original_loc: u32,
         original_name: &'a str,
@@ -841,10 +882,14 @@ impl<'a> ChunkBuilder<'a> {
         let gen_col_delta = gen_col - self.prev_state.generated_column;
         let orig_col_delta = original_column - self.prev_state.original_column;
 
-        // Multiple nodes can start at the same column. A newline resets the
-        // generated delta, so column zero on a new line also starts a new group.
-        if gen_col_delta != 0 || !self.has_mapping_on_line {
-            self.column_start = (self.source_map.len(), self.prev_state);
+        // Keep the first checkpoint for a group of nested parents. A new
+        // line can start at column zero even when the delta is zero.
+        if FALLBACK && (gen_col_delta != 0 || !self.has_mapping_on_line) {
+            self.fallback = Some(ColumnStart {
+                output_offset: output.len(),
+                mappings_len: self.source_map.len(),
+                state: self.prev_state,
+            });
         }
         self.prev_state.generated_column = gen_col;
         self.prev_state.original_line = original_line as i32;

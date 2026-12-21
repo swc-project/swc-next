@@ -575,6 +575,25 @@ fn test_dummy_span_source_maps() {
         assert_eq!(argument.get_name(), Some("arg"));
         assert_eq!(source_map_token_at(&code, &map, "last").get_src(), (2, 0));
 
+        let source = "first(); list[pick(arg)];";
+        let (code, map) = dummy_span_source_map(source, &options, |ast, statement| {
+            let member = statement
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_member_expression(ast)
+                .unwrap();
+            let call = member
+                .property(ast)
+                .as_expr(ast)
+                .unwrap()
+                .as_call_expression(ast)
+                .unwrap();
+            call.callee(ast).set_span(ast, DUMMY_SP);
+        });
+        assert!(!source_map_token_at(&code, &map, "pick").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "arg").get_src(), (0, 19));
+
         let (code, map) =
             dummy_span_source_map("first(); tag`hello`;", &options, |ast, statement| {
                 let expr = statement

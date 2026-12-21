@@ -420,6 +420,19 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    // Use this when a child may print the first token at our position.
+    // A direct token mapping must be followed by the token itself.
+    #[inline]
+    fn add_fallback_mapping(&mut self, span: Span) {
+        if let Some(builder) = self.builder.as_deref_mut() {
+            if span.is_dummy() {
+                builder.add_unmapped_source_mapping(&self.js, self.needs_column_scan);
+            } else {
+                builder.add_source_mapping(span.start, &self.js, &mut self.needs_column_scan);
+            }
+        }
+    }
+
     #[inline]
     fn add_source_mapping(&mut self, span: Span) {
         self.add_source_mapping_at(span, span.start);
@@ -448,7 +461,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             if span.is_dummy() {
                 builder.add_unmapped_source_mapping(&self.js, self.needs_column_scan);
             } else {
-                builder.add_source_mapping(offset, &self.js, &mut self.needs_column_scan);
+                builder.add_token_mapping(offset, "", &self.js, &mut self.needs_column_scan);
             }
         }
     }
@@ -459,7 +472,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             if span.is_dummy() {
                 builder.add_unmapped_source_mapping(&self.js, self.needs_column_scan);
             } else {
-                builder.add_source_mapping_for_name(
+                builder.add_token_mapping(
                     span.start,
                     original_name,
                     self.js.as_slice(),
@@ -3038,7 +3051,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("[");
             let old_forbid_in = self.forbid_in;
             self.forbid_in = false;
-            self.add_source_mapping(property.span(self.ast));
+            self.add_fallback_mapping(property.span(self.ast));
             self.print_property_key_expr(property, Precedence::Lowest);
             self.forbid_in = old_forbid_in;
             self.add_source_mapping_end(e.span(self.ast), 1);
@@ -3489,7 +3502,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_property_key(&mut self, key: PropertyKey, computed: bool) {
-        self.add_source_mapping(key.span(self.ast));
+        self.add_fallback_mapping(key.span(self.ast));
         if computed {
             self.print("[");
             self.print_comments_before(key.span(self.ast).start, false, true);
@@ -3781,7 +3794,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.class_element_data(element) {
             ClassElementData::MethodDefinition(m) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast));
+                self.add_fallback_mapping(element.span(self.ast));
                 self.print_decorators(m.decorators(self.ast));
                 self.print_accessibility(m.accessibility(self.ast));
                 if m.r#static(self.ast) {
@@ -3847,7 +3860,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ClassElementData::TsMethodDefinition(m) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast));
+                self.add_fallback_mapping(element.span(self.ast));
                 self.print_decorators(m.decorators(self.ast));
                 self.print_accessibility(m.accessibility(self.ast));
                 if m.r#static(self.ast) {
@@ -3911,7 +3924,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ClassElementData::PropertyDefinition(p) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast));
+                self.add_fallback_mapping(element.span(self.ast));
                 self.print_decorators(p.decorators(self.ast));
                 self.print_accessibility(p.accessibility(self.ast));
                 if p.r#static(self.ast) {
@@ -4873,7 +4886,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         level: TsTypePrecedence,
         context: TsTypeContext,
     ) {
-        self.add_source_mapping(ty.span(self.ast));
+        self.add_fallback_mapping(ty.span(self.ast));
         match self.ast.ts_type_data(ty) {
             TsTypeData::TsAnyKeyword(_) => self.print("any"),
             TsTypeData::TsUnknownKeyword(_) => self.print("unknown"),
@@ -5575,7 +5588,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         for (index, id) in m.iter().enumerate() {
             let x = self.ast.get_node_in_sub_range(id);
             self.print_indent();
-            self.add_source_mapping(x.span(self.ast));
+            self.add_fallback_mapping(x.span(self.ast));
             self.print_ts_enum_name(x.id(self.ast), x.computed(self.ast));
             if let Some(v) = x.initializer(self.ast) {
                 self.print_space();
