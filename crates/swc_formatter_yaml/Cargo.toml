@@ -6,7 +6,7 @@ keywords             = ["yaml", "formatting"]
 license.workspace    = true
 name                 = "swc_next_formatter_yaml"
 repository.workspace = true
-version              = "0.11.0"
+version              = "0.12.0"
 
 [dependencies]
 swc_next_formatter_core = { workspace = true }
