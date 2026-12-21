@@ -1,9 +1,9 @@
 transform_v2 * babel
 ========================
-Positive Passed: 643/4461 (14.41%)
+Positive Passed: 646/4519 (14.30%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/4461 (0.00%)
-Skipped: 3723/4461 (83.46%)
+Panicked: 0/4519 (0.00%)
+Skipped: 3776/4519 (83.56%)
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-external/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-same-location/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map/input.js - transformed output differs from expected output
@@ -69,7 +69,9 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescrip
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/clobber-import/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/contentious-names/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/declare-global-nested-namespace/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/declare-global-no-body-nested/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/declare/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/directive-like-string/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/empty-removed/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/enum-after-namespace/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/export-type-only/input.ts - transformed output differs from expected output

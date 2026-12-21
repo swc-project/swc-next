@@ -1,8 +1,8 @@
 codegen * babel
 ========================
-Positive Passed: 2376/2381 (99.79%)
+Positive Passed: 2378/2383 (99.79%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/2381 (0.00%)
+Panicked: 0/2383 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - preserve_parens=false: input parser: 'in' is reserved and cannot be used as an identifier at 37..39
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js - preserve_parens=false: input parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-import-meta-in-async-do/input.js - preserve_parens=false: input parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
