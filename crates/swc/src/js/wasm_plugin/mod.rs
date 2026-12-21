@@ -6,10 +6,10 @@
 //! Enable the `wasm_plugin` feature on the plugin's `swc_next_ecma_ast` dependency.
 //! Build the provider in a separate Cargo invocation using the native AST backend.
 //! Build each plugin as a PIC side module with `swc_next_ecma_ast::wasm_plugin!`.
-//! Relink each plugin with the provider before compilation. The first module owns
-//! the provider state; secondary modules link local AST code and import shared
-//! resources from the first through Wasmtime's linker. Each worker has one store,
-//! one instance per plugin, and a single AST transfer in and out of the chain.
+//! Relink each plugin with the provider before compilation. Plugins link local
+//! AST code and import shared resources from the provider instance owned by
+//! [`WasmPluginRuntime::instantiation`]. Each instance owns one store and all
+//! plugins instantiated in it share its memory and a single AST transfer.
 
 use std::{ops::Range, path::Path, sync::Arc};
 
@@ -23,13 +23,11 @@ use wasmtime::{
 mod cache;
 mod compose;
 
-const MAX_FULL_INLINING_BYTES: usize = 1 << 20;
-
-/// Compiles plugins with the bundled AST provider and caches the compiled modules.
+/// Compiles plugins with the bundled AST provider and creates temporary instances.
 pub struct WasmPluginRuntime {
-    small: CachedEngine,
-    large: CachedEngine,
+    engine: CachedEngine,
     provider: compose::Prepared,
+    provider_module: Module,
 }
 
 struct CachedEngine {
@@ -105,166 +103,90 @@ impl WasmPluginRuntime {
                 .join("wasm-plugins"),
         };
         let mut config = Config::new();
-        let mut engine = |inlining| -> anyhow::Result<CachedEngine> {
-            let engine = Engine::new(config.compiler_inlining(inlining))?;
-            // The cache key includes this engine's inlining policy.
-            let cache = cache::Cache::new(directory.clone(), &engine, &provider_hash);
-            Ok(CachedEngine { engine, cache })
-        };
+        config.compiler_inlining(Inlining::Yes);
+        let engine = Engine::new(&config)?;
+        let cache = cache::Cache::new(directory, &engine, &provider_hash);
+        let provider_wasm =
+            compose::relink_provider(&provider).context("relinking the bundled AST provider")?;
+        let provider_module = Module::from_binary(&engine, &provider_wasm)
+            .context("compiling the relinked AST provider")?;
         Ok(Self {
-            small: engine(Inlining::Yes)?,
-            large: engine(Inlining::Intrinsics)?,
+            engine: CachedEngine { engine, cache },
             provider,
+            provider_module,
         })
     }
 
-    fn compiler(&self, guest_bytes: usize) -> &CachedEngine {
-        if guest_bytes <= MAX_FULL_INLINING_BYTES {
-            &self.small
-        } else {
-            &self.large
-        }
-    }
-
-    /// Compile a single PIC plugin. Equivalent to `compile_plugins(&[wasm])`.
+    /// Compile a single PIC plugin.
     ///
     /// # Safety
     ///
     /// The trust and AST requirements of [`Self::compile_plugins`] apply.
-    pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
-        // SAFETY: The caller guarantees the same conditions for this one plugin.
-        unsafe { self.compile_plugins(&[wasm]) }
+    pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPlugin> {
+        let layout = compose::allocation(wasm).context("reading layout of plugin")?;
+        let key = self.engine.cache.key(wasm);
+        // SAFETY: The caller guarantees the cache directory is trusted.
+        let module = if let Some(module) =
+            unsafe { self.engine.cache.load(&key, &self.engine.engine) }
+        {
+            module
+        } else {
+            let wasm = compose::relink_plugin(&self.provider, wasm).context("relinking plugin")?;
+            let module = Module::from_binary(&self.engine.engine, &wasm)
+                .context("compiling relinked plugin")?;
+            self.engine.cache.store(&key, &module);
+            module
+        };
+        Ok(WasmPlugin {
+            inner: Arc::new(WasmPluginInner {
+                module,
+                layout,
+                engine: self.engine.engine.clone(),
+            }),
+        })
     }
 
-    /// Relink and compile each PIC guest independently. The first artifact owns
-    /// the provider heap, memory, stack and table; later artifacts import these
-    /// from it. Cache entries depend on the guest, its role, provider, ABI and
-    /// engine, not on the other plugins in the list. Reordering only secondary
-    /// plugins reuses their modules under the same engine policy.
-    /// Up to 1 MiB of combined guest bytes use full Wasmtime inlining; larger
-    /// chains use intrinsic-only inlining. Link-time accessor inlining is independent.
+    /// Compile a list of PIC plugins.
     ///
     /// # Safety
     ///
-    /// All plugins share memory and must be trusted, built against the matching SDK,
-    /// and uphold AST handle invariants (including enum discriminants, original source
-    /// bytes, and a valid program root). Each must return ownership of the live AST
-    /// without retaining borrows across calls. Allow only trusted users to write the
-    /// compiled-module cache: its files contain executable code produced by this runtime.
-    pub unsafe fn compile_plugins(&self, plugins: &[&[u8]]) -> anyhow::Result<WasmPluginModule> {
-        anyhow::ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
-        let size = plugins
-            .iter()
-            .fold(0usize, |n, g| n.saturating_add(g.len()));
-        let CachedEngine { engine, cache } = self.compiler(size);
-        let mut modules = Vec::with_capacity(plugins.len());
-        for (i, &bytes) in plugins.iter().enumerate() {
-            let role = compose::Role::at(i);
-            let key = cache.key(role, bytes);
-            let layout = compose::allocation(bytes)
-                .with_context(|| format!("reading layout of plugin {i}"))?;
-            // SAFETY: The caller guarantees the cache directory is trusted.
-            let module = if let Some(module) = unsafe { cache.load(&key, engine) } {
-                module
-            } else {
-                let wasm = compose::relink(&self.provider, bytes, role)
-                    .with_context(|| format!("relinking plugin {i}"))?;
-                let module = Module::from_binary(engine, &wasm)
-                    .with_context(|| format!("compiling relinked plugin {i}"))?;
-                cache.store(&key, &module);
-                module
-            };
-            modules.push((module, layout));
-        }
-        Ok(WasmPluginModule {
-            modules: modules.into(),
-        })
-    }
-
-    /// Return one core `.wasm` binary per guest in chain order, without JIT or
-    /// disk writes. A secondary binary imports `swc_main` from the first module
-    /// and its immutable `env` layout bases from the loader. Its `dylink.0`
-    /// header gives the required static memory and table ranges. Only combine
-    /// binaries relinked against the same provider build.
-    pub fn relink_plugins(&self, plugins: &[&[u8]]) -> anyhow::Result<Vec<Vec<u8>>> {
+    /// All plugins must be trusted, built against the matching SDK, and uphold
+    /// AST handle invariants (including enum discriminants, original source
+    /// bytes, and a valid program root). Each must return ownership of the live
+    /// AST without retaining borrows across calls. Allow only trusted users to
+    /// write the compiled-module cache: its files contain executable code
+    /// produced by this runtime.
+    pub unsafe fn compile_plugins(&self, plugins: &[&[u8]]) -> anyhow::Result<Vec<WasmPlugin>> {
         anyhow::ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
         plugins
             .iter()
-            .enumerate()
-            .map(|(i, guest)| {
-                let role = compose::Role::at(i);
-                Ok(compose::relink(&self.provider, guest, role)
-                    .with_context(|| format!("relinking plugin {i}"))?)
+            .map(|&wasm| {
+                // SAFETY: The caller guarantees the trust and AST conditions.
+                unsafe { self.compile(wasm) }
             })
             .collect()
     }
-}
 
-/// A compiled plugin that can instantiate independent workers.
-#[derive(Clone)]
-pub struct WasmPluginModule {
-    modules: Arc<[(Module, compose::Allocation)]>,
-}
-
-impl WasmPluginModule {
-    /// Create a worker with its own store and shared linear memory.
-    pub fn instantiate(&self) -> anyhow::Result<WasmPlugin> {
-        Ok(WasmPlugin {
-            module: self.clone(),
-            instance: Some(PluginInstance::new(self)?),
-        })
-    }
-}
-
-/// A plugin worker with a reusable Wasmtime store and AST provider.
-pub struct WasmPlugin {
-    module: WasmPluginModule,
-    instance: Option<PluginInstance>,
-}
-
-impl WasmPlugin {
-    /// Run this plugin on a parsed program, preserving source bytes and offsets.
+    /// Create a temporary instance with a fresh store and instantiate plugins in order.
     ///
-    /// Obtain new node and string handles from the AST after a successful call.
-    /// On guest traps or invalid descriptors, the original AST is preserved.
-    /// The next invocation starts with a fresh Wasmtime store after a failure.
-    pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
-        let instance = match &mut self.instance {
-            Some(instance) => instance,
-            None => self.instance.insert(PluginInstance::new(&self.module)?),
-        };
-        let result = instance.transform(ast);
-        if result.is_err() {
-            self.instance = None;
+    /// Each call creates an independent store, so concurrent instantiations and
+    /// transforms do not share state.
+    pub fn instantiation(&self, plugins: &[WasmPlugin]) -> anyhow::Result<WasmPluginInstance> {
+        anyhow::ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
+        for plugin in plugins {
+            anyhow::ensure!(
+                Engine::same(&plugin.inner.engine, &self.engine.engine),
+                "Wasm plugin belongs to a different runtime"
+            );
         }
-        result.map_err(Into::into)
-    }
-}
 
-type ReserveAstParams = (u32, u32, u32, u32, u32, u32, u32);
-
-struct PluginInstance {
-    store: Store<()>,
-    memory: Memory,
-    // Both handles refer to allocations in this store's linear memory.
-    descriptor: u32,
-    previous_ast: Option<u32>,
-    reserve: TypedFunc<ReserveAstParams, u32>,
-    init: TypedFunc<(u32, u32, u32), u64>,
-    transforms: Vec<TypedFunc<(u32, u32), u32>>,
-    describe: TypedFunc<(u32, u32), ()>,
-}
-
-impl PluginInstance {
-    fn new(chain: &WasmPluginModule) -> Result<Self> {
-        let ((main, _), rest) = chain.modules.split_first().context("missing main plugin")?;
-        let mut store = Store::new(main.engine(), ());
-        let mut linker = Linker::new(main.engine());
-        let instance = linker.instantiate(&mut store, main)?;
+        let mut store = Store::new(self.provider_module.engine(), ());
+        let mut linker = Linker::new(self.provider_module.engine());
+        let instance = linker.instantiate(&mut store, &self.provider_module)?;
         let abi =
             instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
         let abi_version = abi.call(&mut store, ())?;
-        ensure!(
+        anyhow::ensure!(
             abi_version == ABI_VERSION,
             "incompatible SWC Wasm plugin ABI version {abi_version}, expected {ABI_VERSION}"
         );
@@ -274,48 +196,89 @@ impl PluginInstance {
         let memory = instance
             .get_memory(&mut store, "memory")
             .context("missing main plugin memory")?;
-        let mut transforms = Vec::with_capacity(chain.modules.len());
-        transforms.push(instance.get_typed_func(&mut store, "swc_guest_transform")?);
-        if !rest.is_empty() {
-            linker.instance(&mut store, compose::PRIMARY, instance)?;
-            // Only the two immutable layout bases are rebound per side module.
-            // Already-instantiated guests retain their original global instances.
-            linker.allow_shadowing(true);
-            let alloc = instance
-                .get_typed_func::<(u32, u32), u32>(&mut store, "swc_provider_heap_alloc")?;
-            let table = instance
-                .get_table(&mut store, "__indirect_function_table")
-                .context("missing main plugin table")?;
-            for (i, (module, layout)) in rest.iter().enumerate() {
-                for import in module.imports() {
-                    if let wasmtime::ExternType::Memory(ty) = import.ty() {
-                        let current = memory.size(&store);
-                        let minimum = ty.minimum();
-                        if current < minimum {
-                            memory.grow(&mut store, minimum - current)?;
-                        }
+        let alloc =
+            instance.get_typed_func::<(u32, u32), u32>(&mut store, "swc_provider_heap_alloc")?;
+        let table = instance
+            .get_table(&mut store, "__indirect_function_table")
+            .context("missing main plugin table")?;
+        let reserve = instance.get_typed_func(&mut store, "swc_provider_host_prepare_input")?;
+        let init = instance.get_typed_func(&mut store, "swc_provider_host_commit_input")?;
+        let describe = instance.get_typed_func(&mut store, "swc_provider_host_describe_output")?;
+        linker.instance(&mut store, compose::PRIMARY, instance)?;
+        // Only the two immutable layout bases are rebound per plugin.
+        // Already-instantiated plugins retain their original global instances.
+        linker.allow_shadowing(true);
+
+        let mut transforms = Vec::with_capacity(plugins.len());
+        for (i, plugin) in plugins.iter().enumerate() {
+            let inner = &plugin.inner;
+            for import in inner.module.imports() {
+                if let wasmtime::ExternType::Memory(ty) = import.ty() {
+                    let current = memory.size(&store);
+                    let minimum = ty.minimum();
+                    if current < minimum {
+                        memory.grow(&mut store, minimum - current)?;
                     }
                 }
-                define_bases(&mut linker, &mut store, memory, table, &alloc, *layout)?;
-                let guest = linker
-                    .instantiate(&mut store, module)
-                    .with_context(|| format!("instantiating relinked plugin {}", i + 1))?;
-                transforms.push(guest.get_typed_func(&mut store, "swc_guest_transform")?);
             }
+            define_bases(&mut linker, &mut store, memory, table, &alloc, inner.layout)?;
+            let guest = linker
+                .instantiate(&mut store, &inner.module)
+                .with_context(|| format!("instantiating plugin {i}"))?;
+            transforms.push(guest.get_typed_func(&mut store, "swc_guest_transform")?);
         }
-        Ok(Self {
+
+        Ok(WasmPluginInstance {
+            store,
+            memory,
             descriptor,
             previous_ast: None,
-            reserve: instance.get_typed_func(&mut store, "swc_provider_host_prepare_input")?,
-            init: instance.get_typed_func(&mut store, "swc_provider_host_commit_input")?,
-            describe: instance.get_typed_func(&mut store, "swc_provider_host_describe_output")?,
+            reserve,
+            init,
+            describe,
             transforms,
-            memory,
-            store,
         })
     }
+}
 
-    fn transform(&mut self, ast: &mut AstCtx<'_>) -> Result<()> {
+/// A compiled plugin that can be instantiated by [`WasmPluginRuntime::instantiation`].
+#[derive(Clone)]
+pub struct WasmPlugin {
+    inner: Arc<WasmPluginInner>,
+}
+
+struct WasmPluginInner {
+    module: Module,
+    layout: compose::Allocation,
+    engine: Engine,
+}
+
+type ReserveAstParams = (u32, u32, u32, u32, u32, u32, u32);
+
+/// A temporary store with plugins instantiated for serial transforms.
+pub struct WasmPluginInstance {
+    store: Store<()>,
+    memory: Memory,
+    // Both handles refer to allocations in this store's linear memory.
+    descriptor: u32,
+    previous_ast: Option<u32>,
+    reserve: TypedFunc<ReserveAstParams, u32>,
+    init: TypedFunc<(u32, u32, u32), u64>,
+    describe: TypedFunc<(u32, u32), ()>,
+    transforms: Vec<TypedFunc<(u32, u32), u32>>,
+}
+
+impl WasmPluginInstance {
+    /// Run the instantiated plugins on one parsed program in order.
+    ///
+    /// The AST is exported to the shared guest memory once, each plugin's
+    /// `swc_guest_transform` runs in order, and the result is applied back
+    /// once. On failure the original AST is preserved; discard this instance.
+    pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
+        self.transform_inner(ast).map_err(Into::into)
+    }
+
+    fn transform_inner(&mut self, ast: &mut AstCtx<'_>) -> Result<()> {
         let input = Sections::from_ast(ast).context("Wasm plugin input must be a program")?;
         let (nodes, extra, source_len, strings, comments) = input
             .dimensions()
@@ -376,8 +339,8 @@ impl PluginInstance {
     }
 }
 
-// The first module provides all long-lived state. Only these two immutable
-// globals differ between instances of independently compiled secondary modules.
+// The provider owns all long-lived state. Only these two immutable globals
+// differ between instances of independently compiled plugins.
 fn define_bases(
     linker: &mut Linker<()>,
     store: &mut Store<()>,

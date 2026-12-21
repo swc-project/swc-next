@@ -4,9 +4,7 @@
 //!
 //! [WebAssembly dynamic linking ABI]: https://github.com/WebAssembly/tool-conventions/blob/b4f708d1b3f0e8d9a238eb07c202c6bdab9c8ba1/DynamicLinking.md
 
-use wasm_encoder::{
-    BlockType, CustomSection, Encode, Function, Instruction as I, RefType, TableType,
-};
+use wasm_encoder::{CustomSection, Encode};
 use wasmparser::{
     DataKind, Dylink0Subsection, ElementItems, ElementKind, Import, KnownCustom, Operator, Parser,
     Payload, TypeRef,
@@ -55,8 +53,6 @@ pub(super) struct SideModule {
     table_size: u32,
     pub size: u32,
     align: u32,
-    // (data index, offset from __memory_base, initialized bytes)
-    segments: Vec<(u32, u32, u32)>,
 }
 
 impl SideModule {
@@ -101,7 +97,6 @@ impl SideModule {
             table_size: mem.table_size,
             size: mem.memory_size,
             align,
-            segments: Vec::new(),
         })
     }
 
@@ -157,7 +152,7 @@ impl SideModule {
         Ok(())
     }
 
-    pub fn data(&mut self, i: u32, segment: wasmparser::Data<'_>) -> Result<()> {
+    pub fn data(&mut self, _i: u32, segment: wasmparser::Data<'_>) -> Result<()> {
         let DataKind::Active {
             memory_index,
             offset_expr,
@@ -172,7 +167,6 @@ impl SideModule {
             offset.checked_add(len).is_some_and(|end| end <= self.size),
             "data exceeds plugin allocation"
         );
-        self.segments.push((i, offset, len));
         Ok(())
     }
 
@@ -219,71 +213,5 @@ impl SideModule {
             );
         }
         Ok(())
-    }
-
-    pub fn initialize(&self, init: &mut Function, alloc: u32, base: u32, first_data: u32) {
-        if self.size != 0 {
-            // The provider owns this allocation for the lifetime of the instance.
-            for op in [
-                I::I32Const(self.size as i32),
-                I::I32Const(self.align as i32),
-                I::Call(alloc),
-                I::GlobalSet(base),
-                I::GlobalGet(base),
-                I::I32Eqz,
-                I::If(BlockType::Empty),
-                I::Unreachable,
-                I::End,
-                I::GlobalGet(base),
-                I::I32Const(0),
-                I::I32Const(self.size as i32),
-                I::MemoryFill(0),
-            ] {
-                init.instruction(&op);
-            }
-        }
-        // An allocator need not return zeroed memory. After clearing BSS above,
-        // replay the active segments into the allocation in their original order.
-        for &(data_index, offset, len) in &self.segments {
-            let data_index = first_data + data_index;
-            for op in [
-                I::GlobalGet(base),
-                I::I32Const(offset as i32),
-                I::I32Add,
-                I::I32Const(0),
-                I::I32Const(len as i32),
-                I::MemoryInit { mem: 0, data_index },
-                I::DataDrop(data_index),
-            ] {
-                init.instruction(&op);
-            }
-        }
-    }
-}
-
-impl SideModule {
-    /// Preserve provider pointers, reserve the primary guest's slots, and let
-    /// the Linker host grow the same table before instantiating each follower.
-    pub fn main_table(&self, main: Option<wasmparser::TableType>) -> Result<(TableType, u32)> {
-        let end: u32 = main.map_or(1, |t| t.initial.max(1)).try_into()?;
-        let base = end
-            .checked_next_multiple_of(self.table_align)
-            .context("plugin table alignment overflow")?;
-        let slots = base
-            .checked_add(self.table_size)
-            .context("plugin table overflow")?;
-        let minimum = self
-            .table
-            .map_or(u64::from(end), |t| t.initial.max(u64::from(slots)));
-        Ok((
-            TableType {
-                element_type: RefType::FUNCREF,
-                table64: false,
-                minimum,
-                maximum: None,
-                shared: false,
-            },
-            base,
-        ))
     }
 }

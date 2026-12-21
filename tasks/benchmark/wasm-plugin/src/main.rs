@@ -35,13 +35,13 @@ fn main() -> Result<()> {
     let runtime = WasmPluginRuntime::new(cache_dir.as_deref())?;
     let start = Instant::now();
     // SAFETY: The comparison runner passes its locally built Rust fixture.
-    let module = unsafe { runtime.compile(&wasm) }?;
+    let plugin = unsafe { runtime.compile(&wasm) }?;
     let compile_ns = start.elapsed().as_nanos();
     let start = Instant::now();
-    let mut worker = module.instantiate()?;
+    let mut instance = runtime.instantiation(std::slice::from_ref(&plugin))?;
     let instantiate_ns = start.elapsed().as_nanos();
 
-    let wasm = benchmark(&files, warmup, samples, |ast| worker.transform(ast))?;
+    let wasm = benchmark(&files, warmup, samples, |ast| instance.transform(ast))?;
     let native = benchmark(&files, warmup, samples, |ast| {
         let allocator = ast.with(|ast| ast.allocator());
         transform(allocator, ast);

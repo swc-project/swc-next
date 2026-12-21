@@ -26,18 +26,6 @@ mod library;
 pub(super) use layout::Allocation;
 pub(super) const PRIMARY: &str = "swc_main";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Role {
-    Main,
-    Side,
-}
-
-impl Role {
-    pub fn at(index: usize) -> Self {
-        if index == 0 { Self::Main } else { Self::Side }
-    }
-}
-
 pub(super) fn allocation(guest: &[u8]) -> Result<Allocation> {
     Ok(SideModule::read_header(guest)?.allocation())
 }
@@ -87,8 +75,87 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     })
 }
 
-pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Vec<u8>> {
+pub(super) fn relink_provider(provider: &Prepared) -> Result<Vec<u8>> {
     let main = &provider.info;
+    let mut sections = Sections::default();
+    let mut init = Function::new([]);
+    sections.add(
+        main,
+        provider.bytes,
+        &mut Indices::default(),
+        &Accessors::default(),
+        None,
+    )?;
+    sections.memories.memory(main.memory.into());
+    let table = wasm_encoder::TableType {
+        element_type: wasm_encoder::RefType::FUNCREF,
+        table64: false,
+        minimum: main.table.map_or(1, |t| t.initial.max(1)),
+        maximum: None,
+        shared: false,
+    };
+    sections.tables.table(table);
+    sections.exports.export("memory", ExportKind::Memory, 0);
+    sections.exports.export(
+        &provider.stack_export,
+        ExportKind::Global,
+        provider.stack_pointer,
+    );
+    sections
+        .exports
+        .export("__indirect_function_table", ExportKind::Table, 0);
+    for name in [
+        "swc_provider_host_abi_version",
+        "swc_provider_host_alloc_descriptor",
+        "swc_provider_host_prepare_input",
+        "swc_provider_host_commit_input",
+        "swc_provider_host_describe_output",
+    ] {
+        sections
+            .exports
+            .export(name, ExportKind::Func, main.defined_export(name)?);
+    }
+    provider
+        .library
+        .export_shared(&mut sections.exports, &provider.heap);
+    if let Some(start) = main.start {
+        Indices::default().call_init(&mut init, main, start)?;
+    }
+    let start = StartSection {
+        function_index: sections.function(init, &[], &[]),
+    };
+    let mut names = NameSection::new();
+    names.functions(&sections.names);
+    let mut module = Module::new();
+    module.section(&sections.types);
+    if !sections.imports.is_empty() {
+        module.section(&sections.imports);
+    }
+    module.section(&sections.functions);
+    if !sections.tables.is_empty() {
+        module.section(&sections.tables);
+    }
+    if !sections.memories.is_empty() {
+        module.section(&sections.memories);
+    }
+    module
+        .section(&sections.globals)
+        .section(&sections.exports)
+        .section(&start)
+        .section(&sections.elements);
+    if sections.needs_data_count {
+        module.section(&DataCountSection {
+            count: sections.data.len(),
+        });
+    }
+    module
+        .section(&sections.code)
+        .section(&sections.data)
+        .section(&names);
+    Ok(module.finish())
+}
+
+pub(super) fn relink_plugin(provider: &Prepared, bytes: &[u8]) -> Result<Vec<u8>> {
     let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
     let guest = ModuleInfo::read(bytes, Some(&mut side))?;
     let roots = resolve(&guest, provider)?;
@@ -109,46 +176,9 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
 
     let mut sections = Sections::default();
     let mut init = Function::new([]);
-    let (mut map, external_funcs) = match role {
-        Role::Main => {
-            let mut memory = main.memory;
-            let initial = main
-                .memory
-                .initial
-                .max(u64::from(side.size).div_ceil(65536))
-                .max(guest.memory.initial);
-            let maximum = match (main.memory.maximum, guest.memory.maximum) {
-                (Some(provider), Some(guest)) => {
-                    ensure!(provider <= guest, "incompatible plugin memory limits");
-                    Some(provider)
-                }
-                (Some(provider), None) => Some(provider),
-                (None, Some(guest)) => Some(guest),
-                (None, None) => None,
-            };
-            ensure!(
-                maximum.is_none_or(|max| initial <= max),
-                "incompatible plugin memory limits"
-            );
-            memory.initial = initial;
-            memory.maximum = maximum;
-            (
-                sections.main_indices(provider, &side, &roots, &mut init, memory.into())?,
-                0,
-            )
-        }
-        Role::Side => sections.side_indices(provider, &guest, &side, &roots)?,
-    };
+    let (mut map, external_funcs) = sections.side_indices(provider, &guest, &side, &roots)?;
     let accessors = Accessors::find(provider, bytes, &roots, &map.imports, external_funcs)?;
-    // In a secondary module immutable base imports remain valid in native Wasm
-    // constant expressions. Only the owner allocates its own statics during start.
-    sections.add(
-        &guest,
-        bytes,
-        &mut map,
-        &accessors,
-        (role == Role::Main).then_some(&mut init),
-    )?;
+    sections.add(&guest, bytes, &mut map, &accessors, None)?;
     for index in [
         guest.start,
         guest.exports.get("__wasm_apply_data_relocs").copied(),
@@ -170,10 +200,8 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
     let mut names = NameSection::new();
     names.functions(&sections.names);
     let mut module = Module::new();
-    if role == Role::Side {
-        // Preserve allocation requirements, not stale input import/export metadata.
-        module.section(&side.allocation().header());
-    }
+    // Preserve allocation requirements, not stale input import/export metadata.
+    module.section(&side.allocation().header());
     module.section(&sections.types);
     if !sections.imports.is_empty() {
         module.section(&sections.imports);
@@ -410,23 +438,12 @@ fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
         .collect()
 }
 
-#[derive(Clone, Copy)]
-enum TableBase {
-    Fixed(u32),
-    Imported(u32),
-}
-impl Default for TableBase {
-    fn default() -> Self {
-        Self::Fixed(0)
-    }
-}
-
 #[derive(Default)]
 struct Indices<'a> {
     bindings: &'a [Binding],
     memory_base: u32,
     stack_pointer: u32,
-    table_base: TableBase,
+    table_base: u32,
     imports: Vec<u32>,
     functions: u32,
     types: u32,
@@ -461,10 +478,7 @@ impl Reencode for Indices<'_> {
         if let Operator::GlobalGet { global_index } = op
             && self.bindings.get(global_index as usize) == Some(&Binding::TableBase)
         {
-            return Ok(match self.table_base {
-                TableBase::Fixed(base) => Instruction::I32Const(base as i32),
-                TableBase::Imported(i) => Instruction::GlobalGet(i),
-            });
+            return Ok(Instruction::GlobalGet(self.table_base));
         }
         reencode::utils::instruction(self, op)
     }
@@ -501,67 +515,6 @@ fn i32_global(mutable: bool) -> GlobalType {
 }
 
 impl Sections {
-    fn main_indices<'a>(
-        &mut self,
-        provider: &Prepared,
-        side: &'a SideModule,
-        roots: &[u32],
-        init: &mut Function,
-        memory: wasm_encoder::MemoryType,
-    ) -> Result<Indices<'a>> {
-        let main = &provider.info;
-        self.add(
-            main,
-            provider.bytes,
-            &mut Indices::default(),
-            &Accessors::default(),
-            None,
-        )?;
-        self.memories.memory(memory);
-        let (table, table_base) = side.main_table(main.table)?;
-        self.tables.table(table);
-        self.exports.export("memory", ExportKind::Memory, 0);
-        self.exports.export(
-            &provider.stack_export,
-            ExportKind::Global,
-            provider.stack_pointer,
-        );
-        self.exports
-            .export("__indirect_function_table", ExportKind::Table, 0);
-        for name in [
-            "swc_provider_host_abi_version",
-            "swc_provider_host_alloc_descriptor",
-            "swc_provider_host_prepare_input",
-            "swc_provider_host_commit_input",
-            "swc_provider_host_describe_output",
-        ] {
-            self.exports
-                .export(name, ExportKind::Func, main.defined_export(name)?);
-        }
-        provider
-            .library
-            .export_shared(&mut self.exports, &provider.heap);
-        if let Some(start) = main.start {
-            Indices::default().call_init(init, main, start)?;
-        }
-        let base = self.globals.len();
-        self.globals
-            .global(i32_global(true), &ConstExpr::i32_const(0));
-        side.initialize(init, provider.heap.alloc, base, self.data.len());
-        Ok(Indices {
-            bindings: &side.bindings,
-            memory_base: base,
-            stack_pointer: provider.stack_pointer,
-            table_base: TableBase::Fixed(table_base),
-            globals: self.globals.len(),
-            functions: self.functions.len(),
-            types: self.types.len(),
-            data: self.data.len(),
-            elements: self.elements.len(),
-            imports: roots.to_vec(),
-        })
-    }
-
     fn side_indices<'a>(
         &mut self,
         provider: &Prepared,
@@ -594,7 +547,7 @@ impl Sections {
                 bindings: &side.bindings,
                 stack_pointer: 0,
                 memory_base: 1,
-                table_base: TableBase::Imported(2),
+                table_base: 2,
                 globals: 3,
                 functions: bindings.first_guest,
                 types: self.types.len(),

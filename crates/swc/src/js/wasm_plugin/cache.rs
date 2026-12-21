@@ -30,12 +30,8 @@ impl Cache {
         Self { dir, key_prefix }
     }
 
-    pub(super) fn key(&self, role: super::compose::Role, plugin: &[u8]) -> [u8; 32] {
+    pub(super) fn key(&self, plugin: &[u8]) -> [u8; 32] {
         let mut hasher = self.key_prefix.clone();
-        hasher.update([match role {
-            super::compose::Role::Main => 0,
-            super::compose::Role::Side => 1,
-        }]);
         hasher.update(plugin);
         hasher.finalize().into()
     }
