@@ -570,6 +570,38 @@ struct EnclosingPair<I: ScopeIdx> {
     scope: I,
 }
 
+/// An extra scope where compression can move or expose a reference to `symbol`.
+///
+/// When `stop` is `Some`, real references inside `stop` already mark `stop`
+/// and every active ancestor up to `symbol`'s home scope, so marking can stop
+/// once it reaches `stop`.
+#[derive(Clone, Copy)]
+pub(crate) struct ExtraSite {
+    pub(crate) scope: ScopeId,
+    pub(crate) stop: Option<ScopeId>,
+    pub(crate) symbol: SymbolId,
+}
+
+impl ExtraSite {
+    #[inline]
+    pub(crate) const fn new(scope: ScopeId, symbol: SymbolId) -> Self {
+        Self {
+            scope,
+            stop: None,
+            symbol,
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn bounded(scope: ScopeId, stop: Option<ScopeId>, symbol: SymbolId) -> Self {
+        Self {
+            scope,
+            stop,
+            symbol,
+        }
+    }
+}
+
 impl Renames {
     /// Plans names for the symbols of `semantic` that only local code can see.
     ///
@@ -579,7 +611,7 @@ impl Renames {
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         options: &MangleOptions,
-        extra_sites: Vec<(ScopeId, SymbolId)>,
+        extra_sites: Vec<ExtraSite>,
     ) -> Self {
         let scope_cap = semantic.scope_count();
         let sym_count = semantic.symbol_count();
@@ -629,7 +661,7 @@ impl Renames {
         dynamic: &DynamicScopes,
         options: &MangleOptions,
         scope_cap: usize,
-        extra_sites: Vec<(ScopeId, SymbolId)>,
+        extra_sites: Vec<ExtraSite>,
         kept: &FxHashSet<SymbolId>,
     ) -> Self {
         let program = ast.root_program().node_id();
@@ -1447,7 +1479,7 @@ fn collect_and_assign_u16(
     options: &MangleOptions,
     program: NodeId,
     kept: &FxHashSet<SymbolId>,
-    mut extra_sites: Vec<(ScopeId, SymbolId)>,
+    mut extra_sites: Vec<ExtraSite>,
     scope_cap: usize,
     is_ts: bool,
     char_freq: bool,
@@ -1649,7 +1681,7 @@ fn collect_and_assign_u16(
                         decl_kept = true;
                         break;
                     }
-                    extra_sites.push((decl_scope, id));
+                    extra_sites.push(ExtraSite::new(decl_scope, id));
                 }
                 decl_count += 1;
             }
@@ -2009,7 +2041,7 @@ fn mark_and_assign_slots_u16(
     scope_meta: &mut [u32],
     own_symbols: &[OwnSymbol],
     slots: &mut [u32],
-    extra_sites: Vec<(ScopeId, SymbolId)>,
+    extra_sites: Vec<ExtraSite>,
     reserved: &mut Reserved<'_>,
     mut renamed_chars: Option<&mut [i64; 256]>,
 ) -> Vec<u32> {
@@ -2029,30 +2061,6 @@ fn mark_and_assign_slots_u16(
     } else {
         Vec::new()
     };
-    for (scope, id) in extra_sites {
-        let packed = slots[id.index()];
-        if packed == KEPT {
-            continue;
-        }
-        let act = raw_to_act[scope.index()];
-        let last = packed as u16;
-        let home = (packed >> 16) as u16;
-        // A hoisted var alias can be read outside its initializer's scope.
-        if act == home || act == last || !is_ancestor(home, act, is_dfs_preorder, scopes) {
-            continue;
-        }
-        let ok = mark_enclosing_path(
-            act,
-            home,
-            last,
-            id.index() as u32,
-            is_dfs_preorder,
-            scopes,
-            &mut enclosing_pairs,
-        );
-        debug_assert!(ok);
-        slots[id.index()] = (packed & 0xFFFF_0000) | u32::from(act);
-    }
 
     let all_value_refs_are_ident = !is_ts && semantic.jsx_usages().is_empty();
     if own_symbols.len() >= 64 && all_value_refs_are_ident {
@@ -2125,6 +2133,91 @@ fn mark_and_assign_slots_u16(
             }
         }
     }
+    if is_dfs_preorder {
+        for site in extra_sites {
+            let sym_idx = site.symbol.index();
+            let packed = slots[sym_idx];
+            if packed == KEPT {
+                continue;
+            }
+            let act = raw_to_act[site.scope.index()];
+            let last = packed as u16;
+            let home = (packed >> 16) as u16;
+            // A hoisted var alias can be read outside its initializer's scope.
+            if act == home || act == last || !is_ancestor(home, act, true, scopes) {
+                continue;
+            }
+            let stop = match site.stop {
+                Some(stop_scope) => {
+                    let stop = raw_to_act[stop_scope.index()];
+                    if stop > home
+                        && is_ancestor(home, stop, true, scopes)
+                        && is_ancestor(stop, act, true, scopes)
+                    {
+                        if act == stop {
+                            continue;
+                        }
+                        stop
+                    } else {
+                        home
+                    }
+                }
+                None => home,
+            };
+            let ok = mark_enclosing_path_dfs_u16(
+                act,
+                stop,
+                last,
+                sym_idx as u32,
+                scopes,
+                &mut enclosing_pairs,
+            );
+            debug_assert!(ok);
+            slots[sym_idx] = (packed & 0xFFFF_0000) | u32::from(act);
+        }
+    } else {
+        for site in extra_sites {
+            let packed = slots[site.symbol.index()];
+            if packed == KEPT {
+                continue;
+            }
+            let act = raw_to_act[site.scope.index()];
+            let last = packed as u16;
+            let home = (packed >> 16) as u16;
+            // A hoisted var alias can be read outside its initializer's scope.
+            if act == home || act == last || !is_ancestor(home, act, false, scopes) {
+                continue;
+            }
+            let stop = match site.stop {
+                Some(stop_scope) => {
+                    let stop = raw_to_act[stop_scope.index()];
+                    if stop > home
+                        && is_ancestor(home, stop, false, scopes)
+                        && is_ancestor(stop, act, false, scopes)
+                    {
+                        if act == stop {
+                            continue;
+                        }
+                        stop
+                    } else {
+                        home
+                    }
+                }
+                None => home,
+            };
+            let ok = mark_enclosing_path(
+                act,
+                stop,
+                last,
+                site.symbol.index() as u32,
+                false,
+                scopes,
+                &mut enclosing_pairs,
+            );
+            debug_assert!(ok);
+            slots[site.symbol.index()] = (packed & 0xFFFF_0000) | u32::from(act);
+        }
+    }
     let enclosing_flat = flatten_enclosing_pairs(scopes, enclosing_pairs);
     assign_slots(
         semantic,
@@ -2150,7 +2243,7 @@ fn collect_and_assign_u32(
     options: &MangleOptions,
     program: NodeId,
     kept: &FxHashSet<SymbolId>,
-    mut extra_sites: Vec<(ScopeId, SymbolId)>,
+    mut extra_sites: Vec<ExtraSite>,
     scope_cap: usize,
     reserved: &mut Reserved<'_>,
     renamed_chars: &mut [i64; 256],
@@ -2336,7 +2429,7 @@ fn collect_and_assign_u32(
                         decl_kept = true;
                         break;
                     }
-                    extra_sites.push((decl_scope, id));
+                    extra_sites.push(ExtraSite::new(decl_scope, id));
                 }
                 decl_count += 1;
             }
@@ -2471,30 +2564,6 @@ fn collect_and_assign_u32(
     );
     let raw_to_act = &nearest_active[1..];
     let mut enclosing_pairs: Vec<EnclosingPair<u32>> = Vec::with_capacity(own_symbols.len() * 2);
-    for (scope, id) in extra_sites {
-        let mark = &mut sym_marks[id.index()];
-        if mark.last_scope == 0 {
-            continue;
-        }
-        let act = raw_to_act[scope.index()];
-        if act == mark.home
-            || act == mark.last_scope
-            || !is_ancestor(mark.home, act, is_dfs_preorder, &scopes)
-        {
-            continue;
-        }
-        let ok = mark_enclosing_path(
-            act,
-            mark.home,
-            mark.last_scope,
-            id.index() as u32,
-            is_dfs_preorder,
-            &mut scopes,
-            &mut enclosing_pairs,
-        );
-        debug_assert!(ok);
-        mark.last_scope = act;
-    }
 
     let all_value_refs_are_ident = !is_ts && semantic.jsx_usages().is_empty();
     let mut renamed_chars = char_freq.then_some(renamed_chars);
@@ -2554,6 +2623,47 @@ fn collect_and_assign_u32(
                 renamed_chars.as_deref_mut(),
             );
         }
+    }
+    for site in extra_sites {
+        let mark = &mut sym_marks[site.symbol.index()];
+        if mark.last_scope == 0 {
+            continue;
+        }
+        let act = raw_to_act[site.scope.index()];
+        if act == mark.home
+            || act == mark.last_scope
+            || !is_ancestor(mark.home, act, is_dfs_preorder, &scopes)
+        {
+            continue;
+        }
+        let stop = match site.stop {
+            Some(stop_scope) => {
+                let stop = raw_to_act[stop_scope.index()];
+                if stop > mark.home
+                    && is_ancestor(mark.home, stop, is_dfs_preorder, &scopes)
+                    && is_ancestor(stop, act, is_dfs_preorder, &scopes)
+                {
+                    if act == stop {
+                        continue;
+                    }
+                    stop
+                } else {
+                    mark.home
+                }
+            }
+            None => mark.home,
+        };
+        let ok = mark_enclosing_path(
+            act,
+            stop,
+            mark.last_scope,
+            site.symbol.index() as u32,
+            is_dfs_preorder,
+            &mut scopes,
+            &mut enclosing_pairs,
+        );
+        debug_assert!(ok);
+        mark.last_scope = act;
     }
     drop(sym_marks);
     let enclosing_flat = flatten_enclosing_pairs(&mut scopes, enclosing_pairs);

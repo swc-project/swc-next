@@ -69,6 +69,7 @@ impl Reduction {
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
         let mut writes_scratch: Vec<NodeId> = Vec::new();
+        let has_callee_aliases = self.moved.has_callee_aliases();
         let mut callee_aliases = FxHashMap::default();
 
         for &(symbol, binding, declarator) in &declarations.declarator_list {
@@ -244,7 +245,8 @@ impl Reduction {
                 }
                 match second_info {
                     None => {
-                        if declarations.callees.contains(read_node)
+                        if has_callee_aliases
+                            && declarations.callees.contains(read_node)
                             && let init = self.callee_alias_init(ast, context, init).node_id()
                             && self.moved.is_callee_alias(init)
                         {
@@ -368,9 +370,27 @@ impl Reduction {
 
         // Only a binding that survives collapse can keep the direct call
         // from moving on a second pass. Check after collecting all targets.
-        if callee_aliases.is_empty() {
-            return;
+        if !callee_aliases.is_empty() {
+            self.collect_callee_alias_calls(
+                ast,
+                context,
+                declarations,
+                &callee_aliases,
+                alias_calls,
+            );
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn collect_callee_alias_calls(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        callee_aliases: &FxHashMap<NodeId, (NodeId, SymbolId, swc_next_ecma_ast::ScopeId)>,
+        alias_calls: &mut FxHashMap<NodeId, CalleeAlias>,
+    ) {
         self.alias_reads.sort_unstable_by_key(|read| read.node);
         let mut scopes = super::alias::AliasScopes::default();
         for call in &declarations.callee_calls {

@@ -49,7 +49,7 @@ use crate::{
         value::skip_parentheses,
     },
     id_set::IdSet,
-    mangle::Renames,
+    mangle::{ExtraSite, Renames},
 };
 
 /// A scope can contain many calls through aliases. Index its printed
@@ -101,7 +101,7 @@ impl Declarations {
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        reads: &mut Vec<(ScopeId, SymbolId)>,
+        reads: &mut Vec<ExtraSite>,
     ) {
         let (semantic, in_function, not_read_only) =
             (context.semantic, context.in_function, context.not_read_only);
@@ -115,8 +115,8 @@ impl Declarations {
             moved.extend(
                 reads
                     .iter()
-                    .copied()
-                    .filter(|&(_, id)| aliases.contains(id)),
+                    .filter(|site| aliases.contains(site.symbol))
+                    .map(|site| (site.scope, site.symbol)),
             );
             moved.sort_unstable_by_key(|&(scope, id)| (id.index(), scope.index()));
             moved.dedup();
@@ -159,12 +159,12 @@ impl Declarations {
                 for &id in &uses[first_nested..] {
                     let scope = semantic.reference(id).scope;
                     if scope != home && scope != last_scope {
-                        reads.push((scope, target));
+                        reads.push(ExtraSite::new(scope, target));
                         last_scope = scope;
                     }
                 }
                 for &(scope, _) in &moved[start..end] {
-                    reads.push((scope, target));
+                    reads.push(ExtraSite::new(scope, target));
                 }
                 if hop + 1 == MAX_ALIAS_CHAIN {
                     break;

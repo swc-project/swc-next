@@ -1942,42 +1942,18 @@ impl Compressor {
                 if span.start <= span.end && ast.span(read).start >= span.end {
                     break;
                 }
-                let calls = &self.candidates.collapse.alias_calls;
-                if !calls.is_empty()
-                    && let Some(alias) = calls.get(&read)
+                if !self.candidates.collapse.alias_calls.is_empty()
+                    && self.candidates.collapse.alias_calls.contains_key(&read)
+                    && self.should_keep_callee_alias(
+                        ast,
+                        buffers,
+                        read,
+                        &mut current,
+                        &mut collapsed,
+                        flags,
+                    )
                 {
-                    if buffers.strict.len() > 1
-                        && !alias.call.arguments(ast).is_empty()
-                        && super::reduce::expr_contains_ident(ast, current, read)
-                        && let Some(expr) =
-                            self.collapse_alias_arguments(ast, buffers, current, flags)
-                    {
-                        current = expr;
-                        collapsed = true;
-                    }
-                    let alias = &self.candidates.collapse.alias_calls[&read];
-                    // A collapsed argument can expose a dense array after
-                    // walk_arguments. Check the alias against its final arity.
-                    let arguments = alias.call.arguments(ast);
-                    if collapsed
-                        && arguments.iter().any(|slot| {
-                            matches!(ast.argument_data(ast.get_node_in_sub_range(slot)),
-                                ArgumentData::SpreadElement(spread) if self.can_flatten_spread(ast, spread))
-                        })
-                        && super::reduce::expr_contains_ident(ast, current, read)
-                    {
-                        let flat = super::flatten_call_arguments(ast, arguments);
-                        alias.call.set_arguments(ast, flat);
-                    }
-                    if alias.shadows.as_ref().is_some_and(|bindings| {
-                        !bindings
-                            .iter()
-                            .any(|&id| self.shadow_survives(ast, buffers, id, alias.call))
-                    }) || alias.trim.as_ref().is_some_and(|trim| {
-                        trim.would_trim(ast, alias.call, &self.candidates.flags)
-                    }) {
-                        break;
-                    }
+                    break;
                 }
             }
             let mut drop_declarator = pending.drop_declarator;
@@ -2023,6 +1999,50 @@ impl Compressor {
             }
         }
         (collapsed.then_some(current), known_clean)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn should_keep_callee_alias(
+        &mut self,
+        ast: &mut Ast<'_>,
+        buffers: &mut Buffers,
+        read: NodeId,
+        current: &mut Expr,
+        collapsed: &mut bool,
+        flags: Flags,
+    ) -> bool {
+        let alias = &self.candidates.collapse.alias_calls[&read];
+        if buffers.strict.len() > 1
+            && !alias.call.arguments(ast).is_empty()
+            && super::reduce::expr_contains_ident(ast, *current, read)
+            && let Some(expr) = self.collapse_alias_arguments(ast, buffers, *current, flags)
+        {
+            *current = expr;
+            *collapsed = true;
+        }
+        let alias = &self.candidates.collapse.alias_calls[&read];
+        // A collapsed argument can expose a dense array after
+        // walk_arguments. Check the alias against its final arity.
+        let arguments = alias.call.arguments(ast);
+        if *collapsed
+            && arguments.iter().any(|slot| {
+                matches!(ast.argument_data(ast.get_node_in_sub_range(slot)),
+                    ArgumentData::SpreadElement(spread) if self.can_flatten_spread(ast, spread))
+            })
+            && super::reduce::expr_contains_ident(ast, *current, read)
+        {
+            let flat = super::flatten_call_arguments(ast, arguments);
+            alias.call.set_arguments(ast, flat);
+        }
+        alias.shadows.as_ref().is_some_and(|bindings| {
+            !bindings
+                .iter()
+                .any(|&id| self.shadow_survives(ast, buffers, id, alias.call))
+        }) || alias
+            .trim
+            .as_ref()
+            .is_some_and(|trim| trim.would_trim(ast, alias.call, &self.candidates.flags))
     }
 
     /// A stable callee read lets earlier initializers move into the
@@ -3266,7 +3286,8 @@ impl Compressor {
                 if !search.strict
                     || self.is_clean_read(expr, search.suspends)
                     // A single-use alias here is initialized before the call.
-                    || self.candidates.flags.is_stable_base(expr.node_id())
+                    || !self.candidates.collapse.alias_calls.is_empty()
+                        && self.candidates.flags.is_stable_base(expr.node_id())
                         && self
                             .candidates
                             .collapse
