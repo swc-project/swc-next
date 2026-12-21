@@ -75,7 +75,9 @@ impl JsMinifyTarget {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMinifierConfig {
-    /// Newest syntax compression can introduce. Overrides the shared target.
+    /// Newest syntax compression can introduce.
+    ///
+    /// @default "es2019"
     pub target: Option<JsMinifyTarget>,
     /// `false` disables compression. `true` uses default options.
     ///
@@ -450,8 +452,7 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Minify =======================
     {
-        let mut config = options.minifier.unwrap_or_default();
-        config.target = config.target.or(options.target);
+        let config = options.minifier.unwrap_or_default();
         let minifier: MinifierOptions = config.into();
         let regex_error = minifier
             .mangle

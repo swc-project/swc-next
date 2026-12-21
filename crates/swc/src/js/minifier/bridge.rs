@@ -40,9 +40,6 @@ pub struct MinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
-    /// Newest syntax compression can introduce. Defaults to ES2019.
-    #[bridge(ts_type = "MinifyTarget")]
-    pub target: Option<JsMinifyTarget>,
     /// Comment policy for generated output.
     ///
     /// @default "none"
@@ -59,7 +56,6 @@ impl From<MinifyApiOptions> for JsMinifyApiOptions {
         Self {
             filename: options.filename,
             source_map: options.source_map,
-            target: options.target,
             comments: options.comments,
             minifier: options.minifier,
             generator: options.generator,
@@ -290,7 +286,9 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     }
     let generator = <Option<JsGeneratorConfig> as BridgeDecode>::decode(reader.read_u32()?)?;
     let flags = reader.read_u32()?;
-    let target = decode_target(flags >> 6)?;
+    if flags & !0x3f != 0 {
+        return None;
+    }
     let source_map = decode_opt_bool(flags)?;
     let comments = match (flags >> 2) & 3 {
         0 => None,
@@ -313,7 +311,6 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     }
     Some(Some(MinifyApiOptions {
         filename,
-        target,
         source_map,
         comments,
         minifier,

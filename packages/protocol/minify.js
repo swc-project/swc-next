@@ -12,7 +12,7 @@ const targets = [
   "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext",
 ];
 
-const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator", "target"]);
+const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator"]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
 const minifierKeys = new Set(["compress", "mangle", "target"]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
@@ -262,8 +262,7 @@ export function encodeMinifyApiOptions(options) {
     boolean(options.sourceMap, "sourceMap") |
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
-    (minifier != null ? 0x20 : 0) |
-    (enumeration(options.target, targets, "target") << 6);
+    (minifier != null ? 0x20 : 0);
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;

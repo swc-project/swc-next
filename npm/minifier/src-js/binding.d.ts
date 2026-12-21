@@ -269,7 +269,11 @@ export interface ManglePropsConfig {
 
 /** JavaScript minification options. */
 export interface MinifierConfig {
-  /** Newest syntax compression can introduce. Overrides the shared target. */
+  /**
+   * Newest syntax compression can introduce.
+   *
+   * @default "es2019"
+   */
   target?: MinifyTarget
   /**
    * `false` disables compression. `true` uses default options.
@@ -295,8 +299,6 @@ export interface MinifyApiOptions {
    * @default false
    */
   sourceMap?: boolean
-  /** Newest syntax compression can introduce. Defaults to ES2019. */
-  target?: MinifyTarget
   /**
    * Comment policy for generated output.
    *
