@@ -9,7 +9,7 @@ use swc_next_yaml_parser::{
     Span, bom_len, span_text,
 };
 
-use crate::Error;
+use crate::{Error, lines::last_line_start, strip_line_break};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Node {
@@ -157,7 +157,7 @@ impl Builder<'_> {
                 b'\t' => {
                     tab.get_or_insert(self.previous + i);
                 }
-                b'\n' => {
+                b'\r' | b'\n' => {
                     self.line_start = self.previous + i + 1;
                     tab = None;
                 }
@@ -238,8 +238,9 @@ impl Builder<'_> {
     }
 
     fn advance_lines(&mut self, start: usize, text: &str) {
-        if let Some(pos) = text.rfind('\n') {
-            self.line_start = start + pos + 1;
+        let offset = last_line_start(text);
+        if offset != 0 {
+            self.line_start = start + offset;
         }
     }
 
@@ -250,14 +251,14 @@ impl Builder<'_> {
             .ok_or_else(|| node.error("Missing block header"))?;
         let header = &self.pending[index];
         let keep = span_text(self.source, header.span).contains('+');
-        let mut body = text.strip_suffix('\n').unwrap_or(text);
+        let mut body = strip_line_break(text);
         if !keep {
             while !body.is_empty() {
-                let (prefix, last) = body.rsplit_once('\n').unwrap_or(("", body));
-                if last.len() > info.content_indent as usize {
+                let start = last_line_start(body);
+                if body.len() - start > info.content_indent as usize {
                     break;
                 }
-                body = prefix;
+                body = strip_line_break(&body[..start]);
             }
         }
         self.pending[index].span.end = if body.is_empty() && (!keep || text.is_empty()) {

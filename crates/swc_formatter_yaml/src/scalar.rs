@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use swc_next_formatter_core::Writer;
 use swc_next_yaml_parser::{EventKind as Kind, Scalar, ScalarStyle, span_text};
 
-use crate::{Formatter, Node, ProseWrap, collection::ValuePosition};
+use crate::{Formatter, Node, ProseWrap, collection::ValuePosition, split_lines};
 
 impl<'a> Formatter<'a> {
     pub(super) fn single_line(&self, node: &Node) -> bool {
@@ -27,9 +27,8 @@ impl<'a> Formatter<'a> {
                         &raw[1..raw.len() - 1]
                     };
                     !scalar.multiline
-                        || !content.ends_with('\n')
-                            && content
-                                .lines()
+                        || !content.ends_with(['\r', '\n'])
+                            && split_lines(content)
                                 .all(|line| !line.trim().is_empty() && !line.ends_with('\\'))
                 }
                 ProseWrap::Always => !scalar.multiline && !self.text(node).contains(' '),
@@ -63,7 +62,7 @@ impl<'a> Formatter<'a> {
         w.group(false, |w| {
             w.text(quote);
             let double = scalar.style == ScalarStyle::DoubleQuoted;
-            let mut lines = content.split('\n').peekable();
+            let mut lines = split_lines(&content).peekable();
             let mut first = true;
             let mut join = false;
             let mut paragraph = String::new();
@@ -146,8 +145,7 @@ impl<'a> Formatter<'a> {
         }
         let width = digit.map_or(self.width, |n| usize::from(n - b'0'));
         let write = |w: &mut Writer<'a>| {
-            let mut lines = span_text(self.source, body.span.start..node.span.end)
-                .split('\n')
+            let mut lines = split_lines(span_text(self.source, body.span.start..node.span.end))
                 .map(|line| line.get(info.content_indent as usize..).unwrap_or(""));
             w.hard_line();
             if literal || self.options.prose_wrap == ProseWrap::Preserve {

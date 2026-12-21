@@ -4,6 +4,7 @@
 #![deny(unused)]
 
 mod collection;
+mod lines;
 mod mapping;
 mod scalar;
 mod syntax;
@@ -15,6 +16,7 @@ use swc_next_formatter_core::{Doc, PrintOptions, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
 use swc_next_yaml_parser::{CollectionStyle, EventKind as Kind, Span, bom_len, span_text};
 
+use lines::{last_line_start, split_lines, strip_line_break};
 use syntax::Node;
 
 /// Options independent of the shared document layout.
@@ -66,16 +68,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+fn has_pragma(source: &str) -> bool {
+    source[bom_len(source)..]
+        .trim_start()
+        .split(['\r', '\n'])
+        .next()
+        .and_then(|line| line.strip_prefix('#'))
+        .is_some_and(|pragma| matches!(pragma.trim(), "@prettier" | "@format"))
+}
+
 /// Format a complete stream, including all documents and the original BOM.
 /// The event parser is tolerant. Successful formatting is not YAML validation.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
-    let (bom, content) = source.split_at(bom_len(source));
-    let has_pragma = content
-        .trim_start()
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix('#'))
-        .is_some_and(|pragma| matches!(pragma.trim(), "@prettier" | "@format"));
+    let has_pragma = (options.require_pragma || options.insert_pragma) && has_pragma(source);
     if options.require_pragma && !has_pragma {
         return Ok(source.to_owned());
     }
@@ -91,8 +96,8 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
         prefix.hard_line();
         prefix.with_doc(|doc| output.insert_str(0, &doc.print(options.layout)));
     }
-    if !bom.is_empty() {
-        output.insert_str(0, bom);
+    if source.starts_with('\u{feff}') {
+        output.insert(0, '\u{feff}');
     }
     Ok(output)
 }
@@ -115,21 +120,7 @@ impl YamlDocumentProducer {
                 message: "YAML source exceeds u32::MAX bytes",
             });
         }
-        let original = source;
-        let source = if source.contains('\r') {
-            context
-                .allocator()
-                .alloc_str(&source.replace("\r\n", "\n").replace('\r', "\n"))
-        } else {
-            source
-        };
-        Formatter::write(context, source, options).map_err(|mut error| {
-            if source.len() != original.len() {
-                error.span.start = original_offset(original, error.span.start);
-                error.span.end = original_offset(original, error.span.end);
-            }
-            error
-        })
+        Formatter::write(context, source, options)
     }
 }
 
@@ -145,18 +136,6 @@ impl DocumentProducer for YamlDocumentProducer {
     ) -> Result<Doc<'a>, Error> {
         self.write(context, source, *options).map(Writer::finish)
     }
-}
-
-// Only CRLF normalization changes byte offsets. Map errors back to the input.
-fn original_offset(original: &str, offset: u32) -> u32 {
-    let mut end = offset as usize;
-    for (i, _) in original.match_indices("\r\n") {
-        if i >= end {
-            break;
-        }
-        end += 1;
-    }
-    end as u32
 }
 
 struct Formatter<'a> {
@@ -206,11 +185,10 @@ impl<'a> Formatter<'a> {
     }
 
     fn blank_line(&self, left: &Node, right: &Node) -> bool {
-        // Columns are byte offsets in the LF-normalized input. Usually the
-        // preceding node ends immediately before the last line break.
+        // The final line break separates the two nodes. Only earlier breaks count.
         let start = right.line_start();
         start.saturating_sub(left.span.end) > 1
-            && self.source.as_bytes()[left.span.end as usize..start as usize - 1].contains(&b'\n')
+            && strip_line_break(span_text(self.source, left.span.end..start)).contains(['\r', '\n'])
     }
 
     fn ignore(&self, node: &Node) -> bool {
@@ -246,7 +224,7 @@ impl<'a> Formatter<'a> {
         }
         // The layout supplies the first line's indentation. Move subsequent
         // lines with it, keeping any extra indentation and scalar whitespace.
-        let mut lines = text.split('\n');
+        let mut lines = split_lines(text);
         w.text(lines.next().unwrap());
         for line in lines {
             let indent = line
@@ -424,8 +402,7 @@ impl<'a> Formatter<'a> {
         if self.options.prose_wrap == ProseWrap::Always {
             text.split_ascii_whitespace().any(starts_document_marker)
         } else {
-            text.lines()
-                .any(|line| starts_document_marker(line.trim_start()))
+            split_lines(text).any(|line| starts_document_marker(line.trim_start()))
         }
     }
 
@@ -436,7 +413,10 @@ impl<'a> Formatter<'a> {
     }
 
     fn trailing_blank_line(&self, node: &Node) -> bool {
-        self.source[node.span.end as usize..].contains("\n\n")
+        let tail = &self.source[node.span.end as usize..];
+        split_lines(strip_line_break(tail))
+            .skip(1)
+            .any(str::is_empty)
     }
 
     // A block scalar owns its trailing newlines when '+' is present.
@@ -516,7 +496,7 @@ impl<'a> Formatter<'a> {
         let Some(Kind::BlockBody(body)) = self.tree.children(block).last().map(|n| n.kind) else {
             return false;
         };
-        prefix.rsplit('\n').next().unwrap().len() > body.content_indent as usize
+        prefix.len() - last_line_start(prefix) > body.content_indent as usize
     }
 
     fn newline(&self, w: &mut Writer<'a>, prev: &Node) {
