@@ -174,19 +174,3 @@ The formatter receives a parsed document and preserves fenced code as plain text
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
 ```
-
-## Pipeline simulator
-
-```sh
-TARGET=next cargo run -p benchmark --release --example rspack_simulator
-```
-
-Use `TARGET=oxc` for the Oxc pipeline. Add `--features tracy` to collect a Tracy profile.
-
-## Transformer example
-
-```sh
-TARGET=next cargo run -p benchmark --release --example transformer_comparison
-```
-
-Use `TARGET=oxc` or `TARGET=swc` for the other implementations.
