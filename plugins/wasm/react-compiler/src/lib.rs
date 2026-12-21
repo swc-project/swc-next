@@ -583,7 +583,13 @@ swc_next_ecma_ast::wasm_plugin!(compile_wasm);
 
 #[cfg(target_arch = "wasm32")]
 fn compile_wasm<'a>(_: &'a swc_next_allocator::Allocator, ctx: &mut AstCtx<'a>) {
+    let raw = swc_next_ecma_ast::wasm_plugin::get();
+    let options = if raw.is_empty() {
+        default_plugin_options()
+    } else {
+        serde_json::from_str(raw).unwrap_or_else(|_| default_plugin_options())
+    };
     // The guest ABI has no diagnostic channel. A conversion error leaves the
     // program unchanged; Rust callers can inspect the result of `transform`.
-    let _ = transform(ctx, default_plugin_options());
+    let _ = transform(ctx, options);
 }
