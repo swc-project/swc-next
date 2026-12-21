@@ -102,9 +102,16 @@ In Less, SWC preserves the spelling of CSS keywords in variables and mixin
 arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
 3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
 
-In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
-tracks two differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
+SWC preserves the spelling of CSS Modules scope operators. Prettier 3.10.1
+changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
+`postcss-modules-local-by-default`, that change makes `Card` global and
+removes its local export.
 
+In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
+tracks differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
+
+- SWC preserves [CSS Modules scope](../../crates/swc_formatter/tests/fixtures/js/templates/css/scope.js)
+  just as it does in standalone stylesheets.
 - SWC keeps an [interpolated function name](../../crates/swc_formatter/tests/fixtures/js/templates/css/function.js)
   next to `(`. A line break there turns `translateX(30px)` into an invalid transform.
 - SWC keeps the original quotes around [interpolated strings](../../crates/swc_formatter/tests/fixtures/js/templates/css/string.js).

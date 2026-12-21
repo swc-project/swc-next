@@ -3224,6 +3224,23 @@ fn css_modules() {
         let mut options = FormatOptions::default();
         options.syntax.dialect = dialect;
 
+        let source = ":global(.INITIAL:hover){color:red}";
+        let output = format_stylesheet(source, dialect);
+        assert!(output.starts_with(":global(.INITIAL:hover) {"));
+        let edit = format_range(source, text_range(source, "hover"), options)
+            .unwrap()
+            .unwrap();
+        assert!(edit.replacement.starts_with(":global(.INITIAL:hover) {"));
+
+        let output = format_stylesheet(":local(#ABC :focus){}", dialect);
+        assert!(output.starts_with(":local(#ABC :focus) {"));
+
+        let output = format_stylesheet(":GLOBAL(.Card:hover){}", dialect);
+        assert!(output.starts_with(":GLOBAL(.Card:hover) {"));
+
+        let output = format_stylesheet(":global(.Card :LOCAL .icon){}", dialect);
+        assert!(output.starts_with(":global(.Card :LOCAL .icon) {"));
+
         let source = ":export{themeColor:red;}";
         let output = format_stylesheet(source, dialect);
         assert_eq!(output, ":export {\n  themeColor: red;\n}\n");

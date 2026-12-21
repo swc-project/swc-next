@@ -38736,6 +38736,16 @@
         "prettierNative": "css`\n  transform: ${translate}\n    (${offset}px);\n`;\n"
       }
     ],
+    "js/templates/css/scope.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  :GLOBAL(.Card:hover) {\n    color: red;\n  }\n`;\n",
+        "prettierNative": "css`\n  :global(.Card:hover) {\n    color: red;\n  }\n`;\n"
+      }
+    ],
     "js/templates/css/string.js": [
       {
         "options": {

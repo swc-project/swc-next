@@ -6,6 +6,12 @@ use super::{
 };
 use crate::Dialect;
 
+// CSS Modules can match both bare and functional scope operators
+// case-sensitively. Lowercasing an unknown pseudo could change the scope.
+fn module_scope(name: &str) -> bool {
+    one_of(name, &["global", "local"])
+}
+
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     pub(super) fn trailing_comment(&self, end: u32) -> bool {
         let tail = self.source[end as usize..].trim_start_matches([' ', '\t']);
@@ -210,6 +216,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 if !text.starts_with("--")
                     && (mode == Mode::Selector
                         && previous.is_some_and(|n| n.kind == Token(K::Colon))
+                        && !module_scope(text)
                         || (EXTENDED || self.context == super::Context::CustomMedia)
                             && mode == Mode::Feature
                             && previous.is_none()) =>
@@ -441,6 +448,13 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     ],
                 ) =>
             {
+                Mode::Selector
+            }
+            Mode::Selector if module_scope(&opener[..opener.len() - 1]) => {
+                if opener.bytes().any(|c| c.is_ascii_uppercase()) {
+                    w.literal_text(self.text(node.span));
+                    return;
+                }
                 Mode::Selector
             }
             Mode::Condition if opener.eq_ignore_ascii_case("selector(") => Mode::Selector,
