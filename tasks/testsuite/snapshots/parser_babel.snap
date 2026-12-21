@@ -1,8 +1,8 @@
 parser * babel
 ========================
-Positive Passed: 2371/2381 (99.58%)
-Negative Passed: 1863/1958 (95.15%)
-Panicked: 0/4339 (0.00%)
+Positive Passed: 2371/2383 (99.50%)
+Negative Passed: 1864/1959 (95.15%)
+Panicked: 0/4342 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/1.1-html-comments-open-export-default-from/input.js - annex-b/enabled/1.1-html-comments-open-export-default-from: semantic: Cannot use 'export default' declaration outside a module at 0..19
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - annex-b/enabled/3.5-for-in-initializer-yield-before-in: parser: 'in' is reserved and cannot be used as an identifier at 37..39
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js - core/sourcetype-unambiguous/module-await-after-async-do: parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
@@ -61,6 +61,7 @@ Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/import/equ
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/import/equals-require-in-script/input.ts - typescript/import/equals-require-in-script: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/import/export-import-type/input.ts - typescript/import/export-import-type: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/import/type-equals/input.ts - typescript/import/type-equals: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/interface/eval-arguments/input.ts - typescript/interface/eval-arguments: semantic: 'eval' is not allowed as a binding identifier in strict mode at 10..14
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/interface/get-set-invalid-optional-parameter/input.ts - typescript/interface/get-set-invalid-optional-parameter: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/interface/get-set-invalid-parameters/input.ts - typescript/interface/get-set-invalid-parameters: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/interface/get-set-invalid-reset-parameter/input.ts - typescript/interface/get-set-invalid-reset-parameter: expected a parse or early error, but pipeline succeeded
@@ -84,6 +85,7 @@ Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/expo
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/export-import-in-declare-module-after/input.ts - typescript/scope/export-import-in-declare-module-after: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/global-augmentation-private-import-forward-export/input.ts - typescript/scope/global-augmentation-private-import-forward-export: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/redeclaration-in-nested-module/input.ts - typescript/scope/redeclaration-in-nested-module: semantic: Ambient modules cannot be nested in other modules or namespaces at 88..99
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-alias/eval-arguments/input.ts - typescript/type-alias/eval-arguments: semantic: 'eval' is not allowed as a binding identifier in strict mode at 5..9
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-alias/invalid-within-single-statement-context/input.ts - typescript/type-alias/invalid-within-single-statement-context: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-only-import-export-specifiers/export-invalid-type-in-type/input.ts - typescript/type-only-import-export-specifiers/export-invalid-type-in-type: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-only-import-export-specifiers/export-invalid-type-only-string-in-type-export/input.ts - typescript/type-only-import-export-specifiers/export-invalid-type-only-string-in-type-export: expected a parse or early error, but pipeline succeeded

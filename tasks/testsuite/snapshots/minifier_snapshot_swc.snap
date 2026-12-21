@@ -1,9 +1,9 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 198/870 (22.76%)
+Positive Passed: 199/871 (22.85%)
 Negative Passed: 97/104 (93.27%)
-Panicked: 0/974 (0.00%)
-Skipped: 57/974 (5.85%)
+Panicked: 0/975 (0.00%)
+Skipped: 57/975 (5.85%)
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/destructuring-for-in-redeclare/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-number-member-object/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-script-top-level/input.js - output differs from reference output
