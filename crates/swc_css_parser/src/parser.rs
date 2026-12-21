@@ -862,15 +862,6 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         self.end(S::Prelude);
         if self.token.kind == K::LBrace {
             match at {
-                At::Unknown
-                    if EXTENDED
-                        && (self.lexer.dialect == Dialect::Less
-                            && (self.before_block(0, S::Declaration) == S::QualifiedRule
-                                || self.declaration_block())
-                            || self.ahead(0) == K::RBrace) =>
-                {
-                    self.group(S::Block, K::RBrace, Some(Body::Style))
-                }
                 At::Import if POSTCSS => self.group(S::Block, K::RBrace, Some(Body::Style)),
                 At::Unknown | At::Import | At::Namespace => self.component(),
                 // An @scope block accepts declarations even at the stylesheet root.

@@ -311,9 +311,18 @@ fn nesting() {
     assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
     assert!(parsed.regions.contains(&(S::Declaration, "display:grid")));
 
-    let parsed = valid("@future a(x;y){a:b;c:d}");
-    assert!(parsed.regions.contains(&(S::Braces, "{a:b;c:d}")));
-    assert!(!parsed.regions.iter().any(|(k, _)| *k == S::Declaration));
+    for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let parsed = stylesheet("@future a(x;y){a:b;c:d}", dialect);
+        assert!(parsed.regions.contains(&(S::Braces, "{a:b;c:d}")));
+        assert!(!parsed.regions.iter().any(|(k, _)| *k == S::Declaration));
+
+        let parsed = stylesheet("@future a(x;y){a:b;c:d}b{}", dialect);
+        assert!(parsed.regions.contains(&(S::Braces, "{a:b;c:d}")));
+        assert_eq!(qualified_rules(&parsed), ["b{}"]);
+
+        let parsed = stylesheet("@future{.item{color:red}}", dialect);
+        assert!(qualified_rules(&parsed).is_empty());
+    }
 }
 
 fn qualified_rules<'a>(parsed: &Parsed<'a>) -> Vec<&'a str> {
