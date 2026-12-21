@@ -1,0 +1,843 @@
+//! Layout of CSS rules, declarations and component lists. Only add whitespace
+//! at known grammar boundaries. In particular, a comment between two simple
+//! selectors is not a descendant combinator.
+
+mod arguments;
+mod component;
+mod declaration;
+mod directive;
+mod preprocessor;
+mod selector;
+mod text;
+mod value;
+
+use swc_next_css_parser::{AtRuleKind as At, Span, SyntaxKind as S, TokenKind as K, span_text};
+use swc_next_formatter_core::{PrintOptions, Writer};
+
+use crate::{
+    Error, SyntaxOptions,
+    syntax::{
+        self, Entry,
+        Kind::{Region, Token},
+        Node, siblings,
+    },
+};
+
+const CSS_SPACE: [char; 5] = [' ', '\t', '\n', '\r', '\u{c}'];
+
+pub(super) struct Formatter<'a, const EXTENDED: bool> {
+    source: &'a str,
+    options: SyntaxOptions,
+    width: usize,
+    indent: usize,
+    properties: Properties,
+    context: Context,
+    flat: bool,
+    spelling: Spelling,
+}
+
+// Preprocessor objects can have case-sensitive keys. ICSS bindings also
+// expose their values as strings to the importing module.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Properties {
+    Style,
+    Object,
+    Module,
+}
+
+// Bindings and SassScript expressions can be interpolated into a
+// case-sensitive identifier. Untyped custom properties can also expose
+// exact numeric spelling to style().
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spelling {
+    Css,
+    LessBinding,
+    SassScript,
+    Literal,
+}
+
+// Ordinary style rules inherit their enclosing directive. A nested
+// directive starts its own layout context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Context {
+    Normal,
+    AtRule,
+    Keyframes,
+    Control,
+    CustomMedia,
+}
+
+#[derive(Default)]
+struct Items {
+    end: Option<u32>,
+    ignore: bool,
+    conditional: bool,
+    // Verbatim, unterminated declarations own all trivia up to the '}'.
+    owns_closing_gap: bool,
+}
+
+fn module_selector(head: &str) -> bool {
+    let Some(pseudo) = head.strip_prefix(':') else {
+        return false;
+    };
+    pseudo.starts_with("import(")
+        || pseudo.strip_prefix("export").is_some_and(|tail| {
+            let tail = tail.trim_start_matches(CSS_SPACE);
+            tail.is_empty() || tail.starts_with(['{', '/'])
+        })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Selector,
+    Condition,
+    Feature,
+    Directive,
+    Attribute,
+    Object,
+    Font,
+    Grid,
+    Media,
+    Import,
+    Value,
+    Math,
+    Arguments,
+    Map,
+    List,
+    MapKey,
+    ArgumentList,
+    Configuration,
+    Url,
+    Control,
+}
+
+impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
+    pub fn new(source: &'a str, options: SyntaxOptions, layout: PrintOptions) -> Self {
+        Self {
+            source,
+            options,
+            width: layout.line_width.into(),
+            indent: layout.indent_width.value().into(),
+            properties: Properties::Style,
+            context: Context::Normal,
+            flat: false,
+            spelling: Spelling::Css,
+        }
+    }
+
+    // The expression may be consumed outside its declaration, even by a
+    // different module. Preserve observable case at the point of definition.
+    fn binding(&self) -> Self {
+        Self {
+            spelling: if self.options.dialect == crate::Dialect::Scss {
+                Spelling::SassScript
+            } else {
+                Spelling::LessBinding
+            },
+            ..*self
+        }
+    }
+
+    fn fits_flat(&self, prefix: usize, parts: &[Entry]) -> bool {
+        self.short_value(prefix, parts) && self.can_flatten(parts)
+    }
+
+    // Even a short list can contain mandatory breaks or strings whose
+    // printed length depends on the chosen quote.
+    fn can_flatten(&self, parts: &[Entry]) -> bool {
+        !parts.iter().any(|e| {
+            matches!(
+                e.kind,
+                Token(K::Comment | K::LineComment | K::Colon | K::String)
+                    | Region(S::Block | S::Braces)
+            ) || e.kind == Token(K::Comma) && {
+                let tail = &self.source[e.span.end as usize..];
+                blank_line(&tail[..tail.len() - tail.trim_start_matches(CSS_SPACE).len()])
+            }
+        })
+    }
+
+    // The enclosing declaration starts at the current nesting indent.
+    // Reserve room for punctuation, inserted spaces and leading zeros.
+    fn short_value(&self, prefix: usize, parts: &[Entry]) -> bool {
+        let [first, .., last] = parts else {
+            return false;
+        };
+        let budget = self.width.saturating_sub(prefix + 4);
+        let len = (last.span.end - first.span.start) as usize;
+        if len + parts.len() * 2 <= budget {
+            return true;
+        }
+        // A conservative upper bound can skip optional groups. Tight
+        // delimiters never need a separator. Count at most one elsewhere,
+        // regardless of the input's whitespace or previous line breaks.
+        let mut used = 0;
+        let mut separated = false;
+        for part in parts {
+            let Token(kind) = part.kind else { continue };
+            let span = part.span;
+            used += (span.end - span.start) as usize;
+            if separated && !matches!(kind, K::Comma | K::RParen | K::RBracket | K::RBrace) {
+                used += 1;
+            }
+            if matches!(kind, K::Number | K::Percentage | K::Dimension) {
+                let bytes = &self.source.as_bytes()[span.start as usize..];
+                used += usize::from(matches!(bytes, [b'.', ..] | [b'+' | b'-', b'.', ..]));
+                used += usize::from(bytes[0] == b'+');
+            }
+            if used > budget {
+                return false;
+            }
+            separated = !matches!(
+                kind,
+                K::Function | K::LParen | K::LBracket | K::InterpolationStart
+            );
+        }
+        true
+    }
+
+    fn newline(&self, from: u32, to: u32) -> bool {
+        span_text(self.source, from..to).contains(['\n', '\r', '\u{c}'])
+    }
+
+    fn text(&self, span: Span) -> &'a str {
+        span_text(self.source, span)
+    }
+
+    pub fn document(&self, w: &mut Writer<'a>) -> Result<(), Error> {
+        let mut items = Items::default();
+        w.reserve_instructions(self.source.len() / if EXTENDED { 2 } else { 3 });
+        syntax::parse(self.source, self.options.dialect, |node| {
+            // Only byte zero has BOM or encoding declaration semantics.
+            if items.end.is_none() && node.span.start > 0 && !self.source.starts_with('\u{feff}') {
+                let first = self.text(node.span);
+                if first.starts_with('\u{feff}') || super::starts_charset(first) {
+                    w.literal_text(span_text(self.source, 0..node.span.start));
+                }
+            }
+            self.item(w, &mut items, node);
+        })?;
+        if items.end.is_some() {
+            if items.owns_closing_gap {
+                if !self.source.ends_with(['\n', '\r']) {
+                    w.literal_line();
+                }
+            } else {
+                w.hard_line();
+            }
+        }
+        Ok(())
+    }
+
+    fn item(&self, w: &mut Writer<'a>, items: &mut Items, node: Node<'_>) {
+        if node.kind == Token(K::Semicolon) {
+            return;
+        }
+        let comment = matches!(node.kind, Token(K::Comment | K::LineComment));
+        let directive = (node.kind == Region(S::AtRule(At::Scss))).then(|| self.text(node.span));
+        if let Some(start) = items.end {
+            let gap = span_text(self.source, start..node.span.start);
+            if (comment && !gap.contains(['\n', '\r', '\u{c}']))
+                || (items.conditional && directive.is_some_and(|text| text.starts_with("@else")))
+            {
+                w.space();
+            } else {
+                w.hard_line();
+                if blank_line(gap) {
+                    w.hard_line();
+                }
+            }
+        }
+        items.end = Some(node.span.end);
+        items.conditional = directive.is_some_and(|text| {
+            (text.starts_with("@if") || text.starts_with("@else")) && text.ends_with('}')
+        });
+        if comment {
+            let text = self.text(node.span);
+            w.literal_text(text);
+            let body = if EXTENDED && node.kind == Token(K::LineComment) {
+                &text[2..]
+            } else {
+                &text[2..text.len() - 2]
+            };
+            items.ignore |= body.trim() == "prettier-ignore";
+            return;
+        }
+        let ignore = std::mem::take(&mut items.ignore);
+        match node.kind {
+            Region(S::VariableDeclaration) if EXTENDED => {
+                self.binding().declaration(w, node, items, ignore)
+            }
+            Region(S::CustomProperty)
+                if EXTENDED && self.options.dialect == crate::Dialect::Less =>
+            {
+                Self {
+                    spelling: Spelling::Literal,
+                    ..*self
+                }
+                .declaration(w, node, items, ignore)
+            }
+            Region(
+                S::Declaration | S::CustomProperty | S::VariableDeclaration | S::PropertyGroup,
+            ) => self.declaration(w, node, items, ignore),
+            Region(S::MixinCall) if EXTENDED && !ignore => {
+                let last = siblings(node.children).last().unwrap();
+                let terminated = last.kind == Token(K::Semicolon);
+                let content = if terminated {
+                    &node.children[..node.children.len() - 1]
+                } else {
+                    node.children
+                };
+                if content
+                    .last()
+                    .is_some_and(|n| n.kind == Token(K::LineComment))
+                {
+                    self.verbatim(w, items, self.text(node.span));
+                } else {
+                    self.binding().statement(w, content, terminated);
+                }
+            }
+            Region(S::QualifiedRule) if !ignore => self.rule(w, node),
+            Region(S::AtRule(At::Scss))
+                if EXTENDED && !ignore && self.options.dialect == crate::Dialect::Scss =>
+            {
+                self.binding().at_rule(w, node, At::Scss, items)
+            }
+            Region(S::AtRule(at)) if !ignore => self.at_rule(w, node, at, items),
+            _ => self.verbatim(w, items, self.text(node.span)),
+        }
+    }
+
+    fn verbatim(&self, w: &mut Writer<'a>, items: &mut Items, text: &'a str) {
+        w.literal_text(text);
+        // An omitted terminator can leave the final line break inside the
+        // prelude. Do not add it again at the end of this block or document.
+        if EXTENDED && text.ends_with(CSS_SPACE) {
+            items.owns_closing_gap = true;
+        }
+    }
+
+    fn block(&self, w: &mut Writer<'a>, block: Node<'_>) {
+        let body = inside(block);
+        w.text("{");
+        if body.iter().all(|n| n.kind == Token(K::Semicolon)) {
+            w.hard_line();
+        } else {
+            let mut items = Items::default();
+            w.indent(|w| {
+                w.hard_line();
+                let nested = Self {
+                    width: self.width.saturating_sub(self.indent),
+                    spelling: Spelling::Css,
+                    ..*self
+                };
+                for node in siblings(body) {
+                    nested.item(w, &mut items, node);
+                }
+            });
+            if !items.owns_closing_gap {
+                w.hard_line();
+            }
+        }
+        w.text("}");
+    }
+
+    fn rule(&self, w: &mut Writer<'a>, rule: Node<'_>) {
+        let mut children = siblings(rule.children);
+        let list = children.next().unwrap();
+        let block = children.next().unwrap();
+        let head = self.text(list.span);
+        let slash = head.contains('/');
+        let commented = EXTENDED && slash && head.contains("/*");
+        // A gap after a hex escape can be its terminator. Keep selector
+        // comments at their exact position, including around combinators.
+        if EXTENDED
+            && slash
+            && list
+                .children
+                .iter()
+                .any(|n| n.kind == Token(K::LineComment))
+        {
+            let selector = head.trim_end_matches(CSS_SPACE);
+            w.literal_text(selector);
+            if list
+                .children
+                .last()
+                .is_some_and(|n| n.kind == Token(K::LineComment))
+            {
+                w.hard_line();
+            } else {
+                w.space();
+            }
+        } else if EXTENDED
+            && self.options.dialect == crate::Dialect::Less
+            && !commented
+            && list
+                .children
+                .iter()
+                .any(|n| n.kind == Token(K::Ident) && self.text(n.span) == "when")
+        {
+            let mut continuation = None;
+            for n in siblings(list.children) {
+                if n.kind == Token(K::Comma) {
+                    w.text(",");
+                    continuation = Some(n.span.end);
+                    continue;
+                }
+                if let Some(after) = continuation {
+                    if let Some(first) = n.children.first()
+                        && first.kind == Region(S::Parentheses)
+                    {
+                        let gap = span_text(self.source, after..first.span.start);
+                        if gap.is_empty() || gap.contains(['\n', '\r']) {
+                            w.space();
+                        } else {
+                            w.text(gap);
+                        }
+                    } else {
+                        w.hard_line();
+                    }
+                }
+                self.less_signature(w, n.children);
+            }
+            w.space();
+        } else if head.contains('\\')
+            && (EXTENDED
+                || list.children.iter().any(|n| {
+                    matches!(n.kind, Token(kind) if kind != K::String)
+                        && self.text(n.span).contains('\\')
+                })
+                || head.contains("\\\n")
+                || head.contains("\\\r"))
+            || commented
+        {
+            if commented && head.contains(['\r', '\n']) {
+                w.literal_text(head.trim_end_matches(CSS_SPACE));
+                w.hard_line();
+            } else {
+                w.literal_text(head);
+            }
+        } else if slash && list.children.iter().any(|n| n.kind == Token(K::Comment)) {
+            w.literal_text(head.trim_matches(CSS_SPACE));
+            w.space();
+        } else {
+            let mut after_comma = false;
+            for selector in siblings(list.children) {
+                if selector.kind == Token(K::Comma) {
+                    if EXTENDED
+                        && list
+                            .children
+                            .last()
+                            .is_some_and(|n| n.span == selector.span)
+                    {
+                        continue;
+                    }
+                    w.text(",");
+                    after_comma = true;
+                } else {
+                    self.selector(w, selector, after_comma);
+                    after_comma = false;
+                }
+            }
+            if EXTENDED
+                && list
+                    .children
+                    .last()
+                    .is_some_and(|n| n.kind == Token(K::LineComment))
+            {
+                w.hard_line();
+            } else {
+                w.space();
+            }
+        }
+        if module_selector(head) {
+            Self {
+                properties: Properties::Module,
+                ..*self
+            }
+            .block(w, block);
+        } else {
+            self.block(w, block);
+            if EXTENDED
+                && self.options.dialect == crate::Dialect::Less
+                && list
+                    .children
+                    .get(1)
+                    .is_some_and(|e| e.kind == Region(S::Interpolation))
+                && list
+                    .children
+                    .windows(2)
+                    .any(|e| e[0].kind == Token(K::Colon) && e[1].kind == Region(S::Interpolation))
+            {
+                w.text(";");
+            }
+        }
+    }
+
+    fn at_rule(&self, w: &mut Writer<'a>, rule: Node<'_>, at: At, items: &mut Items) {
+        let mut children = siblings(rule.children);
+        let keyword = children.next().unwrap();
+        let prelude = children.next().unwrap();
+        let tail = children.next();
+        // An empty Sass block has no inner grammar to infer. Opaque bodies
+        // with content, including comments, retain their original bytes.
+        let block = tail.filter(|node| {
+            node.kind == Region(S::Block)
+                || EXTENDED
+                    && self.options.dialect == crate::Dialect::Scss
+                    && at == At::Unknown
+                    && node.kind == Region(S::Braces)
+                    && inside(*node).is_empty()
+        });
+        let name = self.text(keyword.span);
+        // Sass directives are case-sensitive. Lowercasing an unknown
+        // at-rule can turn it into a module load or an import.
+        if EXTENDED
+            && self.options.dialect == crate::Dialect::Scss
+            && (name.bytes().any(|c| c.is_ascii_uppercase())
+                || prelude.children.first().is_some_and(|n| {
+                    n.kind == Region(S::Interpolation) && keyword.span.end == n.span.start
+                }))
+        {
+            self.verbatim(w, items, self.text(rule.span));
+            return;
+        }
+        let known = matches!(
+            name,
+            "@custom-media" | "@custom-selector" | "@apply" | "@mixin-content" | "@charset"
+        );
+        // Normalizing whitespace in a malformed encoding declaration at
+        // byte zero can make the browser treat it as an encoding hint.
+        if (name.eq_ignore_ascii_case("@charset")
+            && rule.span.start == 0
+            && !self.text(rule.span).starts_with("@charset \""))
+            || (at == At::Unknown && !known && self.options.dialect != crate::Dialect::Scss)
+            || block.is_none() && tail.is_some_and(|n| n.kind != Token(K::Semicolon))
+        {
+            self.verbatim(w, items, self.text(rule.span));
+            return;
+        }
+        // A silent comment must never absorb a following delimiter. Keep
+        // ambiguous preludes intact, especially before a block or semicolon.
+        if EXTENDED
+            && (at != At::Container && self.text(prelude.span).contains('\\')
+                || prelude
+                    .children
+                    .iter()
+                    .any(|n| n.kind == Token(K::LineComment))
+                    && (prelude.children.windows(2).any(|p| {
+                        p[0].kind == Token(K::LineComment) && p[1].kind == Token(K::Comma)
+                    }) || tail.is_some()
+                        && block.is_none()
+                        && prelude
+                            .children
+                            .last()
+                            .is_some_and(|n| n.kind == Token(K::LineComment))
+                        || !matches!(at, At::Import | At::Descriptors)
+                            && name != "@at-root"
+                            && (name != "@each"
+                                || prelude
+                                    .children
+                                    .last()
+                                    .is_some_and(|n| n.kind == Token(K::LineComment)))
+                            && (at != At::Unknown || known)
+                            && (tail.is_some() || at != At::Scss)
+                            && siblings(prelude.children).any(|n| n.kind == Token(K::LineComment))))
+        {
+            self.verbatim(w, items, self.text(rule.span));
+            return;
+        }
+        if EXTENDED && at == At::Scss
+            || EXTENDED
+                && prelude
+                    .children
+                    .first()
+                    .is_some_and(|n| n.kind == Token(K::Colon))
+                && at == At::Unknown
+                && !known
+        {
+            w.text(name);
+        } else {
+            text::lowercase(w, name);
+        }
+        // PostCSS treats an empty @else condition as an empty prelude.
+        if !EXTENDED && name == "@else" && prelude.children.is_empty() && block.is_some() {
+            w.space();
+        }
+        if !prelude.children.is_empty() {
+            let parts = prelude.children;
+            if !(EXTENDED && at == At::Unknown && !known && parts[0].kind == Token(K::Colon)
+                || !EXTENDED && name == "@page" && self.text(prelude.span).starts_with(':'))
+            {
+                w.space();
+            }
+            // An interpolated name is not a Sass value expression. Its
+            // interior and any comments separating name fragments stay raw.
+            let raw_name = EXTENDED
+                && self.options.dialect == crate::Dialect::Scss
+                && matches!(at, At::Descriptors | At::Layer | At::Keyframes | At::Media)
+                && parts.iter().any(|part| {
+                    matches!(part.kind, Region(S::Interpolation) | Token(K::LineComment))
+                });
+            if raw_name
+                || at == At::Keyframes && parts[0].kind == Token(K::Delim('~'))
+                || matches!(name, "@charset" | "@apply")
+                || !EXTENDED
+                    && (name == "@utility"
+                        || matches!(at, At::Layer | At::Keyframes)
+                        || at == At::Descriptors && parts[0].kind == Token(K::Comment))
+                || EXTENDED
+                    && self.options.dialect == crate::Dialect::Scss
+                    && (matches!(name, "@error" | "@warn") || at == At::Unknown && !known)
+                || (at == At::Import && !EXTENDED && parts[0].kind == Token(K::Ident))
+            {
+                w.literal_text(self.text(prelude.span).trim_matches(CSS_SPACE));
+            } else if at == At::Scope || EXTENDED && name == "@page" {
+                self.sequence(w, parts, Mode::Selector);
+            } else if at == At::Namespace || name == "@page" || at == At::Keyframes {
+                self.sequence(w, parts, Mode::Value);
+            } else if !EXTENDED && matches!(name, "@mixin" | "@include" | "@function") {
+                self.signature(w, parts);
+            } else if name == "@custom-selector" {
+                self.custom_selector(w, parts);
+            } else if !EXTENDED
+                && name == "@nest"
+                && !siblings(parts).any(|n| n.kind == Token(K::Comma))
+            {
+                w.indent(|w| {
+                    Self {
+                        width: self.width.saturating_sub(name.len() + 1),
+                        ..*self
+                    }
+                    .compound(w, parts)
+                });
+            } else if name == "@nest"
+                || (name == "@at-root" && !matches!(parts[0].kind, Region(S::Parentheses)))
+            {
+                self.list(w, parts, Mode::Selector);
+            } else if EXTENDED
+                && at == At::Scss
+                && matches!(name, "@if" | "@else" | "@while" | "@for" | "@each")
+                && let Some(body) = block
+            {
+                self.control(w, name, parts);
+                Self {
+                    context: Context::Control,
+                    ..*self
+                }
+                .block(w, body);
+                return;
+            } else if EXTENDED && matches!(at, At::Scss | At::Import) {
+                self.directive(w, name, parts, block.is_some(), tail.is_some());
+                if block.is_none() {
+                    return;
+                }
+            } else {
+                let mode = match at {
+                    At::Media if EXTENDED => Mode::Condition,
+                    At::Media => Mode::Media,
+                    At::Import => Mode::Import,
+                    At::Supports | At::Container => Mode::Condition,
+                    At::Scss if !EXTENDED => Mode::Directive,
+                    _ if name == "@custom-media" => Mode::Feature,
+                    _ => Mode::Value,
+                };
+                if !EXTENDED && name == "@custom-media" {
+                    Self {
+                        context: Context::CustomMedia,
+                        ..*self
+                    }
+                    .css_list(w, parts, mode);
+                } else if EXTENDED && at == At::Supports {
+                    self.css_list(w, parts, Mode::Condition);
+                } else if EXTENDED
+                    && (at == At::Container
+                        || at == At::Media
+                            && self.options.dialect == crate::Dialect::Less
+                            && parts.windows(2).any(|p| {
+                                p[0].kind == Token(K::Comment)
+                                    && p[1].kind == Region(S::Parentheses)
+                            }))
+                {
+                    w.literal_text(self.text(prelude.span).trim_matches(CSS_SPACE));
+                } else if EXTENDED
+                    && at == At::Media
+                    && !siblings(parts).any(|n| n.kind == Token(K::Comma))
+                {
+                    Self {
+                        flat: true,
+                        ..*self
+                    }
+                    .sequence(w, parts, mode);
+                } else {
+                    self.list(w, parts, mode);
+                }
+            }
+        }
+        if let Some(block) = block {
+            if EXTENDED
+                && prelude
+                    .children
+                    .last()
+                    .is_some_and(|n| n.kind == Token(K::LineComment))
+            {
+                w.hard_line();
+            } else {
+                w.space();
+            }
+            Self {
+                context: if at == At::Keyframes {
+                    Context::Keyframes
+                } else {
+                    Context::AtRule
+                },
+                ..*self
+            }
+            .block(w, block);
+        } else {
+            w.text(";");
+        }
+    }
+
+    fn list(&self, w: &mut Writer<'a>, nodes: &[Entry], mode: Mode) {
+        if !EXTENDED {
+            self.css_list(w, nodes, mode);
+            return;
+        }
+        let can_break = siblings(nodes).any(|n| {
+            n.kind == Token(K::Comma)
+                || (mode == Mode::Selector && matches!(n.kind, Token(K::Delim('>' | '+' | '~'))))
+        });
+        if can_break {
+            w.group(false, |w| w.indent(|w| self.sequence(w, nodes, mode)));
+        } else {
+            self.sequence(w, nodes, mode);
+        }
+    }
+
+    fn sequence(&self, w: &mut Writer<'a>, nodes: &[Entry], mode: Mode) {
+        let mut previous: Option<Node<'_>> = None;
+        let mut after_parameter = false;
+        if EXTENDED && !matches!(mode, Mode::Attribute | Mode::Selector) {
+            self.dialect_sequence(w, nodes, mode);
+            return;
+        }
+        for node in siblings(nodes) {
+            if let Some(prev) = previous {
+                if after_parameter {
+                    w.space();
+                } else if !EXTENDED
+                    && prev.kind == Token(K::Comma)
+                    && blank_line(span_text(self.source, prev.span.end..node.span.start))
+                {
+                    w.hard_line();
+                    w.hard_line();
+                } else if mode == Mode::Attribute {
+                    if matches!(prev.kind, Token(K::Ident | K::String))
+                        && node.kind == Token(K::Ident)
+                        || EXTENDED
+                            && self.options.dialect == crate::Dialect::Less
+                            && prev.kind == Token(K::Delim('~'))
+                            && node.kind == Token(K::String)
+                            && prev.span.end < node.span.start
+                    {
+                        w.space();
+                    }
+                } else if EXTENDED && prev.kind == Token(K::LineComment)
+                    || mode == Mode::Selector
+                        && (prev.kind == Token(K::Comment)
+                            || matches!(node.kind, Token(K::Comment | K::LineComment)))
+                        && self.newline(prev.span.end, node.span.start)
+                {
+                    w.hard_line();
+                } else if !EXTENDED
+                    && mode == Mode::Value
+                    && node.kind != Token(K::Comma)
+                    && (prev.kind == Token(K::Comment) || node.kind == Token(K::Comment))
+                {
+                    w.space();
+                } else {
+                    separator::<EXTENDED>(w, prev, node, mode);
+                }
+                // Only named arguments have a colon separator. A pseudo-class
+                // in an argument such as :extend(.link:hover) stays adjacent.
+                after_parameter = mode == Mode::Arguments
+                    && node.kind == Token(K::Colon)
+                    && matches!(prev.kind, Token(K::Variable | K::AtKeyword));
+            }
+            self.component(w, node, previous, mode);
+            previous = Some(node);
+        }
+    }
+}
+
+// Both delimiters are present because diagnostics abort document production.
+fn inside<'t>(node: Node<'t>) -> &'t [Entry] {
+    &node.children[1..node.children.len() - 1]
+}
+
+fn one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
+fn separator<const EXTENDED: bool>(w: &mut Writer<'_>, prev: Node<'_>, next: Node<'_>, mode: Mode) {
+    let gap = prev.span.end < next.span.start;
+    match (prev.kind, next.kind) {
+        (_, Token(K::Colon)) if matches!(mode, Mode::Condition | Mode::Feature) => {}
+        (Token(K::LineComment), _) if EXTENDED => w.hard_line(),
+        (_, Token(K::LineComment)) if EXTENDED => w.space(),
+        (_, Token(K::Semicolon)) if EXTENDED => {}
+        (Token(K::Semicolon), _) if EXTENDED => w.line(),
+        (Token(K::Colon), _) if matches!(mode, Mode::Map | Mode::Feature | Mode::Object) => {
+            w.space()
+        }
+        (_, Token(K::Comma)) => {}
+        (Token(K::Comma), _) => w.line(),
+        (Token(K::Colon), _) if mode == Mode::Selector && !gap => {}
+        (_, Token(K::Delim('>' | '+' | '~'))) if mode == Mode::Selector => w.line(),
+        (Token(K::Delim('>' | '+' | '~')), _) if mode == Mode::Selector => w.space(),
+        (Token(K::Colon), _) if mode == Mode::Condition => w.space(),
+        (_, Token(K::Delim('!'))) if mode == Mode::Value => w.space(),
+        (Token(K::Delim('<' | '>')), Token(K::Delim('=')))
+            if matches!(mode, Mode::Condition | Mode::Feature) && !gap => {}
+        (Token(K::Delim('<' | '>' | '=')), _) | (_, Token(K::Delim('<' | '>' | '=')))
+            if mode == Mode::Condition =>
+        {
+            w.space()
+        }
+        // A sign can be part of a numeric token. Never manufacture a missing
+        // space around '+' or '-' or reinterpret a signed operand as a sum.
+        (_, Token(K::Delim('+' | '-'))) if mode == Mode::Math => {
+            if gap {
+                w.line();
+            }
+        }
+        (Token(K::Delim('+' | '-')), _) if mode == Mode::Math => {
+            if gap {
+                w.space();
+            }
+        }
+        (Token(K::Delim('*' | '/')), _) | (_, Token(K::Delim('*' | '/'))) if mode == Mode::Math => {
+            w.space()
+        }
+        _ if gap => w.space(),
+        _ => {}
+    }
+}
+
+fn blank_line(gap: &str) -> bool {
+    let mut bytes = gap.bytes().peekable();
+    let mut line = false;
+    while let Some(c) = bytes.next() {
+        if matches!(c, b'\r' | b'\n' | 12) {
+            if line {
+                return true;
+            }
+            line = true;
+            if c == b'\r' {
+                bytes.next_if_eq(&b'\n');
+            }
+        }
+    }
+    false
+}

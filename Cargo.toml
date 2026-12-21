@@ -104,6 +104,7 @@ swc_next_ecma_transformer      = { version = "0.12.0", path = "crates/swc_ecma_t
 swc_next_ecma_transformer_v1   = { version = "0.12.0", path = "crates/swc_ecma_transformer_v1" }
 swc_next_formatter             = { version = "0.12.0", path = "crates/swc_formatter" }
 swc_next_formatter_core        = { version = "0.12.0", path = "crates/swc_formatter_core" }
+swc_next_formatter_css         = { version = "0.12.0", path = "crates/swc_formatter_css" }
 swc_next_formatter_graphql     = { version = "0.12.0", path = "crates/swc_formatter_graphql" }
 swc_next_formatter_host        = { version = "0.12.0", path = "crates/swc_formatter_host" }
 swc_next_formatter_js          = { version = "0.12.0", path = "crates/swc_formatter_js" }

@@ -4175,6 +4175,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_formatter_css"
+version = "0.12.0"
+dependencies = [
+ "swc_next_css_parser",
+ "swc_next_formatter_core",
+ "swc_next_formatter_host",
+]
+
+[[package]]
 name = "swc_next_formatter_graphql"
 version = "0.12.0"
 dependencies = [
