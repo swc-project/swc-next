@@ -86,9 +86,6 @@ pub struct JsMinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
-    /// Newest syntax compression can introduce. Defaults to ES2019.
-    #[cfg(feature = "js_minifier")]
-    pub target: Option<minifier::JsMinifyTarget>,
     /// Comment policy for generated output.
     ///
     /// @default "none"
