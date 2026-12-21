@@ -18,7 +18,7 @@ mod visit;
 
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
-        mod wasm_plugin;
+        pub mod wasm_plugin;
         pub use wasm_plugin::Ast;
 
         #[doc(hidden)]

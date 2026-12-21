@@ -50,7 +50,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
     };
     let instance = fixture
         .runtime
-        .instantiation(std::slice::from_ref(&fixture.plugin))
+        .instantiation(std::slice::from_ref(&fixture.plugin), vec![String::new()])
         .unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")

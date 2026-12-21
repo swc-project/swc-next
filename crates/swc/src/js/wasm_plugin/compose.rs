@@ -1,10 +1,10 @@
 use std::convert::Infallible;
 
 use wasm_encoder::{
-    BlockType, CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, Instruction,
-    MemorySection, MemoryType, Module, NameMap, NameSection, StartSection, TableSection,
-    TypeSection, ValType,
+    BlockType, CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, EntityType,
+    ExportKind, ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
+    Instruction, MemorySection, MemoryType, Module, NameMap, NameSection, StartSection,
+    TableSection, TypeSection, ValType,
     reencode::{self, Error, Reencode},
 };
 use wasmparser::{
@@ -15,6 +15,10 @@ use wasmtime::{Result, bail, ensure, error::Context};
 use self::layout::{Allocation, Binding, SideModule};
 
 mod layout;
+
+const HOST_FUNCTIONS: u32 = 1;
+const HOST_IMPORT_MODULE: &str = "env";
+const HOST_GET_OPTIONS: &str = "swc_plugin_get_options";
 
 pub(super) fn transform_export(index: usize) -> String {
     format!("swc_guest_transform_{index}")
@@ -92,12 +96,11 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
     let mut sections = Sections::default();
     let mut init = Function::new([]);
 
-    sections.add(
-        &provider.info,
-        provider.bytes,
-        &mut Indices::default(),
-        None,
-    )?;
+    let mut provider_map = Indices {
+        functions: HOST_FUNCTIONS,
+        ..Indices::default()
+    };
+    sections.add(&provider.info, provider.bytes, &mut provider_map, None)?;
     let mut memory = MemoryType::from(provider.info.memory);
     let mut table_min = match provider.info.table {
         Some(t) => u32::try_from(t.initial)
@@ -106,10 +109,11 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         None => 1,
     };
     if let Some(start) = provider.info.start {
-        Indices::default().call_init(&mut init, &provider.info, start)?;
+        provider_map.call_init(&mut init, &provider.info, start)?;
     }
 
-    for (plugin_index, bytes) in plugins.iter().enumerate() {
+    for (index, bytes) in plugins.iter().enumerate() {
+        let plugin_index = u32::try_from(index).context("too many Wasm plugins")?;
         let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
         let guest = ModuleInfo::read(bytes, Some(&mut side))?;
         let (entry, roots) = validate_guest(provider, &guest, &side)?;
@@ -142,14 +146,20 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
             memory_base,
             stack_pointer: provider.stack_pointer,
             table_base,
+            plugin_index,
             imports: roots,
-            functions: sections.functions.len(),
+            functions: HOST_FUNCTIONS + sections.functions.len(),
             types: sections.types.len(),
             globals: sections.globals.len(),
             data: sections.data.len(),
             elements: sections.elements.len(),
         };
-        emit_allocation(&mut init, &layout, memory_base, provider.heap.alloc);
+        emit_allocation(
+            &mut init,
+            &layout,
+            memory_base,
+            HOST_FUNCTIONS + provider.heap.alloc,
+        );
         sections.add(&guest, bytes, &mut map, Some(&mut init))?;
         for index in [
             guest.start,
@@ -162,7 +172,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
             map.call_init(&mut init, &guest, index)?;
         }
         sections.exports.export(
-            &transform_export(plugin_index),
+            &transform_export(index),
             ExportKind::Func,
             map.functions + entry,
         );
@@ -183,19 +193,30 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         "swc_provider_host_prepare_input",
         "swc_provider_host_describe_output",
         "swc_provider_ast_ctx_drop",
+        "swc_provider_heap_alloc",
     ] {
-        sections
-            .exports
-            .export(name, ExportKind::Func, provider.info.defined_export(name)?);
+        sections.exports.export(
+            name,
+            ExportKind::Func,
+            HOST_FUNCTIONS + provider.info.defined_export(name)?,
+        );
     }
 
     let start = StartSection {
-        function_index: sections.function(init, &[], &[]),
+        function_index: HOST_FUNCTIONS + sections.function(init, &[], &[]),
     };
+    let options_type = sections.types.len();
+    sections.types.ty().function([ValType::I32], [ValType::I64]);
+    sections.imports.import(
+        HOST_IMPORT_MODULE,
+        HOST_GET_OPTIONS,
+        EntityType::Function(options_type),
+    );
     let mut names = NameSection::new();
     names.functions(&sections.names);
     let mut module = Module::new();
     module.section(&sections.types);
+    module.section(&sections.imports);
     module.section(&sections.functions);
     if !sections.tables.is_empty() {
         module.section(&sections.tables);
@@ -434,6 +455,25 @@ fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
         .imports
         .iter()
         .map(|import| {
+            if import.module.as_ref() == HOST_IMPORT_MODULE {
+                ensure!(
+                    import.name.as_ref() == HOST_GET_OPTIONS,
+                    "unresolved import {}.{}",
+                    import.module,
+                    import.name
+                );
+                let ty = guest
+                    .types
+                    .get(import.ty as usize)
+                    .context("missing import type")?;
+                ensure!(
+                    ty.params() == [wasmparser::ValType::I32]
+                        && ty.results() == [wasmparser::ValType::I64],
+                    "incompatible signature for {}",
+                    import.name
+                );
+                return Ok(0);
+            }
             ensure!(
                 import.module.as_ref() == "swc_ast",
                 "unresolved import {}.{}",
@@ -457,7 +497,7 @@ fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
                 "incompatible signature for {}",
                 import.name
             );
-            Ok(index)
+            Ok(HOST_FUNCTIONS + index)
         })
         .collect()
 }
@@ -468,6 +508,7 @@ struct Indices<'a> {
     memory_base: u32,
     stack_pointer: u32,
     table_base: u32,
+    plugin_index: u32,
     imports: Vec<u32>,
     functions: u32,
     types: u32,
@@ -516,6 +557,7 @@ impl Reencode for Indices<'_> {
 
 #[derive(Default)]
 struct Sections {
+    imports: ImportSection,
     exports: ExportSection,
     memories: MemorySection,
     needs_data_count: bool,
@@ -689,7 +731,7 @@ impl Sections {
                     }
                 }
                 Payload::CodeSectionEntry(body) => {
-                    map.parse_function_body(&mut self.code, body)?;
+                    map.parse_body(&mut self.code, body)?;
                 }
                 Payload::DataSection(s) => {
                     if let Some(init) = start.as_deref_mut() {
@@ -722,6 +764,39 @@ impl Sections {
 }
 
 impl Indices<'_> {
+    fn parse_body(
+        &mut self,
+        code: &mut CodeSection,
+        body: wasmparser::FunctionBody<'_>,
+    ) -> Result<()> {
+        let mut function = self.new_function_with_parsed_locals(&body)?;
+        let mut reader = body.get_operators_reader()?;
+        while !reader.eof() {
+            let op = reader.read()?;
+            let host_call = match op {
+                Operator::Call { function_index } | Operator::ReturnCall { function_index } => {
+                    self.function_index(function_index)? == 0
+                }
+                _ => false,
+            };
+            if host_call {
+                function.instruction(&Instruction::Drop);
+                function.instruction(&Instruction::I32Const(self.plugin_index as i32));
+                match op {
+                    Operator::Call { .. } => function.instruction(&Instruction::Call(0)),
+                    Operator::ReturnCall { .. } => {
+                        function.instruction(&Instruction::ReturnCall(0))
+                    }
+                    _ => unreachable!(),
+                };
+            } else {
+                function.instruction(&self.instruction(op)?);
+            }
+        }
+        code.function(&function);
+        Ok(())
+    }
+
     fn call_init(&mut self, init: &mut Function, info: &ModuleInfo, index: u32) -> Result<()> {
         let local = index
             .checked_sub(info.imports.len() as u32)

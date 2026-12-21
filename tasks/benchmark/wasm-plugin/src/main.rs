@@ -38,7 +38,7 @@ fn main() -> Result<()> {
     let plugin = unsafe { runtime.compile(&wasm) }?;
     let compile_ns = start.elapsed().as_nanos();
     let start = Instant::now();
-    let instance = runtime.instantiation(std::slice::from_ref(&plugin))?;
+    let instance = runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
     let instantiate_ns = start.elapsed().as_nanos();
 
     let wasm = benchmark(&files, warmup, samples, |ast| {

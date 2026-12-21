@@ -117,11 +117,21 @@ fn guest() -> Vec<u8> {
 }
 
 fn run_plugins(runtime: &WasmPluginRuntime, plugins: &[&WasmPlugin], input: u32) -> u32 {
+    let options = vec![String::new(); plugins.len()];
+    run_plugins_with_options(runtime, plugins, options, input)
+}
+
+fn run_plugins_with_options(
+    runtime: &WasmPluginRuntime,
+    plugins: &[&WasmPlugin],
+    options: Vec<String>,
+    input: u32,
+) -> u32 {
     let plugins = plugins
         .iter()
         .map(|plugin| (*plugin).clone())
         .collect::<Vec<_>>();
-    let mut instance = runtime.instantiation(&plugins).unwrap();
+    let mut instance = runtime.instantiation(&plugins, options).unwrap();
     let inner = instance.inner.get_mut();
     let handles = inner
         .reserve
@@ -155,6 +165,13 @@ fn empty_ast<'a>(arena: &'a Allocator) -> AstCtx<'a> {
     ast
 }
 
+fn assert_host_import(module: &Module) {
+    let imports = module.imports().collect::<Vec<_>>();
+    assert_eq!(imports.len(), 1);
+    assert_eq!(imports[0].module(), "env");
+    assert_eq!(imports[0].name(), "swc_plugin_get_options");
+}
+
 #[test]
 fn linking() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,7 +179,7 @@ fn linking() {
     let guest = guest();
     let artifact = link_plugins(&runtime, &[&guest, &guest]).unwrap();
     let module = Module::from_binary(&Engine::default(), &artifact).unwrap();
-    assert!(module.imports().next().is_none());
+    assert_host_import(&module);
     assert!(module.get_export("swc_guest_transform_0").is_some());
     assert!(module.get_export("swc_guest_transform_1").is_some());
     // SAFETY: The fixtures and temporary cache are trusted.
@@ -172,7 +189,58 @@ fn linking() {
     assert!(unsafe { runtime.compile(&provider_bytes()) }.is_err());
     assert!(link_plugins(&runtime, &[&provider_bytes()]).is_err());
     assert!(link_plugins(&runtime, &[]).is_err());
-    assert!(runtime.instantiation(&[]).is_err());
+    assert!(runtime.instantiation(&[], vec![]).is_err());
+}
+
+fn options_guest(expected: u8) -> Vec<u8> {
+    pic(
+        &format!(
+            r#"
+        (import "env" "swc_plugin_get_options" (func $options (param i32) (result i64)))
+        (func (export "swc_guest_transform") (param i32 i32) (result i32)
+            (local $packed i64) (local $p i32) (local $len i32)
+            i32.const 99 call $options local.set $packed
+            local.get $packed i32.wrap_i64 local.set $p
+            local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $len
+            local.get $len i32.const 1 i32.ne if unreachable end
+            local.get $p i32.load8_u i32.const {expected} i32.ne if unreachable end
+            local.get 0)"#
+        ),
+        (0, 0),
+        (0, 0),
+    )
+}
+
+#[test]
+fn plugin_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime(&provider_bytes(), dir.path());
+    let first = options_guest(b'A');
+    let second = options_guest(b'B');
+    // SAFETY: The fixtures and temporary cache are trusted.
+    let first = unsafe { runtime.compile(&first) }.unwrap();
+    let second = unsafe { runtime.compile(&second) }.unwrap();
+    let options = vec!["A".into(), "B".into()];
+    assert_eq!(
+        run_plugins_with_options(&runtime, &[&first, &second], options, 64),
+        64
+    );
+
+    let wrong = options_guest(b'A');
+    // SAFETY: The fixture and temporary cache are trusted.
+    let wrong = unsafe { runtime.compile(&wrong) }.unwrap();
+    let mut instance = runtime
+        .instantiation(std::slice::from_ref(&wrong), vec!["C".into()])
+        .unwrap();
+    let inner = instance.inner.get_mut();
+    let handles = inner
+        .reserve
+        .call(&mut inner.store, (inner.descriptor, 0, 0, 0, 0, 0, 64, 0))
+        .unwrap();
+    let handle = handles as u32;
+    let arena = (handles >> 32) as u32;
+    let transform = inner.transforms[0].1.clone();
+    assert!(transform.call(&mut inner.store, (handle, arena)).is_err());
 }
 
 #[test]
@@ -184,7 +252,7 @@ fn provider_callees() {
     let artifact = link_plugins(&runtime, &[&step, &step]).unwrap();
     let module = Module::from_binary(&Engine::default(), &artifact).unwrap();
     // All provider callees are linked into the single module.
-    assert!(module.imports().next().is_none());
+    assert_host_import(&module);
     // SAFETY: The fixtures and temporary cache are trusted.
     let chain = [&step, &step, &step].map(|wasm| unsafe { runtime.compile(wasm) }.unwrap());
     let chain = chain.iter().collect::<Vec<_>>();
@@ -205,7 +273,7 @@ fn provider_compatibility() {
     let other = runtime(&different_build, dir.path());
     let guest = guest();
     let plugin = unsafe { original.compile(&guest) }.unwrap();
-    assert!(other.instantiation(&[plugin]).is_err());
+    assert!(other.instantiation(&[plugin], vec![String::new()]).is_err());
 }
 
 #[test]
@@ -218,7 +286,7 @@ fn shared_allocator() {
     let later = pic(later_wat, (0, 0), (0, 0));
     let artifact = link_plugins(&runtime, &[&first, &later]).unwrap();
     let module = Module::from_binary(&Engine::default(), &artifact).unwrap();
-    assert!(module.imports().next().is_none());
+    assert_host_import(&module);
     // SAFETY: The fixtures and temporary cache are trusted.
     let compiled = [&first, &later].map(|wasm| unsafe { runtime.compile(wasm) }.unwrap());
     let compiled = compiled.iter().collect::<Vec<_>>();
@@ -340,7 +408,7 @@ fn compiled_cache_roundtrip() {
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     drop(
         runtime
-            .instantiation(std::slice::from_ref(&plugin))
+            .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
             .unwrap(),
     );
     drop(plugin);
@@ -364,7 +432,7 @@ fn damaged_compiled_cache_is_rebuilt() {
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     drop(
         runtime
-            .instantiation(std::slice::from_ref(&plugin))
+            .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
             .unwrap(),
     );
     drop(plugin);
@@ -383,7 +451,7 @@ fn damaged_compiled_cache_is_rebuilt() {
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     drop(
         runtime
-            .instantiation(std::slice::from_ref(&plugin))
+            .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
             .unwrap(),
     );
     assert!(unsafe { runtime.engine.cache.load(&key, &runtime.engine.engine) }.is_some());
@@ -424,7 +492,7 @@ fn transform_plugins() {
     let first = unsafe { runtime.compile(&first) }.unwrap();
     let second = unsafe { runtime.compile(&second) }.unwrap();
     let instance = runtime
-        .instantiation(&[first.clone(), second.clone()])
+        .instantiation(&[first.clone(), second.clone()], vec![String::new(); 2])
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
@@ -444,7 +512,7 @@ fn multiple_asts() {
     // SAFETY: The fixtures only change valid program metadata and use a private cache.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     let instance = runtime
-        .instantiation(std::slice::from_ref(&plugin))
+        .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
         .unwrap();
     let first_arena = Allocator::new();
     let second_arena = Allocator::new();
@@ -459,7 +527,7 @@ fn multiple_asts() {
     assert_eq!(first.lang(), Lang::Ts);
     assert_eq!(second.lang(), Lang::Ts);
     let other = runtime
-        .instantiation(std::slice::from_ref(&plugin))
+        .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
         .unwrap();
     assert!(other.transform(&plugin, &first_handle).is_err());
 }
@@ -480,7 +548,9 @@ fn parallel_transform() {
             let runtime = &runtime;
             let plugin = &plugin;
             scope.spawn(move || {
-                let instance = runtime.instantiation(std::slice::from_ref(plugin)).unwrap();
+                let instance = runtime
+                    .instantiation(std::slice::from_ref(plugin), vec![String::new()])
+                    .unwrap();
                 let arena = Allocator::new();
                 let mut ast = empty_ast(&arena);
                 let handle = instance.read_ast(&ast).unwrap();
@@ -521,7 +591,10 @@ fn worker_recovery() {
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
     let instance = runtime
-        .instantiation(&[change.clone(), fail_once_reused.clone()])
+        .instantiation(
+            &[change.clone(), fail_once_reused.clone()],
+            vec![String::new(); 2],
+        )
         .unwrap();
     let handle = instance.read_ast(&ast).unwrap();
     instance.transform(&change, &handle).unwrap();
@@ -536,7 +609,10 @@ fn worker_recovery() {
     assert_eq!(ast.lang(), Lang::Js);
 
     let instance = runtime
-        .instantiation(&[change.clone(), fail_once_reused.clone()])
+        .instantiation(
+            &[change.clone(), fail_once_reused.clone()],
+            vec![String::new(); 2],
+        )
         .unwrap();
     let handle = instance.read_ast(&ast).unwrap();
     instance.transform(&change, &handle).unwrap();

@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast_provider::abi::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
 use wasmtime::{
-    Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
+    Config, Engine, Func, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
     error::Context,
 };
 
@@ -178,10 +178,19 @@ impl WasmPluginRuntime {
 
     /// Create a temporary instance with a fresh store and the relinked plugin chain.
     ///
+    /// `options` holds one options string per plugin in `plugins`.
     /// Each call creates an independent store, so concurrent instantiations and
     /// transforms do not share state.
-    pub fn instantiation(&self, plugins: &[WasmPlugin]) -> anyhow::Result<WasmPluginInstance> {
+    pub fn instantiation(
+        &self,
+        plugins: &[WasmPlugin],
+        options: Vec<String>,
+    ) -> anyhow::Result<WasmPluginInstance> {
         anyhow::ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
+        anyhow::ensure!(
+            options.len() == plugins.len(),
+            "expected one options string per Wasm plugin"
+        );
         for plugin in plugins {
             anyhow::ensure!(
                 Engine::same(&plugin.inner.engine, &self.engine.engine),
@@ -196,8 +205,28 @@ impl WasmPluginRuntime {
         let key = self.engine.cache.key(&hashes);
         let module = self.linked_module(&key, plugins)?;
 
-        let mut store = Store::new(&self.engine.engine, ());
-        let instance = Instance::new(&mut store, &module, &[])?;
+        let mut store = Store::new(
+            &self.engine.engine,
+            StoreData {
+                options,
+                heap_alloc: None,
+                memory: None,
+            },
+        );
+        let options_func = Func::wrap(
+            &mut store,
+            |caller: wasmtime::Caller<'_, StoreData>, index: u32| {
+                plugin_options(caller, index).map_err(wasmtime::Error::from_anyhow)
+            },
+        );
+        let instance = Instance::new(&mut store, &module, &[options_func.into()])?;
+        let heap_alloc: TypedFunc<(u32, u32), u32> =
+            instance.get_typed_func(&mut store, "swc_provider_heap_alloc")?;
+        let memory = instance
+            .get_memory(&mut store, "memory")
+            .context("missing main plugin memory")?;
+        store.data_mut().heap_alloc = Some(heap_alloc);
+        store.data_mut().memory = Some(memory);
         let abi =
             instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
         let abi_version = abi.call(&mut store, ())?;
@@ -208,9 +237,6 @@ impl WasmPluginRuntime {
         let allocate_descriptor =
             instance.get_typed_func::<(), u32>(&mut store, "swc_provider_host_alloc_descriptor")?;
         let descriptor = allocate_descriptor.call(&mut store, ())?;
-        let memory = instance
-            .get_memory(&mut store, "memory")
-            .context("missing main plugin memory")?;
         let reserve: TypedFunc<ReserveAstParams, u64> =
             instance.get_typed_func(&mut store, "swc_provider_host_prepare_input")?;
         let describe: TypedFunc<(u32, u32), ()> =
@@ -279,7 +305,7 @@ impl Drop for AstHandle<'_> {
 }
 
 struct InstanceInner {
-    store: Store<()>,
+    store: Store<StoreData>,
     memory: Memory,
     // Both handles refer to allocations in this store's linear memory.
     descriptor: u32,
@@ -424,6 +450,48 @@ impl WasmPluginInstance {
             let _ = drop_ast.call(&mut inner.store, (handle,));
         }
     }
+}
+
+struct StoreData {
+    options: Vec<String>,
+    heap_alloc: Option<TypedFunc<(u32, u32), u32>>,
+    memory: Option<Memory>,
+}
+
+fn plugin_options(mut caller: wasmtime::Caller<'_, StoreData>, index: u32) -> anyhow::Result<u64> {
+    let (options, alloc, memory) = {
+        let data = caller.data();
+        let Some(alloc) = &data.heap_alloc else {
+            anyhow::bail!("Wasm plugin options imports are not initialized");
+        };
+        let Some(memory) = data.memory else {
+            anyhow::bail!("Wasm plugin options imports are not initialized");
+        };
+        let options =
+            anyhow::Context::with_context(data.options.get(index as usize).cloned(), || {
+                format!("unknown Wasm plugin index {index}")
+            })?;
+        (options, alloc.clone(), memory)
+    };
+    let len = anyhow::Context::context(
+        u32::try_from(options.len())
+            .ok()
+            .filter(|len| *len <= i32::MAX as u32),
+        "Wasm plugin options exceed ABI limits",
+    )?;
+    let ptr = alloc.call(&mut caller, (len.max(1), 1))?;
+    if ptr == 0 {
+        anyhow::bail!("invalid plugin options allocation");
+    }
+    if len != 0 {
+        let range = ptr as usize..ptr as usize + len as usize;
+        let buffer = anyhow::Context::context(
+            memory.data_mut(&mut caller).get_mut(range),
+            "plugin options allocation is out of bounds",
+        )?;
+        buffer.copy_from_slice(options.as_bytes());
+    }
+    Ok(u64::from(ptr) | (u64::from(len) << 32))
 }
 
 fn read_descriptor(

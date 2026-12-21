@@ -1,11 +1,13 @@
+mod abi;
 mod ast;
 mod generated {
     mod ast_builder;
     mod ast_property;
 }
 
+pub use abi::get;
+use abi::{encode_span, pack, unpack};
 pub use ast::{Ast, run as run_wasm_plugin};
-use ast::{encode_span, pack, unpack};
 
 /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
 ///

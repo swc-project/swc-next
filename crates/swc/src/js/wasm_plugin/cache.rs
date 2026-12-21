@@ -26,7 +26,6 @@ impl Cache {
         key_prefix.update(compatibility.finish().to_le_bytes());
         key_prefix.update(provider_hash);
         key_prefix.update(ABI_VERSION.to_le_bytes());
-        key_prefix.update(2u32.to_le_bytes());
 
         Self { dir, key_prefix }
     }
