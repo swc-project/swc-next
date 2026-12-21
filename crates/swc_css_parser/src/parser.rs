@@ -3,8 +3,8 @@
 //! the queue in order, without retokenizing or replaying sink callbacks.
 
 use crate::{
-    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, Sink, SyntaxKind as S,
-    TokenKind as K,
+    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, ParseOptions, Sink,
+    SyntaxKind as S, TokenKind as K,
     lexer::{Lexer, Token, ascii_prefix, custom_name},
     recovery::closes_group,
     span_text,
@@ -19,33 +19,17 @@ pub(super) const MAX_DEPTH: usize = 128;
 /// # Panics
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
-    stylesheet::<false, false>(source, sink, Dialect::Css);
-}
-
-/// Parse CSS with PostCSS extensions such as root declarations, nested
-/// properties, plugin directives, variables and computed URLs. The standard
-/// [crate::parse] grammar and its diagnostics remain independent.
-///
-/// # Panics
-///
-/// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_postcss(source: &str, mut emit: impl FnMut(Event)) {
-    parse_postcss_with(source, &mut emit);
-}
-
-/// Like [parse_postcss] with a custom [Sink].
-///
-/// # Panics
-///
-/// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_postcss_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
-    stylesheet::<false, true>(source, sink, Dialect::Css);
+pub fn parse_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized)) {
+    match options.dialect {
+        Dialect::Css => stylesheet::<false, false>(source, sink, Dialect::Css),
+        Dialect::PostCss => stylesheet::<false, true>(source, sink, Dialect::PostCss),
+        Dialect::Scss | Dialect::Less => stylesheet::<true, false>(source, sink, options.dialect),
+    }
 }
 
 // Specialize the CSS scanner and parser so a plain stylesheet never pays for
 // dialect dispatch in its token loop. SCSS and Less share the extended path.
-pub(super) fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
+fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
     source: &str,
     sink: &mut (impl Sink + ?Sized),
     dialect: Dialect,

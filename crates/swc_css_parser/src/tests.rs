@@ -1,6 +1,6 @@
 use super::{
-    AtRuleKind, Dialect, ErrorKind, Event, EventKind, Span, SyntaxKind as S, TokenKind as K,
-    span_text,
+    AtRuleKind, Dialect, ErrorKind, Event, EventKind, ParseOptions, Span, SyntaxKind as S,
+    TokenKind as K, span_text,
 };
 
 #[derive(Default)]
@@ -15,18 +15,18 @@ fn inspect(source: &str) -> Parsed<'_> {
 }
 
 fn inspect_dialect(source: &str, dialect: Dialect) -> Parsed<'_> {
-    collect(source, |sink| dialect.parse(source, sink))
+    collect(source, ParseOptions { dialect })
 }
 
 fn postcss(source: &str) -> Parsed<'_> {
-    collect(source, |sink| super::parse_postcss(source, sink))
+    collect(source, ParseOptions::POSTCSS)
 }
 
-fn collect<'a>(source: &'a str, parse: impl FnOnce(&mut dyn FnMut(Event))) -> Parsed<'a> {
+fn collect(source: &str, options: ParseOptions) -> Parsed<'_> {
     let mut result = Parsed::default();
     let mut stack = Vec::new();
     let mut cursor = 0;
-    parse(&mut |Event { kind, span }| {
+    super::parse(source, options, |Event { kind, span }| {
         assert_eq!(span.start, cursor);
         let text = span_text(source, span);
         match kind {
@@ -363,6 +363,15 @@ fn custom_properties() {
 
 #[test]
 fn stylesheet_extensions() {
+    assert_eq!(ParseOptions::default(), ParseOptions::CSS);
+    assert_eq!(Dialect::from_extension("css"), Some(Dialect::Css));
+    assert_eq!(Dialect::from_extension("wxss"), Some(Dialect::Css));
+    assert_eq!(Dialect::from_extension("pcss"), Some(Dialect::PostCss));
+    assert_eq!(Dialect::from_extension("postcss"), Some(Dialect::PostCss));
+    assert_eq!(Dialect::from_extension("scss"), Some(Dialect::Scss));
+    assert_eq!(Dialect::from_extension("less"), Some(Dialect::Less));
+    assert_eq!(Dialect::from_extension("sass"), None);
+
     let source = "@utility frame{display:flex;}";
     let parsed = postcss(source);
     assert!(parsed.errors.is_empty());

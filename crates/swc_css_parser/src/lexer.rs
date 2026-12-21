@@ -382,7 +382,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             && match self.dialect {
                 Dialect::Scss => marker == b'#',
                 Dialect::Less => matches!(marker, b'@' | b'$'),
-                Dialect::Css => false,
+                Dialect::Css | Dialect::PostCss => false,
             }
     }
 

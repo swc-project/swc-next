@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, hint::black_box};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
 use swc_next_allocator::Allocator;
-use swc_next_css_parser::Dialect as CssDialect;
+use swc_next_css_parser::{self as css_parser, Dialect as CssDialect};
 use swc_next_ecma_ast::{
     Ast, AstCtx, BindingIdentifier, Decorator, IdentifierName, IdentifierReference,
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
@@ -129,7 +129,7 @@ mod parser_benches {
     // Keep parser calls outside the function where Callgrind toggles collection.
     #[inline(never)]
     fn parse_css(source: &str, dialect: CssDialect) {
-        dialect.parse(source, |event| {
+        css_parser::parse(source, css_parser::ParseOptions { dialect }, |event| {
             black_box(event);
         });
     }

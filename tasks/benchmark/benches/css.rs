@@ -4,7 +4,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use swc_next_css_parser::Dialect;
+use swc_next_css_parser::{Dialect, ParseOptions, parse};
 
 const CSS: &[(&str, &str)] = &[
     (
@@ -57,7 +57,7 @@ fn bench_documents(c: &mut Criterion) {
             let mut parser = c.benchmark_group(format!("{name}/{language}/parse"));
             parser.throughput(Throughput::Bytes(bytes));
             parser.bench_function(ARCH, |b| {
-                b.iter(|| dialect.parse(black_box(source), consume_event))
+                b.iter(|| parse(black_box(source), ParseOptions { dialect }, consume_event))
             });
             parser.finish();
         }
