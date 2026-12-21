@@ -2,12 +2,11 @@
 //! Queue that ambiguous prefix once. The ordinary component parser drains
 //! the queue in order, without retokenizing or replaying sink callbacks.
 
-use smallvec::SmallVec;
-
 use crate::{
     AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, Sink, SyntaxKind as S,
     TokenKind as K,
     lexer::{Lexer, Token, ascii_prefix, custom_name},
+    recovery::closes_group,
     span_text,
 };
 
@@ -60,6 +59,7 @@ pub(super) fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
         lexer,
         pending: Lookahead::new(),
         depth: 0,
+        condition_checked_until: None,
     };
     parser.start(S::Stylesheet);
     // A front matter header can otherwise be mistaken for a long selector
@@ -157,6 +157,9 @@ struct Parser<'a, 's, T: ?Sized, const EXTENDED: bool, const POSTCSS: bool> {
     token: Token,
     pending: Lookahead,
     depth: usize,
+    // In a conditional prelude, the byte boundary already known to be
+    // balanced. Nested groups can reuse the same delimiter check.
+    condition_checked_until: Option<u32>,
 }
 
 impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
@@ -381,46 +384,37 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         statement
     }
 
-    // Only balanced components need a delimiter stack. Stop at a mismatch,
-    // leaving recovery to the ordinary parser when it drains the queue.
     fn lookahead_group(&mut self, i: &mut usize, first: K) -> bool {
-        let mut parents = SmallVec::<[K; 8]>::new();
-        let mut close = match first {
-            K::LBracket => K::RBracket,
-            K::InterpolationStart => K::RBrace,
-            _ => K::RParen,
+        closes_group(first, self.depth, || {
+            let token = self.ahead(*i);
+            *i += 1;
+            token
+        })
+    }
+
+    // Only probe ambiguous braces. Do not enqueue the rest of the sheet:
+    // following rules may require a different lexer mode, e.g. SCSS custom values.
+    #[cold]
+    fn starts_rule_block(&mut self) -> bool {
+        let Some(until) = self.condition_checked_until else {
+            return false;
         };
-        if self.depth == MAX_DEPTH {
+        let start = self.token.span.start;
+        if start < until {
             return false;
         }
-        loop {
-            let k = self.ahead(*i);
-            *i += 1;
-            match k {
-                K::Function | K::LParen | K::LBracket | K::LBrace | K::InterpolationStart => {
-                    if self.depth + parents.len() + 1 == MAX_DEPTH {
-                        return false;
-                    }
-                    parents.push(close);
-                    close = match k {
-                        K::LBracket => K::RBracket,
-                        K::InterpolationStart | K::LBrace => K::RBrace,
-                        _ => K::RParen,
-                    };
-                }
-                K::RParen | K::RBracket | K::RBrace => {
-                    if close != k {
-                        return false;
-                    }
-                    let Some(parent) = parents.pop() else {
-                        return true;
-                    };
-                    close = parent;
-                }
-                K::Eof => return false,
-                _ => {}
-            }
+        let rest = &self.source[start as usize..];
+        let mut lexer = Lexer::<EXTENDED, POSTCSS>::new(rest, self.lexer.dialect);
+        let mut end = 0;
+        if !closes_group(K::LParen, self.depth - 1, || {
+            let token = lexer.next();
+            end = token.span.end;
+            token.kind
+        }) {
+            return true;
         }
+        self.condition_checked_until = Some(start + end);
+        false
     }
 
     fn preprocessor_item(&mut self, body: Body) -> S {
@@ -803,7 +797,10 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 self.error(Error::ExpectedValue);
             }
         }
+        self.condition_checked_until =
+            matches!(at, At::Media | At::Supports | At::Container | At::Scope).then_some(0);
         self.prelude();
+        self.condition_checked_until = None;
         self.end(S::Prelude);
         if self.token.kind == K::LBrace {
             match at {
@@ -832,11 +829,26 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
 
     #[inline(always)]
     fn component(&mut self) {
+        debug_assert!(!matches!(self.token.kind, K::Eof | K::RBrace));
+        self.consume_component(None);
+    }
+
+    // Leave a block closer for the enclosing rule when a function or
+    // bracket is incomplete. Only an opening brace can require lookahead.
+    #[inline(always)]
+    fn consume_component(&mut self, close: Option<K>) -> bool {
         match self.token.kind {
+            K::Eof | K::RBrace if close.is_some() => return false,
+            K::RParen | K::RBracket if close == Some(self.token.kind) => return false,
             K::Function => self.group(S::Function, K::RParen, None),
             K::LParen => self.group(S::Parentheses, K::RParen, None),
             K::LBracket => self.group(S::Brackets, K::RBracket, None),
-            K::LBrace => self.group(S::Braces, K::RBrace, None),
+            K::LBrace => {
+                if close == Some(K::RParen) && self.starts_rule_block() {
+                    return false;
+                }
+                self.group(S::Braces, K::RBrace, None);
+            }
             K::InterpolationStart if EXTENDED => self.group(S::Interpolation, K::RBrace, None),
             K::RParen | K::RBracket => {
                 self.error(Error::Unexpected);
@@ -844,6 +856,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
             }
             _ => self.bump(),
         }
+        true
     }
 
     fn group(&mut self, kind: S, close: K, body: Option<Body>) {
@@ -869,11 +882,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                     self.error(Error::ExpectedValue);
                 }
             }
-            // Leave a block closer for the enclosing rule when a function
-            // or bracket is incomplete, so the next rule can still be read.
-            while self.token.kind != close && !matches!(self.token.kind, K::Eof | K::RBrace) {
-                self.component();
-            }
+            while self.consume_component(Some(close)) {}
         }
         if interpolation {
             self.lexer.raw_value = true;

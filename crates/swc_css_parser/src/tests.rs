@@ -439,6 +439,29 @@ fn media_queries() {
     );
     assert_eq!(parsed.tokens.last(), Some(&(K::LParen, "(")));
 
+    let parsed = inspect("@media (width > 0 {a{top:0}}b{left:1px}");
+    assert_eq!(
+        parsed.errors,
+        [(ErrorKind::Expected(K::RParen), (18..18).into())]
+    );
+    assert!(parsed.regions.contains(&(S::Prelude, " (width > 0 ")));
+    assert_eq!(qualified_rules(&parsed), ["a{top:0}", "b{left:1px}"]);
+
+    let parsed = valid("@supports (--x: {a:b} {c:d}) {a{top:0}}");
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Prelude, " (--x: {a:b} {c:d}) "))
+    );
+    assert_eq!(qualified_rules(&parsed), ["a{top:0}"]);
+
+    let parsed = inspect("@supports (--a: {x:1}) and (height > 0 {a{}}b{}");
+    assert_eq!(
+        parsed.errors,
+        [(ErrorKind::Expected(K::RParen), (39..39).into())]
+    );
+    assert_eq!(qualified_rules(&parsed), ["a{}", "b{}"]);
+
     let parsed = valid("@media print /* :( */ { .x { color: red; } }");
     assert!(parsed.tokens.contains(&(K::Comment, "/* :( */")));
     assert!(!parsed.tokens.iter().any(|(kind, _)| *kind == K::LParen));

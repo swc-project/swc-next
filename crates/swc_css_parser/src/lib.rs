@@ -23,6 +23,7 @@
 
 mod lexer;
 mod parser;
+mod recovery;
 
 pub use parser::{parse_postcss, parse_postcss_with, parse_with};
 
