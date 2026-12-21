@@ -2,7 +2,7 @@ name: Fork CI Links
 
 on:
   workflow_run:
-    workflows: [Binary Size, Profile Performance, JavaScript API Gungraun]
+    workflows: [Binary Size, Profile Performance]
     types: [completed]
 
 permissions:
@@ -31,7 +31,6 @@ jobs:
             const workflows = new Map([
               ['.github/workflows/binary-size.yml', 'Binary Size'],
               ['.github/workflows/profile-perf.yml', 'Profile Performance'],
-              ['.github/workflows/gungraun-js.yml', 'JavaScript API Gungraun'],
             ]);
             const conclusions = new Set([
               'success', 'failure', 'neutral', 'cancelled', 'skipped',

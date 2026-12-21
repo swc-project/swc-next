@@ -97,8 +97,6 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::trans
 cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
-For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
-
 The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
 
 ```sh
