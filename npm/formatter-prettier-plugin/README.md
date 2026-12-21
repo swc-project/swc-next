@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -86,6 +86,29 @@ expands nonempty selections to the whole file. For native or Wasm,
 import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
 and pass its result to `printRange` from `@swc-next/formatter`. Provide
 `filepath` for inference or set `lang` explicitly.
+
+### CSS, SCSS and Less
+
+Load `@swc-next/formatter-prettier-plugin/css` for stylesheets and Markdown
+fences. `swc-css` infers the dialect from `filepath` and defaults to CSS.
+It accepts `.css`, `.wxss`, `.pcss`, `.postcss`, `.scss` and `.less`.
+Use `swc-scss` or `swc-less` to force a dialect for snippets without a
+filename. Indented Sass is unsupported.
+
+```js
+import * as css from "@swc-next/formatter-prettier-plugin/css";
+
+await prettier.format(source, {
+  plugins: [css],
+  filepath: "styles.scss",
+});
+```
+
+On hosts with `printer.getRangeNodes`, a selection expands to complete
+rules or declarations in their enclosing block. For Native or Wasm, call
+`formatRange` from `@swc-next/formatter-prettier-plugin/css/native` with
+UTF-16 offsets, then `printRange` from `@swc-next/formatter`. Use `filepath`
+for inference or set `dialect` explicitly.
 
 ### GraphQL
 

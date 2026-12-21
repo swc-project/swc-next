@@ -63,7 +63,7 @@ pub fn format_yaml_range_doc_buffer_sync(
         trailing_commas,
     )?;
     crate::format_range(
-        &session,
+        session.context(),
         &source,
         start..end,
         &YamlDocumentProducer,

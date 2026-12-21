@@ -64,7 +64,7 @@ pub fn format_json_range_doc_buffer_sync(
         sort_package_json,
     )?;
     crate::format_range(
-        &FormatSession::default(),
+        FormatSession::default().context(),
         &source,
         start..end,
         &producer,
