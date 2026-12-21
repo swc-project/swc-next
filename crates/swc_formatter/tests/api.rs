@@ -2708,6 +2708,679 @@ fn json_range_validation() {
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
 }
 
+fn css_events(source: &str) -> Vec<(swc_next_css_parser::EventKind, &str)> {
+    stylesheet_events(source, swc_next_css_parser::Dialect::Css)
+}
+
+fn stylesheet_events(
+    source: &str,
+    dialect: swc_next_css_parser::Dialect,
+) -> Vec<(swc_next_css_parser::EventKind, &str)> {
+    use swc_next_css_parser::{
+        EventKind as E, ParseOptions, SyntaxKind as S, TokenKind as K, parse, span_text,
+    };
+
+    // Compare ordered regions, token spelling and comment anchors. Ignore only
+    // layout whitespace outside custom properties, optional terminators and
+    // the choice of string delimiter. String contents still have to match.
+    let mut events = Vec::new();
+    let mut stack = Vec::new();
+    parse(source, ParseOptions { dialect }, |event| {
+        match event.kind {
+            E::Start(kind) => stack.push(kind),
+            E::End(kind) => assert_eq!(stack.pop(), Some(kind)),
+            E::Token(K::Whitespace) if !stack.contains(&S::CustomProperty) => return,
+            E::Token(K::Semicolon)
+                if matches!(
+                    stack.last(),
+                    Some(
+                        S::Declaration
+                            | S::CustomProperty
+                            | S::VariableDeclaration
+                            | S::MixinCall
+                            | S::AtRule(swc_next_css_parser::AtRuleKind::Scss)
+                    )
+                ) =>
+            {
+                return;
+            }
+            E::Error(_) => panic!("unexpected CSS diagnostic"),
+            _ => {}
+        }
+        let text = span_text(source, event.span);
+        let text = if event.kind == E::Token(K::String) {
+            &text[1..text.len() - 1]
+        } else {
+            text
+        };
+        events.push((event.kind, text));
+    });
+    events
+}
+
+fn format_css(source: &str) -> String {
+    format_stylesheet(source, swc_next_css_parser::Dialect::Css)
+}
+
+fn format_stylesheet(source: &str, dialect: swc_next_css_parser::Dialect) -> String {
+    use swc_next_formatter::css::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = dialect;
+    let output = format(source, options).unwrap();
+    assert_eq!(format(&output, options).unwrap(), output);
+    assert_eq!(
+        stylesheet_events(source, dialect),
+        stylesheet_events(&output, dialect)
+    );
+    output
+}
+
+#[test]
+fn css_scss() {
+    use swc_next_formatter::css::Dialect::Scss;
+
+    let output = format_stylesheet("$theme:(fg:red,bg:blue,);", Scss);
+    assert_eq!(output, "$theme: (\n  fg: red,\n  bg: blue,\n);\n");
+
+    let output = format_stylesheet(".btn-#{$size}{font:{size:1rem}}", Scss);
+    assert_eq!(
+        output,
+        ".btn-#{$size} {\n  font: {\n    size: 1rem;\n  }\n}\n"
+    );
+
+    let output = format_stylesheet("a{font:1em{weight:bold}}", Scss);
+    assert!(output.contains("font: 1em {\n    weight: bold;"));
+
+    let output = format_stylesheet("button:disabled{opacity:0.5}.off{@extend :disabled;}", Scss);
+    assert!(output.contains("@extend :disabled;"));
+
+    let output = format_stylesheet(".btn{@extend :hover,:focus !optional;}", Scss);
+    assert!(output.contains("@extend :hover, :focus !optional;"));
+
+    let output = format_stylesheet("@feature demo{}", Scss);
+    assert_eq!(output, "@feature demo {\n}\n");
+
+    let output = format_stylesheet("@feature demo{ /*keep*/ }", Scss);
+    assert_eq!(output, "@feature demo{ /*keep*/ }\n");
+
+    let output = format_stylesheet(r##"a{content:"#{url(//cdn/a)}";color:red}"##, Scss);
+    assert!(output.contains("content: \"#{url(//cdn/a)}\";\n  color: red;"));
+
+    let output = format_stylesheet(".icon-#{1X}{color:red}", Scss);
+    assert!(output.starts_with(".icon-#{1X} {"));
+
+    let output = format_stylesheet("$size:1X;.icon-#{$size}{color:red}", Scss);
+    assert!(output.starts_with("$size: 1X;\n.icon-#{$size} {"));
+
+    let output = format_stylesheet("@function tag(){@return #ABC}a{content:\"#{tag()}\"}", Scss);
+    assert!(output.contains("@return #ABC;"));
+    assert!(output.contains("content: \"#{tag()}\";"));
+
+    let output = format_stylesheet("a{animation-name:spin-#{(2PX)}}", Scss);
+    assert!(output.contains("spin-#{(2PX)};"));
+
+    let output = format_stylesheet("$tag:#ABC;", Scss);
+    assert_eq!(output, "$tag: #ABC;\n");
+
+    let output = format_stylesheet("@include icon(1X);", Scss);
+    assert_eq!(output, "@include icon(1X);\n");
+
+    let output = format_stylesheet("a{content:\"v\" + 1X}", Scss);
+    assert!(output.contains("\"v\" + 1X;"));
+
+    let output = format_stylesheet(r#"a{content:"v#{".02"}-#{".3"}"}"#, Scss);
+    assert!(output.contains(r#""v#{".02"}-#{".3"}""#));
+
+    let output = format_stylesheet(
+        "@mixin card($x:1){@if $x{color:red}@else{color:blue}}",
+        Scss,
+    );
+    assert_eq!(
+        output,
+        "@mixin card($x: 1) {\n  @if $x {\n    color: red;\n  } @else {\n    color: blue;\n  }\n}\n"
+    );
+
+    let output = format_stylesheet("$sizes:2px, !default;", Scss);
+    assert_eq!(output, "$sizes: 2px, !default;\n");
+
+    let output = format_stylesheet("$sizes: // units\n1px,2px;", Scss);
+    assert_eq!(output, "$sizes: // units\n  1px, 2px;\n");
+
+    let output = format_stylesheet("$sizes:(2px,\n// units\n);", Scss);
+    assert!(output.contains("2px, // units\n)"));
+
+    let output = format_stylesheet("$sizes:[1,2] // units\n", Scss);
+    assert!(output.ends_with("// units\n"));
+
+    let output = format_stylesheet("a{width:#{/* size */$x}px}", Scss);
+    assert!(output.contains("#{/* size */ $x}px"));
+
+    let output = format_stylesheet("a{width:#{$x // size\n}px}", Scss);
+    assert!(output.contains("// size\n}px"));
+
+    let output = format_stylesheet("@supports selector(a, b // note\n){}", Scss);
+    assert!(output.contains("a, b // note\n)"));
+
+    let output = format_stylesheet("@each $i in a,b // end\n{a{order:$i}}", Scss);
+    assert!(output.contains("// end\n{"));
+
+    let output = format_stylesheet("@function f(){@return (red blue,);}", Scss);
+    assert!(output.contains("@return (red blue,);"));
+
+    let output = format_stylesheet("@each $i in (one,){.a{x:$i}}", Scss);
+    assert!(output.starts_with("@each $i in (one,) {"));
+
+    let output = format_stylesheet("$map:(a:($x + $y),b:(red blue),);", Scss);
+    assert_eq!(output, "$map: (\n  a: ($x + $y),\n  b: (red blue),\n);\n");
+
+    let output = format_stylesheet("a{src:url(\"#{$path}\" /* keep */)}", Scss);
+    assert!(output.contains("url(\"#{$path}\"/* keep */)"));
+
+    let output = format_stylesheet("$list: f(1 // first\n,2);", Scss);
+    assert!(output.contains("1 // first\n,2"));
+
+    let output = format_stylesheet("@include icon(\\31 )", Scss);
+    assert_eq!(output, "@include icon(\\31 )\n");
+
+    let output = format_stylesheet("a{--raw:  #{$x}  ;width:($x/2);font:12px/1.5 serif}", Scss);
+    assert_eq!(
+        output,
+        "a {\n  --raw:  #{$x}  ;\n  width: ($x/2);\n  font: 12px/1.5 serif;\n}\n"
+    );
+}
+
+#[test]
+fn css_less() {
+    use swc_next_formatter::css::Dialect::Less;
+
+    let output = format_stylesheet("a{src:url(~ 'font.woff')}", Less);
+    assert!(output.contains("url(~\"font.woff\")"));
+
+    let output = format_stylesheet("a{content:~ // escape\n'x'}", Less);
+    assert!(output.contains("~// escape\n    \"x\""));
+
+    let output = format_stylesheet("@size:1X;.icon-@{size}{color:red}", Less);
+    assert!(output.starts_with("@size: 1X;\n.icon-@{size} {"));
+
+    let output = format_stylesheet("@cfg /* key */ :1X;", Less);
+    assert_eq!(output, "@cfg /* key */ :1X;\n");
+
+    let output = format_stylesheet("@map // key\n:{brandName:1X}", Less);
+    assert_eq!(output, "@map // key\n:{brandName:1X}\n");
+
+    let output = format_stylesheet("@selector: .a:hover .b;", Less);
+    assert_eq!(output, "@selector: .a:hover .b;\n");
+
+    let output = format_stylesheet("@media:{color:red};a{@media()}", Less);
+    assert!(output.contains("a {\n  @media();\n}"));
+
+    let output = format_stylesheet("each(@x, {}) /* note */; .b{}", Less);
+    assert!(output.starts_with("each(@x, {}) /* note */;\n.b"));
+
+    let output = format_stylesheet(".icon(2X;3PX);", Less);
+    assert_eq!(output, ".icon(2X; 3PX);\n");
+
+    let output = format_stylesheet("@rules:{color:red};a{@rules();.m(1;2)}", Less);
+    assert_eq!(
+        output,
+        "@rules: {\n  color: red;\n};\na {\n  @rules();\n  .m(1; 2);\n}\n"
+    );
+
+    let output = format_stylesheet(
+        ".m(@n:1) when (@n > 0){.@{name}{box-shadow+_:0 0 @n}}",
+        Less,
+    );
+    assert_eq!(
+        output,
+        ".m(@n:1) when (@n > 0) {\n  .@{name} {\n    box-shadow+_: 0 0 @n;\n  }\n}\n"
+    );
+
+    let output = format_stylesheet("a{&:extend(.link:hover);width:~\"calc(100% - 1px)\"}", Less);
+    assert_eq!(
+        output,
+        "a {\n  &:extend(.link:hover);\n  width: ~\"calc(100% - 1px)\";\n}\n"
+    );
+}
+
+#[test]
+fn css_layout() {
+    use swc_next_formatter::css::{Dialect, FormatOptions, format};
+
+    fn at_width(source: &str, dialect: Dialect, width: u16) -> String {
+        let mut options = FormatOptions::default();
+        options.syntax.dialect = dialect;
+        options.layout.line_width = width;
+        let output = format(source, options).unwrap();
+        assert_eq!(format(&output, options).unwrap(), output);
+        output
+    }
+
+    let output = at_width("$map:(a:(b:c)\n// end\n);", Dialect::Scss, 80);
+    assert!(output.ends_with("  ),\n  // end\n);\n"));
+
+    let output = at_width("$x:f((a:b\n// end\n));", Dialect::Scss, 80);
+    assert!(output.contains("a: b,\n    // end\n"));
+
+    for dialect in [Dialect::Scss, Dialect::Less] {
+        let source = "a{transition-duration:.1s,.2s}";
+        let output = at_width(source, dialect, 34);
+        assert_eq!(output, "a {\n  transition-duration: 0.1s, 0.2s;\n}\n");
+
+        let output = at_width(source, dialect, 33);
+        assert_eq!(
+            output,
+            "a {\n  transition-duration:\n    0.1s,\n    0.2s;\n}\n"
+        );
+
+        let output = at_width("a{width:calc(.2em + .2em + .2em)}", dialect, 24);
+        assert!(output.contains("0.2em + 0.2em +\n      0.2em"));
+
+        let output = at_width("a{transition-duration:1s, // wait\n0.5s;}", dialect, 24);
+        assert!(output.contains("1s,\n    // wait\n    0.5s;"));
+    }
+
+    let output = at_width("$sizes:.2s,.2s,.2s;", Dialect::Scss, 16);
+    assert_eq!(output, "$sizes:\n  0.2s,\n  0.2s,\n  0.2s;\n");
+
+    let output = at_width("@sizes:.2s,.2s,.2s;", Dialect::Less, 16);
+    assert_eq!(output, "@sizes: 0.2s,\n  0.2s, 0.2s;\n");
+
+    let output = at_width("a{v:@config   [   option2];}", Dialect::Less, 16);
+    assert!(output.contains("v: @config[option2];"));
+
+    let output = at_width("a{content:~   \"x/* y */z\";}", Dialect::Less, 16);
+    assert!(output.contains("content: ~\"x/* y */z\";"));
+}
+
+#[test]
+fn css_dialects() {
+    use swc_next_formatter::css::{CssDocumentProducer, Dialect, FormatOptions, format};
+
+    let output = format_stylesheet("width:1px;", Dialect::PostCss);
+    assert_eq!(output, "width: 1px;\n");
+
+    for dialect in [Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet("@future (width > 0){a{top:0}}b{}", dialect);
+        assert_eq!(output, "@future (width > 0){a{top:0}}\nb {\n}\n");
+
+        let output = format_stylesheet("a{x:1/* offset */-2;y:1/* offset */ -2}", dialect);
+        assert!(output.contains("x: 1 /* offset */-2;"));
+        assert!(output.contains("y: 1 /* offset */ -2;"));
+
+        let output = format_stylesheet("a{src:url(//cdn/x); // keep\nwidth:0 // tail\n}", dialect);
+        assert_eq!(
+            output,
+            "a {\n  src: url(//cdn/x); // keep\n  width: 0 // tail\n}\n"
+        );
+
+        let output = format_stylesheet("a{ // prettier-ignore\ncolor:    red; top:0}", dialect);
+        assert!(output.contains("  // prettier-ignore\n  color:    red;\n  top: 0;"));
+
+        let mut options = FormatOptions::default();
+        options.syntax.dialect = dialect;
+        options.syntax.single_quote = true;
+        let source = "// 😀\na{content:\"x\"}";
+        let session = FormatSession::new(options.layout);
+        let doc = session
+            .produce(&CssDocumentProducer, source, &options.syntax)
+            .unwrap();
+        let output = doc.print(options.layout);
+        assert_eq!(output, "// 😀\na {\n  content: 'x';\n}\n");
+        assert_eq!(format(source, options).unwrap(), output);
+
+        let error = format("a{color:red}\n@media (", options).unwrap_err();
+        assert_eq!(error.span, (21..21).into());
+
+        let source = "@import fn(//note);";
+        let error = format(source, options).unwrap_err();
+        assert_eq!(error.span, (19..19).into());
+    }
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Scss;
+    assert!(format("@mixin x;", options).is_err());
+    assert!(format(".#{}{}", options).is_err());
+
+    options.syntax.dialect = Dialect::Less;
+    assert!(format(".@{name", options).is_err());
+}
+
+#[test]
+fn css_selectors() {
+    let output = format_css("svg|a:nth-child(2n-1){}");
+    assert!(output.starts_with("svg|a:nth-child(2n-1) {"));
+
+    let output = format_css(".a.b,.a .b,.a :hover,.a:hover{}");
+    assert_eq!(output, ".a.b,\n.a .b,\n.a :hover,\n.a:hover {\n}\n");
+
+    let output = format_css("a/**/.b,a /*x*/ .b,[title~='x']+.b{}");
+    assert_eq!(output, "a/**/.b,a /*x*/ .b,[title~='x']+.b {\n}\n");
+
+    let output = format_css(".card{a:is(.x,.y){color:red}&>.item{width:0}display:grid}");
+    assert_eq!(
+        output,
+        ".card {\n  a:is(.x, .y) {\n    color: red;\n  }\n  & > .item {\n    width: 0;\n  }\n  display: grid;\n}\n"
+    );
+
+    let output = format_css(".图\\31  .icon{content:'😀'}");
+    assert_eq!(output, ".图\\31  .icon{\n  content: \"😀\";\n}\n");
+}
+
+#[test]
+fn css_modules() {
+    use swc_next_formatter::css::Dialect;
+
+    for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let source = ":export{themeColor:red;}";
+        let output = format_stylesheet(source, dialect);
+        assert_eq!(output, ":export {\n  themeColor: red;\n}\n");
+
+        let source = ":export{iconScale:1X  2X;}";
+        let output = format_stylesheet(source, dialect);
+        assert!(output.contains("iconScale: 1X  2X;"));
+
+        let output = format_stylesheet(":export /* api */ {colorCode:'#ABC';}", dialect);
+        assert!(output.contains("colorCode: '#ABC';"));
+
+        let source = r#":import("./colors.css"){brandRed:primary;}a{color:brandRed}"#;
+        let output = format_stylesheet(source, dialect);
+        assert!(output.contains("brandRed: primary;"));
+        assert!(output.contains("color: brandRed;"));
+    }
+}
+
+#[test]
+fn css_nesting() {
+    use swc_next_formatter::css;
+
+    let output = format_css("div { .a {} --x:hover {} .b {} }");
+    assert!(output.contains("--x:hover {} .b {} "));
+
+    let output = format_css("div { .a {} --x:hover {}; .b {} }");
+    assert!(output.contains("--x:hover {};\n  .b {\n  }"));
+
+    let output = format_css("div{color:red;a:hover{}color:blue;&>.b{}color:green}");
+    assert_eq!(
+        output,
+        "div {\n  color: red;\n  a:hover {\n  }\n  color: blue;\n  & > .b {\n  }\n  color: green;\n}\n"
+    );
+
+    let source = ".a {} --x:hover {} .b {}";
+    let error = css::format(source, Default::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "--x"));
+}
+
+#[test]
+fn css_at_rules() {
+    use swc_next_formatter::css::Dialect;
+
+    let output = format_css(r"@m\65 dia screen{a{color:red}}");
+    assert!(output.starts_with("@m\\65 dia screen {\n  a {\n    color: red;"));
+
+    let output = format_css("@container style(--tag: #ABC){a{color:red}}");
+    assert!(output.starts_with("@container style(--tag: #ABC) {"));
+
+    let output = format_css("@utility tab-*{tab-size:--value(--size-*);}");
+    assert_eq!(
+        output,
+        "@utility tab-* {\n  tab-size: --value(--size-*);\n}\n"
+    );
+
+    let output = format_css("@media print /* :( */ { .x { color: red; } }");
+    assert_eq!(
+        output,
+        "@media print /* :( */ {\n  .x {\n    color: red;\n  }\n}\n"
+    );
+
+    let error = swc_next_formatter::css::format("@media (", Default::default()).unwrap_err();
+    assert_eq!(error.span, (8..8).into());
+
+    let source = "@media (width > 0 {a{top:0}}b{left:1px}";
+    let error = swc_next_formatter::css::format(source, Default::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "{"));
+
+    let output = format_css("@media (30em<=width<60em){@supports(display:grid){a{display:grid}}}");
+    assert_eq!(
+        output,
+        "@media (30em <= width < 60em) {\n  @supports (display: grid) {\n    a {\n      display: grid;\n    }\n  }\n}\n"
+    );
+
+    let output = format_css("@supports selector(.a:has(>.b)){.a{color:red}}");
+    assert!(output.starts_with("@supports selector(.a:has(> .b)) {"));
+
+    for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet("@scope (*.a:hover .b) to (#ABC:focus){a{}}", dialect);
+        assert!(output.starts_with("@scope (*.a:hover .b) to (#ABC:focus) {"));
+
+        let output = format_stylesheet("@scope to (:is(.a,.b)>.end){a{}}", dialect);
+        assert!(output.starts_with("@scope to (:is(.a, .b) > .end) {"));
+    }
+
+    let output = format_css("@keyframes fade{from{opacity:0}to{opacity:1}}");
+    assert_eq!(
+        output,
+        "@keyframes fade {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n"
+    );
+
+    let output = format_css("@font-face{src:url(font.woff2) format('woff2')}");
+    assert_eq!(
+        output,
+        "@font-face {\n  src: url(font.woff2) format(\"woff2\");\n}\n"
+    );
+
+    let source = "@future  foo(a,b) { weird   : foo  ; }\n";
+    assert_eq!(format_css(source), source);
+}
+
+#[test]
+fn css_values() {
+    use swc_next_formatter::css::{Dialect, format};
+
+    for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet("a{--tag: #ABC;--scale: 1.00X !important;}", dialect);
+        assert!(output.contains("--tag: #ABC;"));
+        assert!(output.contains("--scale: 1.00X !important;"));
+    }
+
+    let output = format_css("a{--pair: f(1X,#ABC);}");
+    assert!(output.contains("--pair: f(1X,#ABC);"));
+
+    let source = "@utility brand{--tag: #ABC;}@container style(--tag: #abc){.icon{color:red}}";
+    let output = format_css(source);
+    assert!(output.contains("--tag: #ABC;"));
+    assert!(output.contains("style(--tag: #abc)"));
+
+    let output = format("a{--ratio: 1.00;opacity:1.00}", Default::default()).unwrap();
+    assert_eq!(output, "a {\n  --ratio: 1.00;\n  opacity: 1;\n}\n");
+    assert_eq!(format(&output, Default::default()).unwrap(), output);
+
+    let output = format_stylesheet("a{--pair: f(1X, #ABC);}", Dialect::Less);
+    assert!(output.contains("--pair: f(1X, #ABC);"));
+
+    let output = format_css("a{background-position-x:10px,20px,-3px}");
+    assert!(output.contains("background-position-x:\n    10px,\n    20px,\n    -3px;"));
+
+    let output = format_css("a{color:red !/* keep */important}");
+    assert!(output.contains("red !/* keep */important;"));
+
+    let output = format_css("a{v:1.20.3;w:lookup(path[0.50])}");
+    assert!(output.contains("1.20.3"));
+    assert!(output.contains("lookup(path[0.50])"));
+
+    let output = format_css("a{--raw: */;--items:[ x,  y ];}");
+    assert_eq!(output, "a {\n  --raw: */;\n  --items:[ x,  y ];\n}\n");
+
+    let output = format_css("a{grid-template-rows:token.10 auto}");
+    assert!(output.contains("token.10 auto"));
+
+    let output = format_css("a{@apply dark:flex;}");
+    assert!(output.contains("@apply dark:flex;"));
+
+    let output = format_css("a{width:calc(100% - 2px*3);left:calc(1px+2px)}");
+    assert_eq!(
+        output,
+        "a {\n  width: calc(100% - 2px * 3);\n  left: calc(1px+2px);\n}\n"
+    );
+
+    let output = format_css("a{--x:  { a;b }/**/c  ;--empty:;color:var(--x,  red)}");
+    assert_eq!(
+        output,
+        "a {\n  --x:  { a;b }/**/c  ;\n  --empty:;\n  color: var(--x,  red);\n}\n"
+    );
+
+    let output = format_css("a{--tokens:  a  b  ;color:var(--x,  red)}");
+    assert_eq!(
+        output,
+        "a {\n  --tokens:  a  b  ;\n  color: var(--x,  red);\n}\n"
+    );
+
+    let output = format_css("a{background:url(data:image/svg+xml;utf8,<svg/>)}");
+    assert_eq!(
+        output,
+        "a {\n  background: url(data:image/svg+xml;utf8,<svg/>);\n}\n"
+    );
+
+    let output = format_css("a{color/*a*/:/**/red/*b*/;/*c*/top:0}");
+    assert_eq!(
+        output,
+        "a {\n  color/*a*/:/**/ red /*b*/; /*c*/\n  top: 0;\n}\n"
+    );
+
+    let output = format_css("a{color:red\nwidth:0\n}");
+    assert!(output.contains("color:red\nwidth:0\n}"));
+
+    let output = format_css("a{/* prettier-ignore */color:   red ;top:0}");
+    assert_eq!(
+        output,
+        "a {\n  /* prettier-ignore */\n  color:   red ;\n  top: 0;\n}\n"
+    );
+}
+
+#[test]
+fn css_documents() {
+    use swc_next_formatter::css::{CssDocumentProducer, FormatOptions, format};
+    use swc_next_formatter_core::IndentStyle;
+
+    let mut options = FormatOptions::default();
+    options.layout.indent_style = IndentStyle::Tab;
+    options.layout.line_ending = LineEnding::CrLf;
+    options.syntax.single_quote = true;
+    options.insert_pragma = true;
+    let output = format("\u{feff}a{content:\"x\";--y:\"y\"}", options).unwrap();
+    assert_eq!(
+        output,
+        "\u{feff}/* @format */\r\n\r\na {\r\n\tcontent: 'x';\r\n\t--y:\"y\";\r\n}\r\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.require_pragma = true;
+    let output = format("a{color:red}", options).unwrap();
+    assert_eq!(output, "a{color:red}");
+
+    let mut narrow = FormatOptions::default();
+    narrow.layout.line_width = 24;
+    let session = FormatSession::new(narrow.layout);
+    let source = "a{width:calc(100% - 20px);font-family:Arial,Helvetica,sans-serif}";
+    let output = format(source, narrow).unwrap();
+    assert!(output.contains("calc(\n    100% - 20px\n  )"));
+    assert_eq!(format(&output, narrow).unwrap(), output);
+    assert_eq!(css_events(&output), css_events(source));
+    let doc = session
+        .produce(&CssDocumentProducer, source, &narrow.syntax)
+        .unwrap();
+    let buffer = doc.encode();
+    assert_eq!(
+        session.decode(&buffer).unwrap().print(narrow.layout),
+        output
+    );
+
+    let source = "a{color:light-dark(var(--fg),var(--bg))}";
+    let output = format(source, narrow).unwrap();
+    assert_eq!(
+        output,
+        "a {\n  color: light-dark(\n    var(--fg),\n    var(--bg)\n  );\n}\n"
+    );
+    assert_eq!(css_events(&output), css_events(source));
+    assert_eq!(format(&output, narrow).unwrap(), output);
+
+    let source = "a{font-family:var(--family,\\31 ),\\31!important}";
+    let output = format(source, narrow).unwrap();
+    assert_eq!(css_events(&output), css_events(source));
+    assert_eq!(format(&output, narrow).unwrap(), output);
+
+    let source = "é{color:rgb(1}";
+    let error = format(source, narrow).unwrap_err();
+    assert_eq!(error.span, text_range(source, "}"));
+
+    let source = "a{width:0";
+    let error = format(source, narrow).unwrap_err();
+    assert_eq!(error.span, (9..9).into());
+}
+
+#[test]
+fn css_front_matter() {
+    use swc_next_formatter::css::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    let source = "\u{feff}---\nlabel:    图\n---\na{color:red}";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "\u{feff}---\nlabel: 图\n---\n\na {\n  color: red;\n}\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.embedded.enabled = false;
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "\u{feff}---\nlabel:    图\n---\n\na {\n  color: red;\n}\n"
+    );
+
+    let source = "\u{feff}---\ntitle: 图\n---\na{width:rgb(1}";
+    let error = format(source, options).unwrap_err();
+    assert_eq!(error.span, text_range(source, "}"));
+}
+
+#[test]
+fn markdown_css() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("~~~css\na{color:red}\n~~~\n", options).unwrap();
+    assert!(output.contains("a {\n  color: red;\n}"));
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let source = "~~~css\na{color:red\n~~~\n";
+    assert!(format(source, options).unwrap().contains("a{color:red\n"));
+
+    for language in ["wxss", "pcss", "postcss"] {
+        let source = format!("~~~{language}\na{{color:red}}\n~~~\n");
+        let output = format(&source, options).unwrap();
+        assert!(output.contains("a {\n  color: red;\n}"));
+    }
+
+    let output = format("~~~scss\n$x:1;\n~~~\n", options).unwrap();
+    assert!(output.contains("$x: 1;\n"));
+
+    for language in ["less", "less-css"] {
+        let source = format!("~~~{language}\n@x:1;\n~~~\n");
+        let output = format(&source, options).unwrap();
+        assert!(output.contains("@x: 1;\n"));
+    }
+
+    let source = "~~~sass\n$x:1\n~~~\n";
+    assert!(format(source, options).unwrap().contains("sass\n$x:1\n"));
+
+    let source = "~~~scss\n@mixin x {\n~~~\n";
+    assert!(
+        format(source, options)
+            .unwrap()
+            .contains("scss\n@mixin x {\n")
+    );
+}
+
 #[test]
 fn graphql_documents() {
     use swc_next_formatter::graphql::{FormatOptions, format};

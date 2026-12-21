@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown (including MDX) and YAML formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown (including MDX) and YAML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -47,6 +47,26 @@ use the JSON.stringify layout. Set `options.syntax.sort_package_json` to
 Sorting preserves script order and puts the `default` export condition last,
 which can change the resolved entry point.
 
+Use `css::format` for a complete stylesheet. It formats selectors, declarations
+and component values, preserving opaque custom values and unknown at-rules.
+The built-in host formats YAML front matter when embedded formatting is enabled.
+A syntax error returns a diagnostic before the command-line example writes the file.
+
+The example uses the same CSS formatter for `.css`, `.wxss`, `.pcss` and `.postcss`.
+Use `.scss` or `.less` for preprocessor syntax. Indented Sass (`.sass`) is
+unsupported. CSS-in-JS templates still require a custom dispatcher.
+
+```rust
+use swc_next_formatter::css::{self, Dialect, FormatOptions};
+
+let mut options = FormatOptions::default();
+let output = css::format("a{color:red}", options)?;
+assert_eq!(output, "a {\n  color: red;\n}\n");
+
+options.syntax.dialect = Dialect::Scss;
+assert_eq!(css::format("$x:1;", options)?, "$x: 1;\n");
+```
+
 Use `graphql::format` for queries, fragments and schemas. Set
 `options.syntax.bracket_spacing` to `false` to omit spaces inside object
 values. `graphql::format_range` expands UTF-8 byte selections to complete
@@ -75,7 +95,7 @@ document produced by `markdown::parse_document`. For MDX, set
 The `format` example selects MDX for `.mdx` files or `--parser mdx`.
 
 The built-in formatters handle JavaScript, JSX, TypeScript, TSX, JSON, JSONC,
-GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
+CSS, SCSS, Less, GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
 formatter as YAML fences. Unknown languages and incomplete code examples retain
 their contents.
 
@@ -102,10 +122,13 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
-cargo run -p swc_next_formatter --example format -- package.json settings.jsonc schema.graphql config.yaml
+cargo run -p swc_next_formatter --example format -- package.json settings.jsonc style.css schema.graphql config.yaml
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md
 printf 'const answer:number=42\n' | cargo run -p swc_next_formatter --example format -- --stdin-filepath input.ts
+printf 'a{color:red}\n' | cargo run -p swc_next_formatter --example format -- --parser css
+printf '$x:1;\n' | cargo run -p swc_next_formatter --example format -- --parser scss
+printf '@x:1;\n' | cargo run -p swc_next_formatter --example format -- --stdin-filepath style.less
 printf '#  Title\n' | cargo run -p swc_next_formatter --example format -- --parser markdown
 ```
 

@@ -10,12 +10,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{graphql, js, json, markdown, yaml};
+use swc_next_formatter::{css, graphql, js, json, markdown, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
 #[command(
-    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, GraphQL, Markdown, MDX, or YAML"
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, or YAML"
 )]
 struct Args {
     /// Files to format. With no files, read stdin.
@@ -52,6 +52,12 @@ enum InputParser {
     Ts,
     Tsx,
     Dts,
+    #[value(alias = "wxss")]
+    Css,
+    #[value(name = "postcss", alias = "pcss")]
+    PostCss,
+    Scss,
+    Less,
     #[value(alias = "gql")]
     Graphql,
     Json,
@@ -66,6 +72,7 @@ enum InputParser {
 
 enum InputFormat {
     Ecma(ParserOptions),
+    Css(css::Dialect),
     Graphql,
     Json(json::SourceKind),
     Markdown(markdown::Dialect),
@@ -83,7 +90,16 @@ impl InputFormat {
             .map(|filename| filename.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
+        if parser.is_none()
+            && let Some(dialect) = extension.and_then(css::Dialect::from_extension)
+        {
+            return Ok(Self::Css(dialect));
+        }
         let lang = match (parser, extension) {
+            (Some(InputParser::Css), _) => return Ok(Self::Css(css::Dialect::Css)),
+            (Some(InputParser::PostCss), _) => return Ok(Self::Css(css::Dialect::PostCss)),
+            (Some(InputParser::Scss), _) => return Ok(Self::Css(css::Dialect::Scss)),
+            (Some(InputParser::Less), _) => return Ok(Self::Css(css::Dialect::Less)),
             (Some(InputParser::Graphql), _) | (None, Some("graphql" | "gql" | "graphqls")) => {
                 return Ok(Self::Graphql);
             }
@@ -138,6 +154,11 @@ impl InputFormat {
                 let mut options = markdown::FormatOptions::default();
                 options.syntax.dialect = dialect;
                 Ok(markdown::format(source, options)?)
+            }
+            Self::Css(dialect) => {
+                let mut options = css::FormatOptions::default();
+                options.syntax.dialect = dialect;
+                Ok(css::format(source, options)?)
             }
             Self::Graphql => Ok(graphql::format(source, Default::default())?),
             Self::Yaml => Ok(yaml::format(source, Default::default())?),
@@ -261,4 +282,79 @@ fn format_error(error: js::FormatError) -> anyhow::Error {
         );
     }
     error.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stylesheet_dialects() {
+        fn dialect(path: &str, parser: Option<InputParser>) -> css::Dialect {
+            let InputFormat::Css(dialect) =
+                InputFormat::resolve(Some(Path::new(path)), parser).unwrap()
+            else {
+                panic!("expected a stylesheet")
+            };
+            dialect
+        }
+
+        for extension in ["css", "wxss"] {
+            let path = format!("style.{extension}");
+            assert_eq!(dialect(&path, None), css::Dialect::Css);
+
+            let args = Args::parse_from(["format", "--parser", extension]);
+            assert_eq!(dialect("style.less", args.parser), css::Dialect::Css);
+        }
+
+        for extension in ["pcss", "postcss"] {
+            let path = format!("style.{extension}");
+            assert_eq!(dialect(&path, None), css::Dialect::PostCss);
+
+            let args = Args::parse_from(["format", "--parser", extension]);
+            assert_eq!(dialect("style.less", args.parser), css::Dialect::PostCss);
+        }
+
+        assert_eq!(dialect("index.SCSS", None), css::Dialect::Scss);
+        assert_eq!(dialect("index.less", None), css::Dialect::Less);
+        assert_eq!(
+            dialect("index.css", Some(InputParser::Scss)),
+            css::Dialect::Scss
+        );
+        assert_eq!(
+            dialect("index.scss", Some(InputParser::Less)),
+            css::Dialect::Less
+        );
+        assert!(InputFormat::resolve(Some(Path::new("index.sass")), None).is_err());
+        assert!(Args::try_parse_from(["format", "--parser", "sass"]).is_err());
+    }
+
+    #[test]
+    fn css_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in ["style.css", "style.scss", "style.less"] {
+            let path = dir.path().join(file);
+            let input = Input::File(&path);
+            let print = Args::parse_from(["format", file]);
+            let write = Args::parse_from(["format", "--write", file]);
+            let check = Args::parse_from(["format", "--check", file]);
+            let mut stdout = Vec::new();
+
+            let source = "a{color:red}\n@media (";
+            fs::write(&path, source).unwrap();
+            assert_eq!(run_input(input, &print, &mut stdout), 2);
+            assert_eq!(run_input(input, &write, &mut stdout), 2);
+            assert!(stdout.is_empty());
+            assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+            fs::write(&path, "a{color:red}").unwrap();
+            assert_eq!(run_input(input, &check, &mut stdout), 1);
+            assert_eq!(run_input(input, &write, &mut stdout), 0);
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                "a {\n  color: red;\n}\n"
+            );
+            assert_eq!(run_input(input, &check, &mut stdout), 0);
+        }
+    }
 }

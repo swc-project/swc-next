@@ -6,6 +6,9 @@ use std::borrow::Cow;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_core::Doc;
+use swc_next_formatter_css::{
+    CssDocumentProducer, Dialect as CssDialect, SyntaxOptions as CssSyntaxOptions,
+};
 use swc_next_formatter_graphql::{GraphqlDocumentProducer, SyntaxOptions as GraphqlSyntaxOptions};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
@@ -27,6 +30,8 @@ use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentPr
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
     pub js: JsSyntaxOptions,
+    /// Options for stylesheet fences. The fence language selects the dialect.
+    pub css: CssSyntaxOptions,
     /// Options for GraphQL templates and fenced documents.
     pub graphql: GraphqlSyntaxOptions,
     /// Options used when the selected producer is JSON or JSONC.
@@ -42,6 +47,10 @@ impl BuiltinFormatters {
     pub fn for_markdown(markdown: MarkdownSyntaxOptions) -> Self {
         Self {
             markdown,
+            css: CssSyntaxOptions {
+                single_quote: markdown.single_quote,
+                ..Default::default()
+            },
             yaml: YamlSyntaxOptions {
                 single_quote: markdown.single_quote,
                 prose_wrap: markdown.prose_wrap,
@@ -73,6 +82,19 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             );
         }
         // Like Prettier, match the language as written: `JS` is not `js`.
+        let language = match request.language {
+            "less-css" => "less",
+            other => other,
+        };
+        if let Some(dialect) = CssDialect::from_extension(language) {
+            let options = CssSyntaxOptions {
+                dialect,
+                ..self.css
+            };
+            return Ok(context
+                .produce(&CssDocumentProducer, request.source, &options)
+                .map_or(unsupported, DispatchOutcome::Formatted));
+        }
         let (lang, source_type) = match request.language {
             "graphql" | "gql" | "graphqls" => {
                 return Ok(context
