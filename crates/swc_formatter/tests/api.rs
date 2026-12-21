@@ -3021,6 +3021,12 @@ fn css_less() {
     let output = format_stylesheet("@size:1X;.icon-@{size}{color:red}", Less);
     assert!(output.starts_with("@size: 1X;\n.icon-@{size} {"));
 
+    let output = format_stylesheet("@name:INITIAL;.theme-@{name}{color:red}", Less);
+    assert!(output.starts_with("@name: INITIAL;\n.theme-@{name} {"));
+
+    let output = format_stylesheet(".theme(InHeRiT);", Less);
+    assert_eq!(output, ".theme(InHeRiT);\n");
+
     let output = format_stylesheet("@cfg /* key */ :1X;", Less);
     assert_eq!(output, "@cfg /* key */ :1X;\n");
 

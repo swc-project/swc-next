@@ -98,6 +98,10 @@ It accepts `.css`, `.wxss`, `.pcss`, `.postcss`, `.scss` and `.less`.
 Use `swc-scss` or `swc-less` to force a dialect for snippets without a
 filename. Indented Sass is unsupported.
 
+In Less, SWC preserves the spelling of CSS keywords in variables and mixin
+arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
+3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
+
 In CSS templates, SWC keeps an interpolated function name next to `(`.
 Prettier 3.10.1 can insert a line break at this boundary, turning a call
 such as `translateX(30px)` into an invalid transform. The [plugin report](test/prettier-plugin-conformance.json)

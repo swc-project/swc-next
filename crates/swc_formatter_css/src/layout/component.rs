@@ -225,11 +225,13 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             Token(K::Ident)
                 if EXTENDED
                     && mode != Mode::Selector
-                    && (one_of(
-                        text,
-                        &["initial", "unset", "inherit", "revert", "revert-layer"],
-                    ) || previous.is_some_and(|p| p.kind == Token(K::Delim('!')))
-                        && one_of(text, &["important", "default", "global"])) =>
+                    && (self.spelling == Spelling::Css
+                        && one_of(
+                            text,
+                            &["initial", "unset", "inherit", "revert", "revert-layer"],
+                        )
+                        || previous.is_some_and(|p| p.kind == Token(K::Delim('!')))
+                            && one_of(text, &["important", "default", "global"])) =>
             {
                 text::lowercase(w, text)
             }
