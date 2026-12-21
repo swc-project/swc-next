@@ -5317,6 +5317,12 @@ mod tests {
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
         assert!(output.contains("return/* #__PURE__ */ _()"));
 
+        let output = minify_with_comments("function f(){return /*#__PURE__*/g().h()}");
+        assert!(output.contains("return/* #__PURE__ */ g().h()"));
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/(g()).h()}");
+        assert!(output.contains("return/* #__PURE__ */ g().h()"));
+
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
         assert!(output.ends_with("{return 1}"));

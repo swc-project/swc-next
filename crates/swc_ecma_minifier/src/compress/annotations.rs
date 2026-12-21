@@ -21,7 +21,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, ChainExpression, CommentKind, ExprData, NodeId, Span, Visit, VisitWith,
+    Ast, CallExpression, ChainExpression, CommentKind, ExprData, NodeId, NodeKind, NodeKindData,
+    Span, Visit, VisitWith,
 };
 
 /// The annotations that mark a call as pure, as the code generator
@@ -108,7 +109,12 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         positions,
         chained: FxHashSet::default(),
     };
-    calls.visit_program(ast.root_program());
+    if !calls.scan_unique_calls(&targets) {
+        for slot in calls.positions.values_mut() {
+            *slot = None;
+        }
+        calls.visit_program(ast.root_program());
+    }
     let positions = calls.positions;
     let mut retained = ArenaVec::new_in(ast.allocator());
     for (comment, kept) in comments.iter().zip(kept) {
@@ -132,6 +138,37 @@ struct Calls<'a, 'b> {
     /// `a?.b().c`, found before they are entered. The parentheses that the
     /// code generator prints around a marked call would end the chain.
     chained: FxHashSet<NodeId>,
+}
+
+impl Calls<'_, '_> {
+    /// A unique match can be marked directly. The node table includes
+    /// detached calls, but marking one cannot affect the output unless it
+    /// hides another match. Use tree order for competing calls, optional
+    /// chains and TypeScript, where the visitor skips type nodes.
+    fn scan_unique_calls(&mut self, targets: &[(u32, u32)]) -> bool {
+        let ast = self.ast;
+        if ast.is_ts() {
+            return false;
+        }
+        for (id, &kind) in ast.node_kinds().iter_enumerated() {
+            match kind {
+                NodeKind::ChainExpression => return false,
+                NodeKind::CallExpression => {
+                    if let Some(slot) = self.positions.get_mut(&ast.span(id).start)
+                        && let NodeKindData::CallExpression(call) = ast.kind_data(id)
+                        && slot.replace(call).is_some()
+                    {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Parentheses can give an annotation two different call starts.
+        targets.iter().all(|&(start, inner)| {
+            start == inner || self.positions[&start].is_none() || self.positions[&inner].is_none()
+        })
+    }
 }
 
 impl<'a> Visit<'a> for Calls<'a, '_> {
