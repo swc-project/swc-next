@@ -155,6 +155,25 @@ fn format_standalone(
 pub struct CssDocumentProducer;
 
 impl CssDocumentProducer {
+    /// Produce declarations and nested rules without surrounding braces.
+    /// The fragment has no file-level pragmas, BOM or front matter.
+    pub fn write_style_block<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> Result<Writer<'a>, Error> {
+        let mut writer = Writer::new(context.allocator());
+        write_items(
+            &mut writer,
+            context.print_options(),
+            source,
+            options,
+            syntax::Root::StyleBlock,
+        )?;
+        Ok(writer)
+    }
+
     /// Build instructions for immediate printing or encoding.
     pub fn write<'a>(
         &self,
@@ -181,20 +200,29 @@ fn write_body<'a>(
     body: &'a str,
     options: SyntaxOptions,
 ) -> Result<(), Error> {
-    let result = match options.dialect {
-        Dialect::Css | Dialect::PostCss => {
-            layout::Formatter::<false>::new(body, options, layout).document(w)
-        }
-        Dialect::Scss | Dialect::Less => {
-            layout::Formatter::<true>::new(body, options, layout).document(w)
-        }
-    };
-    result.map_err(|mut error| {
+    write_items(w, layout, body, options, syntax::Root::Stylesheet).map_err(|mut error| {
         let offset = (source.len() - body.len()) as u32;
         error.span.start += offset;
         error.span.end += offset;
         error
     })
+}
+
+fn write_items<'a>(
+    w: &mut Writer<'a>,
+    layout: PrintOptions,
+    body: &'a str,
+    options: SyntaxOptions,
+    root: syntax::Root,
+) -> Result<(), Error> {
+    match options.dialect {
+        Dialect::Css | Dialect::PostCss => {
+            layout::Formatter::<false>::new(body, options, layout).document(w, root)
+        }
+        Dialect::Scss | Dialect::Less => {
+            layout::Formatter::<true>::new(body, options, layout).document(w, root)
+        }
+    }
 }
 
 impl DocumentProducer for CssDocumentProducer {

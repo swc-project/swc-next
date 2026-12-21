@@ -27,7 +27,7 @@ mod parser;
 mod recovery;
 mod syntax;
 
-pub use parser::parse_with;
+pub use parser::{parse_style_block_with, parse_with};
 pub use syntax::{AtRuleKind, SyntaxKind, TokenKind};
 
 /// Grammar of a standalone stylesheet. CSS never infers a dialect from its contents.

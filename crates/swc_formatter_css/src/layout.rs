@@ -204,10 +204,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         span_text(self.source, span)
     }
 
-    pub fn document(&self, w: &mut Writer<'a>) -> Result<(), Error> {
+    pub fn document(&self, w: &mut Writer<'a>, root: syntax::Root) -> Result<(), Error> {
         let mut items = Items::default();
         w.reserve_instructions(self.source.len() / if EXTENDED { 2 } else { 3 });
-        syntax::parse(self.source, self.options.dialect, |node| {
+        syntax::parse(self.source, self.options.dialect, root, |node| {
             // Only byte zero has BOM or encoding declaration semantics.
             if items.end.is_none() && node.span.start > 0 && !self.source.starts_with('\u{feff}') {
                 let first = self.text(node.span);

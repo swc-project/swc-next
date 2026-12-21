@@ -3,7 +3,7 @@
 
 use swc_next_css_parser::{
     ErrorKind, Event, EventKind, ParseOptions, Sink, Span, SyntaxKind as S, TokenKind as K,
-    parse_with,
+    parse_style_block_with, parse_with,
 };
 
 use crate::{Dialect, Error};
@@ -40,9 +40,16 @@ pub(super) fn siblings(mut nodes: &[Entry]) -> impl Iterator<Item = Node<'_>> + 
     })
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Root {
+    Stylesheet,
+    StyleBlock,
+}
+
 pub(super) fn parse(
     source: &str,
     dialect: Dialect,
+    root: Root,
     emit: impl FnMut(Node<'_>),
 ) -> Result<(), Error> {
     if source.len() > u32::MAX as usize {
@@ -65,7 +72,10 @@ pub(super) fn parse(
         emit,
         error: None,
     };
-    parse_with(source, options, &mut index);
+    match root {
+        Root::Stylesheet => parse_with(source, options, &mut index),
+        Root::StyleBlock => parse_style_block_with(source, options, &mut index),
+    }
     if let Some(error) = index.error {
         return Err(error);
     }
