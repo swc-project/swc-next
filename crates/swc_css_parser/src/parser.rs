@@ -731,8 +731,10 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 };
             }
             if self.lexer.dialect == Dialect::Less {
-                let (i, next) = self.next_significant();
-                match next {
+                // A variable may have whitespace before the colon. A comment
+                // instead starts an at-rule prelude, even before a ruleset.
+                let i = usize::from(self.ahead(0) == K::Whitespace);
+                match self.ahead(i) {
                     K::Colon
                         if !name.eq_ignore_ascii_case("page")
                             || self.before_block(i + 1, S::VariableDeclaration)

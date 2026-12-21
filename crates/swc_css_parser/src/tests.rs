@@ -195,6 +195,22 @@ fn less() {
     let parsed = stylesheet("@media:{color:red};a{@media()}", Dialect::Less);
     assert!(parsed.regions.contains(&(S::MixinCall, "@media()")));
 
+    let parsed = stylesheet("@cfg \n :1X;", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::VariableDeclaration, "@cfg \n :1X;"))
+    );
+
+    let parsed = stylesheet("@cfg /* key */ :1X;", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Prelude, " /* key */ :1X")));
+
+    let parsed = stylesheet("@cfg // note\n:{brandName:1X}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Braces, "{brandName:1X}")));
+
+    let parsed = stylesheet("@cfg ( );", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Prelude, " ( )")));
+
     let parsed = stylesheet("@page:{margin:0};a{@page()}", Dialect::Less);
     assert!(
         parsed
