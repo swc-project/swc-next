@@ -38,6 +38,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2v1
+        with:
+          rustflags: "" # Use the workspace's target-specific flags.
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -74,6 +76,7 @@ jobs:
           branch="release/v${version}"
           git switch -c "$branch"
           node .github/scripts/release/version.mjs write "$version"
+          cargo run --locked -p ast_tools
           pnpm build
           git-cliff --tag "v${version}" --unreleased --output "$RUNNER_TEMP/release-changelog.md"
           git add -u
