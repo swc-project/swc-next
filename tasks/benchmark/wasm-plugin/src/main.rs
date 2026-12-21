@@ -189,6 +189,16 @@ fn benchmark(
         .map(|_| run(None))
         .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({ "coldPluginNs": cold["pluginNs"], "rawOutputHash": format!("{:x}", hash.finalize()), "samples": samples }),
+        json!({ "coldPluginNs": cold["pluginNs"], "rawOutputHash": hex(&hash.finalize()), "samples": samples }),
     )
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }

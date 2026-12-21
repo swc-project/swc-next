@@ -80,7 +80,7 @@ impl Cache {
     }
 
     fn path(&self, key: &[u8; 32]) -> PathBuf {
-        self.dir.join(format!("{}.cwasm", hex(key)))
+        self.dir.join(format!("{}.cwasm", super::hex(key)))
     }
 }
 
@@ -96,13 +96,3 @@ fn create_cache_dir(path: &Path) -> std::io::Result<()> {
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
