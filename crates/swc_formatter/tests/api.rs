@@ -899,6 +899,9 @@ fn css_templates() {
     let output = format_checked(source, parser, options);
     assert_eq!(output, "css`\n  color: ${a + b};\n`;\n");
 
+    let output = format_checked("css`:host(.${name}:hover){color:red}`", parser, options);
+    assert!(output.contains(":host(.${name}:hover) {"));
+
     let output = format_checked(
         "styled.button`width:${n}px;color:${p=>p.fg}`",
         parser,
@@ -3181,6 +3184,19 @@ fn css_dialects() {
 
 #[test]
 fn css_selectors() {
+    use swc_next_formatter::css::Dialect;
+
+    for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet(":host(.active:hover){color:red}", dialect);
+        assert!(output.starts_with(":host(.active:hover) {"));
+
+        let output = format_stylesheet(":host-context(*.theme:focus){}", dialect);
+        assert!(output.starts_with(":host-context(*.theme:focus) {"));
+
+        let output = format_stylesheet("::slotted(#ABC:not(.INITIAL)){}", dialect);
+        assert!(output.starts_with("::slotted(#ABC:not(.INITIAL)) {"));
+    }
+
     let output = format_css("svg|a:nth-child(2n-1){}");
     assert!(output.starts_with("svg|a:nth-child(2n-1) {"));
 

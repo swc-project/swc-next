@@ -428,7 +428,16 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 if one_of(
                     opener,
                     &[
-                        "is(", "where(", "not(", "has(", "extend(", "matches(", "any(",
+                        "is(",
+                        "where(",
+                        "not(",
+                        "has(",
+                        "extend(",
+                        "matches(",
+                        "any(",
+                        "host(",
+                        "host-context(",
+                        "slotted(",
                     ],
                 ) =>
             {
