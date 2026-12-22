@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, hint::black_box};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
 use swc_next_allocator::Allocator;
+use swc_next_css_parser::{self as css_parser, Dialect as CssDialect};
 use swc_next_ecma_ast::{
     Ast, AstCtx, BindingIdentifier, Decorator, IdentifierName, IdentifierReference,
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
@@ -40,7 +41,10 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
+use swc_next_formatter::markdown::{Document, parse_document};
 use swc_next_formatter::{css, graphql, json, markdown, yaml};
+use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
+use swc_next_markdown_parser as markdown_parser;
 use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
@@ -122,7 +126,110 @@ mod parser_benches {
         );
     }
 
-    library_benchmark_group!(name = parser, benchmarks = bench_javascript);
+    // Keep parser calls outside the function where Callgrind toggles collection.
+    #[inline(never)]
+    fn parse_css(source: &str, dialect: CssDialect) {
+        css_parser::parse(source, css_parser::ParseOptions { dialect }, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::css_starlight_util(STARLIGHT_UTIL, CssDialect::Css)]
+    #[bench::css_primer_dialog(PRIMER_DIALOG, CssDialect::Css)]
+    #[bench::css_pico(PICO, CssDialect::Css)]
+    #[bench::scss_sass_grid(SASS_GRID, CssDialect::Scss)]
+    #[bench::scss_bootstrap_functions(BOOTSTRAP_FUNCTIONS, CssDialect::Scss)]
+    #[bench::scss_bulma_navbar(BULMA_NAVBAR, CssDialect::Scss)]
+    #[bench::less_bootstrap_grid(BOOTSTRAP_GRID, CssDialect::Less)]
+    #[bench::less_ant_design_button(ANT_DESIGN_BUTTON, CssDialect::Less)]
+    #[bench::less_semantic_ui_dropdown(SEMANTIC_UI_DROPDOWN, CssDialect::Less)]
+    pub fn bench_css(source: &str, dialect: CssDialect) {
+        parse_css(black_box(source), dialect);
+    }
+
+    #[inline(never)]
+    fn parse_graphql(source: &str) {
+        swc_next_graphql_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) {
+        parse_graphql(black_box(source));
+    }
+
+    fn parse_json(source: &str, options: JsonParseOptions) {
+        json_parser::parse(black_box(source), options, |event| {
+            black_box(event);
+        })
+        .unwrap();
+    }
+
+    #[library_benchmark]
+    #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
+    #[bench::vscode_emmet(VSCODE_EMMET)]
+    #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
+    pub fn bench_json(source: &str) {
+        parse_json(source, JsonParseOptions::JSON);
+    }
+
+    #[library_benchmark]
+    #[bench::biome_tsconfig(BIOME_TSCONFIG)]
+    #[bench::vscode_launch(VSCODE_LAUNCH)]
+    #[bench::chromium_flag_metadata(CHROMIUM_FLAG_METADATA)]
+    pub fn bench_jsonc(source: &str) {
+        parse_json(source, JsonParseOptions::JSONC);
+    }
+
+    #[inline(never)]
+    fn parse_markdown(source: &str) {
+        markdown_parser::parse(source, markdown_parser::ParseOptions::default(), |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::biome_readme(BIOME_README)]
+    #[bench::prettier_options(PRETTIER_OPTIONS)]
+    #[bench::nix_changelog(NIX_CHANGELOG)]
+    pub fn bench_markdown(source: &str) {
+        parse_markdown(black_box(source));
+    }
+
+    // Callgrind toggles collection at bench_yaml. Keep the parser out of
+    // that function so its internal calls cannot toggle collection again.
+    #[inline(never)]
+    fn parse_yaml(source: &str) {
+        swc_next_yaml_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
+    #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
+    #[bench::vscode_pr(VSCODE_PR)]
+    pub fn bench_yaml(source: &str) {
+        parse_yaml(black_box(source));
+    }
+
+    library_benchmark_group!(
+        name = parser,
+        benchmarks = [
+            bench_javascript,
+            bench_css,
+            bench_graphql,
+            bench_json,
+            bench_jsonc,
+            bench_markdown,
+            bench_yaml
+        ]
+    );
 }
 
 use parser_benches::parser;
@@ -264,16 +371,16 @@ mod formatter_benches {
     }
 
     #[library_benchmark]
-    #[bench::css_starlight_util(STARLIGHT_UTIL, css::Dialect::Css)]
-    #[bench::css_primer_dialog(PRIMER_DIALOG, css::Dialect::Css)]
-    #[bench::css_pico(PICO, css::Dialect::Css)]
-    #[bench::scss_sass_grid(SASS_GRID, css::Dialect::Scss)]
-    #[bench::scss_bootstrap_functions(BOOTSTRAP_FUNCTIONS, css::Dialect::Scss)]
-    #[bench::scss_bulma_navbar(BULMA_NAVBAR, css::Dialect::Scss)]
-    #[bench::less_bootstrap_grid(BOOTSTRAP_GRID, css::Dialect::Less)]
-    #[bench::less_ant_design_button(ANT_DESIGN_BUTTON, css::Dialect::Less)]
-    #[bench::less_semantic_ui_dropdown(SEMANTIC_UI_DROPDOWN, css::Dialect::Less)]
-    pub fn bench_css(source: &str, dialect: css::Dialect) -> String {
+    #[bench::css_starlight_util(STARLIGHT_UTIL, CssDialect::Css)]
+    #[bench::css_primer_dialog(PRIMER_DIALOG, CssDialect::Css)]
+    #[bench::css_pico(PICO, CssDialect::Css)]
+    #[bench::scss_sass_grid(SASS_GRID, CssDialect::Scss)]
+    #[bench::scss_bootstrap_functions(BOOTSTRAP_FUNCTIONS, CssDialect::Scss)]
+    #[bench::scss_bulma_navbar(BULMA_NAVBAR, CssDialect::Scss)]
+    #[bench::less_bootstrap_grid(BOOTSTRAP_GRID, CssDialect::Less)]
+    #[bench::less_ant_design_button(ANT_DESIGN_BUTTON, CssDialect::Less)]
+    #[bench::less_semantic_ui_dropdown(SEMANTIC_UI_DROPDOWN, CssDialect::Less)]
+    pub fn bench_css(source: &str, dialect: CssDialect) -> String {
         let mut options = css::FormatOptions::default();
         options.syntax.dialect = dialect;
         css::format(black_box(source), options).unwrap()
@@ -313,14 +420,16 @@ mod formatter_benches {
         graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
     }
 
-    #[library_benchmark]
+    #[library_benchmark(setup = parse_document)]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]
-    pub fn bench_markdown(source: &str) -> String {
+    pub fn bench_markdown(ast: Document<'static>) -> (Document<'static>, String) {
         let mut options = markdown::FormatOptions::default();
         options.embedded.enabled = false;
-        markdown::format(black_box(source), options).unwrap()
+        let output = markdown::format_ast(black_box(&ast), options).unwrap();
+        // Let the harness drop the parsed document outside the measurement.
+        (ast, output)
     }
 
     #[library_benchmark]

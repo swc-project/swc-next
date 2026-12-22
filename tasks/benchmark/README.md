@@ -16,8 +16,9 @@ The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
 
-The `graphql` target measures time and throughput for formatting (including parsing) three
+The `graphql` target measures time and throughput separately for parsing and formatting three
 [documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
+The parsing benchmark consumes each event without storing it.
 
 | Size | Input | Content |
 | --- | --- | --- |
@@ -29,15 +30,18 @@ The `graphql` target measures time and throughput for formatting (including pars
 cargo bench --locked -p benchmark --bench graphql
 ```
 
-The `json` target measures formatting (including parsing) for three JSON and
-three JSONC [documents](fixtures/json).
+The `json` target measures parsing and formatting separately for three JSON and
+three JSONC [documents](fixtures/json). The parser emits events without storing
+them. The formatter consumes events directly, so its measurement includes parsing.
 
 The `markdown` target parses and formats three [documents](fixtures/markdown)
 with the Extended dialect. It also measures wrapped prose on the Nix changelog.
 
-The `yaml` target measures time and throughput for formatting (including parsing,
-layout and printing with the default options) three [documents](fixtures/yaml) from
+The `yaml` target measures time and throughput separately for parsing and
+formatting three [documents](fixtures/yaml) from
 [Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
+The parser benchmark consumes events without storing them. The formatter
+benchmark includes parsing, layout and printing with the default options.
 The small and large inputs are GitHub Actions workflows from Biome and VS Code.
 The medium input is a Kubernetes CSI hostpath manifest. All three are embedded
 at compile time.
@@ -93,21 +97,21 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::trans
 cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
-The `formatter` group measures the same three inputs as the `graphql` wall-time target, including parsing.
+The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'
 ```
 
-The `formatter` group uses the same six [documents](fixtures/json)
-as the `json` wall-time target, including parsing. The filter below selects both JSON and JSONC.
+The `parser` and `formatter` groups use the same six [documents](fixtures/json)
+as the `json` wall-time target. The filter below selects both JSON and JSONC.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
 ```
 
-The `formatter` group measures the same three YAML inputs as the
-`yaml` wall-time target, including parsing.
+The `parser` and `formatter` groups measure the same three YAML inputs as the
+`yaml` wall-time target.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_yaml::*'
@@ -163,8 +167,9 @@ such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
 to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
 
-The Markdown formatter uses the same three [documents](fixtures/markdown).
-It parses and formats each document while preserving fenced code as plain text.
+The Markdown parser and formatter use the same three [documents](fixtures/markdown).
+The parser benchmark consumes each event without storing it.
+The formatter receives a parsed document and preserves fenced code as plain text.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
