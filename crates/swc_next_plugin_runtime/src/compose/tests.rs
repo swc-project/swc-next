@@ -102,7 +102,7 @@ impl Runtime for TestRuntime {
         unreachable!()
     }
 
-    fn memory<'a>(&self, _instance: &'a ()) -> TestMemory {
+    fn memory(&self, _instance: &()) -> TestMemory {
         unreachable!()
     }
 

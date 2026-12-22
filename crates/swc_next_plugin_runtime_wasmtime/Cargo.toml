@@ -4,7 +4,7 @@ edition            = "2024"
 homepage.workspace = true
 keywords.workspace = true
 license.workspace  = true
-name               = "wasm_next_plugin_runtime_wasmtime"
+name               = "swc_next_plugin_runtime_wasmtime"
 repository.workspace = true
 version            = "0.12.0"
 

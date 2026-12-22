@@ -10,7 +10,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_codegen::{Options as PrintOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
-use wasm_next_plugin_runtime_wasmtime::{WasmPlugin, WasmPluginRuntime};
+use swc_next_plugin_runtime_wasmtime::{WasmPlugin, WasmPluginRuntime};
 
 struct Fixture {
     runtime: WasmPluginRuntime,

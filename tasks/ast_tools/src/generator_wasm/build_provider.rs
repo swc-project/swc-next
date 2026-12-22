@@ -61,6 +61,8 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
             "--locked",
             "-p",
             "swc_next_ecma_ast_provider",
+            "--features",
+            "wasm",
             "--target",
             "wasm32-unknown-unknown",
             "--profile",

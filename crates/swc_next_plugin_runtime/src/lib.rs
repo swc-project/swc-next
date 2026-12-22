@@ -10,7 +10,7 @@
 //! module before compilation. A [`Runtime`] implementation supplies the Wasm
 //! engine and instance execution.
 
-#![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
+#![cfg(target_endian = "little")]
 
 use std::{cell::RefCell, ops::Range, sync::Arc};
 
@@ -19,6 +19,28 @@ use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast_provider::abi::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
 
 mod compose;
+
+/// Marker bound for runtime implementations.
+#[cfg(not(target_family = "wasm"))]
+pub trait RuntimeMarker: Send + Sync + 'static {}
+#[cfg(not(target_family = "wasm"))]
+impl<T: Send + Sync + 'static> RuntimeMarker for T {}
+
+#[cfg(target_family = "wasm")]
+pub trait RuntimeMarker: 'static {}
+#[cfg(target_family = "wasm")]
+impl<T: 'static> RuntimeMarker for T {}
+
+/// Marker bound for exported Wasm function handles.
+#[cfg(not(target_family = "wasm"))]
+pub trait FunctionMarker: Clone + Send + Sync + 'static {}
+#[cfg(not(target_family = "wasm"))]
+impl<T: Clone + Send + Sync + 'static> FunctionMarker for T {}
+
+#[cfg(target_family = "wasm")]
+pub trait FunctionMarker: Clone + 'static {}
+#[cfg(target_family = "wasm")]
+impl<T: Clone + 'static> FunctionMarker for T {}
 
 /// A Wasm value exchanged with a runtime implementation.
 #[derive(Clone, Copy, Debug)]
@@ -34,13 +56,13 @@ pub trait Memory {
 }
 
 /// Runtime abstraction used by [`WasmPluginRuntime`].
-pub trait Runtime: Send + Sync + 'static {
+pub trait Runtime: RuntimeMarker {
     /// Compiled plugin module representation.
     type Plugin;
     /// Instantiated module state.
     type Instance;
     /// Handle to an exported Wasm function.
-    type Function: Clone + Send + Sync + 'static;
+    type Function: FunctionMarker;
     /// Memory view tied to an instance borrow.
     type Memory<'a>: Memory
     where

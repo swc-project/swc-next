@@ -111,7 +111,7 @@ jobs:
           git diff --exit-code -- crates/swc_next_plugin_runtime/src/prebuilt
       - name: Run Wasm plugin tests
         run: >-
-          cargo test --locked -p swc_next -p swc_next_plugin_runtime -p wasm_next_plugin_runtime_wasmtime
+          cargo test --locked -p swc_next -p swc_next_plugin_runtime -p swc_next_plugin_runtime_wasmtime
           -p swc_next_ecma_ast -p swc_next_ecma_ast_provider --features swc_next/wasm_plugin
       - name: Install the PIC guest toolchain
         run: rustup toolchain install nightly --profile minimal --component rust-src

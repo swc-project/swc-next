@@ -55,8 +55,7 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
         .get(import.ty as usize)
         .context("missing provider import type")?;
     ensure!(
-        ty.params() == [wasmparser::ValType::I32]
-            && ty.results() == [wasmparser::ValType::I64],
+        ty.params() == [wasmparser::ValType::I32] && ty.results() == [wasmparser::ValType::I64],
         "invalid provider host import signature"
     );
     let stack_pointer = info

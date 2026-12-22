@@ -14,7 +14,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use wasm_next_plugin_runtime_wasmtime::WasmPluginRuntime;
+use swc_next_plugin_runtime_wasmtime::WasmPluginRuntime;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -2,8 +2,8 @@ use std::fs;
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
+use swc_next_plugin_runtime_wasmtime::{WasmPlugin, WasmPluginRuntime};
 use wasm_encoder::{CustomSection, Encode, Section};
-use wasm_next_plugin_runtime_wasmtime::{WasmPlugin, WasmPluginRuntime};
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
 fn pic(body: &str, memory: (u32, u32), table: (u32, u32)) -> Vec<u8> {

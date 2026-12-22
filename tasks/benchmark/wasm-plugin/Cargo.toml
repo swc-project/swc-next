@@ -20,7 +20,7 @@ compare = [
     "dep:sha2",
     "dep:swc_next_ecma_codegen",
     "dep:swc_next_ecma_parser",
-    "dep:wasm_next_plugin_runtime_wasmtime",
+    "dep:swc_next_plugin_runtime_wasmtime",
 ]
 
 [dependencies]
@@ -37,4 +37,4 @@ sha2                  = { workspace = true, optional = true }
 swc_next_ecma_ast     = { workspace = true }
 swc_next_ecma_codegen = { workspace = true, optional = true }
 swc_next_ecma_parser  = { workspace = true, optional = true }
-wasm_next_plugin_runtime_wasmtime = { workspace = true, optional = true }
+swc_next_plugin_runtime_wasmtime = { workspace = true, optional = true }
