@@ -354,6 +354,16 @@ impl ListLayout {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    /// A compact layout joins both sides of any intervening comma.
+    /// Leave boundaries with comments to the ordinary list layout.
+    pub(super) fn list_boundary_allows_inline(&self, start: u32, end: u32) -> bool {
+        if start == end {
+            return true;
+        }
+        !self.source_has_comment_in_range(Span::new(start, end))
+            && self.line_constraint(start, end).allows_inline()
+    }
+
     /// A plain list has a soft opening. If a lint line keeps its first
     /// comment beside the opener, separate the two tokens on that line.
     pub(super) fn write_list_opening(

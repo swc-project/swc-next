@@ -1062,7 +1062,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return CallArgumentFrame::fixed(CallFrameRole::MultilineTemplate);
             }
         } else if self.callback_dependency_arguments(list.arguments)
-            && self.argument_boundaries_are_clear(list)
+            && self.argument_boundaries_allow_fixed_frame(list)
         {
             return CallArgumentFrame::fixed(CallFrameRole::CallbackDependencies);
         }
@@ -1102,26 +1102,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Only the list boundaries belong to the call frame. Comments inside an
     /// argument (including a callback body) remain that expression's concern.
-    fn argument_boundaries_are_clear(&self, list: &SourceArguments<'ast>) -> bool {
+    fn argument_boundaries_allow_fixed_frame(&self, list: &SourceArguments<'ast>) -> bool {
         if list.source_opening.is_some()
             || list.callee_mode != ContentMode::Formatted
             || list
                 .first
                 .is_some_and(|first| first.mode != ContentMode::Formatted)
-            || list.has_outside_prefix()
+            || list.prefix.has_comments()
+            || list.type_arguments.as_ref().is_some_and(|types| {
+                types.has_comments() || self.source_has_comment_in_range(types.node.span(self.ast))
+            })
         {
             return false;
         }
-        let mut previous = list.callee_span.end;
+        let mut previous = list.delimiters.start + 1;
         for id in list.arguments.iter() {
             let argument: Argument = self.ast.get_node_in_sub_range(id);
             let span = argument.span(self.ast);
-            if !self.call_span_is_source_clear(Span::new(previous, span.start)) {
+            if !self.list_boundary_allows_inline(previous, span.start) {
                 return false;
             }
             previous = span.end;
         }
-        self.call_span_is_source_clear(Span::new(previous, list.delimiters.end - 1))
+        self.list_boundary_allows_inline(previous, list.delimiters.end - 1)
     }
 
     /// The module frame owns delimiters; each argument retains its document

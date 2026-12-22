@@ -12080,34 +12080,6 @@
         "prettierNative": "// @ts-expect-error\nvalue => missing(value);\n"
       }
     ],
-    "js/expressions/arrow-bindings/pattern-comment-diagnostic/input.js": [
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  {\n    // @ts-expect-error\n    a: value,\n  },\n) => missing(value);\n",
-        "prettierNative": "({\n  // @ts-expect-error\n  a: value,\n}) =>\n  missing(value);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
-          "indentStyle": "space",
-          "semicolons": "as-needed",
-          "arrowParentheses": "as-needed"
-        },
-        "swcPlugin": ";(\n  {\n    // @ts-expect-error\n    a: value,\n  },\n) => missing(value)\n",
-        "prettierNative": ";({\n  // @ts-expect-error\n  a: value,\n}) => missing(value)\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(\n  {\n    // @ts-expect-error\n    a: value,\n  },\n) => missing(value);\n",
-        "prettierNative": "({\n  // @ts-expect-error\n  a: value,\n}) => missing(value);\n"
-      }
-    ],
     "js/expressions/arrow-bindings/property-raw-whole/input.js": [
       {
         "options": {
@@ -42366,7 +42338,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "it(\n  \"test\",\n  function (\n    done,\n    // @ts-expect-error\n    result: Missing) { return done(result); });\n",
+        "swcPlugin": "it(\"test\", function (\n  done,\n  // @ts-expect-error\n  result: Missing) { return done(result); });\n",
         "prettierNative": "it(\"test\", function (done, // @ts-expect-error\nresult: Missing) {\n  return done(result);\n});\n"
       },
       {
@@ -42374,7 +42346,7 @@
           "lineWidth": 36,
           "indentStyle": "space"
         },
-        "swcPlugin": "it(\n  \"test\",\n  function (\n    done,\n    // @ts-expect-error\n    result: Missing) { return done(result); });\n",
+        "swcPlugin": "it(\"test\", function (\n  done,\n  // @ts-expect-error\n  result: Missing) { return done(result); });\n",
         "prettierNative": "it(\"test\", function (done, // @ts-expect-error\nresult: Missing) {\n  return done(result);\n});\n"
       },
       {
@@ -42383,7 +42355,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "it(\n  \"test\",\n  function (\n    done,\n    // @ts-expect-error\n    result: Missing) { return done(result) })\n",
+        "swcPlugin": "it(\"test\", function (\n  done,\n  // @ts-expect-error\n  result: Missing) { return done(result) })\n",
         "prettierNative": "it(\"test\", function (done, // @ts-expect-error\nresult: Missing) {\n  return done(\n    result,\n  )\n})\n"
       }
     ],
@@ -42793,6 +42765,26 @@
         },
         "swcPlugin": "export const observed: unknown[] =\n  [];\n\nfunction consume(\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n): void {\n  observed.push(\n    callback(\n      { amount: 3 },\n      5,\n    ),\n  );\n}\n\nfunction labeled(\n  label: string,\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n): void {\n  observed.push(\n    label,\n  );\n  consume(callback);\n}\n\nfunction first(\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n  enabled: boolean,\n): void {\n  if (enabled)\n    consume(\n      callback,\n    );\n}\n\nconsume(\n  function defaults(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n    thirdValue = 3,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue +\n      thirdValue\n    );\n  },\n);\n\nconsume(\n  function destructured(\n    { amount },\n    secondValue = 2,\n  ) {\n    return (\n      amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function typed(\n    firstValue: {\n      amount: number;\n    },\n    secondValue: number,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function identifiers(\n    firstLongIdentifier,\n    secondLongIdentifier,\n  ) {\n    return (\n      firstLongIdentifier.amount +\n      secondLongIdentifier\n    );\n  },\n);\n\nlabeled(\n  \"label\",\n  function final(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nfirst(\n  function initial(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n  true,\n);\n\nconsume(\n  // prettier-ignore\n  function ignored(firstValue = { amount : 1 }, secondValue=2) { return firstValue.amount+secondValue; },\n);\n\nconsume(\n  function parameterOwner(\n    // prettier-ignore\n    firstValue: { amount : number },\n    secondValue: number,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function active(\n    firstValue: {\n      amount: number;\n    },\n    secondValue: number,\n  ) {\n    // @ts-expect-error\n    const rejected: string = secondValue;\n    return [\n      firstValue.amount,\n      rejected,\n    ];\n  },\n);\n",
         "prettierNative": "export const observed: unknown[] =\n  [];\n\nfunction consume(\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n): void {\n  observed.push(\n    callback(\n      { amount: 3 },\n      5,\n    ),\n  );\n}\n\nfunction labeled(\n  label: string,\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n): void {\n  observed.push(\n    label,\n  );\n  consume(callback);\n}\n\nfunction first(\n  callback: (\n    first: {\n      amount: number;\n    },\n    second: number,\n  ) => unknown,\n  enabled: boolean,\n): void {\n  if (enabled)\n    consume(\n      callback,\n    );\n}\n\nconsume(\n  function defaults(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n    thirdValue = 3,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue +\n      thirdValue\n    );\n  },\n);\n\nconsume(\n  function destructured(\n    { amount },\n    secondValue = 2,\n  ) {\n    return (\n      amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function typed(\n    firstValue: {\n      amount: number;\n    },\n    secondValue: number,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function identifiers(\n    firstLongIdentifier,\n    secondLongIdentifier,\n  ) {\n    return (\n      firstLongIdentifier.amount +\n      secondLongIdentifier\n    );\n  },\n);\n\nlabeled(\n  \"label\",\n  function final(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nfirst(\n  function initial(\n    firstValue = {\n      amount: 1,\n    },\n    secondValue = 2,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n  true,\n);\n\nconsume(\n  // prettier-ignore\n  function ignored(firstValue = { amount : 1 }, secondValue=2) { return firstValue.amount+secondValue; },\n);\n\nconsume(\n  function parameterOwner(\n    // prettier-ignore\n    firstValue: { amount : number },\n    secondValue: number,\n  ) {\n    return (\n      firstValue.amount +\n      secondValue\n    );\n  },\n);\n\nconsume(\n  function active(\n    firstValue: {\n      amount: number;\n    },\n    secondValue: number,\n  ) {\n    // @ts-expect-error\n    const rejected: string =\n      secondValue;\n    return [\n      firstValue.amount,\n      rejected,\n    ];\n  },\n);\n"
+      }
+    ],
+    "ts/calls/callback-directives/covered-breaks.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-ignore\nuseEffect(\n  () => {\n    run();\n  },\n  [value],\n);\n\n// @ts-expect-error\nuseImperativeHandle(ref,\n  () => {\n    return { focus };\n  },\n  [focus],\n);\n\n// @ts-ignore\nuseEffect(() => { run(); }, [value],\n);\n",
+        "prettierNative": "// @ts-ignore\nuseEffect(() => {\n  run();\n}, [value]);\n\n// @ts-expect-error\nuseImperativeHandle(ref, () => {\n  return { focus };\n}, [focus]);\n\n// @ts-ignore\nuseEffect(() => {\n  run();\n}, [value]);\n"
+      }
+    ],
+    "ts/calls/callback-directives/covered-calls.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const definitions = {\n  // @ts-expect-error\n  VALUE: runtimeValue(() => {\n    return readFile();\n  }, [file]),\n};\n\n// @ts-ignore\nuseEffect(() => { run(); }, [value]);\n\n/* @ts-ignore */\nuseImperativeHandle(ref, () => {\n  return { focus, select };\n}, [focus, select]);\n\n// @ts-expect-error\ntest(\"names the group by the label and keeps the thumb names and description\", () => {\n  renderSlider();\n});\n",
+        "prettierNative": "const definitions = {\n  // @ts-expect-error\n  VALUE: runtimeValue(() => {\n    return readFile();\n  }, [file]),\n};\n\n// @ts-ignore\nuseEffect(() => {\n  run();\n}, [value]);\n\n/* @ts-ignore */\nuseImperativeHandle(ref, () => {\n  return { focus, select };\n}, [focus, select]);\n\n// @ts-expect-error\ntest(\"names the group by the label and keeps the thumb names and description\", () => {\n  renderSlider();\n});\n"
       }
     ],
     "ts/calls/covered-member-arguments/sequence.ts": [
@@ -53360,6 +53352,26 @@
         },
         "swcPlugin": "class Example {\n  method? /* prettier-ignore */< T >(value: T): T { return value; }\n}\n",
         "prettierNative": "class Example {\n  method?/* prettier-ignore */ < T >(value: T): T { return value; }\n}\n"
+      }
+    ],
+    "ts/parameters/covered-hug/boundaries.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-ignore\nfunction render({\n  variant,\n  size,\n}: Props) {}\n\n// @ts-ignore\nfunction assertComponent({\n  // @ts-ignore\n  instance,\n  expectedMsg = \"Hello!\",\n}) {}\n\n// @ts-expect-error\nconst preview = (\n  { variant, size }: Props,\n) => null;\n\nfunction update(\n  {\n    name,\n    // @ts-expect-error\n  }: Missing,\n) {}\n\nfunction read(\n  // @ts-ignore\n  { value }: Props,\n) {}\n",
+        "prettierNative": "// @ts-ignore\nfunction render({ variant, size }: Props) {}\n\n// @ts-ignore\nfunction assertComponent({\n  // @ts-ignore\n  instance,\n  expectedMsg = \"Hello!\",\n}) {}\n\n// @ts-expect-error\nconst preview = ({ variant, size }: Props) => null;\n\nfunction update({\n  name,\n  // @ts-expect-error\n}: Missing) {}\n\nfunction read(\n  // @ts-ignore\n  { value }: Props,\n) {}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "arrowParentheses": "as-needed",
+          "trailingCommas": "es5"
+        },
+        "swcPlugin": "// @ts-ignore\nfunction render({\n  variant,\n  size,\n}: Props) {}\n\n// @ts-ignore\nfunction assertComponent({\n  // @ts-ignore\n  instance,\n  expectedMsg = \"Hello!\",\n}) {}\n\n// @ts-expect-error\nconst preview = (\n  {\n    variant,\n    size,\n  }: Props\n) => null;\n\nfunction update(\n  {\n    name,\n    // @ts-expect-error\n  }: Missing\n) {}\n\nfunction read(\n  // @ts-ignore\n  { value }: Props\n) {}\n",
+        "prettierNative": "// @ts-ignore\nfunction render({\n  variant,\n  size,\n}: Props) {}\n\n// @ts-ignore\nfunction assertComponent({\n  // @ts-ignore\n  instance,\n  expectedMsg = \"Hello!\",\n}) {}\n\n// @ts-expect-error\nconst preview = ({\n  variant,\n  size,\n}: Props) => null;\n\nfunction update({\n  name,\n  // @ts-expect-error\n}: Missing) {}\n\nfunction read(\n  // @ts-ignore\n  { value }: Props\n) {}\n"
       }
     ],
     "ts/parameters/decorated-lint-inline/input.ts": [

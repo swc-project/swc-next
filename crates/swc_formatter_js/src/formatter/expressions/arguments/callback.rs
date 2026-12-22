@@ -193,7 +193,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 })
             }
         };
-        self.argument_boundaries_are_clear(list)
+        self.argument_boundaries_allow_fixed_frame(list)
             .then(|| CallArgumentFrame::fixed(role))
     }
 
@@ -258,7 +258,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: &SourceArguments<'ast>,
     ) -> Option<CallArgumentFrame> {
         let arguments = list.arguments();
-        if arguments.len() != 1 || !self.argument_boundaries_are_clear(list) {
+        if arguments.len() != 1 || !self.argument_boundaries_allow_fixed_frame(list) {
             return None;
         }
         let argument = self.ast.get_node_in_sub_range(arguments.first()?);

@@ -30,6 +30,10 @@ impl FlatSeparator {
 }
 
 impl LineConstraint {
+    pub(super) fn allows_inline(self) -> bool {
+        matches!(self, Self::Unconstrained | Self::SameLine)
+    }
+
     pub(super) fn required_breaks(self) -> usize {
         match self {
             Self::NewLine(2) => 2,
