@@ -221,7 +221,9 @@ fn setup_generate(source: &'static str, filename: &str) -> (AstCtx<'static>, Gen
 #[bench::cal_com_tsx(setup_generate(CAL_COM_TSX, "cal.com.tsx"))]
 fn bench_generate(input: (AstCtx<'static>, GeneratorOptions)) {
     let (ast, options) = black_box(input);
-    black_box(generate(&ast, options));
+    let generated = generate(&ast, options);
+    black_box(generated.map.as_ref().map(|map| map.encode_mappings()));
+    black_box(generated);
 }
 
 fn setup_formatter_program(source: &'static str, lang: Lang) -> &'static AstCtx<'static> {

@@ -59,7 +59,11 @@ fn bench_codegen(c: &mut Criterion) {
                 _ => unreachable!(),
             };
             c.bench_function(&format!("{name}/codegen/{config}/{ARCH}"), |b| {
-                b.iter(|| generate(black_box(&ast), black_box(options.clone())));
+                b.iter(|| {
+                    let generated = generate(black_box(&ast), black_box(options.clone()));
+                    black_box(generated.map.as_ref().map(|map| map.encode_mappings()));
+                    black_box(generated);
+                });
             });
         }
     }
