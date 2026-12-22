@@ -490,3 +490,15 @@ unsafe extern "C" fn swc_provider_ast_set_comment_attachment(
 ) {
     unsafe { repr::set_comment_attachment(ctx.ast_mut(), index as usize, offset) };
 }
+
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    #[link_name = "swc_plugin_get_options"]
+    fn swc_plugin_get_options_import(index: u32) -> u64;
+}
+
+/// Reserves the host options import slot in the provider function index space.
+#[unsafe(no_mangle)]
+extern "C" fn swc_provider_plugin_options_import(index: u32) -> u64 {
+    unsafe { swc_plugin_get_options_import(index) }
+}

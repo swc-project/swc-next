@@ -223,11 +223,11 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "sha2 0.11.3",
- "swc_next",
  "swc_next_allocator",
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
+ "wasm_next_plugin_runtime_wasmtime",
 ]
 
 [[package]]
@@ -3870,25 +3870,20 @@ dependencies = [
 name = "swc_next"
 version = "0.12.0"
 dependencies = [
- "anyhow",
- "directories",
  "serde",
- "sha2 0.11.3",
  "sourcemap",
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",
- "swc_next_ecma_ast_provider",
  "swc_next_ecma_codegen",
  "swc_next_ecma_minifier",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "swc_next_plugin_runtime",
  "tempfile",
- "wasm-encoder",
- "wasmparser",
- "wasmtime",
+ "wasm_next_plugin_runtime_wasmtime",
  "wat",
 ]
 
@@ -4048,13 +4043,13 @@ dependencies = [
  "swc_fork_react_compiler_ast",
  "swc_fork_react_compiler_diagnostics",
  "swc_fork_react_compiler_hir",
- "swc_next",
  "swc_next_allocator",
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
  "tempfile",
+ "wasm_next_plugin_runtime_wasmtime",
 ]
 
 [[package]]
@@ -4325,6 +4320,19 @@ dependencies = [
  "swc_next",
  "swc_next_bridge",
  "swc_next_ecma_ast",
+]
+
+[[package]]
+name = "swc_next_plugin_runtime"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
+ "sha2 0.11.3",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_ast_provider",
+ "wasm-encoder",
+ "wasmparser",
+ "wat",
 ]
 
 [[package]]
@@ -4804,6 +4812,22 @@ checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
 dependencies = [
  "leb128fmt",
  "wasmparser",
+]
+
+[[package]]
+name = "wasm_next_plugin_runtime_wasmtime"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
+ "directories",
+ "sha2 0.11.3",
+ "swc_next_allocator",
+ "swc_next_ecma_ast",
+ "swc_next_plugin_runtime",
+ "tempfile",
+ "wasm-encoder",
+ "wasmtime",
+ "wat",
 ]
 
 [[package]]

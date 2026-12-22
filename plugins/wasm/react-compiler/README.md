@@ -16,7 +16,7 @@ cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react
   -Clink-arg=--export-if-defined=__wasm_call_ctors
 ```
 
-The build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`, which can be loaded and run through `swc_next::js::wasm_plugin::WasmPluginRuntime`.
+The build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`, which can be loaded and run through `wasm_next_plugin_runtime_wasmtime::WasmPluginRuntime`.
 
 ### Rust example
 

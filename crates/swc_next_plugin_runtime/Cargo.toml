@@ -1,0 +1,20 @@
+[package]
+description        = "Generic Wasm plugin runtime for SWC Next AST plugins"
+edition            = "2024"
+homepage.workspace = true
+keywords.workspace = true
+license.workspace  = true
+name               = "swc_next_plugin_runtime"
+repository.workspace = true
+version            = "0.12.0"
+
+[dependencies]
+anyhow                     = { workspace = true }
+sha2                       = { workspace = true }
+swc_next_ecma_ast          = { workspace = true }
+swc_next_ecma_ast_provider = { workspace = true }
+wasm-encoder               = { workspace = true }
+wasmparser                 = { workspace = true }
+
+[dev-dependencies]
+wat = { workspace = true }

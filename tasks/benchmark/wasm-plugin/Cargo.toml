@@ -18,9 +18,9 @@ compare = [
     "dep:mimalloc",
     "dep:serde_json",
     "dep:sha2",
-    "dep:swc_next",
     "dep:swc_next_ecma_codegen",
     "dep:swc_next_ecma_parser",
+    "dep:wasm_next_plugin_runtime_wasmtime",
 ]
 
 [dependencies]
@@ -34,7 +34,7 @@ anyhow                = { workspace = true, optional = true }
 mimalloc              = { workspace = true, optional = true, features = ["v2"] }
 serde_json            = { workspace = true, optional = true }
 sha2                  = { workspace = true, optional = true }
-swc_next              = { workspace = true, optional = true, features = ["wasm_plugin"] }
 swc_next_ecma_ast     = { workspace = true }
 swc_next_ecma_codegen = { workspace = true, optional = true }
 swc_next_ecma_parser  = { workspace = true, optional = true }
+wasm_next_plugin_runtime_wasmtime = { workspace = true, optional = true }

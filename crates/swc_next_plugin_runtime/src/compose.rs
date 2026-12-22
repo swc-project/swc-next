@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 
+use anyhow::{Context, Result, bail, ensure};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, EntityType,
     ExportKind, ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
@@ -10,7 +11,6 @@ use wasm_encoder::{
 use wasmparser::{
     Encoding, ExternalKind, FuncType, KnownCustom, Name, Operator, Parser, Payload, TypeRef,
 };
-use wasmtime::{Result, bail, ensure, error::Context};
 
 use self::layout::{Allocation, Binding, SideModule};
 
@@ -40,8 +40,24 @@ struct HeapExports {
 pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     let info = ModuleInfo::read(bytes, None)?;
     ensure!(
-        info.imports.is_empty(),
-        "the main AST provider must be self-contained"
+        info.imports.len() == HOST_FUNCTIONS as usize,
+        "the main AST provider must reserve the host options import"
+    );
+    let import = &info.imports[0];
+    ensure!(
+        import.module.as_ref() == HOST_IMPORT_MODULE && import.name.as_ref() == HOST_GET_OPTIONS,
+        "unexpected provider import {}.{}",
+        import.module,
+        import.name
+    );
+    let ty = info
+        .types
+        .get(import.ty as usize)
+        .context("missing provider import type")?;
+    ensure!(
+        ty.params() == [wasmparser::ValType::I32]
+            && ty.results() == [wasmparser::ValType::I64],
+        "invalid provider host import signature"
     );
     let stack_pointer = info
         .stack_pointer
@@ -97,6 +113,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
     let mut init = Function::new([]);
 
     let mut provider_map = Indices {
+        imports: vec![0],
         functions: HOST_FUNCTIONS,
         ..Indices::default()
     };
@@ -147,6 +164,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
             stack_pointer: provider.stack_pointer,
             table_base,
             plugin_index,
+            rewrite_options_call: true,
             imports: roots,
             functions: HOST_FUNCTIONS + sections.functions.len(),
             types: sections.types.len(),
@@ -205,8 +223,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
     let start = StartSection {
         function_index: HOST_FUNCTIONS + sections.function(init, &[], &[]),
     };
-    let options_type = sections.types.len();
-    sections.types.ty().function([ValType::I32], [ValType::I64]);
+    let options_type = provider.info.imports[0].ty;
     sections.imports.import(
         HOST_IMPORT_MODULE,
         HOST_GET_OPTIONS,
@@ -509,6 +526,7 @@ struct Indices<'a> {
     stack_pointer: u32,
     table_base: u32,
     plugin_index: u32,
+    rewrite_options_call: bool,
     imports: Vec<u32>,
     functions: u32,
     types: u32,
@@ -773,12 +791,13 @@ impl Indices<'_> {
         let mut reader = body.get_operators_reader()?;
         while !reader.eof() {
             let op = reader.read()?;
-            let host_call = match op {
-                Operator::Call { function_index } | Operator::ReturnCall { function_index } => {
-                    self.function_index(function_index)? == 0
-                }
-                _ => false,
-            };
+            let host_call = self.rewrite_options_call
+                && match op {
+                    Operator::Call { function_index } | Operator::ReturnCall { function_index } => {
+                        self.function_index(function_index)? == 0
+                    }
+                    _ => false,
+                };
             if host_call {
                 function.instruction(&Instruction::Drop);
                 function.instruction(&Instruction::I32Const(self.plugin_index as i32));

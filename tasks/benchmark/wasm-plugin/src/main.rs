@@ -10,11 +10,11 @@ use anyhow::{Context, Result, bail, ensure};
 use benchmark_wasm_plugin::{remove_react_properties, rename};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use swc_next::js::wasm_plugin::WasmPluginRuntime;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
+use wasm_next_plugin_runtime_wasmtime::WasmPluginRuntime;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

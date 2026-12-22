@@ -4,11 +4,11 @@
 //!
 //! [WebAssembly dynamic linking ABI]: https://github.com/WebAssembly/tool-conventions/blob/b4f708d1b3f0e8d9a238eb07c202c6bdab9c8ba1/DynamicLinking.md
 
+use anyhow::{Context, Result, bail, ensure};
 use wasmparser::{
     DataKind, Dylink0Subsection, ElementItems, ElementKind, Import, KnownCustom, Operator, Parser,
     Payload, TypeRef,
 };
-use wasmtime::{Result, bail, ensure, error::Context};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Binding {
