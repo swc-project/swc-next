@@ -12,8 +12,7 @@ use super::arguments::{
     ChainArgumentFacts, LastArgumentObservation, SourceArguments,
 };
 use super::members::{
-    MemberBoundary, MemberCalleeFrame, MemberLookupLayout, MemberLookupOwner, PreparedMember,
-    SourceMember,
+    MemberBoundary, MemberCalleeFrame, MemberLookupLayout, PreparedMember, SourceMember,
 };
 use super::parentheses::{
     ExpressionContent, ParenthesisInner, RemovedExpressionParentheses, ResolvedExpressionHead,
@@ -163,7 +162,7 @@ pub(super) fn atomic_chain_head(data: ExprData) -> bool {
 
 struct ChainMember {
     source: SourceMember,
-    lookup_owner: MemberLookupOwner,
+    layout: MemberLayout,
     numeric: bool,
     next_part_is_member: bool,
 }
@@ -1026,7 +1025,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             match self.ast.expr_data(current) {
                 ExprData::MemberExpression(member) => match self.source_member(member)? {
                     PreparedMember::Formatted(source) => {
-                        let lookup_owner = MemberLookupOwner::from_context(current_context);
+                        let layout = current_context.member_layout;
                         let numeric = source.key().is_some_and(|key| {
                             matches!(self.ast.expr_data(key), ExprData::NumericLiteral(_))
                         });
@@ -1048,7 +1047,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         current_context = source.receiver_context(current_context);
                         parts.push(ChainPart::Member(ChainMember {
                             source,
-                            lookup_owner,
+                            layout,
                             numeric,
                             next_part_is_member,
                         }));
@@ -1656,11 +1655,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                         ChainLookupLayout::InlineContinuation => MemberLookupLayout::Inline,
                         ChainLookupLayout::Local | ChainLookupLayout::ExpressionContinuation => {
-                            self.member_lookup_layout(
-                                &member.source,
-                                &boundary,
-                                member.lookup_owner,
-                            )
+                            self.member_lookup_layout(&member.source, &boundary, member.layout)
                         }
                     };
                     let boundary_inside = boundary.owns_lookup_comments

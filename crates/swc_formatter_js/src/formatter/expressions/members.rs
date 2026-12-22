@@ -164,6 +164,20 @@ impl MemberHead {
     }
 }
 
+impl MemberLayout {
+    fn keeps_lookup_inline(self) -> bool {
+        matches!(self, Self::Tight | Self::RhsNonIdentifierTarget)
+    }
+
+    fn for_receiver(self) -> Self {
+        if self.keeps_lookup_inline() {
+            self
+        } else {
+            Self::Receiver
+        }
+    }
+}
+
 fn member_receiver_context<'ast>(
     context: ExpressionContext<'ast>,
     access: AccessKind,
@@ -171,20 +185,26 @@ fn member_receiver_context<'ast>(
     computed: bool,
     object: Expr,
 ) -> ExpressionContext<'ast> {
-    let position = if matches!(
+    let (position, layout) = if matches!(
         context.position,
         ExpressionPosition::AssignmentTarget | ExpressionPosition::MemberAssignmentObject
     ) {
-        ExpressionPosition::MemberAssignmentObject
+        (
+            ExpressionPosition::MemberAssignmentObject,
+            MemberLayout::Tight,
+        )
     } else {
-        ExpressionPosition::MemberObject(access)
+        (
+            ExpressionPosition::MemberObject(access),
+            context.member_layout.for_receiver(),
+        )
     };
     let mut receiver = ExpressionContext::at(position)
         .with_parent_head(context)
+        .with_member_layout(layout)
+        .with_member_chain_layout(context.member_chain_layout)
         .with_tail_owner(TailOwner::ParentOperation)
         .with_content_mode(mode);
-    receiver.member_layout = context.member_layout;
-    receiver.member_chain_layout = context.member_chain_layout;
     receiver.conditional_envelope = context.conditional_envelope.chain_head();
     receiver.member_suffix = if computed {
         MemberReceiverSuffix::Computed
@@ -237,32 +257,6 @@ impl MemberBoundary<'_> {
 
     pub(super) fn lookup_gap(&self) -> Span {
         Span::new(self.before.end(), self.next_start)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum MemberLookupOwner {
-    InlineContext,
-    Receiver,
-    Rhs,
-    Expression,
-}
-impl MemberLookupOwner {
-    pub(super) fn from_context(context: ExpressionContext<'_>) -> Self {
-        if matches!(context.position, ExpressionPosition::MemberAssignmentObject)
-            || matches!(
-                context.member_layout,
-                MemberLayout::Tight | MemberLayout::RhsNonIdentifierTarget
-            )
-        {
-            Self::InlineContext
-        } else if matches!(context.position, ExpressionPosition::MemberObject(_)) {
-            Self::Receiver
-        } else if context.member_layout == MemberLayout::Rhs {
-            Self::Rhs
-        } else {
-            Self::Expression
-        }
     }
 }
 
@@ -445,8 +439,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail =
             self.format_expression(member.object, member.receiver_context(context), writer)?;
         let boundary = self.prepare_member_boundary(&member, tail);
-        let layout =
-            self.member_lookup_layout(&member, &boundary, MemberLookupOwner::from_context(context));
+        let layout = self.member_lookup_layout(&member, &boundary, context.member_layout);
         if boundary.owns_lookup_comments {
             layout.write_contents(writer, |writer| {
                 self.format_member_trailing(&boundary, writer)?;
@@ -485,8 +478,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail =
             self.format_expression(member.object, member.receiver_context(context), writer)?;
         let boundary = self.prepare_member_boundary(&member, tail);
-        let layout =
-            self.member_lookup_layout(&member, &boundary, MemberLookupOwner::from_context(context));
+        let layout = self.member_lookup_layout(&member, &boundary, context.member_layout);
         let gap = if boundary.owns_lookup_comments {
             None
         } else {
@@ -513,17 +505,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         member: &SourceMember,
         boundary: &MemberBoundary<'ast>,
-        owner: MemberLookupOwner,
+        layout: MemberLayout,
     ) -> MemberLookupLayout {
         if boundary.owns_lookup_comments {
             return MemberLookupLayout::Grouped;
         }
-        if matches!(owner, MemberLookupOwner::InlineContext) || member.is_computed() {
+        if layout.keeps_lookup_inline() || member.is_computed() {
             return MemberLookupLayout::Inline;
         }
-        if matches!(owner, MemberLookupOwner::Receiver)
-            || matches!(boundary.gap(), CommentGap::LineComment)
-        {
+        if layout == MemberLayout::Receiver || matches!(boundary.gap(), CommentGap::LineComment) {
             return MemberLookupLayout::Grouped;
         }
         let receiver = self.expression_data(member.object);
@@ -532,7 +522,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // The enclosing RHS fits the complete call and its terminal lookup.
         // Keep the call's arguments as the available internal break points.
-        if matches!(owner, MemberLookupOwner::Rhs)
+        if layout == MemberLayout::Rhs
             && member.receiver_mode == ContentMode::Formatted
             && matches!(self.chain_element_data(receiver), ExprData::CallExpression(call)
                 if !call.arguments(self.ast).is_empty())

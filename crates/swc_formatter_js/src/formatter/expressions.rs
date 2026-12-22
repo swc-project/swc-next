@@ -217,6 +217,8 @@ enum MemberChainLayout {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemberLayout {
     Normal,
+    /// Another lookup follows, even through a postfix non-null assertion.
+    Receiver,
     Tight,
     Rhs,
     /// A direct lookup stays inline while fluent calls keep their chain groups.
