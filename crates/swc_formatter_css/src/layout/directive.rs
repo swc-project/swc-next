@@ -65,15 +65,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub(super) fn control(&self, w: &mut Writer<'a>, name: &str, parts: &[Entry]) {
-        if self.fits_flat(name.len(), parts) {
-            Self {
-                flat: true,
-                ..*self
-            }
-            .dialect_sequence(w, parts, Mode::Directive);
-            w.space();
-            return;
-        }
         let enclosed = parts[0].kind == Region(S::Parentheses) && siblings(parts).nth(1).is_none();
         if enclosed {
             self.sequence(w, parts, Mode::Control);
@@ -174,7 +165,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 parts = before;
             }
         }
-        let mut iter = siblings(parts);
         if name == "@import" {
             if parts.iter().any(|n| n.kind == Token(K::LineComment)) {
                 w.indent(|w| {
@@ -207,11 +197,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 self.css_list(w, parts, Mode::Import);
             }
         } else if matches!(name, "@use" | "@forward")
-            && (nodes.last().unwrap().span.end - nodes[0].span.start) as usize
-                + name.len()
-                + parts.len() * 2
-                + 2
-                > self.width
             && siblings(parts).any(|n| {
                 n.kind == Token(K::Comma)
                     || n.kind == Token(K::Ident)
@@ -220,21 +205,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && !parts.iter().any(|n| n.kind == Token(K::LineComment))
         {
             self.css_list(w, parts, Mode::Directive);
-        } else if matches!(
-            name,
-            "@include" | "@function" | "@mixin" | "@return" | "@debug"
-        ) && parts.first().is_some_and(|e| e.kind == Region(S::Function))
-            && iter.clone().nth(1).is_none()
-            && self.fits_flat(name.len(), parts)
-            && !self.source[parts.last().unwrap().span.end as usize..]
-                .trim_start_matches([';', ' ', '\t'])
-                .starts_with('/')
-        {
-            Self {
-                flat: true,
-                ..*self
-            }
-            .component(w, iter.next().unwrap(), None, Mode::Directive);
         } else if matches!(name, "@include" | "@function" | "@mixin") {
             self.signature(w, parts);
         } else if name == "@extend" {

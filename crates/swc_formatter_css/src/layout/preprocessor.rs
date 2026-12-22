@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{Dialect, syntax::Kind};
 
+#[derive(Clone, Copy)]
 enum Gap {
     None,
     Space,
@@ -18,6 +19,10 @@ enum Gap {
 impl Gap {
     fn space_if(space: bool) -> Self {
         if space { Self::Space } else { Self::None }
+    }
+
+    fn separates_words(self) -> bool {
+        matches!(self, Self::Space | Self::Plus)
     }
 }
 
@@ -95,10 +100,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub(super) fn less_signature(&self, w: &mut Writer<'a>, nodes: &[Entry]) {
-        if let [first, .., last] = nodes
-            && (last.span.end - first.span.start) as usize + 2 > self.width
-            && !nodes.iter().any(comment)
-        {
+        if nodes.len() > 1 && !nodes.iter().any(comment) {
             w.group(false, |w| {
                 w.indent(|w| self.signature_parts(w, nodes, true))
             });
@@ -108,31 +110,52 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     fn signature_parts(&self, w: &mut Writer<'a>, nodes: &[Entry], wrap: bool) {
-        let mut prev = None;
+        let Some(first) = nodes.first() else { return };
+        // Keep adjacent source text together until a break or a rewritten
+        // literal. A same-line `and` keeps the whitespace before it.
+        let mut start = first.span.start;
+        let mut end = start;
         let mut guard = false;
         for node in siblings(nodes) {
-            if let Some(end) = prev
-                && end < node.span.start
+            let keyword = (node.kind == Token(K::Ident)).then(|| self.text(node.span));
+            if end < node.span.start
+                && (keyword != Some("and") || self.newline(end, node.span.start))
             {
-                if node.kind == Token(K::Ident)
-                    && self.text(node.span) == "and"
-                    && !self.newline(end, node.span.start)
-                {
-                    w.text(span_text(self.source, end..node.span.start));
-                } else if wrap {
+                w.literal_text(span_text(self.source, start..end));
+                if wrap {
                     w.line();
                 } else {
                     w.space();
                 }
+                start = node.span.start;
             }
-            guard |= node.kind == Token(K::Ident) && self.text(node.span) == "when";
-            self.less_argument(w, node, !guard);
-            prev = Some(node.span.end);
+            guard |= keyword == Some("when");
+            if !node.children.is_empty() {
+                start = if guard {
+                    self.less_argument_edits::<false>(w, node, start)
+                } else {
+                    self.less_argument_edits::<true>(w, node, start)
+                };
+            }
+            end = node.span.end;
         }
+        w.literal_text(span_text(self.source, start..end));
     }
 
-    pub(super) fn less_argument(&self, w: &mut Writer<'a>, node: Node<'_>, binding: bool) {
-        let mut pos = node.span.start;
+    pub(super) fn less_argument(&self, w: &mut Writer<'a>, node: Node<'_>) {
+        let start = self.less_argument_edits::<true>(w, node, node.span.start);
+        w.literal_text(span_text(self.source, start..node.span.end));
+    }
+
+    // A binding preserves bare numbers. A guard normalizes them as expressions.
+    // Return the start of the unwritten suffix so the signature can extend it
+    // across sibling nodes without splitting the source into separate Docs.
+    fn less_argument_edits<const BINDING: bool>(
+        &self,
+        w: &mut Writer<'a>,
+        node: Node<'_>,
+        mut start: u32,
+    ) -> u32 {
         // A semicolon makes commas part of the value instead of argument
         // separators. Inspect the top level only if the call has a string.
         let mut separator = None;
@@ -146,14 +169,17 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 continue;
             }
             if !matches!(part.kind, Token(K::String | K::Dimension))
-                && (binding || part.kind != Token(K::Number))
+                && (BINDING || part.kind != Token(K::Number))
             {
                 continue;
             }
-            w.literal_text(span_text(self.source, pos..part.span.start));
             let text = self.text(part.span);
+            if part.kind == Token(K::Number) && text.as_bytes().iter().all(u8::is_ascii_digit) {
+                continue;
+            }
+            w.literal_text(span_text(self.source, start..part.span.start));
             if matches!(part.kind, Token(K::Dimension | K::Number)) {
-                text::number(w, text, binding);
+                text::number(w, text, BINDING);
             } else {
                 let prev = node.children[..i].last().map(|n| n.kind);
                 let next = node.children.get(i + 1).map(|n| n.kind);
@@ -168,11 +194,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     && (prev == Some(delimiter)
                         || matches!(prev, Some(Token(K::Function | K::LParen | K::Colon))))
                     && (next == Some(delimiter) || next == Some(Token(K::RParen)));
-                self.less_string(w, text, prev, binding && !scalar);
+                self.less_string(w, text, prev, BINDING && !scalar);
             }
-            pos = part.span.end;
+            start = part.span.end;
         }
-        w.literal_text(span_text(self.source, pos..node.span.end));
+        start
     }
 
     pub(super) fn less_string(
@@ -212,7 +238,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         &self,
         parts: &'t [Entry],
         mode: Mode,
-    ) -> impl Iterator<Item = (Gap, Node<'t>)> {
+    ) -> impl Iterator<Item = (Gap, Node<'t>)> + Clone {
         let mut previous: Option<Node<'t>> = None;
         let mut before = None;
         let mut nodes = siblings(parts);
@@ -326,26 +352,22 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub(super) fn dialect_words(&self, w: &mut Writer<'a>, parts: &[Entry], mode: Mode) {
-        // A single glued word (such as a module-qualified call) has no
-        // continuation indent of its own. Its children manage their breaks.
-        if mode == Mode::Math
-            || self
-                .dialect_parts(parts, mode)
-                .any(|(gap, _)| matches!(gap, Gap::Space | Gap::Plus))
-        {
-            w.group(false, |w| {
-                w.indent(|w| w.fill(|w| self.dialect_row::<true>(w, parts, mode)))
-            });
-        } else {
-            self.dialect_sequence(w, parts, mode);
-        }
+        self.dialect_row::<true>(w, parts, mode);
     }
 
-    fn dialect_row<const FILL: bool>(&self, w: &mut Writer<'a>, parts: &[Entry], mode: Mode) {
+    fn dialect_row<const WRAP: bool>(&self, w: &mut Writer<'a>, parts: &[Entry], mode: Mode) {
         let mut previous: Option<Node<'_>> = None;
         let mut before: Option<Node<'_>> = None;
         let mut items = self.dialect_parts(parts, mode);
         let mut current = items.next().map(|(_, n)| n);
+        // A single glued word (such as a module-qualified call) has no
+        // continuation indent of its own. Keep the first resolved boundary
+        // for the writer instead of restarting the spacing rules.
+        let mut items = items.peekable();
+        let fill = WRAP
+            && (mode == Mode::Math
+                || items.peek().is_some_and(|(gap, _)| gap.separates_words())
+                || items.clone().skip(1).any(|(gap, _)| gap.separates_words()));
         let mut entry = |w: &mut Writer<'a>| {
             while let Some(node) = current.take() {
                 match node.kind {
@@ -379,14 +401,15 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     break;
                 };
                 current = Some(next);
+                if WRAP && gap.separates_words() {
+                    if matches!(gap, Gap::Plus) {
+                        w.text(" +");
+                    }
+                    return true;
+                }
                 match gap {
                     Gap::None => {}
-                    Gap::Space if FILL => return true,
                     Gap::Space | Gap::FixedSpace => w.space(),
-                    Gap::Plus if FILL => {
-                        w.text(" +");
-                        return true;
-                    }
                     Gap::Plus => w.text(" + "),
                     Gap::Line => w.line(),
                     Gap::HardLine => w.hard_line(),
@@ -394,10 +417,14 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             false
         };
-        if FILL {
-            while w.fill_entry(&mut entry) {
-                w.fill_entry(|w| w.line());
-            }
+        if fill {
+            w.indent(|w| {
+                w.fill(|w| {
+                    while w.fill_entry(&mut entry) {
+                        w.fill_entry(|w| w.line());
+                    }
+                })
+            });
         } else {
             entry(w);
         }

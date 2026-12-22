@@ -13,7 +13,7 @@ mod text;
 mod value;
 
 use swc_next_css_parser::{AtRuleKind as At, Span, SyntaxKind as S, TokenKind as K, span_text};
-use swc_next_formatter_core::{PrintOptions, Writer};
+use swc_next_formatter_core::Writer;
 
 use crate::{
     Error, SyntaxOptions,
@@ -29,8 +29,6 @@ const CSS_SPACE: [char; 5] = [' ', '\t', '\n', '\r', '\u{c}'];
 pub(super) struct Formatter<'a, const EXTENDED: bool> {
     source: &'a str,
     options: SyntaxOptions,
-    width: usize,
-    indent: usize,
     properties: Properties,
     pub(super) template: bool,
     context: Context,
@@ -143,12 +141,10 @@ enum Mode {
 }
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
-    pub fn new(source: &'a str, options: SyntaxOptions, layout: PrintOptions) -> Self {
+    pub fn new(source: &'a str, options: SyntaxOptions) -> Self {
         Self {
             source,
             options,
-            width: layout.line_width.into(),
-            indent: layout.indent_width.value().into(),
             properties: Properties::Style,
             template: false,
             context: Context::Normal,
@@ -175,64 +171,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             },
             ..*self
         }
-    }
-
-    fn fits_flat(&self, prefix: usize, parts: &[Entry]) -> bool {
-        self.short_value(prefix, parts) && self.can_flatten(parts)
-    }
-
-    // Even a short list can contain mandatory breaks or strings whose
-    // printed length depends on the chosen quote.
-    fn can_flatten(&self, parts: &[Entry]) -> bool {
-        !parts.iter().any(|e| {
-            matches!(
-                e.kind,
-                Token(K::Comment | K::LineComment | K::Colon | K::String)
-                    | Region(S::Block | S::Braces)
-            ) || e.kind == Token(K::Comma) && {
-                let tail = &self.source[e.span.end as usize..];
-                blank_line(&tail[..tail.len() - tail.trim_start_matches(CSS_SPACE).len()])
-            }
-        })
-    }
-
-    // The enclosing declaration starts at the current nesting indent.
-    // Reserve room for punctuation, inserted spaces and leading zeros.
-    fn short_value(&self, prefix: usize, parts: &[Entry]) -> bool {
-        let [first, .., last] = parts else {
-            return false;
-        };
-        let budget = self.width.saturating_sub(prefix + 4);
-        let len = (last.span.end - first.span.start) as usize;
-        if len + parts.len() * 2 <= budget {
-            return true;
-        }
-        // A conservative upper bound can skip optional groups. Tight
-        // delimiters never need a separator. Count at most one elsewhere,
-        // regardless of the input's whitespace or previous line breaks.
-        let mut used = 0;
-        let mut separated = false;
-        for part in parts {
-            let Token(kind) = part.kind else { continue };
-            let span = part.span;
-            used += (span.end - span.start) as usize;
-            if separated && !matches!(kind, K::Comma | K::RParen | K::RBracket | K::RBrace) {
-                used += 1;
-            }
-            if matches!(kind, K::Number | K::Percentage | K::Dimension) {
-                let bytes = &self.source.as_bytes()[span.start as usize..];
-                used += usize::from(matches!(bytes, [b'.', ..] | [b'+' | b'-', b'.', ..]));
-                used += usize::from(bytes[0] == b'+');
-            }
-            if used > budget {
-                return false;
-            }
-            separated = !matches!(
-                kind,
-                K::Function | K::LParen | K::LBracket | K::InterpolationStart
-            );
-        }
-        true
     }
 
     fn newline(&self, from: u32, to: u32) -> bool {
@@ -369,7 +307,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
 
     fn nested(&self) -> Self {
         Self {
-            width: self.width.saturating_sub(self.indent),
             spelling: Spelling::Css,
             keep_nested_quotes: false,
             ..*self
@@ -700,13 +637,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 && name == "@nest"
                 && !siblings(parts).any(|n| n.kind == Token(K::Comma))
             {
-                w.indent(|w| {
-                    Self {
-                        width: self.width.saturating_sub(name.len() + 1),
-                        ..*self
-                    }
-                    .compound(w, parts)
-                });
+                w.indent(|w| self.compound(w, parts));
             } else if name == "@nest"
                 || (name == "@at-root" && !matches!(parts[0].kind, Region(S::Parentheses)))
             {

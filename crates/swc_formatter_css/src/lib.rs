@@ -100,7 +100,6 @@ fn format_standalone(
     }
     write_body(
         &mut writer,
-        context.print_options(),
         source,
         header.map_or(source, |h| h.rest),
         options.syntax,
@@ -128,13 +127,7 @@ impl CssDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        write_items(
-            &mut writer,
-            context.print_options(),
-            source,
-            options,
-            syntax::Root::StyleBlock,
-        )?;
+        write_items(&mut writer, source, options, syntax::Root::StyleBlock)?;
         Ok(writer)
     }
 
@@ -148,8 +141,7 @@ impl CssDocumentProducer {
     ) -> Result<Writer<'a>, Error> {
         options.dialect = Dialect::Scss;
         let mut writer = Writer::new(context.allocator());
-        let mut formatter =
-            layout::Formatter::<true>::new(source, options, context.print_options());
+        let mut formatter = layout::Formatter::<true>::new(source, options);
         formatter.template = true;
         formatter.document(&mut writer, syntax::Root::StyleBlock)?;
         Ok(writer)
@@ -169,19 +161,18 @@ impl CssDocumentProducer {
         } else {
             source
         };
-        write_body(&mut writer, context.print_options(), source, body, options)?;
+        write_body(&mut writer, source, body, options)?;
         Ok(writer)
     }
 }
 
 fn write_body<'a>(
     w: &mut Writer<'a>,
-    layout: PrintOptions,
     source: &'a str,
     body: &'a str,
     options: SyntaxOptions,
 ) -> Result<(), Error> {
-    write_items(w, layout, body, options, syntax::Root::Stylesheet).map_err(|mut error| {
+    write_items(w, body, options, syntax::Root::Stylesheet).map_err(|mut error| {
         let offset = (source.len() - body.len()) as u32;
         error.span.start += offset;
         error.span.end += offset;
@@ -191,17 +182,16 @@ fn write_body<'a>(
 
 fn write_items<'a>(
     w: &mut Writer<'a>,
-    layout: PrintOptions,
     body: &'a str,
     options: SyntaxOptions,
     root: syntax::Root,
 ) -> Result<(), Error> {
     match options.dialect {
         Dialect::Css | Dialect::PostCss => {
-            layout::Formatter::<false>::new(body, options, layout).document(w, root)
+            layout::Formatter::<false>::new(body, options).document(w, root)
         }
         Dialect::Scss | Dialect::Less => {
-            layout::Formatter::<true>::new(body, options, layout).document(w, root)
+            layout::Formatter::<true>::new(body, options).document(w, root)
         }
     }
 }

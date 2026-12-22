@@ -39,7 +39,7 @@ impl RangeDocumentProducer for CssDocumentProducer {
             if let Some(header) = header {
                 header.write(&mut writer, context)?;
             }
-            crate::write_body(&mut writer, context.print_options(), source, body, *options)?;
+            crate::write_body(&mut writer, source, body, *options)?;
             return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
         }
 
@@ -55,13 +55,12 @@ impl RangeDocumentProducer for CssDocumentProducer {
         }
         let start = start - offset + (text.len() - text.trim_start_matches(CSS_SPACE).len()) as u32;
         let range = (start..start + trimmed.len() as u32).into();
-        let layout = context.print_options();
         let selection = match options.dialect {
             Dialect::Css | Dialect::PostCss => {
-                Formatter::<false>::new(body, *options, layout).selection(&mut writer, range)
+                Formatter::<false>::new(body, *options).selection(&mut writer, range)
             }
             Dialect::Scss | Dialect::Less => {
-                Formatter::<true>::new(body, *options, layout).selection(&mut writer, range)
+                Formatter::<true>::new(body, *options).selection(&mut writer, range)
             }
         }
         .map_err(|mut error| {
