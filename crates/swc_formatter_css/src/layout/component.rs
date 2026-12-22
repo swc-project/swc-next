@@ -169,7 +169,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 w.text(&text[text.len() - 1..]);
             }
             Region(S::Block) if EXTENDED => Self {
-                properties: super::Properties::Object,
+                properties: super::Properties::CaseSensitive,
                 ..*self
             }
             .block(w, node),

@@ -161,17 +161,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     nested.properties = super::Properties::Module;
                 }
                 Region(S::AtRule(at)) => {
-                    nested.context = match at {
-                        At::Keyframes => Context::Keyframes,
-                        At::Scss
-                            if siblings(node.children)
-                                .next()
-                                .is_some_and(|n| control_directive(self.text(n.span))) =>
-                        {
-                            Context::Control
-                        }
-                        _ => Context::AtRule,
-                    };
+                    let name = self.text(node.children[0].span);
+                    if at == At::Scss && control_directive(name) {
+                        nested.context = Context::Control;
+                    } else {
+                        nested = nested.at_rule_body(at, name);
+                    }
                 }
                 _ => {}
             }

@@ -107,6 +107,11 @@ changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
 `postcss-modules-local-by-default`, that change makes `Card` global and
 removes its local export.
 
+SWC preserves [case-sensitive feature value names](https://www.w3.org/TR/css-fonts-4/#font-feature-values)
+inside `@font-feature-values`. For `@styleset { Fancy: 1; fancy: 2; }`,
+Prettier 3.10.1 lowercases both names to `fancy`, leaving `styleset(Fancy)`
+without a matching definition.
+
 SWC formats `selector()` arguments as selectors inside `@supports` and
 `@import … supports()`, including nested conditions. Prettier 3.10.1 prints
 `SeLeCtOr(.card:hover)` as `SeLeCtOr(.card: hover)` in these conditions.

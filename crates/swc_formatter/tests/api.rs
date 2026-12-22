@@ -3322,6 +3322,19 @@ fn css_at_rules() {
     let output = format_stylesheet("@PAGE:red;", Dialect::Less);
     assert_eq!(output, "@PAGE: red;\n");
 
+    let source = "@font-feature-values Demo{@styleset{Fancy:1;fancy:2;}}a{font-variant-alternates:styleset(Fancy);}";
+    for dialect in [Dialect::Css, Dialect::PostCss, Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet(source, dialect);
+        assert!(output.contains("styleset(Fancy)"));
+        assert!(output.contains("Fancy:"));
+        assert!(output.contains("fancy:"));
+    }
+
+    let source = "@font-feature-values Demo{FoNt-DiSpLaY:swap;@character-variant{Raised:2  3;}}";
+    let output = format(source, Default::default()).unwrap();
+    assert!(output.contains("font-display: swap;"));
+    assert!(output.contains("Raised: 2 3;"));
+
     let output = format_css("@container style(--tag: #ABC){a{color:red}}");
     assert!(output.starts_with("@container style(--tag: #ABC) {"));
 
@@ -3611,6 +3624,22 @@ fn css_ranges() {
 
     let edit = format_range(source, text_range(source, "red"), options).unwrap();
     assert!(edit.is_none());
+
+    let source = "@font-feature-values Demo{@styleset{Fancy:1;fancy:2;}}";
+    for dialect in [Dialect::Css, Dialect::PostCss] {
+        let mut options = options;
+        options.syntax.dialect = dialect;
+        let edit = format_range(source, text_range(source, "Fancy"), options)
+            .unwrap()
+            .unwrap();
+        let output = apply_edit(source, edit);
+        assert_eq!(
+            output,
+            "@font-feature-values Demo{@styleset{Fancy: 1;fancy:2;}}"
+        );
+        let edit = format_range(&output, text_range(&output, "Fancy"), options).unwrap();
+        assert!(edit.is_none());
+    }
 
     let source = r#"@import   "a.css" supports(selector(.a:hover));b{color:red}"#;
     let edit = format_range(source, text_range(source, "hover"), options)

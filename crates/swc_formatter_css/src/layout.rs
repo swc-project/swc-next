@@ -38,12 +38,12 @@ pub(super) struct Formatter<'a, const EXTENDED: bool> {
     spelling: Spelling,
 }
 
-// Preprocessor objects can have case-sensitive keys. ICSS bindings also
-// expose their values as strings to the importing module.
+// Preprocessor object keys and font feature value names are case-sensitive.
+// ICSS bindings also expose their values as strings to the importing module.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Properties {
     Style,
-    Object,
+    CaseSensitive,
     Module,
 }
 
@@ -64,6 +64,7 @@ enum Spelling {
 enum Context {
     Normal,
     AtRule,
+    FontFeatureValues,
     Keyframes,
     Control,
     CustomMedia,
@@ -356,6 +357,27 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             spelling: Spelling::Css,
             ..*self
         }
+    }
+
+    fn at_rule_body(&self, at: At, name: &str) -> Self {
+        let mut body = Self {
+            context: Context::AtRule,
+            ..*self
+        };
+        match at {
+            At::Keyframes => body.context = Context::Keyframes,
+            // Only the inner blocks map author-defined names to feature indices.
+            // The outer rule can have ordinary descriptors such as font-display.
+            At::Descriptors if !EXTENDED => {
+                if self.context == Context::FontFeatureValues {
+                    body.properties = Properties::CaseSensitive;
+                } else if name.eq_ignore_ascii_case("@font-feature-values") {
+                    body.context = Context::FontFeatureValues;
+                }
+            }
+            _ => {}
+        }
+        body
     }
 
     fn block(&self, w: &mut Writer<'a>, block: Node<'_>) {
@@ -742,15 +764,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             } else {
                 w.space();
             }
-            Self {
-                context: if at == At::Keyframes {
-                    Context::Keyframes
-                } else {
-                    Context::AtRule
-                },
-                ..*self
-            }
-            .block(w, block);
+            self.at_rule_body(at, name).block(w, block);
         } else {
             w.text(";");
         }
