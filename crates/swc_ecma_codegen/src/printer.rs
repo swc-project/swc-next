@@ -421,23 +421,48 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     #[inline]
-    fn add_source_mapping(&mut self, original_offset: u32) {
+    fn add_source_mapping(&mut self, span: Span) {
         if let Some(builder) = self.builder.as_deref_mut() {
-            builder.add_source_mapping(
-                original_offset,
-                self.js.as_slice(),
+            builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
+        }
+    }
+
+    #[inline]
+    fn add_source_mapping_end(&mut self, span: Span, delta: u32) {
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping_at(
+                span,
+                span.end.saturating_sub(delta),
+                &self.js,
                 &mut self.needs_column_scan,
             );
         }
     }
 
+    // Text inside a template or JSX child normally inherits its parent's
+    // mapping. Stop that inheritance only for nonempty synthetic text.
+    #[inline]
+    fn mark_synthetic_text(&mut self, span: Span, text: &[u8]) {
+        if let Some(builder) = self.builder.as_deref_mut()
+            && !text.is_empty()
+            && span.is_dummy()
+        {
+            builder.add_unmapped_source_mapping(&self.js, &mut self.needs_column_scan);
+        }
+    }
+
+    #[inline]
+    fn add_source_mapping_at(&mut self, span: Span, offset: u32) {
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping_at(span, offset, &self.js, &mut self.needs_column_scan);
+        }
+    }
+
     #[inline]
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if let Some(builder) = self.builder.as_deref_mut()
-            && !span.is_dummy()
-        {
+        if let Some(builder) = self.builder.as_deref_mut() {
             builder.add_source_mapping_for_name(
-                span.start,
+                span,
                 original_name,
                 self.js.as_slice(),
                 &mut self.needs_column_scan,
@@ -854,9 +879,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     #[inline]
-    fn print_mapped_operator(&mut self, next: OperatorCode, text: &str, source_offset: u32) {
+    fn print_mapped_operator(&mut self, next: OperatorCode, text: &str, span: Span) {
         self.print_space_before_operator(next, text);
-        self.add_source_mapping(source_offset);
+        self.add_source_mapping(span);
         self.print_operator_token(next, text);
     }
 
@@ -1071,8 +1096,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_stmt_with_context(&mut self, stmt: Stmt, prevent_directive: bool) {
-        self.print_comments_before(stmt.span(self.ast).start, true, true);
-        self.add_source_mapping(stmt.span(self.ast).start);
+        let span = stmt.span(self.ast);
+        self.print_comments_before(span.start, true, true);
         self.stmt_start = self.js.len();
         match self.ast.stmt_data(stmt) {
             StmtData::BlockStatement(s) => {
@@ -1082,7 +1107,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::BreakStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("break");
                 if let Some(label) = s.label(self.ast) {
                     self.print(" ");
@@ -1094,7 +1119,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ContinueStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("continue");
                 if let Some(label) = s.label(self.ast) {
                     self.print(" ");
@@ -1106,13 +1131,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::DebuggerStatement(_) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("debugger");
                 self.print_semicolon_after_statement();
             }
             StmtData::DoWhileStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("do");
                 let body = s.body(self.ast);
                 if let Some(block) = body.as_block_statement(self.ast) {
@@ -1145,7 +1170,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::EmptyStatement(_) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 // The semicolon is the statement itself, not an optional terminator.
                 self.print(";");
                 self.needs_semicolon = false;
@@ -1170,9 +1195,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     let quote = self.string_quote(value, true);
                     wrap = quote != b'`';
                     if wrap {
+                        self.add_source_mapping(span);
                         self.print("(");
                     }
-                    self.add_source_mapping(literal.span(self.ast).start);
+                    self.add_source_mapping(literal.span(self.ast));
                     self.print_quoted_with(value, quote);
                 } else {
                     self.print_expr(expression, Precedence::Lowest);
@@ -1185,7 +1211,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ForInStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("for");
                 self.print_space();
                 self.print("(");
@@ -1225,7 +1251,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ForOfStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("for");
                 let is_await = s.r#await(self.ast);
                 if is_await {
@@ -1271,7 +1297,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ForStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("for");
                 self.print_space();
                 self.print("(");
@@ -1312,7 +1338,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ReturnStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("return");
                 if let Some(value) = s.argument(self.ast) {
                     self.print_space();
@@ -1327,7 +1353,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             StmtData::SwitchStatement(s) => self.print_switch(s),
             StmtData::ThrowStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("throw");
                 self.print_space();
                 self.print_expr_without_leading_line_terminator(
@@ -1340,7 +1366,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             StmtData::TryStatement(s) => self.print_try(s),
             StmtData::WhileStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("while");
                 self.print_space();
                 self.print("(");
@@ -1350,7 +1376,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::WithStatement(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("with");
                 self.print_space();
                 self.print("(");
@@ -1367,7 +1393,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             StmtData::ImportDeclaration(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print_import(s);
                 self.print_semicolon_after_statement();
             }
@@ -1375,7 +1401,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             StmtData::ExportDefaultDeclaration(s) => self.print_export_default(s),
             StmtData::ExportAllDeclaration(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("export");
                 if s.export_kind(self.ast) == ImportOrExportKind::Type {
                     self.print(" type");
@@ -1400,21 +1426,21 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_space_before_identifier();
                 self.print("from");
                 self.print_space();
-                self.add_source_mapping(s.source(self.ast).span(self.ast).start);
+                self.add_source_mapping(s.source(self.ast).span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(s.source(self.ast).value(self.ast)), false);
                 self.print_import_attributes(s.attributes(self.ast), s.span(self.ast));
                 self.print_semicolon_after_statement();
             }
             StmtData::TsExportAssignment(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("export = ");
                 self.print_expr(s.expression(self.ast), Precedence::Assignment);
                 self.print_semicolon_after_statement();
             }
             StmtData::TsNamespaceExportDeclaration(s) => {
                 self.print_indent();
-                self.add_source_mapping(stmt.span(self.ast).start);
+                self.add_source_mapping(stmt.span(self.ast));
                 self.print("export as namespace ");
                 self.print_identifier(self.ast.get_utf8(s.id(self.ast).name(self.ast)));
                 self.print_semicolon_after_statement();
@@ -1440,7 +1466,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_block(&mut self, block: BlockStatement) {
-        self.add_source_mapping(block.span(self.ast).start);
+        self.add_source_mapping(block.span(self.ast));
         self.print("{");
         let body = block.body(self.ast);
         if body.is_empty() {
@@ -1455,7 +1481,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(close_offset);
+            self.add_source_mapping_end(block.span(self.ast), 1);
             self.print("}");
             return;
         }
@@ -1469,12 +1495,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_comments_before(block.span(self.ast).end.saturating_sub(1), true, true);
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(block.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(block.span(self.ast), 1);
         self.print("}");
     }
 
     fn print_function_body(&mut self, body: FunctionBody) {
-        self.add_source_mapping(body.span(self.ast).start);
+        self.add_source_mapping(body.span(self.ast));
         self.print("{");
         let directives = body.directives(self.ast);
         let statements = body.body(self.ast);
@@ -1490,7 +1516,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(close_offset);
+            self.add_source_mapping_end(body.span(self.ast), 1);
             self.print("}");
             return;
         }
@@ -1512,7 +1538,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_comments_before(body.span(self.ast).end.saturating_sub(1), true, true);
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(body.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(body.span(self.ast), 1);
         self.print("}");
     }
 
@@ -1536,7 +1562,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_if(&mut self, s: IfStatement) {
         self.print_indent();
-        self.add_source_mapping(s.span(self.ast).start);
+        self.add_source_mapping(s.span(self.ast));
         self.print("if");
         self.print_space();
         self.print("(");
@@ -1597,7 +1623,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_switch(&mut self, s: SwitchStatement) {
         self.print_indent();
-        self.add_source_mapping(s.span(self.ast).start);
+        self.add_source_mapping(s.span(self.ast));
         self.print("switch");
         self.print_space();
         self.print("(");
@@ -1615,7 +1641,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let case = self.ast.get_node_in_sub_range(id);
             self.print_comments_before(case.span(self.ast).start, true, true);
             self.print_indent();
-            self.add_source_mapping(case.span(self.ast).start);
+            self.add_source_mapping(case.span(self.ast));
             if let Some(test) = case.test(self.ast) {
                 self.print("case");
                 self.print_space();
@@ -1645,14 +1671,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.needs_semicolon = false;
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(s.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(s.span(self.ast), 1);
         self.print("}");
         self.print_newline();
     }
 
     fn print_try(&mut self, s: TryStatement) {
         self.print_indent();
-        self.add_source_mapping(s.span(self.ast).start);
+        self.add_source_mapping(s.span(self.ast));
         self.print("try");
         self.print_space();
         self.print_block(s.block(self.ast));
@@ -1748,7 +1774,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_variable_decl(&mut self, decl: VariableDeclaration, include_declare: bool) {
-        self.add_source_mapping(decl.span(self.ast).start);
+        self.add_source_mapping(decl.span(self.ast));
         if include_declare && decl.declare(self.ast) {
             self.print("declare ");
         }
@@ -1786,10 +1812,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let wrap =
             is_expression && (offset == self.stmt_start || offset == self.export_default_start);
         if wrap {
+            self.add_source_mapping(f.span(self.ast));
             self.print("(");
         }
         self.print_space_before_identifier();
-        self.add_source_mapping(f.span(self.ast).start);
+        self.add_source_mapping(f.span(self.ast));
         if f.r#async(self.ast) {
             self.print("async ");
         }
@@ -1819,7 +1846,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_ts_function(&mut self, f: TsFunction, declaration: bool) {
         self.print_space_before_identifier();
-        self.add_source_mapping(f.span(self.ast).start);
+        self.add_source_mapping(f.span(self.ast));
         if f.declare(self.ast) {
             self.print("declare ");
         }
@@ -1850,7 +1877,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         params: FormalParameters,
         this_param: Option<TsThisParameter>,
     ) {
-        self.add_source_mapping(params.span(self.ast).start);
+        self.add_source_mapping(params.span(self.ast));
         self.print("(");
         if let Some(parameter) = this_param {
             self.print("this");
@@ -1946,7 +1973,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.forbid_in = old_forbid_in;
             }
             BindingPatternData::BindingRestElement(r) => {
-                self.add_source_mapping(r.span(self.ast).start);
+                self.add_source_mapping(r.span(self.ast));
                 self.print("...");
                 self.print_binding(r.argument(self.ast));
             }
@@ -1956,7 +1983,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_array_pattern(&mut self, a: ArrayPattern) {
-        self.add_source_mapping(a.span(self.ast).start);
+        self.add_source_mapping(a.span(self.ast));
         self.print("[");
         let elements = a.elements(self.ast);
         let rest = a.rest(self.ast);
@@ -1976,16 +2003,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print(",");
                 self.print_space();
             }
-            self.add_source_mapping(rest.span(self.ast).start);
+            self.add_source_mapping(rest.span(self.ast));
             self.print("...");
             self.print_binding(rest.argument(self.ast));
         }
-        self.add_source_mapping(a.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(a.span(self.ast), 1);
         self.print("]");
     }
 
     fn print_object_pattern(&mut self, o: ObjectPattern) {
-        self.add_source_mapping(o.span(self.ast).start);
+        self.add_source_mapping(o.span(self.ast));
         self.print("{");
         let props = o.properties(self.ast);
         if !props.is_empty() || o.rest(self.ast).is_some() {
@@ -2023,14 +2050,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print(",");
                 self.print_space();
             }
-            self.add_source_mapping(rest.span(self.ast).start);
+            self.add_source_mapping(rest.span(self.ast));
             self.print("...");
             self.print_binding(rest.argument(self.ast));
         }
         if !props.is_empty() || o.rest(self.ast).is_some() {
             self.print_space();
         }
-        self.add_source_mapping(o.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(o.span(self.ast), 1);
         self.print("}");
     }
 
@@ -2288,12 +2315,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_expr_with_context(expr, level, ExprContext::empty());
     }
 
-    fn print_grouped(&mut self, group: bool, print: impl FnOnce(&mut Self)) {
+    fn print_grouped(&mut self, group: bool, span: Span, print: impl FnOnce(&mut Self)) {
         if !group {
             return print(self);
         }
         let forbid_in = self.forbid_in;
         self.forbid_in = false;
+        self.add_source_mapping(span);
         self.js.push(b'(');
         print(self);
         self.js.push(b')');
@@ -2341,41 +2369,41 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::IdentifierReference(e) => self.print_identifier_reference(e),
             ExprData::ThisExpression(_) => {
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print("this");
             }
             ExprData::Super(_) => {
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print("super");
             }
             ExprData::MetaProperty(e) => {
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print_identifier(self.ast.get_utf8(e.meta(self.ast).name(self.ast)));
                 self.print(".");
                 self.print_identifier(self.ast.get_utf8(e.property(self.ast).name(self.ast)));
             }
             ExprData::StringLiteral(e) => {
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(e.value(self.ast)), true)
             }
             ExprData::NumericLiteral(e) => {
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print_number_expr(e, level)
             }
             ExprData::BigIntLiteral(e) => {
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print_bigint_literal(e);
             }
             ExprData::BooleanLiteral(e) => {
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print(if e.value(self.ast) { "true" } else { "false" });
             }
             ExprData::NullLiteral(_) => {
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print("null");
             }
             ExprData::RegExpLiteral(e) => {
@@ -2393,7 +2421,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 {
                     self.print(" ");
                 }
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print("/");
                 self.print_raw_bytes(self.ast.get_utf8(e.pattern(self.ast)));
                 self.print("/");
@@ -2430,6 +2458,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     };
                 let wrap = level > Precedence::Assignment || destructuring_at_start;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 self.print_assignment_target(e.left(self.ast));
@@ -2450,6 +2479,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 let old_forbid_in = self.forbid_in;
                 let wrap = level > Precedence::Conditional;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                     self.forbid_in = false;
                 }
@@ -2487,6 +2517,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::SequenceExpression(e) => {
                 let wrap = level >= Precedence::Comma;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 let expressions = e.expressions(self.ast);
@@ -2527,6 +2558,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 let wrap =
                     level >= Precedence::Call || context.contains(ExprContext::IN_NEW_CALLEE);
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 let chain_context = context.instantiation_tail(wrap);
@@ -2549,6 +2581,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     Precedence::Postfix
                 };
                 if matches!(self.ast.expr_data(tag), ExprData::ChainExpression(_)) {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                     self.print_expr(tag, Precedence::Lowest);
                     self.print(")");
@@ -2566,7 +2599,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::ArrayExpression(e) => self.print_array(e),
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
-                self.print_grouped(true, |p| {
+                self.print_grouped(true, expr.span(self.ast), |p| {
                     p.print_expr(e.expression(p.ast), Precedence::Lowest);
                     p.print_comments_before(e.span(p.ast).end, false, true);
                 });
@@ -2574,37 +2607,39 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::Function(e) => self.print_function(e),
             ExprData::Class(e) => self.print_class(e, false),
             ExprData::ImportExpression(e) => {
-                self.print_grouped(context.contains(ExprContext::IN_NEW_CALLEE), |p| {
-                    p.print_space_before_identifier();
-                    p.add_source_mapping(e.span(p.ast).start);
-                    p.print(if e.sync(p.ast) {
-                        "import.sync"
-                    } else {
-                        match e.phase(p.ast) {
-                            Some(ImportPhase::Source) => "import.source",
-                            Some(ImportPhase::Defer) => "import.defer",
-                            None => "import",
+                self.print_grouped(
+                    context.contains(ExprContext::IN_NEW_CALLEE),
+                    e.span(self.ast),
+                    |p| {
+                        p.print_space_before_identifier();
+                        p.add_source_mapping(e.span(p.ast));
+                        p.print(if e.sync(p.ast) {
+                            "import.sync"
+                        } else {
+                            match e.phase(p.ast) {
+                                Some(ImportPhase::Source) => "import.source",
+                                Some(ImportPhase::Defer) => "import.defer",
+                                None => "import",
+                            }
+                        });
+                        let mut args = ArrayVec::<_, 2>::new();
+                        args.push(Argument::Expr(e.source(p.ast)));
+                        if let Some(options) = e.options(p.ast) {
+                            args.push(Argument::Expr(options));
                         }
-                    });
-                    let mut args = ArrayVec::<_, 2>::new();
-                    args.push(Argument::Expr(e.source(p.ast)));
-                    if let Some(options) = e.options(p.ast) {
-                        args.push(Argument::Expr(options));
-                    }
-                    p.print_argument_list(
-                        args.iter().copied(),
-                        e.span(p.ast).end.saturating_sub(1),
-                    );
-                });
+                        p.print_argument_list(args.iter().copied(), e.span(p.ast));
+                    },
+                );
             }
             ExprData::AwaitExpression(e) => self.print_await(e, level, context),
             ExprData::YieldExpression(e) => {
                 let wrap = level > Precedence::Assignment;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
+                self.add_source_mapping(expr.span(self.ast));
                 self.print("yield");
                 if e.delegate(self.ast) {
                     self.print("*");
@@ -2628,6 +2663,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_identifier(name);
             }
             ExprData::TsAsExpression(e) => self.print_ts_cast(
+                expr.span(self.ast),
                 e.expression(self.ast),
                 " as ",
                 e.type_annotation(self.ast),
@@ -2635,6 +2671,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 context,
             ),
             ExprData::TsSatisfiesExpression(e) => self.print_ts_cast(
+                expr.span(self.ast),
                 e.expression(self.ast),
                 " satisfies ",
                 e.type_annotation(self.ast),
@@ -2649,6 +2686,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 let wrap =
                     level > Precedence::Call || context.contains(ExprContext::NO_INSTANTIATION);
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 let mut operand_context =
@@ -2669,6 +2707,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::JsxElement(e) => {
                 let wrap = level >= Precedence::Postfix;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 self.print_jsx_element(e);
@@ -2679,6 +2718,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::JsxFragment(e) => {
                 let wrap = level >= Precedence::Postfix;
                 if wrap {
+                    self.add_source_mapping(expr.span(self.ast));
                     self.print("(");
                 }
                 self.print_jsx_fragment(e);
@@ -2691,6 +2731,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_ts_cast(
         &mut self,
+        span: Span,
         value: Expr,
         operator: &str,
         ty: TsType,
@@ -2698,7 +2739,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         context: ExprContext,
     ) {
         let wrap = level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
-        self.print_grouped(wrap, |p| {
+        self.print_grouped(wrap, span, |p| {
             p.print_expr(value, Precedence::Compare);
             p.print(operator);
             p.print_ts_type(ty, TsTypePrecedence::Lowest);
@@ -2737,6 +2778,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     && context.contains(ExprContext::WRAP_TS_COMPARISON)
                     && self.ast.is_ts());
             if wrap {
+                let span = match e {
+                    Binaryish::Binary(b) => b.span(self.ast),
+                    Binaryish::Logical(l) => l.span(self.ast),
+                };
+                self.add_source_mapping(span);
                 self.js.push(b'(');
                 self.forbid_in = false;
             }
@@ -2881,10 +2927,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_await(&mut self, e: AwaitExpression, level: Precedence, context: ExprContext) {
         let wrap = level > Precedence::Prefix;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         self.print_space_before_identifier();
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("await");
         self.print_space();
         let operand_context = context.instantiation_tail(wrap);
@@ -2903,9 +2950,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     ) {
         let wrap = level > Precedence::Prefix;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
-        self.print_ts_type_assertion_prefix(e.type_annotation(self.ast), e.span(self.ast).start);
+        self.print_ts_type_assertion_prefix(e.type_annotation(self.ast), e.span(self.ast));
         let operand_context = context.instantiation_tail(wrap);
         self.print_expr_with_context(e.expression(self.ast), Precedence::Prefix, operand_context);
         if wrap {
@@ -2916,6 +2964,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_unary<const NO_INSTANTIATION: bool>(&mut self, e: UnaryExpression, level: Precedence) {
         let wrap = level > Precedence::Prefix;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         let operator = e.operator(self.ast);
@@ -2925,12 +2974,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::Delete
         ) {
             self.print_space_before_identifier();
-            self.add_source_mapping(e.span(self.ast).start);
+            self.add_source_mapping(e.span(self.ast));
             self.print(op);
             self.print_space();
         } else {
             let operator_code = OperatorCode::Unary(operator);
-            self.print_mapped_operator(operator_code, op, e.span(self.ast).start);
+            self.print_mapped_operator(operator_code, op, e.span(self.ast));
         }
         let operand_context = if NO_INSTANTIATION && !wrap {
             ExprContext::NO_INSTANTIATION
@@ -2946,17 +2995,20 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_update(&mut self, e: UpdateExpression, level: Precedence) {
         let wrap = level >= Precedence::Postfix;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         let operator = e.operator(self.ast);
         let op = operator.as_str();
         let operator_code = OperatorCode::Update(operator, e.prefix(self.ast));
         if e.prefix(self.ast) {
-            self.print_mapped_operator(operator_code, op, e.span(self.ast).start);
+            self.print_mapped_operator(operator_code, op, e.span(self.ast));
             self.print_simple_assignment_target(e.argument(self.ast));
         } else {
             self.print_simple_assignment_target(e.argument(self.ast));
-            self.print_mapped_operator(operator_code, op, e.span(self.ast).end.saturating_sub(2));
+            self.print_space_before_operator(operator_code, op);
+            self.add_source_mapping_end(e.span(self.ast), 2);
+            self.print_operator_token(operator_code, op);
         }
         if wrap {
             self.print(")");
@@ -2981,6 +3033,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     if self.ast.get_utf8(identifier.name(self.ast)) == "let"
             );
         if wrap_object {
+            self.add_source_mapping(object.span(self.ast));
             self.print("(");
         }
         let mut context = ExprContext::empty();
@@ -3008,10 +3061,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("[");
             let old_forbid_in = self.forbid_in;
             self.forbid_in = false;
-            self.add_source_mapping(property.span(self.ast).start);
             self.print_property_key_expr(property, Precedence::Lowest);
             self.forbid_in = old_forbid_in;
-            self.add_source_mapping(e.span(self.ast).end.saturating_sub(1));
+            self.add_source_mapping_end(e.span(self.ast), 1);
             self.print("]");
         } else {
             if !optional {
@@ -3022,7 +3074,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
                 self.print(".");
             }
-            self.add_source_mapping(property.span(self.ast).start);
             self.print_property_key_plain(property);
         }
     }
@@ -3033,6 +3084,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             || in_new_callee
             || (print_pure && level >= Precedence::Postfix);
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         if print_pure {
@@ -3040,6 +3092,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print(" ");
             }
             let start = self.js.len();
+            self.add_source_mapping(e.span(self.ast));
             self.print("/* #__PURE__ */ ");
             self.advance_expr_start(start);
         }
@@ -3069,9 +3122,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             && !callee_span.is_dummy()
             && (callee_span.start < span.start || callee_span.end > span.end)
         {
-            self.add_source_mapping(span.start);
+            self.add_source_mapping(span);
         }
-        self.print_arguments(e.arguments(self.ast), span.end.saturating_sub(1));
+        self.print_arguments(e.arguments(self.ast), span);
         if wrap {
             self.print(")");
         }
@@ -3080,10 +3133,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
         let wrap = level > Precedence::New;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         self.print_space_before_identifier();
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("new");
         self.print_space();
         let callee = e.callee(self.ast);
@@ -3106,7 +3160,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         // Generic constructors need `()` before an enclosing operator, but
         // delimiters such as `;`, `,` and `)` safely end the type arguments.
         if print_arguments {
-            self.print_arguments(arguments, e.span(self.ast).end.saturating_sub(1));
+            self.print_arguments(arguments, e.span(self.ast));
         }
         if wrap {
             self.print(")");
@@ -3242,20 +3296,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
-    fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
+    fn print_arguments(&mut self, args: SubRange<Argument>, span: Span) {
         let ast = self.ast;
-        self.print_argument_list(
-            args.iter().map(|id| ast.get_node_in_sub_range(id)),
-            close_offset,
-        );
+        self.print_argument_list(args.iter().map(|id| ast.get_node_in_sub_range(id)), span);
     }
 
     // Calls, constructors and dynamic imports have the same comma and comment boundaries.
     fn print_argument_list(
         &mut self,
         args: impl DoubleEndedIterator<Item = Argument> + ExactSizeIterator + Clone,
-        close_offset: u32,
+        span: Span,
     ) {
+        let close_offset = span.end.saturating_sub(1);
         let empty = args.len() == 0;
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
@@ -3302,7 +3354,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         } else if empty || self.options.minify {
             self.print_comments_before(close_offset, false, true);
         }
-        self.add_source_mapping(close_offset);
+        self.add_source_mapping_at(span, close_offset);
         self.print(")");
         self.forbid_in = old_forbid_in;
     }
@@ -3310,7 +3362,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_array(&mut self, e: ArrayExpression) {
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("[");
         let elements = e.elements(self.ast);
         let last_close = self.last_ts_close(elements.iter().map(|slot| {
@@ -3337,7 +3389,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         let close_offset = e.span(self.ast).end.saturating_sub(1);
         self.print_comments_before(close_offset, false, true);
-        self.add_source_mapping(close_offset);
+        self.add_source_mapping_end(e.span(self.ast), 1);
         self.print("]");
         self.forbid_in = old_forbid_in;
     }
@@ -3347,9 +3399,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.forbid_in = false;
         let wrap = self.js.len() == self.stmt_start || self.js.len() == self.arrow_expr_start;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("{");
         let props = e.properties(self.ast);
         if !props.is_empty() {
@@ -3395,7 +3448,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         if !props.is_empty() {
             self.print_space();
         }
-        self.add_source_mapping(close_offset);
+        self.add_source_mapping_end(e.span(self.ast), 1);
         self.print("}");
         if wrap {
             self.print(")");
@@ -3461,8 +3514,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_property_key(&mut self, key: PropertyKey, computed: bool) {
-        self.add_source_mapping(key.span(self.ast).start);
         if computed {
+            self.add_source_mapping(key.span(self.ast));
             self.print("[");
             self.print_comments_before(key.span(self.ast).start, false, true);
             self.print_property_key_expr(key, Precedence::Assignment);
@@ -3485,22 +3538,27 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_property_key_expr(&mut self, key: PropertyKey, level: Precedence) {
         match self.ast.property_key_data(key) {
             PropertyKeyData::IdentifierName(e) => {
+                self.add_source_mapping(key.span(self.ast));
                 self.print_identifier(self.ast.get_utf8(e.name(self.ast)))
             }
             // Literal and private keys must not consume expression-leading comments
             // after a property's modifiers have already been printed.
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::PrivateIdentifier(e) => {
+                    self.add_source_mapping(key.span(self.ast));
                     self.print("#");
                     self.print_identifier(self.ast.get_utf8(e.name(self.ast)));
                 }
                 ExprData::StringLiteral(e) => {
+                    self.add_source_mapping(key.span(self.ast));
                     self.print_quoted(self.ast.get_wtf8(e.value(self.ast)), true)
                 }
                 ExprData::NumericLiteral(e) => {
+                    self.add_source_mapping(key.span(self.ast));
                     self.print_number_expr(e, Precedence::Lowest);
                 }
                 ExprData::BigIntLiteral(e) => {
+                    self.add_source_mapping(key.span(self.ast));
                     self.print_bigint_literal(e);
                 }
                 _ => self.print_expr(expression, level),
@@ -3517,14 +3575,19 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_property_key_plain_data(&mut self, key: PropertyKey, data: PropertyKeyData) {
         match data {
             PropertyKeyData::IdentifierName(value) => {
+                self.add_source_mapping(key.span(self.ast));
                 let name = self.ast.get_utf8(value.name(self.ast));
                 self.print_identifier(name);
             }
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::StringLiteral(value) => {
+                    self.add_source_mapping(key.span(self.ast));
                     self.print_quoted(self.ast.get_wtf8(value.value(self.ast)), false);
                 }
-                ExprData::NumericLiteral(value) => self.print_number_property_key(value),
+                ExprData::NumericLiteral(value) => {
+                    self.add_source_mapping(key.span(self.ast));
+                    self.print_number_property_key(value);
+                }
                 _ => self.print_property_key_expr(key, Precedence::Assignment),
             },
         }
@@ -3545,8 +3608,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_template(&mut self, e: TemplateLiteral, is_tagged: bool) {
-        if !is_tagged {
-            self.add_source_mapping(e.span(self.ast).start);
+        if !is_tagged || (self.builder.is_some() && e.span(self.ast).is_dummy()) {
+            self.add_source_mapping(e.span(self.ast));
         }
         self.print("`");
         let quasis = e.quasis(self.ast);
@@ -3555,8 +3618,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let quasi = self.ast.get_node_in_sub_range(id);
             let raw = self.ast.get_utf8(quasi.raw(self.ast));
             if is_tagged {
+                self.mark_synthetic_text(quasi.span(self.ast), raw.as_bytes());
                 self.print_raw_bytes(raw);
             } else if !self.options.minify && !self.options.ascii_only && !raw.is_empty() {
+                self.mark_synthetic_text(quasi.span(self.ast), raw.as_bytes());
                 self.print_script_text(raw.as_bytes());
             } else {
                 let cooked = if quasi.is_cooked_undefined(self.ast) {
@@ -3564,6 +3629,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 } else {
                     self.ast.get_wtf8(quasi.cooked(self.ast))
                 };
+                self.mark_synthetic_text(quasi.span(self.ast), cooked.as_bytes());
                 self.needs_column_scan |= quote_template_body_into(
                     &mut self.js,
                     cooked,
@@ -3575,7 +3641,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print("${");
                 self.print_expr(exprs.get_node(self.ast, i).unwrap(), Precedence::Lowest);
                 let tail = quasis.get_node(self.ast, i + 1).unwrap();
-                self.add_source_mapping(tail.span(self.ast).start.saturating_sub(1));
+                let span = tail.span(self.ast);
+                self.add_source_mapping_at(span, span.start.saturating_sub(1));
                 self.print("}");
             }
         }
@@ -3586,6 +3653,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let old_forbid_in = self.forbid_in;
         let wrap = level > Precedence::Assignment;
         if wrap {
+            self.add_source_mapping(e.span(self.ast));
             self.print("(");
         }
         if old_forbid_in {
@@ -3593,12 +3661,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         if e.r#async(self.ast) {
             self.print_space_before_identifier();
-            self.add_source_mapping(e.span(self.ast).start);
+            self.add_source_mapping(e.span(self.ast));
             self.print("async");
             self.print_space();
         }
         let type_parameters = e.type_parameters(self.ast);
         if let Some(t) = type_parameters {
+            self.add_source_mapping(t.span(self.ast));
             // Disambiguate singleton generic arrows from JSX. The comma is valid in TS too.
             let params = t.params(self.ast);
             let trailing_comma = match params.get_node(self.ast, 0) {
@@ -3668,13 +3737,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 || offset == self.export_default_start
                 || (offset == self.heritage_start && !c.decorators(self.ast).is_empty()));
         if wrap {
+            self.add_source_mapping(c.span(self.ast));
             self.print("(");
         }
         if declaration {
             self.print_indent();
         }
         self.print_decorators(c.decorators(self.ast));
-        self.add_source_mapping(c.span(self.ast).start);
+        self.add_source_mapping(c.span(self.ast));
         if c.declare(self.ast) {
             self.print("declare ");
         }
@@ -3718,7 +3788,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_space();
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
-        self.add_source_mapping(c.body(self.ast).span(self.ast).start);
+        self.add_source_mapping(c.body(self.ast).span(self.ast));
         self.print("{");
         let body = c.body(self.ast).body(self.ast);
         if !body.is_empty() || !self.options.minify {
@@ -3737,7 +3807,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         );
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(c.body(self.ast).span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(c.body(self.ast).span(self.ast), 1);
         self.print("}");
         self.forbid_in = old_forbid_in;
         if wrap {
@@ -3749,8 +3819,21 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.class_element_data(element) {
             ClassElementData::MethodDefinition(m) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast).start);
                 self.print_decorators(m.decorators(self.ast));
+                let f = m.value(self.ast);
+                if m.accessibility(self.ast) != Accessibility::None
+                    || m.r#static(self.ast)
+                    || m.r#abstract(self.ast)
+                    || m.r#override(self.ast)
+                    || f.r#async(self.ast)
+                    || matches!(
+                        m.kind(self.ast),
+                        MethodDefinitionKind::Get | MethodDefinitionKind::Set
+                    )
+                    || f.generator(self.ast)
+                {
+                    self.add_source_mapping(element.span(self.ast));
+                }
                 self.print_accessibility(m.accessibility(self.ast));
                 if m.r#static(self.ast) {
                     self.print("static");
@@ -3815,8 +3898,21 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ClassElementData::TsMethodDefinition(m) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast).start);
                 self.print_decorators(m.decorators(self.ast));
+                let f = m.value(self.ast);
+                if m.accessibility(self.ast) != Accessibility::None
+                    || m.r#static(self.ast)
+                    || m.r#abstract(self.ast)
+                    || m.r#override(self.ast)
+                    || f.r#async(self.ast)
+                    || matches!(
+                        m.kind(self.ast),
+                        MethodDefinitionKind::Get | MethodDefinitionKind::Set
+                    )
+                    || f.generator(self.ast)
+                {
+                    self.add_source_mapping(element.span(self.ast));
+                }
                 self.print_accessibility(m.accessibility(self.ast));
                 if m.r#static(self.ast) {
                     self.print("static");
@@ -3879,8 +3975,17 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ClassElementData::PropertyDefinition(p) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast).start);
                 self.print_decorators(p.decorators(self.ast));
+                if p.accessibility(self.ast) != Accessibility::None
+                    || p.r#static(self.ast)
+                    || p.r#abstract(self.ast)
+                    || p.declare(self.ast)
+                    || p.r#override(self.ast)
+                    || p.readonly(self.ast)
+                    || p.accessor(self.ast)
+                {
+                    self.add_source_mapping(element.span(self.ast));
+                }
                 self.print_accessibility(p.accessibility(self.ast));
                 if p.r#static(self.ast) {
                     self.print("static ");
@@ -3923,7 +4028,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ClassElementData::StaticBlock(b) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast).start);
+                self.add_source_mapping(element.span(self.ast));
                 self.print("static");
                 self.print_space();
                 self.print("{");
@@ -3942,13 +4047,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_newline();
                     self.print_indent();
                 }
-                self.add_source_mapping(element.span(self.ast).end.saturating_sub(1));
+                self.add_source_mapping_end(element.span(self.ast), 1);
                 self.print("}");
                 self.print_newline();
             }
             ClassElementData::TsIndexSignature(s) => {
                 self.print_indent();
-                self.add_source_mapping(element.span(self.ast).start);
+                self.add_source_mapping(element.span(self.ast));
                 self.print_ts_index_signature(s);
                 self.print_semicolon_after_statement();
             }
@@ -3989,7 +4094,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
         for id in decorators.iter() {
             let decorator = self.ast.get_node_in_sub_range(id);
-            self.add_source_mapping(decorator.span(self.ast).start);
+            self.add_source_mapping(decorator.span(self.ast));
             self.print("@");
             let expression = decorator.expression(self.ast);
             let wrap = need_wrap(self.ast, expression);
@@ -4506,7 +4611,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print("from");
                 self.print_space();
             }
-            self.add_source_mapping(d.source(self.ast).span(self.ast).start);
+            self.add_source_mapping(d.source(self.ast).span(self.ast));
             self.print_quoted(self.ast.get_wtf8(d.source(self.ast).value(self.ast)), false);
         } else {
             self.print_space();
@@ -4569,7 +4674,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_space_before_identifier();
             self.print("from");
             self.print_space();
-            self.add_source_mapping(d.source(self.ast).span(self.ast).start);
+            self.add_source_mapping(d.source(self.ast).span(self.ast));
             self.print_quoted(self.ast.get_wtf8(d.source(self.ast).value(self.ast)), false);
         }
         self.print_import_attributes(d.attributes(self.ast), d.span(self.ast));
@@ -4581,7 +4686,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
 
         self.print_space();
-        self.add_source_mapping(span.start);
+        self.add_source_mapping(span);
         self.print("with");
         self.print_space();
         self.print("{");
@@ -4596,18 +4701,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             if let ModuleExportNameData::StringLiteral(string) =
                 self.ast.module_export_name_data(key)
             {
-                self.add_source_mapping(key.span(self.ast).start);
+                self.add_source_mapping(key.span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(string.value(self.ast)), false);
             } else {
                 self.print_module_name(key);
             }
             self.print(":");
             self.print_space();
-            self.add_source_mapping(a.value(self.ast).span(self.ast).start);
+            self.add_source_mapping(a.value(self.ast).span(self.ast));
             self.print_quoted(self.ast.get_wtf8(a.value(self.ast).value(self.ast)), false);
         }
         self.print_space();
-        self.add_source_mapping(span.end);
+        self.add_source_mapping_end(span, 0);
         self.print("}");
     }
 
@@ -4620,7 +4725,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ModuleExportNameData::StringLiteral(s) => {
                 let text = self.ast.get_wtf8(s.value(self.ast));
-                self.add_source_mapping(name.span(self.ast).start);
+                self.add_source_mapping(name.span(self.ast));
                 if let Some(text) = text
                     .as_str()
                     .filter(|text| self.options.minify && is_identifier(text.as_bytes()))
@@ -4635,7 +4740,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_export_named(&mut self, d: ExportNamedDeclaration) {
         self.print_indent();
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         let declaration = d.declaration(self.ast);
         self.print("export");
         if let Some(decl) = declaration {
@@ -4705,7 +4810,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_space_before_identifier();
             self.print("from");
             self.print_space();
-            self.add_source_mapping(source.span(self.ast).start);
+            self.add_source_mapping(source.span(self.ast));
             self.print_quoted(self.ast.get_wtf8(source.value(self.ast)), false);
         }
         self.print_import_attributes(d.attributes(self.ast), d.span(self.ast));
@@ -4714,7 +4819,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_export_default(&mut self, d: ExportDefaultDeclaration) {
         self.print_indent();
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         self.print("export default");
         let decorated_class = matches!(
             self.ast
@@ -4825,8 +4930,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_operator(OperatorCode::TsTypeClose, ">");
     }
 
-    fn print_ts_type_assertion_prefix(&mut self, ty: TsType, source_offset: u32) {
-        self.print_mapped_operator(OperatorCode::TsTypeOpen, "<", source_offset);
+    fn print_ts_type_assertion_prefix(&mut self, ty: TsType, span: Span) {
+        self.print_mapped_operator(OperatorCode::TsTypeOpen, "<", span);
         self.print_ts_type(ty, TsTypePrecedence::Lowest);
         self.print_operator(OperatorCode::TsTypeClose, ">");
     }
@@ -4841,22 +4946,42 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         level: TsTypePrecedence,
         context: TsTypeContext,
     ) {
-        self.add_source_mapping(ty.span(self.ast).start);
         match self.ast.ts_type_data(ty) {
-            TsTypeData::TsAnyKeyword(_) => self.print("any"),
-            TsTypeData::TsUnknownKeyword(_) => self.print("unknown"),
-            TsTypeData::TsNeverKeyword(_) => self.print("never"),
-            TsTypeData::TsVoidKeyword(_) => self.print("void"),
-            TsTypeData::TsNullKeyword(_) => self.print("null"),
-            TsTypeData::TsUndefinedKeyword(_) => self.print("undefined"),
-            TsTypeData::TsStringKeyword(_) => self.print("string"),
-            TsTypeData::TsNumberKeyword(_) => self.print("number"),
-            TsTypeData::TsBigIntKeyword(_) => self.print("bigint"),
-            TsTypeData::TsBooleanKeyword(_) => self.print("boolean"),
-            TsTypeData::TsSymbolKeyword(_) => self.print("symbol"),
-            TsTypeData::TsObjectKeyword(_) => self.print("object"),
-            TsTypeData::TsIntrinsicKeyword(_) => self.print("intrinsic"),
-            TsTypeData::TsThisType(_) => self.print("this"),
+            TsTypeData::TsAnyKeyword(_)
+            | TsTypeData::TsUnknownKeyword(_)
+            | TsTypeData::TsNeverKeyword(_)
+            | TsTypeData::TsVoidKeyword(_)
+            | TsTypeData::TsNullKeyword(_)
+            | TsTypeData::TsUndefinedKeyword(_)
+            | TsTypeData::TsStringKeyword(_)
+            | TsTypeData::TsNumberKeyword(_)
+            | TsTypeData::TsBigIntKeyword(_)
+            | TsTypeData::TsBooleanKeyword(_)
+            | TsTypeData::TsSymbolKeyword(_)
+            | TsTypeData::TsObjectKeyword(_)
+            | TsTypeData::TsIntrinsicKeyword(_)
+            | TsTypeData::TsThisType(_)
+            | TsTypeData::TsJsDocUnknownType(_) => {
+                self.add_source_mapping(ty.span(self.ast));
+                self.print(match self.ast.ts_type_data(ty) {
+                    TsTypeData::TsAnyKeyword(_) => "any",
+                    TsTypeData::TsUnknownKeyword(_) => "unknown",
+                    TsTypeData::TsNeverKeyword(_) => "never",
+                    TsTypeData::TsVoidKeyword(_) => "void",
+                    TsTypeData::TsNullKeyword(_) => "null",
+                    TsTypeData::TsUndefinedKeyword(_) => "undefined",
+                    TsTypeData::TsStringKeyword(_) => "string",
+                    TsTypeData::TsNumberKeyword(_) => "number",
+                    TsTypeData::TsBigIntKeyword(_) => "bigint",
+                    TsTypeData::TsBooleanKeyword(_) => "boolean",
+                    TsTypeData::TsSymbolKeyword(_) => "symbol",
+                    TsTypeData::TsObjectKeyword(_) => "object",
+                    TsTypeData::TsIntrinsicKeyword(_) => "intrinsic",
+                    TsTypeData::TsThisType(_) => "this",
+                    TsTypeData::TsJsDocUnknownType(_) => "?",
+                    _ => unreachable!(),
+                });
+            }
             TsTypeData::TsTypeReference(t) => {
                 self.print_ts_type_name(t.type_name(self.ast));
                 if let Some(a) = t.type_arguments(self.ast) {
@@ -4864,30 +4989,38 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
             }
             TsTypeData::TsTypeQuery(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 self.print("typeof ");
                 self.print_ts_query_name(t.expr_name(self.ast));
                 if let Some(a) = t.type_arguments(self.ast) {
                     self.print_ts_type_args(a);
                 }
             }
-            TsTypeData::TsImportType(t) => self.print_ts_import_type(t),
+            TsTypeData::TsImportType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
+                self.print_ts_import_type(t);
+            }
             TsTypeData::TsLiteralType(t) => self.print_ts_literal(t.literal(self.ast)),
             TsTypeData::TsTemplateLiteralType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 self.print("`");
                 let qs = t.quasis(self.ast);
                 let types = t.types(self.ast);
                 for (i, id) in qs.iter().enumerate() {
-                    self.print_script_text(
-                        self.ast
-                            .get_utf8(self.ast.get_node_in_sub_range(id).raw(self.ast))
-                            .as_bytes(),
-                    );
+                    let quasi = self.ast.get_node_in_sub_range(id);
+                    let raw = self.ast.get_utf8(quasi.raw(self.ast)).as_bytes();
+                    self.mark_synthetic_text(quasi.span(self.ast), raw);
+                    self.print_script_text(raw);
                     if i < types.len() {
                         self.print("${");
                         self.print_ts_type(
                             types.get_node(self.ast, i).unwrap(),
                             TsTypePrecedence::Lowest,
                         );
+                        if let Some(tail) = qs.get_node(self.ast, i + 1) {
+                            let span = tail.span(self.ast);
+                            self.add_source_mapping_at(span, span.start.saturating_sub(1));
+                        }
                         self.print("}");
                     }
                 }
@@ -4896,6 +5029,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsTypeData::TsArrayType(t) => {
                 let wrap = level > TsTypePrecedence::Postfix;
                 if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("(");
                 }
                 self.print_ts_type(t.element_type(self.ast), TsTypePrecedence::Postfix);
@@ -4907,6 +5041,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsTypeData::TsIndexedAccessType(t) => {
                 let wrap = level > TsTypePrecedence::Postfix;
                 if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("(");
                 }
                 self.print_ts_type(t.object_type(self.ast), TsTypePrecedence::Postfix);
@@ -4918,6 +5053,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
             }
             TsTypeData::TsTupleType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 self.print("[");
                 for (i, id) in t.element_types(self.ast).iter().enumerate() {
                     if i != 0 {
@@ -4931,6 +5067,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsTypeData::TsOptionalType(t) => {
                 let wrap = level > TsTypePrecedence::Postfix;
                 if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("(");
                 }
                 self.print_ts_type(t.type_annotation(self.ast), TsTypePrecedence::Postfix);
@@ -4940,6 +5077,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
             }
             TsTypeData::TsRestType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 self.print("...");
                 self.print_ts_tuple_element(t.type_annotation(self.ast));
             }
@@ -4955,7 +5093,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                                 && reference.type_name(self.ast).is_identifier_reference(self.ast)
                     );
                 if !postfix {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("?");
+                } else if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                 }
                 if wrap {
                     self.print("(");
@@ -4970,6 +5111,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             TsTypeData::TsJsDocNonNullableType(t) => {
                 if !t.postfix(self.ast) {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("!");
                 }
                 self.print_ts_type(t.type_annotation(self.ast), TsTypePrecedence::TypeOperator);
@@ -4977,15 +5119,17 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print("!");
                 }
             }
-            TsTypeData::TsJsDocUnknownType(_) => self.print("?"),
-            TsTypeData::TsUnionType(t) => self.print_ts_type_list(TsTypeList::Union(t), level),
+            TsTypeData::TsUnionType(t) => {
+                self.print_ts_type_list(ty.span(self.ast), TsTypeList::Union(t), level)
+            }
             TsTypeData::TsIntersectionType(t) => {
-                self.print_ts_type_list(TsTypeList::Intersection(t), level)
+                self.print_ts_type_list(ty.span(self.ast), TsTypeList::Intersection(t), level)
             }
             TsTypeData::TsConditionalType(t) => {
                 let wrap = level > TsTypePrecedence::Conditional
                     || context == TsTypeContext::ExtendsClause;
                 if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("(");
                 }
                 self.print_ts_type(t.check_type(self.ast), TsTypePrecedence::Union);
@@ -5019,6 +5163,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 let wrap = level > precedence
                     || (context == TsTypeContext::BeforeConditionalQuestion
                         && p.constraint(self.ast).is_some());
+                self.add_source_mapping(ty.span(self.ast));
                 if wrap {
                     self.print("(");
                 }
@@ -5038,6 +5183,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             TsTypeData::TsTypeOperator(t) => {
                 let wrap = level > TsTypePrecedence::TypeOperator;
+                self.add_source_mapping(ty.span(self.ast));
                 if wrap {
                     self.print("(");
                 }
@@ -5053,6 +5199,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
             }
             TsTypeData::TsParenthesizedType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 self.print("(");
                 self.print_ts_type(t.type_annotation(self.ast), TsTypePrecedence::Lowest);
                 self.print(")");
@@ -5060,9 +5207,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsTypeData::TsFunctionType(t) => {
                 let wrap = level > TsTypePrecedence::Function;
                 if wrap {
+                    self.add_source_mapping(ty.span(self.ast));
                     self.print("(");
                 }
                 if let Some(p) = t.type_parameters(self.ast) {
+                    if !wrap {
+                        self.add_source_mapping(ty.span(self.ast));
+                    }
                     self.print_ts_type_params(p);
                 }
                 self.print_formal_parameters(t.params(self.ast), t.this_param(self.ast));
@@ -5078,6 +5229,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             TsTypeData::TsConstructorType(t) => {
                 let wrap = level > TsTypePrecedence::Function;
+                self.add_source_mapping(ty.span(self.ast));
                 if wrap {
                     self.print("(");
                 }
@@ -5100,6 +5252,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
             }
             TsTypeData::TsTypePredicate(t) => {
+                self.add_source_mapping(ty.span(self.ast));
                 if t.asserts(self.ast) {
                     self.print("asserts ");
                 }
@@ -5121,12 +5274,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     );
                 }
             }
-            TsTypeData::TsTypeLiteral(t) => self.print_ts_type_members(t.members(self.ast)),
-            TsTypeData::TsMappedType(t) => self.print_ts_mapped(t),
+            TsTypeData::TsTypeLiteral(t) => {
+                self.add_source_mapping(ty.span(self.ast));
+                self.print_ts_type_members(t.members(self.ast));
+            }
+            TsTypeData::TsMappedType(t) => {
+                self.add_source_mapping(ty.span(self.ast));
+                self.print_ts_mapped(t);
+            }
         }
     }
 
-    fn print_ts_type_list(&mut self, list: TsTypeList, level: TsTypePrecedence) {
+    fn print_ts_type_list(&mut self, span: Span, list: TsTypeList, level: TsTypePrecedence) {
         let (types, sep, precedence, member_precedence) = match list {
             TsTypeList::Union(t) => (
                 t.types(self.ast),
@@ -5143,9 +5302,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         };
         let wrap = level > precedence;
         if wrap {
+            self.add_source_mapping(span);
             self.print("(");
         }
         if types.len() == 1 && !self.options.minify {
+            if !wrap {
+                self.add_source_mapping(span);
+            }
             self.print(sep.trim());
             self.print_space();
         }
@@ -5193,7 +5356,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.add_source_mapping_for_name(i.span(self.ast), name);
                 self.print_identifier(name)
             }
-            TsQualifiedNameLeftData::ThisExpression(_) => self.print("this"),
+            TsQualifiedNameLeftData::ThisExpression(_) => {
+                self.add_source_mapping(q.left(self.ast).span(self.ast));
+                self.print("this");
+            }
             TsQualifiedNameLeftData::TsQualifiedName(x) => self.print_ts_qualified(x),
         }
         self.print(".");
@@ -5206,7 +5372,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_ts_import_type(&mut self, t: TsImportType) {
         self.print("import(");
         let source = t.source(self.ast);
-        self.add_source_mapping(source.span(self.ast).start);
+        self.add_source_mapping(source.span(self.ast));
         self.print_quoted(self.ast.get_wtf8(source.value(self.ast)), false);
         if let Some(options) = t.options(self.ast) {
             self.print(",");
@@ -5245,13 +5411,19 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_ts_literal(&mut self, l: TsLiteral) {
         match self.ast.ts_literal_data(l) {
             TsLiteralData::StringLiteral(s) => {
+                self.add_source_mapping(l.span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(s.value(self.ast)), true)
             }
             TsLiteralData::NumericLiteral(n) => {
+                self.add_source_mapping(l.span(self.ast));
                 self.print_number_literal(n, Precedence::Lowest);
             }
-            TsLiteralData::BigIntLiteral(n) => self.print_bigint_literal(n),
+            TsLiteralData::BigIntLiteral(n) => {
+                self.add_source_mapping(l.span(self.ast));
+                self.print_bigint_literal(n);
+            }
             TsLiteralData::BooleanLiteral(b) => {
+                self.add_source_mapping(l.span(self.ast));
                 self.print(if b.value(self.ast) { "true" } else { "false" })
             }
             TsLiteralData::TemplateLiteral(t) => self.print_template(t, false),
@@ -5273,13 +5445,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
         self.print_comments_before(argument.span(self.ast).start, false, true);
         let operator_code = OperatorCode::Unary(operator);
-        self.print_mapped_operator(
-            operator_code,
-            operator.as_str(),
-            expression.span(self.ast).start,
-        );
+        self.print_mapped_operator(operator_code, operator.as_str(), expression.span(self.ast));
 
-        self.add_source_mapping(argument.span(self.ast).start);
+        self.add_source_mapping(argument.span(self.ast));
         self.print_number_literal(number, Precedence::Prefix);
     }
 
@@ -5474,7 +5642,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_type_alias(&mut self, d: TsTypeAliasDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         if d.declare(self.ast) {
             self.print("declare ");
         }
@@ -5498,7 +5666,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_interface(&mut self, d: TsInterfaceDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         if d.declare(self.ast) {
             self.print("declare ");
         }
@@ -5527,7 +5695,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_enum(&mut self, d: TsEnumDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         if d.declare(self.ast) {
             self.print("declare ");
         }
@@ -5537,7 +5705,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print("enum ");
         self.print_binding_identifier(d.id(self.ast));
         self.print_space();
-        self.add_source_mapping(d.body(self.ast).span(self.ast).start);
+        self.add_source_mapping(d.body(self.ast).span(self.ast));
         self.print("{");
         let m = d.body(self.ast).members(self.ast);
         if !m.is_empty() {
@@ -5547,7 +5715,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         for (index, id) in m.iter().enumerate() {
             let x = self.ast.get_node_in_sub_range(id);
             self.print_indent();
-            self.add_source_mapping(x.span(self.ast).start);
+            if x.computed(self.ast) {
+                self.add_source_mapping(x.span(self.ast));
+            }
             self.print_ts_enum_name(x.id(self.ast), x.computed(self.ast));
             if let Some(v) = x.initializer(self.ast) {
                 self.print_space();
@@ -5562,7 +5732,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(d.body(self.ast).span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(d.body(self.ast).span(self.ast), 1);
         self.print("}");
     }
 
@@ -5578,7 +5748,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_identifier(name)
             }
             TsEnumMemberNameData::StringLiteral(s) => {
-                self.add_source_mapping(s.span(self.ast).start);
+                self.add_source_mapping(s.span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(s.value(self.ast)), computed)
             }
             TsEnumMemberNameData::TemplateLiteral(t) => self.print_template(t, false),
@@ -5589,7 +5759,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_module(&mut self, d: TsModuleDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         if d.declare(self.ast) {
             self.print("declare ");
         }
@@ -5614,7 +5784,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.ts_module_name_data(n) {
             TsModuleNameData::BindingIdentifier(i) => self.print_binding_identifier(i),
             TsModuleNameData::StringLiteral(s) => {
-                self.add_source_mapping(s.span(self.ast).start);
+                self.add_source_mapping(s.span(self.ast));
                 self.print_quoted(self.ast.get_wtf8(s.value(self.ast)), false)
             }
             TsModuleNameData::TsQualifiedName(q) => self.print_ts_qualified(q),
@@ -5624,7 +5794,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_ts_module_body(&mut self, b: TsModuleBody) {
         match self.ast.ts_module_body_data(b) {
             TsModuleBodyData::TsModuleBlock(b) => {
-                self.add_source_mapping(b.span(self.ast).start);
+                self.add_source_mapping(b.span(self.ast));
                 self.print("{");
                 let directives = b.directives(self.ast);
                 let statements = b.body(self.ast);
@@ -5647,7 +5817,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.needs_semicolon = false;
                 self.indent -= 1;
                 self.print_indent();
-                self.add_source_mapping(b.span(self.ast).end.saturating_sub(1));
+                self.add_source_mapping_end(b.span(self.ast), 1);
                 self.print("}");
             }
             TsModuleBodyData::TsModuleDeclaration(d) => {
@@ -5664,7 +5834,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_global(&mut self, d: TsGlobalDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         if d.declare(self.ast) {
             self.print("declare ");
         }
@@ -5674,7 +5844,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_identifier(name);
         self.print_space();
         let b = d.body(self.ast);
-        self.add_source_mapping(b.span(self.ast).start);
+        self.add_source_mapping(b.span(self.ast));
         self.print("{");
         let directives = b.directives(self.ast);
         let statements = b.body(self.ast);
@@ -5695,7 +5865,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.needs_semicolon = false;
         self.indent -= 1;
         self.print_indent();
-        self.add_source_mapping(b.span(self.ast).end.saturating_sub(1));
+        self.add_source_mapping_end(b.span(self.ast), 1);
         self.print("}");
     }
 
@@ -5712,7 +5882,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_ts_import_equals(&mut self, d: TsImportEqualsDeclaration) {
-        self.add_source_mapping(d.span(self.ast).start);
+        self.add_source_mapping(d.span(self.ast));
         self.print("import ");
         if d.import_kind(self.ast) == ImportOrExportKind::Type {
             self.print("type ");
@@ -5728,7 +5898,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsModuleReferenceData::TsTypeName(n) => self.print_ts_type_name(n),
             TsModuleReferenceData::TsExternalModuleReference(r) => {
                 self.print("require(");
-                self.add_source_mapping(r.expression(self.ast).span(self.ast).start);
+                self.add_source_mapping(r.expression(self.ast).span(self.ast));
                 self.print_quoted(
                     self.ast.get_wtf8(r.expression(self.ast).value(self.ast)),
                     false,
@@ -5741,7 +5911,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_jsx_element(&mut self, e: JsxElement) {
         let o = e.opening_element(self.ast);
         self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("<");
         self.print_jsx_name(o.name(self.ast));
         if let Some(type_arguments) = o.type_arguments(self.ast) {
@@ -5765,7 +5935,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     }
                 }
                 JsxAttributeItemData::JsxSpreadAttribute(s) => {
-                    self.add_source_mapping(item.span(self.ast).start);
+                    self.add_source_mapping(item.span(self.ast));
                     self.print("{...");
                     self.print_expr(s.argument(self.ast), Precedence::Comma);
                     self.print_comments_before(s.span(self.ast).end.saturating_sub(1), false, true);
@@ -5776,7 +5946,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_comments_before(o.span(self.ast).end, false, false);
         if o.self_closing(self.ast) || (self.options.minify && e.children(self.ast).is_empty()) {
             self.print_space();
-            self.add_source_mapping(o.span(self.ast).end.saturating_sub(2));
+            self.add_source_mapping_end(o.span(self.ast), 2);
             self.print("/>");
             return;
         }
@@ -5785,7 +5955,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_jsx_child(self.ast.get_node_in_sub_range(id));
         }
         if let Some(c) = e.closing_element(self.ast) {
-            self.add_source_mapping(c.span(self.ast).start);
+            self.add_source_mapping(c.span(self.ast));
             self.print("</");
             if self.options.inline_script
                 && let Some(name) = c.name(self.ast).as_jsx_identifier(self.ast)
@@ -5802,12 +5972,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_jsx_fragment(&mut self, e: JsxFragment) {
         self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
-        self.add_source_mapping(e.span(self.ast).start);
+        self.add_source_mapping(e.span(self.ast));
         self.print("<>");
         for id in e.children(self.ast).iter() {
             self.print_jsx_child(self.ast.get_node_in_sub_range(id));
         }
-        self.add_source_mapping(e.span(self.ast).end.saturating_sub(3));
+        self.add_source_mapping_end(e.span(self.ast), 3);
         self.print("</>");
     }
 
@@ -5820,7 +5990,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_jsx_identifier(name)
             }
             JsxElementNameData::JsxNamespacedName(x) => {
-                self.add_source_mapping(n.span(self.ast).start);
+                self.add_source_mapping(n.span(self.ast));
                 self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
                 self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
@@ -5856,7 +6026,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_jsx_identifier(name)
             }
             JsxAttributeNameData::JsxNamespacedName(x) => {
-                self.add_source_mapping(n.span(self.ast).start);
+                self.add_source_mapping(n.span(self.ast));
                 self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
                 self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
@@ -5875,7 +6045,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_jsx_attr_string(&mut self, literal: StringLiteral) {
-        self.add_source_mapping(literal.span(self.ast).start);
+        self.add_source_mapping(literal.span(self.ast));
         let raw = self.ast.get_utf8(literal.raw(self.ast));
         if !raw.is_empty() {
             self.print_jsx_script_text(raw.as_bytes());
@@ -5931,7 +6101,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_jsx_child(&mut self, c: JsxChild) {
         match self.ast.jsx_child_data(c) {
             JsxChildData::JsxText(t) => {
-                self.print_jsx_script_text(self.ast.get_utf8(t.value(self.ast)).as_bytes());
+                let text = self.ast.get_utf8(t.value(self.ast)).as_bytes();
+                self.mark_synthetic_text(t.span(self.ast), text);
+                self.print_jsx_script_text(text);
             }
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {

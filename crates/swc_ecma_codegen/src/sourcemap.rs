@@ -4,6 +4,7 @@ use std::{
 };
 
 use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::Span;
 use swc_next_simd::prelude::*;
 
 use crate::util::next_code_point;
@@ -632,31 +633,76 @@ impl<'a> ChunkBuilder<'a> {
     #[inline]
     pub(crate) fn add_source_mapping(
         &mut self,
+        span: Span,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
+        self.add_source_mapping_inner::<false>(span, span.start, "", output, needs_column_scan);
+    }
+
+    #[inline]
+    pub(crate) fn add_source_mapping_at(
+        &mut self,
+        span: Span,
         original_loc: u32,
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
-        self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
+        self.add_source_mapping_inner::<false>(span, original_loc, "", output, needs_column_scan);
     }
 
     #[inline]
     pub(crate) fn add_source_mapping_for_name(
         &mut self,
-        original_loc: u32,
+        span: Span,
         original_name: &'a str,
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
         if original_name.is_empty() {
-            self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
+            self.add_source_mapping_inner::<false>(span, span.start, "", output, needs_column_scan);
         } else {
             self.add_source_mapping_inner::<true>(
-                original_loc,
+                span,
+                span.start,
                 original_name,
                 output,
                 needs_column_scan,
             );
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn add_unmapped_source_mapping(
+        &mut self,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
+        if self.prev_original_loc == u32::MAX {
+            return;
+        }
+        self.update_generated_line_and_column(output, needs_column_scan);
+        let delta = self.generated_column - self.prev_state.generated_column;
+        if self.source_map.capacity() - self.source_map.len() < 36 {
+            reserve_mapping_capacity(&mut self.source_map);
+        }
+        let len = self.source_map.len();
+        // SAFETY: The capacity check leaves space for the comma and the VLQ.
+        unsafe {
+            let base = self.source_map.as_mut_ptr().add(len);
+            base.write(b',');
+            let ptr = base.add(usize::from(self.has_mapping_on_line));
+            let end = encode_vlq_ptr::<false>(ptr, delta);
+            self.source_map
+                .set_len(len + end.offset_from(base) as usize);
+        }
+        self.has_mapping_on_line = true;
+        self.prev_state.generated_column = self.generated_column;
+        self.prev_original_loc = u32::MAX;
+        self.prev_generated_len = output.len();
+        self.prev_original_name = "";
+        self.prev_state.has_original_name = false;
     }
 
     #[cold]
@@ -671,11 +717,15 @@ impl<'a> ChunkBuilder<'a> {
 
     fn add_source_mapping_inner<const HAS_NAME: bool>(
         &mut self,
+        span: Span,
         original_loc: u32,
         original_name: &'a str,
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        if span.is_dummy() {
+            return self.add_unmapped_source_mapping(output, needs_column_scan);
+        }
         if self.prev_original_loc == original_loc
             && self.has_prev_state
             && (self.prev_generated_len == output.len()
@@ -714,6 +764,7 @@ impl<'a> ChunkBuilder<'a> {
                 };
                 (line, line as i32 - self.prev_state.original_line)
             };
+
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
             original_column = self
@@ -1281,19 +1332,20 @@ mod tests {
             assert_eq!(hasher.hash_one(k1), hasher.hash_one(k2));
         }
 
+        let span = |start: u32| Span::new(start, start + 1);
         let src = "line0\nline1\nline2\nline3\n";
         let tables = generate_line_offset_tables(src.as_bytes());
         let mut builder = make_chunk_builder(tables, src.len());
         let mut out = Vec::new();
         let mut needs_column_scan = false;
-        builder.add_source_mapping_for_name(12, "", &out, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(12), "", &out, &mut needs_column_scan);
         out.extend_from_slice(b"foo");
-        builder.add_source_mapping_for_name(18, "foo", &out, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(18), "foo", &out, &mut needs_column_scan);
         out.extend_from_slice(b"\n");
         needs_column_scan = true;
-        builder.add_source_mapping_for_name(0, "bar", &out, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(0), "bar", &out, &mut needs_column_scan);
         out.extend_from_slice(b"bar");
-        builder.add_source_mapping_for_name(6, "foo", &out, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(6), "foo", &out, &mut needs_column_scan);
         let map = builder
             .generate_chunk(&out, &mut needs_column_scan)
             .finalize("test.js".to_owned());
@@ -1303,22 +1355,23 @@ mod tests {
 
     #[test]
     fn chunk_builder_tracks_lines_names_and_dedup() {
+        let span = |start: u32| Span::new(start, start + 1);
         let source = b"let a = 1;\nlet b = 2;\n";
         let tables = generate_line_offset_tables(source);
         let mut builder = make_chunk_builder(tables, source.len());
 
         let mut output = Vec::new();
         let mut needs_column_scan = false;
-        builder.add_source_mapping(0, &output, &mut needs_column_scan);
-        // Duplicate at same output length is skipped.
-        builder.add_source_mapping(0, &output, &mut needs_column_scan);
+        builder.add_source_mapping(span(0), &output, &mut needs_column_scan);
+        // Duplicate at same output length is coalesced.
+        builder.add_source_mapping(span(0), &output, &mut needs_column_scan);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(4, "a", &output, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(4), "a", &output, &mut needs_column_scan);
         output.extend_from_slice(b"a = 1;\n");
         needs_column_scan = true;
-        builder.add_source_mapping(11, &output, &mut needs_column_scan);
+        builder.add_source_mapping(span(11), &output, &mut needs_column_scan);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(15, "b", &output, &mut needs_column_scan);
+        builder.add_source_mapping_for_name(span(15), "b", &output, &mut needs_column_scan);
         output.extend_from_slice(b"b = 2;\n");
         needs_column_scan = true;
 
@@ -1327,5 +1380,36 @@ mod tests {
             .finalize("test.js".into());
         assert_eq!(map.names, vec!["a", "b"]);
         assert_eq!(map.mappings, "AAAA,IAAIA;AACJ,IAAIC;");
+    }
+
+    #[test]
+    fn unmapped_source_mappings() {
+        let span = |start: u32| Span::new(start, start + 1);
+
+        let source = b"first\nold\nlast";
+        let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
+        builder.add_source_mapping_for_name(span(0), "first", b"", &mut false);
+        builder.add_unmapped_source_mapping(b"first;\n", &mut true);
+        builder.add_unmapped_source_mapping(b"first;\nx;\n", &mut true);
+        builder.add_source_mapping_for_name(span(10), "last", b"first;\nx;\ny;", &mut true);
+        let chunk = builder.generate_chunk(b"first;\nx;\ny;last;", &mut false);
+        let json = chunk.finalize("input.js".into()).to_json_string(None);
+        let decoded = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+        assert_eq!(
+            decoded.lookup_token(0, 0).unwrap().get_name(),
+            Some("first")
+        );
+        assert!(!decoded.lookup_token(1, 0).unwrap().has_source());
+        assert!(!decoded.lookup_token(2, 0).unwrap().has_source());
+        let last = decoded.lookup_token(2, 2).unwrap();
+        assert_eq!(last.get_src(), (2, 0));
+        assert_eq!(last.get_name(), Some("last"));
+
+        let source = b"original;";
+        let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
+        builder.add_unmapped_source_mapping(b"", &mut false);
+        let chunk = builder.generate_chunk(b"wrapped;", &mut false);
+        assert!(chunk.should_ignore);
+        assert!(chunk.buffer.data.is_empty());
     }
 }
