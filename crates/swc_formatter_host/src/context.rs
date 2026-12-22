@@ -5,7 +5,7 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{
     DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
-    EmbeddedOptions, FallbackReason, FormatSession, InputKind, RangeDocument,
+    EmbeddedOptions, FallbackReason, FormatSession, InputKind, InputOrigin, RangeDocument,
     RangeDocumentProducer, TemplateDocument, TemplateRequest, TextRequest,
 };
 
@@ -24,6 +24,7 @@ pub struct FormatContext<'a, 'services> {
     embedded_options: EmbeddedOptions,
     print_options: PrintOptions,
     input_kind: InputKind,
+    input_origin: InputOrigin,
     depth: u8,
 }
 
@@ -39,6 +40,7 @@ impl<'a, 'services> FormatContext<'a, 'services> {
             embedded_options,
             print_options: session.print_options(),
             input_kind: InputKind::Document,
+            input_origin: InputOrigin::Unspecified,
             depth: 0,
         }
     }
@@ -67,6 +69,20 @@ impl<'a, 'services> FormatContext<'a, 'services> {
     /// carry the kind requested by their parent. This does not select a parser.
     pub fn input_kind(self) -> InputKind {
         self.input_kind
+    }
+
+    /// Returns the origin of this input only. Each child receives its own origin.
+    pub fn input_origin(self) -> InputOrigin {
+        self.input_origin
+    }
+
+    /// Supplies the origin when the enclosing document is handled by another host.
+    #[must_use]
+    pub fn with_input_origin(self, input_origin: InputOrigin) -> Self {
+        Self {
+            input_origin,
+            ..self
+        }
     }
 
     /// Root inputs have depth zero; the first embedded input has depth one.
@@ -120,10 +136,21 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         input_kind: InputKind,
         source: impl Into<Cow<'a, str>>,
     ) -> DispatchResult<Doc<'a>> {
-        self.embed_text_with(language, input_kind, |arena| match source.into() {
-            Cow::Borrowed(source) => source,
-            Cow::Owned(source) => arena.alloc_str(&source),
-        })
+        self.embed_text_with(language, input_kind, text_source(source))
+    }
+
+    /// Dispatches the contents of a code fence as a complete document.
+    pub fn embed_code_fence(
+        self,
+        language: &str,
+        source: impl Into<Cow<'a, str>>,
+    ) -> DispatchResult<Doc<'a>> {
+        self.dispatch_text(
+            language,
+            InputKind::Document,
+            InputOrigin::CodeFence,
+            text_source(source),
+        )
     }
 
     /// Dispatches an embedded input whose source is prepared on demand.
@@ -140,7 +167,22 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         input_kind: InputKind,
         prepare_source: impl FnOnce(&'a Allocator) -> &'a str,
     ) -> DispatchResult<Doc<'a>> {
-        self.dispatch(input_kind, |child, dispatcher| {
+        self.dispatch_text(
+            language,
+            input_kind,
+            InputOrigin::Unspecified,
+            prepare_source,
+        )
+    }
+
+    fn dispatch_text(
+        self,
+        language: &str,
+        input_kind: InputKind,
+        input_origin: InputOrigin,
+        prepare_source: impl FnOnce(&'a Allocator) -> &'a str,
+    ) -> DispatchResult<Doc<'a>> {
+        self.dispatch(input_kind, input_origin, |child, dispatcher| {
             let source = prepare_source(child.allocator());
             dispatcher.dispatch_text(child, TextRequest { language, source })
         })
@@ -152,14 +194,17 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         self,
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
-        self.dispatch(InputKind::Fragment, |child, dispatcher| {
-            dispatcher.dispatch_template(child, request)
-        })
+        self.dispatch(
+            InputKind::Fragment,
+            InputOrigin::Unspecified,
+            |child, dispatcher| dispatcher.dispatch_template(child, request),
+        )
     }
 
     fn dispatch<T>(
         self,
         input_kind: InputKind,
+        input_origin: InputOrigin,
         run: impl FnOnce(Self, &dyn EmbeddedDispatcher) -> DispatchResult<T>,
     ) -> DispatchResult<T> {
         if !self.embedded_options.enabled {
@@ -174,11 +219,19 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         run(
             Self {
                 input_kind,
+                input_origin,
                 depth: self.depth + 1,
                 ..self
             },
             dispatcher,
         )
+    }
+}
+
+fn text_source<'a>(source: impl Into<Cow<'a, str>>) -> impl FnOnce(&'a Allocator) -> &'a str {
+    move |arena| match source.into() {
+        Cow::Borrowed(source) => source,
+        Cow::Owned(source) => arena.alloc_str(&source),
     }
 }
 
@@ -189,6 +242,7 @@ impl fmt::Debug for FormatContext<'_, '_> {
             .field("print_options", &self.print_options)
             .field("embedded_options", &self.embedded_options)
             .field("input_kind", &self.input_kind)
+            .field("input_origin", &self.input_origin)
             .field("depth", &self.depth)
             .field("has_dispatcher", &self.dispatcher.is_some())
             .finish_non_exhaustive()

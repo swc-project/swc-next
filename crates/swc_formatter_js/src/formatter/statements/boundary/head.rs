@@ -22,6 +22,12 @@ pub(in crate::formatter::statements) struct StatementStart {
 }
 
 impl StatementStart {
+    pub(in crate::formatter::statements) const GUARDED: Self = Self {
+        expression: ExpressionStart::StatementGuarded,
+        header_prefix: 0,
+        terminate_previous: false,
+    };
+
     pub(in crate::formatter::statements) fn after_unformatted(
         &mut self,
         previous: StatementBoundary,
@@ -46,11 +52,7 @@ impl StatementStart {
         mode: ContentMode,
         leading: &[Comment],
     ) -> Result<Self, FormatError> {
-        let mut start = Self {
-            expression: ExpressionStart::StatementGuarded,
-            header_prefix: 0,
-            terminate_previous: false,
-        };
+        let mut start = Self::GUARDED;
         if formatter.options.semicolons == Semicolons::AsNeeded {
             let first_case = matches!(first, Some(StatementSequenceKind::Case { .. }));
             // The case opening can already have emitted the first statement's

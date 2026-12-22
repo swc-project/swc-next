@@ -210,6 +210,44 @@ test("TypeScript and TSX use distinct virtual filenames", async () => {
   );
 });
 
+test("passes Markdown and MDX context to the SWC JavaScript printer", async () => {
+  const source = "```tsx\n<Button/>\n```\n";
+  const aliases = {
+    parsers: {
+      "custom-Markdown-parser": markdown.parsers["swc-markdown"],
+      "custom-MDX-parser": markdown.parsers["swc-mdx"],
+    },
+  };
+  const plugins = [markdown, aliases, javascript];
+  for (const parser of [
+    "markdown",
+    "mdx",
+    "swc-markdown",
+    "swc-mdx",
+    ...Object.keys(aliases.parsers),
+  ]) {
+    for (const semi of [true, false]) {
+      const options = { parser, plugins, semi };
+      const output = await prettier.format(source, options);
+      assert.equal(output, "```tsx\n<Button />\n```\n");
+      assert.equal(await prettier.format(output, options), output);
+    }
+  }
+  const standalone = await prettier.format("<Button/>", {
+    parser: "swc-tsx",
+    plugins,
+  });
+  assert.equal(standalone, "<Button />;\n");
+});
+
+test("MDX delegates JSX fences to the registered guest", async () => {
+  const child = probe(undefined, () => "custom");
+  child.languages[0].extensions = [".jsx"];
+  const options = { filepath: "page.mdx", plugins: [markdown, child] };
+  const output = await prettier.format("```jsx\n<Button/>\n```\n", options);
+  assert.equal(output, "```jsx\ncustom\n```\n");
+});
+
 test("keeps the opening fence on one line when replacing the guest Doc", async () => {
   const source = "```j&#115; flags&#10;note\nconst n=1\n```\n";
   const formatted = await formatWithPrettierGuests(source);

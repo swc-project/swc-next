@@ -505,13 +505,14 @@ impl<'ast> StatementGap<'_, 'ast> {
     pub(super) fn resolve(
         &self,
         formatter: &Formatter<'ast, '_>,
+        semicolons: Semicolons,
         source_line: StatementSourceLine,
         flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
         // Ordinary formatted statements with explicit semicolons need no lookahead.
-        if formatter.options.semicolons == Semicolons::Always
+        if semicolons == Semicolons::Always
             && matches!(self.content, StatementMode::Formatted)
             && source_line.outgoing.is_none()
             && suppression.is_none()
@@ -524,12 +525,20 @@ impl<'ast> StatementGap<'_, 'ast> {
                 source_packet: None,
             });
         }
-        self.resolve_source_or_asi(formatter, source_line, flat_source, suppression, shift)
+        self.resolve_source_or_asi(
+            formatter,
+            semicolons,
+            source_line,
+            flat_source,
+            suppression,
+            shift,
+        )
     }
 
     fn resolve_source_or_asi(
         &self,
         formatter: &Formatter<'ast, '_>,
+        semicolons: Semicolons,
         source_line: StatementSourceLine,
         flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
@@ -549,7 +558,7 @@ impl<'ast> StatementGap<'_, 'ast> {
                 },
             })
             .or_else(|| suppression.and_then(|tail| tail.source_packet));
-        let style = if formatter.options.semicolons == Semicolons::Always
+        let style = if semicolons == Semicolons::Always
             && matches!(
                 self.content,
                 StatementMode::Verbatim(VerbatimContent::FormattedTerminator(_) | VerbatimContent::UnterminatedSource(_))
@@ -564,7 +573,7 @@ impl<'ast> StatementGap<'_, 'ast> {
         {
             Semicolons::AsNeeded
         } else {
-            formatter.options.semicolons
+            semicolons
         };
         let following = self.following_syntax(formatter, style);
         let punctuation = if source_line.owns()

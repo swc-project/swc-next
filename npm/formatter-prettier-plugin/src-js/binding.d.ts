@@ -93,7 +93,7 @@ export declare function formatGraphqlDocBufferSync(source: string, bracketSpacin
 export declare function formatGraphqlRangeDocBufferSync(source: string, bracketSpacing: boolean, start: number, end: number): Uint8Array
 
 /** Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper. */
-export declare function formatJsDocBufferSync(source: string, parser: number, options: Uint8Array, includeEmbeds: boolean): Uint8Array
+export declare function formatJsDocBufferSync(source: string, parser: number, options: Uint8Array, includeEmbeds: boolean, codeFence: boolean): Uint8Array
 
 /** Produces the native layout and actual bounds of one UTF-16 selection. */
 export declare function formatJsNativeRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number): Uint8Array
@@ -105,10 +105,10 @@ export declare function formatJsonDocBufferSync(source: string, sourceKind: numb
 export declare function formatJsonRangeDocBufferSync(source: string, sourceKind: number, bracketSpacing: boolean, preserveObjectBreaks: boolean, trailingCommas: boolean, sortPackageJson: boolean, start: number, end: number): Uint8Array
 
 /** Produces a range document for one half-open UTF-16 selection. */
-export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, includeEmbeds: boolean): Uint8Array
+export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, includeEmbeds: boolean, codeFence: boolean): Uint8Array
 
 /** Resolves call layout for template arguments accepted by the Prettier host. */
-export declare function formatJsTemplateCallDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array): Uint8Array
+export declare function formatJsTemplateCallDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array, codeFence: boolean): Uint8Array
 
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
 export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean): Uint8Array

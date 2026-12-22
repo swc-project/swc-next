@@ -8,10 +8,20 @@ export function formatJsDoc(
   parser,
   options,
   includeEmbeds = false,
+  codeFence = false,
 ) {
   if (typeof includeEmbeds !== "boolean")
     throw new TypeError("includeEmbeds must be a boolean");
-  return formatDocument(formatBuffer, source, parser, options, includeEmbeds);
+  if (typeof codeFence !== "boolean")
+    throw new TypeError("codeFence must be a boolean");
+  return formatDocument(
+    formatBuffer,
+    source,
+    parser,
+    options,
+    includeEmbeds,
+    codeFence,
+  );
 }
 
 export function formatDocument(formatBuffer, source, parser, options, ...args) {
