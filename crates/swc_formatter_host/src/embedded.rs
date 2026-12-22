@@ -18,6 +18,15 @@ pub enum InputKind {
     Fragment,
 }
 
+/// Where the current input came from, independently of its grammar.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum InputOrigin {
+    /// No surrounding syntax needs to be communicated to the producer.
+    Unspecified,
+    /// A code fence contains a complete document in the guest language.
+    CodeFence,
+}
+
 /// Policy inherited by all embedded calls in one root context.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct EmbeddedOptions {

@@ -5,7 +5,7 @@ use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use crate::{
     DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
     EmbeddedErrorKind, EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind,
-    TemplateQuasi, TemplateRequest, TextRequest,
+    InputOrigin, TemplateQuasi, TemplateRequest, TextRequest,
 };
 
 struct TextProducer;
@@ -65,6 +65,7 @@ struct Call {
     language: String,
     depth: u8,
     input_kind: InputKind,
+    origin: InputOrigin,
     layout: PrintOptions,
 }
 
@@ -83,6 +84,7 @@ impl EmbeddedDispatcher for Dispatcher {
             language: request.language.to_owned(),
             depth: context.depth(),
             input_kind: context.input_kind(),
+            origin: context.input_origin(),
             layout: context.print_options(),
         });
         match request.language {
@@ -166,6 +168,7 @@ fn embedded_dispatch() {
     let layout = context.print_options();
     assert_eq!(context.depth(), 0);
     assert_eq!(context.input_kind(), InputKind::Document);
+    assert_eq!(context.input_origin(), InputOrigin::Unspecified);
 
     let document = parent(context, "λ", &TEXT).unwrap();
     assert_eq!(document.print(layout), "[λ]");
@@ -175,6 +178,7 @@ fn embedded_dispatch() {
             language: "text".into(),
             depth: 1,
             input_kind: InputKind::Fragment,
+            origin: InputOrigin::Unspecified,
             layout,
         }]
     );
@@ -183,12 +187,8 @@ fn embedded_dispatch() {
     assert_eq!(document.print(layout), "[\u{feff}λ]");
 
     dispatcher.calls.borrow_mut().clear();
-    let nested = ParentOptions {
-        language: "nested",
-        input_kind: InputKind::Document,
-    };
-    let document = parent(context, "λ", &nested).unwrap();
-    assert_eq!(document.print(layout), "[[λ]]");
+    let document = formatted(context.embed_code_fence("nested", "λ").unwrap());
+    assert_eq!(document.print(layout), "[λ]");
     assert_eq!(
         *dispatcher.calls.borrow(),
         [
@@ -196,12 +196,14 @@ fn embedded_dispatch() {
                 language: "nested".into(),
                 depth: 1,
                 input_kind: InputKind::Document,
+                origin: InputOrigin::CodeFence,
                 layout
             },
             Call {
                 language: "text".into(),
                 depth: 2,
                 input_kind: InputKind::Fragment,
+                origin: InputOrigin::Unspecified,
                 layout
             },
         ]
