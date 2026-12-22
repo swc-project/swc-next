@@ -27,7 +27,7 @@ use swc_next_formatter_markdown::{
 use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
 /// Routes embedded documents to the native formatters and supplies their syntax options.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
     pub js: JsSyntaxOptions,

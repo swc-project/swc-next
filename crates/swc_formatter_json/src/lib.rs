@@ -29,7 +29,7 @@ pub use range::{FormatRangeError, format_range};
 /// Selects the JSON grammar and formatting conventions for a source.
 /// Both stringify variants use strict JSON. Only a package manifest is
 /// eligible for field sorting.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum SourceKind {
     /// Omit trailing commas.
     #[default]
@@ -58,7 +58,7 @@ impl SourceKind {
 }
 
 /// JSON layout choices independent of the shared document printer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     /// Insert spaces inside nonempty object braces in flat layout.
     pub bracket_spacing: bool,
@@ -83,7 +83,7 @@ impl Default for SyntaxOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,

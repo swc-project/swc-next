@@ -18,7 +18,7 @@ mod private_property_in_object;
 mod temporary_vars;
 
 /// Selects ES2022 transforms. All transforms are disabled by default.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ES2022Options {
     /// Convert class-field initialization from define to assignment semantics.
     pub class_fields_use_set: Option<ClassFieldsUseSetOptions>,

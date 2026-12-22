@@ -26,7 +26,7 @@ pub mod jsx;
 pub mod normalize;
 pub mod typescript;
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct TransformerOptions {
     pub filename: Option<String>,
     pub assumptions: Assumptions,

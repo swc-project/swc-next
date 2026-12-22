@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// Whether comments are collected in a flat, source-ordered list.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum CommentMode {
     None,
     /// Collect optimizer annotations and any intervening comments before the next token.
@@ -37,7 +37,7 @@ pub enum CommentMode {
 }
 
 /// The syntactic context surrounding a parsed expression or statement fragment.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum FragmentContext {
     /// The fragment is parsed at the top level selected by [`Options::source_type`].
     #[default]
@@ -52,7 +52,7 @@ pub enum FragmentContext {
     AsyncGenerator,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Options {
     /// Determines how the source is parsed and evaluated.
     ///

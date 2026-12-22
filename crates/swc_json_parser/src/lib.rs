@@ -14,7 +14,7 @@ mod scan;
 use std::fmt;
 
 /// Independent extensions to JSON. Both modes tolerate one file-leading UTF-8 BOM.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ParseOptions {
     pub allow_comments: bool,
     pub allow_trailing_commas: bool,

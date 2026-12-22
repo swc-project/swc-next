@@ -126,7 +126,7 @@ unsafe extern "Rust" fn __getrandom_v03_custom(
 }
 
 /// A boolean shorthand or explicit configuration, as in SWC Next's public API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BoolOr<T> {
     Bool(bool),
     Options(T),
@@ -136,7 +136,7 @@ pub enum BoolOr<T> {
 ///
 /// All transforms are disabled by default. Edition groups select individual
 /// passes. Use [`env::EnvConfig`] to select transforms for a target.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct TransformerOptions {
     /// Source filename for transforms such as JSX development metadata.
     pub filename: Option<String>,

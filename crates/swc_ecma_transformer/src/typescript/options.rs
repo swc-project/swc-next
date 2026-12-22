@@ -1,4 +1,4 @@
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Eq, Hash, PartialEq)]
 pub struct TypeScriptOptions {
     /// TypeScript's `verbatimModuleSyntax`: preserves value imports/exports
     /// and disables const-enum inlining and removal. Defaults to `false`.
@@ -13,7 +13,7 @@ pub struct TypeScriptOptions {
     pub jsx: JsxImportOptions,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Eq, Hash, PartialEq)]
 pub struct JsxImportOptions {
     pub pragma: Option<String>,
     pub pragma_frag: Option<String>,

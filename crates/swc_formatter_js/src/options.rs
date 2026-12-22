@@ -7,7 +7,7 @@ pub use swc_next_formatter_core::{IndentStyle, IndentWidth, InvalidIndentWidth, 
 ///
 /// Native defaults use tabs and a 120-column line width.
 /// [`FormatOptions::prettier`] selects Prettier's defaults independently.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     pub line_width: u16,
     pub indent_style: IndentStyle,
@@ -79,7 +79,7 @@ impl Default for FormatOptions {
 ///
 /// Layout comes from the host's [`PrintOptions`]. Defaults match Prettier's
 /// syntax choices; [`FormatOptions`] remains the combined convenience API.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     pub semicolons: Semicolons,
     pub quote_style: QuoteStyle,
@@ -122,45 +122,45 @@ impl Default for SyntaxOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum Semicolons {
     Always,
     AsNeeded,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum QuoteStyle {
     Double,
     Single,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum QuoteProperties {
     AsNeeded,
     Consistent,
     Preserve,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum TrailingCommas {
     All,
     Es5,
     None,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum ArrowParentheses {
     Always,
     AsNeeded,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum ObjectWrap {
     Preserve,
     Collapse,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum OperatorPosition {
     End,
     Start,

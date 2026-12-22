@@ -1,5 +1,5 @@
 /// SWC's `class_properties::Config`. All flags default to `false`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Config {
     /// Represent private members as ordinary properties instead of WeakMaps
     /// and WeakSets.

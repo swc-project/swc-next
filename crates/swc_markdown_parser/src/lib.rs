@@ -35,7 +35,7 @@ use std::{
 
 pub use source::{SourceLine, SourceLines, Span, span_text};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Dialect {
     #[default]
     Markdown,
@@ -46,7 +46,7 @@ pub enum Dialect {
     Mdx,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ParseOptions {
     pub dialect: Dialect,
     /// Maximum nested block or inline levels, up to the library's stack-safe ceiling.

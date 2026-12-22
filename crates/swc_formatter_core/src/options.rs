@@ -1,7 +1,7 @@
 //! Layout options shared by all language printers.
 
 /// Shared layout configuration for document construction and printing.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct PrintOptions {
     pub line_width: u16,
     pub indent_style: IndentStyle,
@@ -21,14 +21,14 @@ impl Default for PrintOptions {
 }
 
 /// Indentation emitted at the start of a nested line.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum IndentStyle {
     Tab,
     Space,
 }
 
 /// A validated indentation width in the inclusive range `0..=64`.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct IndentWidth(u8);
 
 impl IndentWidth {
@@ -70,7 +70,7 @@ impl std::fmt::Display for InvalidIndentWidth {
 impl std::error::Error for InvalidIndentWidth {}
 
 /// Line ending emitted by the printer.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum LineEnding {
     Lf,
     CrLf,
@@ -88,7 +88,7 @@ impl LineEnding {
 }
 
 /// Layout of soft breaks within prose.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum ProseWrap {
     /// Keep the existing line breaks within paragraphs.
     #[default]

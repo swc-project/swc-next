@@ -15,7 +15,7 @@ use swc_next_bridge::napi;
 )]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsSourceType {
     Module,
     Script,
@@ -51,7 +51,7 @@ impl From<SourceType> for JsSourceType {
 )]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsLang {
     Js,
     Ts,
@@ -100,7 +100,7 @@ impl From<CommentsOption> for CommentMode {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsParserConfig {
     /// Determines how the source is parsed and evaluated.
     ///
@@ -128,7 +128,7 @@ pub struct JsParserConfig {
 }
 
 /// Options accepted by the standalone parser API.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsParseApiOptions {
     pub parser: JsParserConfig,
     pub semantic: bool,

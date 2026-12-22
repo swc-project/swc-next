@@ -1,9 +1,13 @@
 //! Public configuration types for compression and name mangling.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    hash::{Hash, Hasher},
+    mem::discriminant,
+};
 
 /// AST optimization options (does not control code generation).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct MinifierOptions {
     /// Compression settings. `None` disables compression. Enabled by default.
     pub compress: Option<CompressOptions>,
@@ -24,7 +28,7 @@ impl Default for MinifierOptions {
 ///
 /// Shortens local bindings and class private names (such as `#value` to `#a`),
 /// while keeping bindings visible to `eval` or `with`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct MangleOptions {
     /// Order generated names by input character frequency. Set to `false` to
     /// generate names in a fixed order (`a`, `b`, `c`, ...) across inputs.
@@ -73,7 +77,7 @@ impl Default for MangleOptions {
 /// (`constructor`, `__proto__`, numeric strings, and `reserved` are always
 /// kept). Safe only when mangled names are never computed (`a[name]`) or
 /// exchanged with external code; no name cache is shared across runs.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct PropertyMangleOptions {
     /// Rust `regex` pattern selecting which property names are mangled (e.g.
     /// `^_`). An empty or invalid pattern mangles nothing; check
@@ -108,7 +112,7 @@ impl PropertyMangleOptions {
 }
 
 /// Settings for AST compression.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CompressOptions {
     /// Newest ECMAScript edition compression can introduce (5 or an edition year).
     /// Defaults to 2019. Older targets keep newer syntax already present in the input.
@@ -353,10 +357,45 @@ impl CompressOptions {
 }
 
 /// A constant value for [`CompressOptions::defines`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum DefineValue {
     Null,
     Boolean(bool),
     Number(f64),
     String(String),
+}
+
+impl PartialEq for DefineValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Null, Self::Null) => true,
+            (Self::Boolean(a), Self::Boolean(b)) => a == b,
+            (Self::Number(a), Self::Number(b)) => {
+                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+            }
+            (Self::String(a), Self::String(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for DefineValue {}
+
+impl Hash for DefineValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        discriminant(self).hash(state);
+        match self {
+            Self::Null => {}
+            Self::Boolean(value) => value.hash(state),
+            Self::Number(value) => {
+                let bits = if value.is_nan() {
+                    f64::NAN.to_bits()
+                } else {
+                    value.to_bits()
+                };
+                bits.hash(state);
+            }
+            Self::String(value) => value.hash(state),
+        }
+    }
 }

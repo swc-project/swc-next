@@ -7,7 +7,7 @@ use crate::common::{
 use swc_next_ecma_ast::*;
 
 /// SWC's `class_fields_use_set(pure_getters)` configuration.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassFieldsUseSetOptions {
     /// Assume property getters have no side effects when caching computed keys.
     pub pure_getters: bool,

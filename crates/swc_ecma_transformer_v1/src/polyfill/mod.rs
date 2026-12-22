@@ -18,14 +18,14 @@ mod corejs3;
 /// Polyfill injection mode.
 ///
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L630>.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PolyfillMode {
     Entry,
     Usage,
 }
 
 /// Resolved target environments for `core-js@3` compatibility filtering.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub enum PolyfillTargets {
     /// Modern default (`esnext`): assumes all standard features are natively
     /// supported so auto-detection injects nothing, while explicit `modules`
@@ -41,7 +41,7 @@ pub enum PolyfillTargets {
 }
 
 /// High-level `core-js@3` polyfill configuration that resolves targets and validates options.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PolyfillConfig {
     pub mode: PolyfillMode,
     pub corejs: Version,
@@ -104,7 +104,7 @@ impl PolyfillConfig {
 /// Concrete execution options for the `core-js@3` polyfill pass.
 ///
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_preset_env/src/lib.rs#L417>.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PolyfillOptions {
     pub mode: PolyfillMode,
     pub targets: PolyfillTargets,

@@ -18,7 +18,7 @@ pub mod js;
 /// the distinction between an omitted setting and an explicit boolean.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BoolOr<T> {
     Bool(bool),
     Options(T),

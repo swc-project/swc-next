@@ -4,7 +4,7 @@
 /// Flags default to `false`. Enum defaults follow SWC. Enabling TypeScript does
 /// not enable JSX lowering; JSX import-retention configuration can be used when
 /// JSX is preserved for another transform.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct Config {
     /// Preserve value import/export syntax according to `verbatimModuleSyntax`.
     pub verbatim_module_syntax: bool,
@@ -28,14 +28,14 @@ pub struct Config {
 /// Comment directives can override these expressions. SWC defaults to
 /// `React.createElement` and `React.Fragment` when they are unset. Strings replace
 /// legacy SWC's byte-string type.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct TsxConfig {
     pub pragma: Option<String>,
     pub pragma_frag: Option<String>,
 }
 
 /// SWC's policy for imports that are used only as types.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImportsNotUsedAsValues {
     #[default]
     Remove,
@@ -43,7 +43,7 @@ pub enum ImportsNotUsedAsValues {
 }
 
 /// SWC's TypeScript import/export assignment policy.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TsImportExportAssignConfig {
     /// Rewrite `import = require()` to a variable and `export =` to
     /// `module.exports`. SWC's legacy default; module passes may instead handle

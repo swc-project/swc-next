@@ -5,7 +5,7 @@ bitflags::bitflags! {
     /// enable every check, `|` to combine checks, or `all() - flag` to exclude
     /// individual checks. These flags only control diagnostics; scope, binding,
     /// reference, and alias resolution are independent of the selected checks.
-    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct SyntaxChecks: u64 {
         /// Octal string escapes in strict mode.
         const OCTAL_ESCAPES = 1 << 0;

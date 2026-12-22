@@ -1,4 +1,8 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    hash::{Hash, Hasher},
+    mem::discriminant,
+};
 
 use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
@@ -27,7 +31,7 @@ pub mod bridge;
 )]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsMinifyTarget {
     Es5,
     Es2015,
@@ -73,7 +77,7 @@ impl JsMinifyTarget {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsMinifierConfig {
     /// Newest syntax compression can introduce.
     ///
@@ -119,12 +123,47 @@ impl From<JsMinifierConfig> for MinifierOptions {
 /// a boolean, a number, or a string.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum JsDefineValue {
     Null,
     Boolean(bool),
     Number(f64),
     String(String),
+}
+
+impl PartialEq for JsDefineValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Null, Self::Null) => true,
+            (Self::Boolean(a), Self::Boolean(b)) => a == b,
+            (Self::Number(a), Self::Number(b)) => {
+                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+            }
+            (Self::String(a), Self::String(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for JsDefineValue {}
+
+impl Hash for JsDefineValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        discriminant(self).hash(state);
+        match self {
+            Self::Null => {}
+            Self::Boolean(value) => value.hash(state),
+            Self::Number(value) => {
+                let bits = if value.is_nan() {
+                    f64::NAN.to_bits()
+                } else {
+                    value.to_bits()
+                };
+                bits.hash(state);
+            }
+            Self::String(value) => value.hash(state),
+        }
+    }
 }
 
 impl From<JsDefineValue> for DefineValue {
@@ -145,7 +184,7 @@ impl From<JsDefineValue> for DefineValue {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsCompressConfig {
     /// Shorten arrow functions and object methods that only return a value.
     pub arrows: Option<bool>,
@@ -322,7 +361,7 @@ impl From<JsCompressConfig> for CompressOptions {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsMangleConfig {
     /// Keep class names, also the property keys that `props` would rename and
     /// that name anonymous classes. Compression still removes the unused
@@ -370,7 +409,7 @@ impl From<JsMangleConfig> for MangleOptions {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsManglePropsConfig {
     /// Mangle only the names that this regular expression matches. The
     /// pattern uses the syntax of the Rust `regex` crate and has no slashes

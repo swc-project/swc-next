@@ -22,7 +22,7 @@ pub use ast::DeserializeError;
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsGeneratorConfig {
     pub ascii_only: Option<bool>,
     /// Escape closing script tags. Tagged template raw text is preserved.
