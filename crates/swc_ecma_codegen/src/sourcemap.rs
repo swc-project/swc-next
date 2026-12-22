@@ -590,12 +590,14 @@ pub(crate) struct ChunkBuilder<'a> {
     quoted_names: Vec<&'a str>,
     names_map: FxHashMap<NameKey<'a>, u32>,
     line_offset_tables: LineOffsetTables,
+    prev_original_name: &'a str,
     prev_state: SourceMapState,
     prev_line_start: i32,
     prev_line_end: i32,
     prev_line_non_ascii_start: i32,
     last_generated_update: usize,
     generated_column: i32,
+    prev_generated_len: usize,
     prev_original_loc: u32,
     first_name_offset: Option<u32>,
     has_prev_state: bool,
@@ -612,12 +614,14 @@ pub(crate) fn make_chunk_builder<'a>(
         quoted_names: Vec::with_capacity(est_names),
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
+        prev_original_name: "",
         prev_state: SourceMapState::default(),
         prev_line_start: 0,
         prev_line_end: 0,
         prev_line_non_ascii_start: i32::MAX,
         last_generated_update: 0,
         generated_column: 0,
+        prev_generated_len: 0,
         prev_original_loc: u32::MAX,
         first_name_offset: None,
         has_prev_state: false,
@@ -696,7 +700,19 @@ impl<'a> ChunkBuilder<'a> {
         self.has_mapping_on_line = true;
         self.prev_state.generated_column = self.generated_column;
         self.prev_original_loc = u32::MAX;
+        self.prev_generated_len = output.len();
+        self.prev_original_name = "";
         self.prev_state.has_original_name = false;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn insert_name(&mut self, original_name: &'a str) -> i32 {
+        let index = self.quoted_names.len() as u32;
+        self.quoted_names.push(original_name);
+        self.names_map
+            .insert(NameKey(original_name.as_bytes()), index);
+        index as i32
     }
 
     fn add_source_mapping_inner<const HAS_NAME: bool>(
@@ -712,19 +728,19 @@ impl<'a> ChunkBuilder<'a> {
         }
         if self.prev_original_loc == original_loc
             && self.has_prev_state
-            && (self.last_generated_update == output.len()
+            && (self.prev_generated_len == output.len()
                 || if HAS_NAME {
-                    self.prev_state.has_original_name
-                        && self.quoted_names[self.prev_state.original_name as usize]
-                            == original_name
+                    NameKey(self.prev_original_name.as_bytes()) == NameKey(original_name.as_bytes())
                 } else {
-                    !self.prev_state.has_original_name
+                    self.prev_original_name.is_empty()
                 })
         {
             return;
         }
 
         self.prev_original_loc = original_loc;
+        self.prev_generated_len = output.len();
+        self.prev_original_name = original_name;
 
         let original_loc_i32 = original_loc as i32;
         let (original_line, original_line_delta) =
@@ -769,14 +785,12 @@ impl<'a> ChunkBuilder<'a> {
         self.has_prev_state = true;
 
         let orig_name_delta = if HAS_NAME {
-            let name_index = *self
-                .names_map
-                .entry(NameKey(original_name.as_bytes()))
-                .or_insert_with(|| {
-                    let index = self.quoted_names.len() as u32;
-                    self.quoted_names.push(original_name);
-                    index
-                }) as i32;
+            let name_index =
+                if let Some(&index) = self.names_map.get(&NameKey(original_name.as_bytes())) {
+                    index as i32
+                } else {
+                    self.insert_name(original_name)
+                };
             let delta = name_index - self.prev_state.original_name;
             self.prev_state.original_name = name_index;
             delta
@@ -807,26 +821,20 @@ impl<'a> ChunkBuilder<'a> {
             ptr = ptr.add(usize::from(self.has_mapping_on_line));
             self.has_mapping_on_line = true;
 
-            // The source index never changes within a chunk. On the same
-            // source line, short column deltas fit in a four-byte segment.
-            if original_line_delta == 0
-                && (gen_col_delta as u32 | orig_col_delta.unsigned_abs()) < 16
-            {
-                let col =
-                    ((orig_col_delta.unsigned_abs() << 1) | u32::from(orig_col_delta < 0)) as usize;
-                ptr.cast::<[u8; 4]>().write([
-                    BASE64[(gen_col_delta as usize) << 1],
-                    b'A',
-                    b'A',
-                    BASE64[col],
-                ]);
-                ptr = ptr.add(4);
+            ptr = encode_vlq_ptr::<false>(ptr, gen_col_delta);
+
+            // `source_index` is always 0 within a single-source chunk, so `source_delta == 0`.
+            if original_line_delta == 0 {
+                ptr.cast::<[u8; 2]>().write(*b"AA");
+                ptr = ptr.add(2);
             } else {
-                ptr = encode_vlq_ptr::<false>(ptr, gen_col_delta);
                 ptr.write(b'A');
-                ptr = encode_vlq_ptr::<false>(ptr.add(1), original_line_delta);
-                ptr = encode_vlq_ptr::<false>(ptr, orig_col_delta);
+                ptr = ptr.add(1);
+                ptr = encode_vlq_ptr::<false>(ptr, original_line_delta);
             }
+
+            ptr = encode_vlq_ptr::<false>(ptr, orig_col_delta);
+
             if HAS_NAME {
                 if self.first_name_offset.is_none() {
                     self.first_name_offset =
