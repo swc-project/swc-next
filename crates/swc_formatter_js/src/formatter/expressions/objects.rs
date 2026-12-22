@@ -271,12 +271,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }));
         };
         let remaining = remaining.split_off(1);
-        let expand = self.object_body_expands(object);
-        if !expand {
-            self.note_compact_object();
-        }
         Ok(SourceObject::Formatted(FormattedObject {
-            expand,
+            expand: self.object_body_expands(object),
             contents: ObjectContents::Properties {
                 content,
                 quoting,

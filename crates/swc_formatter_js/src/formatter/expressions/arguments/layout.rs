@@ -4,8 +4,8 @@ use super::callback::{
     CallbackBody, CallbackRecording, GroupedSignature, RecordedCallback, SelectedCallback,
 };
 use super::{
-    ArgumentBreaks, ArgumentGroup, ArgumentHead, ArgumentListLayout, CallAlternatives,
-    CallArgumentFrame, ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
+    ArgumentBreaks, ArgumentGroup, ArgumentHead, ArgumentListLayout, CallArgumentFrame,
+    ChainArgumentFacts, SelectedArgumentSequence,
 };
 use crate::formatter::expressions::arrays::{ArrayArgumentArity, RecordedArrayArgument};
 use crate::formatter::expressions::parentheses::ExpressionContent;
@@ -18,7 +18,7 @@ use crate::formatter::lists::PreparedItem;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
-    document::{FlatFragment, Fragment, Writer},
+    document::{FlatFragment, Fragment, Writer, record},
 };
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayExpression, Expr, ExprData, GetSpan, ObjectExpression,
@@ -70,18 +70,10 @@ impl SelectedArgument {
     }
 }
 
-enum SelectionOutcome {
-    Callback,
-    FinalObject { has_forced: bool },
-    FinalArray { has_forced: bool },
-    TypeWrapped { has_forced: bool },
-    Ordinary,
-}
-
 #[derive(Clone, Copy)]
 enum GroupingPolicy {
     Callback,
-    FinalValue,
+    FinalValue { can_expand: bool },
 }
 
 enum RecordedValue<'a> {
@@ -92,6 +84,19 @@ enum RecordedValue<'a> {
 }
 
 impl<'a> RecordedValue<'a> {
+    fn grouping_policy(&self) -> Option<GroupingPolicy> {
+        match self {
+            Self::Ordinary(_) => None,
+            Self::Callback(_) => Some(GroupingPolicy::Callback),
+            Self::Collection(collection) => Some(GroupingPolicy::FinalValue {
+                can_expand: collection.forced.is_some(),
+            }),
+            Self::TypeWrapped(value) => Some(GroupingPolicy::FinalValue {
+                can_expand: !value.preferred_breaks(),
+            }),
+        }
+    }
+
     fn normal(&self) -> Fragment<'a> {
         match self {
             Self::Ordinary(normal) | Self::TypeWrapped(normal) => *normal,
@@ -207,7 +212,7 @@ impl<'a> RecordedArgument<'a> {
 }
 
 fn grouping_view(fragment: Fragment<'_>, policy: GroupingPolicy) -> Option<FlatFragment<'_>> {
-    if matches!(policy, GroupingPolicy::FinalValue) && fragment.preferred_breaks() {
+    if matches!(policy, GroupingPolicy::FinalValue { .. }) && fragment.preferred_breaks() {
         return None;
     }
     fragment.try_flat()
@@ -626,9 +631,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         head: ArgumentHead,
         selected: SelectedArgument,
         chain_facts: Option<&mut ChainArgumentFacts>,
-        alternatives: CallAlternatives,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<ChainArgumentExpansion<'ast>>, FormatError> {
+    ) -> Result<(), FormatError> {
         let ast = self.ast;
         let SelectedArgumentSequence {
             arguments,
@@ -644,8 +648,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|(fragment, ())| fragment);
         let selected_argument = selected.argument();
         let mut selected = Some(selected);
-        let mut outcome = SelectionOutcome::Ordinary;
-        let mut source_sensitive_array = false;
+        let mut policy = None;
         let (opening, ()) = writer.record_with_value(|writer| {
             if let Some(opening) = head.source_opening {
                 opening
@@ -710,7 +713,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                         .as_ref()
                                         .is_none_or(|tail| tail.comments.is_empty()) =>
                                 {
-                                    outcome = SelectionOutcome::Callback;
                                     RecordedValue::Callback(callback)
                                 }
                                 CallbackRecording::Formatted(callback) => {
@@ -728,9 +730,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 selected.object,
                                 writer,
                             )?;
-                            outcome = SelectionOutcome::FinalObject {
-                                has_forced: object.forced.is_some(),
-                            };
                             (
                                 RecordedValue::Collection(object),
                                 ExpressionOutput::closed(None),
@@ -743,15 +742,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 selected.arity,
                                 writer,
                             )? {
-                                RecordedArrayArgument::Selected(array) => {
-                                    outcome = SelectionOutcome::FinalArray {
-                                        has_forced: array.forced.is_some(),
-                                    };
-                                    (
-                                        RecordedValue::Collection(array),
-                                        ExpressionOutput::closed(None),
-                                    )
-                                }
+                                RecordedArrayArgument::Selected(array) => (
+                                    RecordedValue::Collection(array),
+                                    ExpressionOutput::closed(None),
+                                ),
                                 RecordedArrayArgument::Ordinary(value) => (
                                     RecordedValue::Ordinary(value),
                                     ExpressionOutput::closed(None),
@@ -767,9 +761,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     writer,
                                 )
                             })?;
-                            outcome = SelectionOutcome::TypeWrapped {
-                                has_forced: !value.preferred_breaks(),
-                            };
                             (RecordedValue::TypeWrapped(value), output)
                         }
                     })
@@ -777,18 +768,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let record_value = |formatter: &mut Self| {
                     formatter.with_covered_item_end(item.item_end(), terminal_line, record)
                 };
-                if let Some(facts) = facts
+                let (value, output) = if let Some(facts) = facts
                     && facts.breaks != ArgumentBreaks::Independent
                 {
-                    let ((value, output), objects) = self.observe_source_objects(record_value)?;
-                    if matches!(outcome, SelectionOutcome::FinalArray { .. }) {
-                        source_sensitive_array = objects.source_sensitive();
-                    }
-                    facts.observe_value(objects.expanded(), value.normal());
+                    let ((value, output), expanded) =
+                        self.observe_source_object_expansion(record_value)?;
+                    facts.observe_value(expanded, value.normal());
                     (value, output)
                 } else {
                     record_value(self)?
-                }
+                };
+                policy = value.grouping_policy();
+                (value, output)
             } else {
                 let (value, output) =
                     self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
@@ -822,14 +813,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .write_breakable(writer, FlatSeparator::Empty);
             Ok::<_, FormatError>(())
         })?;
-        let fallback_group = match outcome {
-            SelectionOutcome::Ordinary => head.ordinary_group,
-            _ => ArgumentGroup::Local,
+        let fallback_group = if policy.is_some() {
+            ArgumentGroup::Local
+        } else {
+            head.ordinary_group
         };
         // A rejected callback expansion owns a broken argument frame, even when
         // its neighbor only requested source layout. Chain measurement must see
         // that complete frame instead of flattening the neighbor in isolation.
-        let expand_fallback = matches!(outcome, SelectionOutcome::Callback)
+        let expand_fallback = matches!(policy, Some(GroupingPolicy::Callback))
             && recorded.iter().any(|item| match item.value {
                 RecordedValue::Ordinary(value) => value.preferred_breaks(),
                 RecordedValue::Callback(RecordedCallback {
@@ -845,8 +837,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             facts.merge(observed_facts);
         }
-        let mut alternative = None;
-        let (fallback, ()) = writer.record_with_value(|writer| {
+        let fallback = record(writer, |writer| {
             fallback_group.write(expand_fallback, writer, |writer| {
                 if let Some(opening) = source_opening {
                     writer.write_fragment(opening);
@@ -864,17 +855,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.write_fragment(closing);
                 writer.text(")");
             });
-            Ok::<_, FormatError>(())
-        })?;
-        let policy = match outcome {
-            SelectionOutcome::Callback => GroupingPolicy::Callback,
-            SelectionOutcome::FinalObject { .. }
-            | SelectionOutcome::FinalArray { .. }
-            | SelectionOutcome::TypeWrapped { .. } => GroupingPolicy::FinalValue,
-            SelectionOutcome::Ordinary => {
-                writer.write_fragment(fallback);
-                return Ok(None);
-            }
+        });
+        let Some(policy) = policy else {
+            writer.write_fragment(fallback);
+            return Ok(());
         };
         if source_opening.is_none()
             && let Some(grouped_items) = recorded
@@ -884,51 +868,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(opening) = grouping_view(opening, policy)
             && let Some(closing) = GroupedClosing::prepare(&grouped_items, closing, policy)
         {
-            let (grouped, ()) = writer.record_with_value(|writer| {
-                write_grouped_arguments(opening, &grouped_items, closing, false, writer);
-                Ok::<_, FormatError>(())
-            })?;
+            let grouped = record(writer, |writer| {
+                write_grouped_arguments(opening, &grouped_items, closing, false, writer)
+            });
             // Conditional groups isolate breaks. Propagate the breaks in the
             // layout that the enclosing expression measures.
             if grouped.preferred_breaks() {
                 writer.break_parent();
             }
-            let expanded = if matches!(
-                outcome,
-                SelectionOutcome::FinalObject { has_forced: true }
-                    | SelectionOutcome::FinalArray { has_forced: true }
-                    | SelectionOutcome::TypeWrapped { has_forced: true }
-            ) || matches!(outcome, SelectionOutcome::Callback)
-                && grouped_items
+            let can_expand = match policy {
+                GroupingPolicy::FinalValue { can_expand } => can_expand,
+                GroupingPolicy::Callback => grouped_items
                     .iter()
-                    .any(|item| matches!(item.value, GroupedValue::Callback { .. }))
-            {
-                let (expanded, ()) = writer.record_with_value(|writer| {
-                    write_grouped_arguments(opening, &grouped_items, closing, true, writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                Some(expanded)
-            } else {
-                None
+                    .any(|item| matches!(item.value, GroupedValue::Callback { .. })),
             };
-            if alternatives == CallAlternatives::Record {
-                let expanded = expanded.unwrap_or(grouped);
-                alternative = match outcome {
-                    // Width-only arrays can break with the chain. Keep the local
-                    // collection layout available on both passes when an object
-                    // inside the array can acquire a source-preserved newline.
-                    SelectionOutcome::FinalArray { has_forced }
-                        if !has_forced || source_sensitive_array =>
-                    {
-                        Some(ChainArgumentExpansion::Array(expanded))
-                    }
-                    SelectionOutcome::FinalObject { .. } => grouped
-                        .try_flat()
-                        .map(|flat| ChainArgumentExpansion::Object { flat, expanded }),
-                    _ => None,
-                };
-            }
-            if let Some(expanded) = expanded {
+            if can_expand {
+                let expanded = record(writer, |writer| {
+                    write_grouped_arguments(opening, &grouped_items, closing, true, writer)
+                });
                 writer.write_alternatives(&[grouped, expanded], fallback);
             } else {
                 writer.write_alternatives(&[grouped], fallback);
@@ -936,7 +893,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             writer.write_fragment(fallback);
         }
-        Ok(alternative)
+        Ok(())
     }
 }
 

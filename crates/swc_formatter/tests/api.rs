@@ -753,6 +753,8 @@ fn assert_reusable_document(source: &str) {
 fn chain_documents() {
     assert_reusable_document("app.use(router).configure([{ cache: value }]);");
 
+    assert_reusable_document("service.get(key).set({ cache: value, retry: retryCount });");
+
     assert_reusable_document("config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);");
 }
 

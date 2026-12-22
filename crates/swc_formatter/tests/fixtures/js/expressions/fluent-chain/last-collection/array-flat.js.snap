@@ -6,6 +6,6 @@ chain.plugin('extra-define').use(rspack.DefinePlugin, [{ ENABLE_TEST: JSON.strin
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
-chain.plugin('extra-define').use(rspack.DefinePlugin, [
-  { ENABLE_TEST: JSON.stringify(true) },
-]);
+chain
+  .plugin('extra-define')
+  .use(rspack.DefinePlugin, [{ ENABLE_TEST: JSON.stringify(true) }]);
