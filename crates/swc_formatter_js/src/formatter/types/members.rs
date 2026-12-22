@@ -1470,6 +1470,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok((generic, generic_mode, following))
             })
             .transpose()?;
+        if matches!(owner, MemberSignatureOwner::Method(_)) {
+            self.prepare_parameter_opening_line(&mut parameters)?;
+        }
         let result = parts.result.map(|annotation| {
             let eol_target = if parameters.has_parameters() {
                 SignatureReturnEolTarget::Parameter

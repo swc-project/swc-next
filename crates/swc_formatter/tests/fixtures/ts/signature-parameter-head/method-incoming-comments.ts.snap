@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+interface Cache {
+  put<T> /* value */ ( // Store an entry
+    value: T
+  ): void;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+interface Cache {
+  put<T>(
+    /* value */ // Store an entry
+    value: T,
+  ): void;
+}
