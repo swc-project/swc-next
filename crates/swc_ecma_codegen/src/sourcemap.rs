@@ -733,14 +733,31 @@ pub(crate) enum NameKind {
     Identifier,
     Private,
     Jsx,
+    QuotedProperty,
 }
 
 impl NameKind {
+    fn source_name(self, raw: &str) -> Option<&str> {
+        if self != Self::QuotedProperty {
+            return Some(raw);
+        }
+        // Keep the mapping on the opening quote, but store just the property name.
+        // Recover only a single, unescaped string from the original span.
+        let quote = match raw.as_bytes().first()? {
+            b'\'' => '\'',
+            b'"' => '"',
+            _ => return None,
+        };
+        let key = raw.strip_prefix(quote)?.strip_suffix(quote)?;
+        (!key.contains([quote, '\\', '\r', '\n'])).then_some(key)
+    }
+
     fn accepts(self, original: &str) -> bool {
         match self {
             Self::Identifier => is_source_identifier(original),
             Self::Private => original.strip_prefix('#').is_some_and(is_source_identifier),
             Self::Jsx => is_jsx_identifier(original),
+            Self::QuotedProperty => true,
         }
     }
 }
@@ -874,7 +891,8 @@ impl<'a> ChunkBuilder<'a> {
             return;
         }
         if !printed.is_empty()
-            && let Some(original) = self.source.get(span.start as usize..span.end as usize)
+            && let Some(raw) = self.source.get(span.start as usize..span.end as usize)
+            && let Some(original) = kind.source_name(raw)
             && original.as_bytes() != printed
             && let Some(index) = self.intern_name(original, kind)
         {

@@ -437,8 +437,8 @@ test("sourceMap keeps renamed JSX tags and attributes with hyphens", () => {
   }
 });
 
-test("sourceMap tracks moved Unicode nodes and parameter lists across inserted code", async (t) => {
-  for (const [name, transformSync] of transforms) {
+test("sourceMap tracks moved Unicode nodes and leaves inserted code unmapped", async () => {
+  for (const [, transformSync] of transforms) {
     const source = 'const 雪 = "🌍";\nconst 星 = 2;\nfunction f(a, b) { return a + b; }';
     const { code, map } = transformSync(source, {
       filename: "unicode.js",
@@ -470,7 +470,7 @@ test("sourceMap tracks moved Unicode nodes and parameter lists across inserted c
     assert.deepEqual(map.sources, ["unicode.js"]);
     assert.deepEqual(map.sourcesContent, [source]);
 
-    await SourceMapConsumer.with(map, null, async (consumer) => {
+    await SourceMapConsumer.with(map, null, (consumer) => {
       const positionAt = (text) => {
         const column = code.indexOf(text);
         assert.notEqual(column, -1);
@@ -480,11 +480,9 @@ test("sourceMap tracks moved Unicode nodes and parameter lists across inserted c
       assert.ok(code.indexOf("const 星") < code.indexOf("injected"));
       assert.ok(code.indexOf("injected") < code.indexOf("const 雪"));
       assert.deepEqual(positionAt("const 星"), { source: "unicode.js", line: 2, column: 0, name: null });
+      assert.deepEqual(positionAt("injected"), { source: null, line: null, column: null, name: null });
       assert.deepEqual(positionAt("const 雪"), { source: "unicode.js", line: 1, column: 0, name: null });
       assert.deepEqual(positionAt("(a,b)"), { source: "unicode.js", line: 3, column: 10, name: null });
-      await t.test(`${name} leaves inserted code unmapped`, { todo: "swc-next#1938" }, () => {
-        assert.deepEqual(positionAt("injected"), { source: null, line: null, column: null, name: null });
-      });
     });
   }
 });

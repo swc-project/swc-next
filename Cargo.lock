@@ -4013,6 +4013,7 @@ dependencies = [
  "sourcemap",
  "swc_next_allocator",
  "swc_next_ecma_ast",
+ "swc_next_ecma_minifier",
  "swc_next_ecma_parser",
  "swc_next_simd",
  "zmij_ecma",

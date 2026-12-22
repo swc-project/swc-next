@@ -1148,6 +1148,33 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    fn print_string_literal(
+        &mut self,
+        literal: StringLiteral,
+        context: ExprContext,
+        allow_backtick: bool,
+    ) {
+        let value = self.ast.get_wtf8(literal.value(self.ast));
+        if let Some(builder) = self.builder.as_deref_mut() {
+            let span = literal.span(self.ast);
+            // Property mangling clears the raw lexeme when it rewrites a key.
+            if context.contains(ExprContext::PROPERTY_KEY)
+                && literal.raw(self.ast) == self.ast.empty_utf8()
+            {
+                builder.add_source_mapping_for_name(
+                    span,
+                    value.as_bytes(),
+                    NameKind::QuotedProperty,
+                    &self.js,
+                    &mut self.needs_column_scan,
+                );
+            } else {
+                builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
+            }
+        }
+        self.print_quoted(value, allow_backtick);
+    }
+
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
         if try_push_clean_double_quoted(&mut self.js, value.as_bytes(), self.options.inline_script)
         {
@@ -2458,8 +2485,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_identifier(self.ast.get_utf8(e.property(self.ast).name(self.ast)));
             }
             ExprData::StringLiteral(e) => {
-                self.add_source_mapping(expr.span(self.ast));
-                self.print_quoted(self.ast.get_wtf8(e.value(self.ast)), true)
+                self.print_string_literal(e, context, true);
             }
             ExprData::NumericLiteral(e) => {
                 self.add_source_mapping(expr.span(self.ast));
@@ -2573,7 +2599,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print("?");
                 self.print_space();
                 self.forbid_in = false;
-                self.print_expr(consequent, Precedence::Yield);
+                let key = context & ExprContext::PROPERTY_KEY;
+                self.print_expr_with_context(consequent, Precedence::Yield, key);
                 self.print_space();
                 self.print(":");
                 self.print_space();
@@ -2581,7 +2608,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_expr_with_context(
                     e.alternate(self.ast),
                     Precedence::Yield,
-                    context.comparison_tail(wrap),
+                    context.comparison_tail(wrap) | key,
                 );
                 if wrap {
                     self.print(")");
@@ -2610,11 +2637,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     } else {
                         Precedence::Assignment
                     };
-                    let tail = if i < last_close {
+                    let mut tail = if i < last_close {
                         ExprContext::WRAP_TS_COMPARISON
                     } else {
                         context.comparison_tail(wrap)
                     };
+                    if i + 1 == expressions.len() {
+                        tail |= context & ExprContext::PROPERTY_KEY;
+                    }
                     let item = self.ast.get_node_in_sub_range(id);
                     self.print_expr_with_context(item, member_level, tail);
                 }
@@ -2674,7 +2704,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
                 self.print_grouped(true, expr.span(self.ast), |p| {
-                    p.print_expr(e.expression(p.ast), Precedence::Lowest);
+                    p.print_expr_with_context(
+                        e.expression(p.ast),
+                        Precedence::Lowest,
+                        context & ExprContext::PROPERTY_KEY,
+                    );
                     p.print_comments_before(e.span(p.ast).end, false, true);
                 });
             }
@@ -3622,8 +3656,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_mapped_name(key.span(self.ast), name, NameKind::Private);
                 }
                 ExprData::StringLiteral(e) => {
-                    self.add_source_mapping(key.span(self.ast));
-                    self.print_quoted(self.ast.get_wtf8(e.value(self.ast)), true)
+                    self.print_string_literal(e, ExprContext::PROPERTY_KEY, true);
                 }
                 ExprData::NumericLiteral(e) => {
                     self.add_source_mapping(key.span(self.ast));
@@ -3633,7 +3666,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.add_source_mapping(key.span(self.ast));
                     self.print_bigint_literal(e);
                 }
-                _ => self.print_expr(expression, level),
+                _ => self.print_expr_with_context(expression, level, ExprContext::PROPERTY_KEY),
             },
         }
     }
@@ -3652,8 +3685,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::StringLiteral(value) => {
-                    self.add_source_mapping(key.span(self.ast));
-                    self.print_quoted(self.ast.get_wtf8(value.value(self.ast)), false);
+                    self.print_string_literal(value, ExprContext::PROPERTY_KEY, false);
                 }
                 ExprData::NumericLiteral(value) => {
                     self.add_source_mapping(key.span(self.ast));
