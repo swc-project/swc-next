@@ -256,6 +256,7 @@ fn test_raw_source_map_matches_vlq() {
     }
 
     for minify in [false, true] {
+        assert_raw_matches_vlq("const s = `aaa\n  bbb\n  ccc`;", minify, false);
         assert_raw_matches_vlq("const value = 1;", minify, false);
         assert_raw_matches_vlq(
             "export function greet(café) {\n  const msg = \"你好😀\" + café;\n  return msg;\n}",
@@ -857,6 +858,26 @@ fn edited_source_map(
     let json = map.to_json_string(None);
     let decoded = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
     (output.code, map.into_owned(), decoded)
+}
+
+#[test]
+fn test_source_map_line_coverage() {
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        let source = "const s = `aaa\n  bbb\n  ccc`;";
+        let (code, _, map) = edited_source_map(source, &options, |_| {});
+        let middle = source_map_token_at(&code, &map, "bbb");
+        assert_eq!(middle.get_dst(), (1, 0));
+        assert_eq!(middle.get_src(), (0, 10));
+        let last = source_map_token_at(&code, &map, "ccc");
+        assert_eq!(last.get_dst(), (2, 0));
+        assert_eq!(last.get_src(), (0, 10));
+        assert!(!map.tokens().any(|t| t.get_dst_line() > 2));
+    }
 }
 
 #[test]
