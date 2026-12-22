@@ -2,7 +2,8 @@
   "minify": {
     "mangle": {
       "props": {
-        "regex": "^_"
+        "regex": "^_",
+        "excludeRegex": "^__"
       }
     }
   }

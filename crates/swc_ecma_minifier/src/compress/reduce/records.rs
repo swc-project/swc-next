@@ -1185,7 +1185,10 @@ mod tests {
         let mangle_props = MinifierOptions {
             compress: Some(CompressOptions::default()),
             mangle: Some(MangleOptions {
-                props: Some(PropertyMangleOptions::default()),
+                props: Some(PropertyMangleOptions {
+                    regex: "^_".into(),
+                    ..PropertyMangleOptions::default()
+                }),
                 ..MangleOptions::default()
             }),
         };

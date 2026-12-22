@@ -3,7 +3,9 @@
     "mangle": {
       "keepFnNames": true,
       "keepClassNames": true,
-      "props": true
+      "props": {
+        "regex": "^(on|Long|renamed)"
+      }
     }
   }
 }

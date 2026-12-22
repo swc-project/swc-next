@@ -87,14 +87,23 @@ test("minify forwards minifier options", () => {
     });
     assert.equal(reserved.code, "const longName=1;console.log(longName);");
 
-    const props = minify("export const a = { _b: 1, _c: 2, _d: 3, e: 4 }; a['_c'];", {
+    const props = minify("export const a = { _b: 1, _c: 2, _d: 3, __e: 4, f: 5 }; a['_c'];", {
       ...compact,
       minifier: {
         compress: false,
-        mangle: { props: { regex: "^_", reserved: ["_b"], keepQuoted: true } },
+        mangle: { props: { regex: "^_", excludeRegex: "^__", reserved: ["_b"] } },
       },
     });
-    assert.equal(props.code, 'export const a={_b:1,_c:2,h:3,e:4};a["_c"];');
+    assert.equal(props.code, 'export const a={_b:1,_c:2,a:3,__e:4,f:5};a["_c"];');
+
+    const quotedProps = minify("export const a = { _c: 1 }; a['_c'];", {
+      ...compact,
+      minifier: {
+        compress: false,
+        mangle: { props: { regex: "^_", mangleQuoted: true } },
+      },
+    });
+    assert.equal(quotedProps.code, 'export const a={a:1};a["a"];');
   }
 });
 
@@ -230,7 +239,21 @@ test("minify validates configuration values", () => {
 
     assert.throws(() => minify("", { minifier: { mangle: { reserved: "a" } } }), TypeError);
 
+    assert.throws(() => minify("", { minifier: { mangle: { props: true } } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { mangle: { props: {} } } }), TypeError);
+
     assert.throws(() => minify("", { minifier: { mangle: { props: { regex: 1 } } } }), TypeError);
+
+    assert.throws(
+      () => minify("", { minifier: { mangle: { props: { regex: "^_", excludeRegex: 1 } } } }),
+      TypeError,
+    );
+
+    assert.throws(
+      () => minify("", { minifier: { mangle: { props: { regex: "^_", mangleQuoted: 1 } } } }),
+      TypeError,
+    );
   }
 });
 

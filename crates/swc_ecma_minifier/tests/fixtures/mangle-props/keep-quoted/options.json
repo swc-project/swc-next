@@ -2,7 +2,7 @@
   "minify": {
     "mangle": {
       "props": {
-        "keepQuoted": true
+        "regex": "^(quoted|plain|tested)$"
       }
     }
   }

@@ -2748,7 +2748,7 @@ impl Compressor {
                 prop.set_value(ast, replacement);
             }
             let renames = &self.candidates.property_renames;
-            if !renames.is_empty() && !renames.is_external_read(prop.node_id()) {
+            if !renames.is_empty() {
                 renames.rename_key(ast, prop.key(ast));
             }
             if self.options.properties {
@@ -2798,7 +2798,7 @@ impl Compressor {
             }
         }
         let renames = &self.candidates.property_renames;
-        if !renames.is_empty() && !renames.is_external_read(member.node_id()) {
+        if !renames.is_empty() {
             renames.rename_key(ast, member.property(ast));
         }
         if computed && self.options.properties {
@@ -3056,7 +3056,7 @@ impl Compressor {
         }
         // Renaming first lets `a["my-key"]` become `a.g`.
         let renames = &self.candidates.property_renames;
-        if !renames.is_empty() && !renames.is_external_read(node.node_id()) {
+        if !renames.is_empty() {
             renames.rename_key(ast, member.property(ast));
         }
         if computed && self.options.properties {
@@ -3208,9 +3208,6 @@ impl Compressor {
                     let flat = flatten_call_arguments(ast, arguments);
                     call.set_arguments(ast, flat);
                 }
-                if !self.candidates.property_renames.is_empty() {
-                    self.candidates.property_renames.rename_call(ast, call);
-                }
                 let mut callee_inner = callee;
                 while let ExprData::ParenthesizedExpression(parenthesized) = callee_data {
                     callee_inner = parenthesized.expression(ast);
@@ -3285,13 +3282,7 @@ impl Compressor {
                     right_data = ast.expr_data(right);
                 }
                 let mut operator = binary.operator(ast);
-                if !self.candidates.property_renames.is_empty()
-                    && operator == BinaryOperator::In
-                    && !self
-                        .candidates
-                        .property_renames
-                        .is_external_read(node.node_id())
-                {
+                if !self.candidates.property_renames.is_empty() && operator == BinaryOperator::In {
                     self.candidates.property_renames.rename_string(ast, left);
                 }
                 let left_possible_typeof = matches!(

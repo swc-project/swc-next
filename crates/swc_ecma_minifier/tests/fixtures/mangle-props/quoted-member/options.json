@@ -1,7 +1,10 @@
 {
   "minify": {
     "mangle": {
-      "props": true
+      "props": {
+        "regex": "^my-",
+        "mangleQuoted": true
+      }
     }
   }
 }

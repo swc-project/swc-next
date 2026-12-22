@@ -68,7 +68,7 @@ const compressFlags = [
 ];
 const compressKeys = new Set([...compressFlags, "defines", "pureFuncs"]);
 const mangleKeys = new Set(["keepClassNames", "keepFnNames", "props", "reserved", "topLevel"]);
-const propsKeys = new Set(["builtins", "keepQuoted", "regex", "reserved", "undeclared"]);
+const propsKeys = new Set(["excludeRegex", "mangleQuoted", "regex", "reserved"]);
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -218,32 +218,35 @@ function writeCompressConfig(compress) {
 
 function writeManglePropsConfig(props) {
   assertKnownKeys(props, propsKeys, "minifier.mangle.props");
-  const regex = string(props.regex, "minifier.mangle.props.regex");
+  if (typeof props.regex !== "string") {
+    throw new TypeError("minifier.mangle.props.regex must be a string");
+  }
+  const excludeRegex = string(props.excludeRegex, "minifier.mangle.props.excludeRegex");
   const reserved = strings(props.reserved, "minifier.mangle.props.reserved");
   writeU8(
-    boolean(props.builtins, "minifier.mangle.props.builtins") |
-      (boolean(props.keepQuoted, "minifier.mangle.props.keepQuoted") << 2) |
-      (boolean(props.undeclared, "minifier.mangle.props.undeclared") << 4) |
-      (regex != null ? 0x40 : 0) |
-      (reserved != null ? 0x80 : 0),
+    boolean(props.mangleQuoted, "minifier.mangle.props.mangleQuoted") |
+      (excludeRegex != null ? 0x4 : 0) |
+      (reserved != null ? 0x8 : 0),
   );
-  if (regex != null) writeString(regex);
+  writeString(props.regex);
+  if (excludeRegex != null) writeString(excludeRegex);
   if (reserved != null) writeStrings(reserved);
 }
 
 function writeMangleConfig(mangle) {
   assertKnownKeys(mangle, mangleKeys, "minifier.mangle");
-  const propsMode = boolOrObject(mangle.props, "minifier.mangle.props");
+  const props = mangle.props;
+  if (props != null) assertObject(props, "minifier.mangle.props");
   const reserved = strings(mangle.reserved, "minifier.mangle.reserved");
   writeU16(
     boolean(mangle.keepClassNames, "minifier.mangle.keepClassNames") |
       (boolean(mangle.keepFnNames, "minifier.mangle.keepFnNames") << 2) |
       (boolean(mangle.topLevel, "minifier.mangle.topLevel") << 4) |
-      (propsMode << 6) |
-      (reserved != null ? 0x100 : 0),
+      (props != null ? 0x40 : 0) |
+      (reserved != null ? 0x80 : 0),
   );
   if (reserved != null) writeStrings(reserved);
-  if (propsMode === 3) writeManglePropsConfig(mangle.props);
+  if (props != null) writeManglePropsConfig(props);
 }
 
 function writeMinifierConfig(minifier) {

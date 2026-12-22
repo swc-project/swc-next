@@ -65,41 +65,45 @@ impl Default for MangleOptions {
     }
 }
 
-/// Settings for property name mangling.
+/// Settings for opt-in regex-whitelisted property name mangling.
 ///
-/// Renames statically accessed property names, object/class keys,
-/// destructuring keys, `"b" in a`, `Object`/`Reflect` helpers, legacy
-/// `Object.prototype` accessors, and `JSON.stringify` replacer arrays.
-/// Safe only when mangled names are never computed (`a[name]`) or exchanged
-/// with external code without reserving them or excluding them with `regex`;
-/// no name cache is shared across runs.
+/// Renames statically referenced property keys, object/class keys,
+/// destructuring keys, and (with `mangle_quoted`) quoted and `"b" in a`
+/// string keys that match `regex` and do not match `exclude_regex`
+/// (`constructor`, `__proto__`, numeric strings, and `reserved` are always
+/// kept). Safe only when mangled names are never computed (`a[name]`) or
+/// exchanged with external code; no name cache is shared across runs.
 #[derive(Clone, Debug, Default)]
 pub struct PropertyMangleOptions {
-    /// Also mangle DOM and JavaScript builtin property names (`constructor`
-    /// and `__proto__` are always kept). Disabled by default.
-    pub builtins: bool,
-    /// Keep any property name that appears quoted anywhere in the program
-    /// (e.g. `a["b"]`, `{ "b": 1 }`). Disabled by default.
-    pub keep_quoted: bool,
-    /// Rust `regex` pattern restricting which property names are mangled (e.g.
-    /// `^_`). Mangles all eligible names when `None`. An invalid pattern
-    /// mangles nothing; check [`Self::regex_error`].
-    pub regex: Option<String>,
-    /// Property names that are never mangled. Empty by default.
+    /// Rust `regex` pattern selecting which property names are mangled (e.g.
+    /// `^_`). An empty or invalid pattern mangles nothing; check
+    /// [`Self::regex_error`].
+    pub regex: String,
+    /// Optional Rust `regex` pattern excluding property names that also match
+    /// `regex` (e.g. `^__`). An invalid pattern mangles nothing; check
+    /// [`Self::regex_error`].
+    pub exclude_regex: Option<String>,
+    /// Property names that are never mangled and never generated. Empty by
+    /// default.
     pub reserved: Vec<String>,
-    /// Also mangle properties accessed on undeclared globals, `import.meta`,
-    /// imports, `require()`/`import()` results, classes extending them, and
-    /// top-level `this`. Disabled by default.
-    pub undeclared: bool,
+    /// Also mangle quoted property keys and string keys (e.g. `a["b"]`,
+    /// `{ "b": 1 }`, `"b" in a`). Disabled by default.
+    pub mangle_quoted: bool,
 }
 
 impl PropertyMangleOptions {
-    /// Returns the error message when `regex` does not compile.
+    /// Returns the error message when `regex` or `exclude_regex` does not
+    /// compile.
     pub fn regex_error(&self) -> Option<String> {
-        let pattern = self.regex.as_deref()?;
-        regex::Regex::new(pattern)
-            .err()
-            .map(|error| error.to_string())
+        if let Err(error) = regex::Regex::new(&self.regex) {
+            return Some(error.to_string());
+        }
+        if let Some(pattern) = self.exclude_regex.as_deref()
+            && let Err(error) = regex::Regex::new(pattern)
+        {
+            return Some(error.to_string());
+        }
+        None
     }
 }
 
