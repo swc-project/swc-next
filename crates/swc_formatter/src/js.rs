@@ -390,7 +390,7 @@ pub mod bridge {
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
     use swc_next_formatter_core::Writer;
-    use swc_next_formatter_host::{FormatSession, TemplateRequest};
+    use swc_next_formatter_host::{FormatSession, InputOrigin, TemplateRequest};
     use swc_next_formatter_js::{
         EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
     };
@@ -409,7 +409,7 @@ pub mod bridge {
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
     ) -> Result<FormatDocOutput, String> {
-        format_plugin_doc(source, parser, options, false)
+        format_plugin_doc(source, parser, options, false, InputOrigin::Unspecified)
     }
 
     /// Produce a plugin document, optionally exposing embedded templates to its host.
@@ -418,17 +418,21 @@ pub mod bridge {
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
         include_embeds: bool,
+        input_origin: InputOrigin,
     ) -> Result<FormatDocOutput, String> {
         let options = FormatOptions::try_from(options.unwrap_or_default())
             .map_err(|error| error.to_string())?;
-        let parser = parser.unwrap_or_default();
+        let session = FormatSession::new(options.into());
+        let context = session.context().with_input_origin(input_origin);
+        let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
         let result = if include_embeds {
-            let session = FormatSession::new(options.into());
-            EcmaDocumentProducer::new(parser)
-                .produce_with_embeds(session.context(), &source, options.into())
+            producer
+                .produce_with_embeds(context, &source, options.into())
                 .and_then(|doc| doc.encode_with_template_data(encode_template_data))
         } else {
-            swc_next_formatter_js::format_to_doc_buffer(&source, parser, options)
+            producer
+                .write(context, &source, options.into())
+                .map(|writer| writer.with_doc(|doc| doc.encode()))
         };
         match result {
             Ok(document) => Ok(FormatDocOutput::Document(document)),
@@ -449,6 +453,7 @@ pub mod bridge {
     pub enum RangeHost<'a> {
         Native,
         Prettier {
+            input_origin: InputOrigin,
             formatted_arguments: Option<&'a [u32]>,
         },
     }
@@ -472,9 +477,10 @@ pub mod bridge {
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
         let selected = match host {
             RangeHost::Prettier {
+                input_origin,
                 formatted_arguments,
             } => producer.produce_range_for_plugin(
-                session.context(),
+                session.context().with_input_origin(input_origin),
                 &source,
                 bytes,
                 options.into(),

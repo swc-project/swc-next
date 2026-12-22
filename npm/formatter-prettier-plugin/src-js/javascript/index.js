@@ -41,6 +41,8 @@ async function preprocess(node, options) {
   const config = toFormatterConfig(options);
   try {
     const includeEmbeds = options.embeddedLanguageFormatting !== "off";
+    // Prettier identifies the enclosing plugin by its parser name.
+    const codeFence = /markdown|mdx/iu.test(options.parentParser ?? "");
     const buffer = range
       ? formatDocument(
           binding.formatJsRangeDocBufferSync,
@@ -50,6 +52,7 @@ async function preprocess(node, options) {
           range.start,
           range.end,
           includeEmbeds,
+          codeFence,
         )
       : formatJsDoc(
           binding.formatJsDocBufferSync,
@@ -57,6 +60,7 @@ async function preprocess(node, options) {
           parserOptions,
           config,
           includeEmbeds,
+          codeFence,
         );
     const { doc, labelData, fragments } = decodeDoc(buffer, options);
     const bounds =
@@ -76,6 +80,7 @@ async function preprocess(node, options) {
             range?.start ?? 0,
             range?.end ?? source.length,
             offsets,
+            codeFence,
           );
           const { doc, labelData, fragments } = decodeDoc(buffer, options);
           decodeRangeRecord(labelData.splice(-1), source.length);

@@ -77,7 +77,7 @@ test("invalid API options are rejected before formatting", () => {
 test("older configuration buffers preserve their syntax options", () => {
   const source = 'const text = "hello";';
   const legacy = encodeFormatterConfig(syntax).subarray(0, 22);
-  const buffer = formatJsDocBufferSync(source, 0, legacy, false);
+  const buffer = formatJsDocBufferSync(source, 0, legacy, false, false);
   assert.deepEqual(buffer, formatDocBufferSync(source, null, syntax));
 });
 
@@ -217,6 +217,7 @@ test("range binding selects complete statements at UTF-16 offsets", () => {
     syntax,
     start,
     start + 1,
+    false,
     false,
   );
   assert.equal(printDocBufferSync(buffer), "const xs = get();");

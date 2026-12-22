@@ -72,21 +72,7 @@ export async function embedBlock(block, options, textToDoc) {
       [requestedRange]: undefined,
       __swcMarkdownEmbedDepth: depth + 1,
     };
-    let doc;
-    if (
-      options.parser === "swc-mdx" &&
-      block.language === "jsx" &&
-      source.trimStart().startsWith("<")
-    ) {
-      // Prettier suppresses the statement terminator for one JSX expression
-      // only when it recognizes its parent parser.
-      try {
-        doc = await textToDoc(source, { ...config, parser: "__js_expression" });
-      } catch {
-        // A JSX fence may also contain a complete program.
-      }
-    }
-    doc ??= await textToDoc(source, config);
+    const doc = await textToDoc(source, config);
     if (frontMatter) {
       // A guest can return either a fragment or a complete document with a
       // significant final newline, as in a YAML keep-chomped block scalar.
