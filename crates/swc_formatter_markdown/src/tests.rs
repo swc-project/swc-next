@@ -916,6 +916,42 @@ fn prose() {
         let source = "\\ [[hello\nworld]]\n\n[hello world]: target\n";
         assert_eq!(format(source, wide, syntax), source);
     }
+
+    for syntax in [preserve, always, never] {
+        let source = "created in\n1991.\n";
+        assert_eq!(format(source, wide, syntax), "created in 1991.\n");
+
+        let source = "released Dec 6,\n2018) for details.\n";
+        let result = format(source, wide, syntax);
+        assert_eq!(result, "released Dec 6, 2018) for details.\n");
+
+        let source = "word\n2. more\n";
+        assert_eq!(format(source, wide, syntax), "word 2. more\n");
+
+        let source = "word\n  2. more\n";
+        assert_eq!(format(source, wide, syntax), "word 2. more\n");
+
+        let source = "word\n+\n";
+        assert_eq!(format(source, wide, syntax), "word +\n");
+
+        let source = "word\n*\n";
+        assert_eq!(format(source, wide, syntax), "word *\n");
+
+        let source = "> a\n> 2018) foo\n";
+        assert_eq!(format(source, wide, syntax), "> a 2018) foo\n");
+
+        let source = "中文\n2. more\n";
+        assert_eq!(format(source, wide, syntax), source);
+    }
+
+    let source = "- a\n  word\n  2. more\n";
+    assert_eq!(format(source, wide, preserve), "- a\n  word 2. more\n");
+
+    let source = "(see\n) here\n";
+    assert_eq!(format(source, wide, preserve), source);
+
+    let source = "In\n1999\\. it\n";
+    assert_eq!(format(source, wide, preserve), source);
 }
 
 #[test]
@@ -1013,7 +1049,8 @@ fn prose_wrap_boundaries() {
     }
 
     let source = "Intro\n1.\n    > note\n";
-    assert_eq!(format(source, layout, SyntaxOptions::default()), source);
+    let result = format(source, layout, SyntaxOptions::default());
+    assert_eq!(result, "Intro 1. > note\n");
 
     let source = "看看 `npm` 说明\n";
     assert_eq!(wrap(source), "看看\n`npm`\n说明\n");
