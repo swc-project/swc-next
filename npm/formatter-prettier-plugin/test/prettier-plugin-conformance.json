@@ -31924,6 +31924,17 @@
         "prettierNative": "class C {\n  [/* head */\n  first + name]() {}\n}\n"
       }
     ],
+    "js/objects/computed-key/await.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "async function f() {\n\treturn {\n\t\t[await a]:\n\t\t\tveryVeryVeryVeryLongReceiver\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty,\n\t};\n}\n",
+        "prettierNative": "async function f() {\n\treturn {\n\t\t[await a]: veryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n\t};\n}\n"
+      }
+    ],
     "js/objects/computed-key/ignored-number.js": [
       {
         "options": {
@@ -31933,6 +31944,88 @@
         },
         "swcPlugin": "const o = {\n\t[\n\t\t/* prettier-ignore */ 1.000\n\t]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
         "prettierNative": "const o = {\n\t[/* prettier-ignore */ 1.000]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/inline-comment.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[/*x*/ a]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[/*x*/ a]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/normalized-number.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [1.0]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [1.0]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[1.0]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[1.0]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/unary.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [!!a]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [!!a]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[!!a]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[!!a]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/update.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [a++]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [a++]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[a++]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[a++]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/yield.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "function* f() {\n\treturn {\n\t\t[yield a]:\n\t\t\tveryVeryVeryVeryLongReceiver\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty,\n\t};\n}\n",
+        "prettierNative": "function* f() {\n\treturn {\n\t\t[yield a]: veryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n\t};\n}\n"
       }
     ],
     "js/objects/coverage-lines/counted-call.js": [

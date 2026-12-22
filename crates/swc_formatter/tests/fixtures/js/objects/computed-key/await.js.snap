@@ -33,9 +33,10 @@ async function f() {
 ---------- Output ----------
 async function f() {
 	return {
-		[await a]: veryVeryVeryVeryLongReceiver
-			.longProperty
-			.longProperty
-			.longProperty,
+		[await a]:
+			veryVeryVeryVeryLongReceiver
+				.longProperty
+				.longProperty
+				.longProperty,
 	};
 }

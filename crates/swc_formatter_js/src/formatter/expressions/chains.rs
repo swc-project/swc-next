@@ -955,14 +955,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn chain_head_attaches(&self, data: ExprData, position: ExpressionPosition) -> bool {
+        // Match the default two-space layout for short statement heads such as d3.
+        const MAX_SHORT_HEAD_UTF16: usize = 2;
+
         match data {
             ExprData::ThisExpression(_) => true,
             ExprData::IdentifierReference(identifier) => {
                 let name = self.ast.get_utf8(identifier.name(self.ast));
                 factory_name(name)
                     || matches!(position, ExpressionPosition::Statement(_))
-                        && name.encode_utf16().count()
-                            <= usize::from(self.options.indent_width.value())
+                        && name.encode_utf16().nth(MAX_SHORT_HEAD_UTF16).is_none()
             }
             _ => false,
         }
