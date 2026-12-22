@@ -444,16 +444,26 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
-    // Text inside a template or JSX child normally inherits its parent's
-    // mapping. Stop that inheritance only for nonempty synthetic text.
+    // A synthesized parent can wrap source-backed children. Stop the previous
+    // child's mapping when the parent resumes printing its own tokens.
     #[inline]
-    fn mark_synthetic_text(&mut self, span: Span, text: &[u8]) {
+    fn unmap_if(&mut self, synthetic: bool) {
         if let Some(builder) = self.builder.as_deref_mut()
-            && !text.is_empty()
-            && span.is_dummy()
+            && synthetic
         {
             builder.add_unmapped_source_mapping(&self.js, &mut self.needs_column_scan);
         }
+    }
+
+    #[inline]
+    fn print_separator(&mut self, span: Span, text: &str) {
+        self.unmap_if(span.is_dummy());
+        self.print(text);
+    }
+
+    #[inline]
+    fn mark_synthetic_text(&mut self, span: Span, text: &[u8]) {
+        self.unmap_if(!text.is_empty() && span.is_dummy());
     }
 
     #[inline]
@@ -1193,11 +1203,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_indent();
                 }
                 self.print_semicolon_if_needed();
-                self.print("while");
+                self.print_separator(span, "while");
                 self.print_space();
                 self.print("(");
                 self.print_expr(s.test(self.ast), Precedence::Lowest);
-                self.print(")");
+                self.print_separator(span, ")");
                 if !self.options.minify {
                     self.print(";");
                 }
@@ -1264,7 +1274,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.for_init_start = self.js.len();
                     self.print_for_left(left);
                     self.print(" ");
-                    self.print("in");
+                    self.print_separator(span, "in");
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Lowest);
                     self.print_newline();
@@ -1278,11 +1288,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     } else {
                         self.print(" ");
                     }
-                    self.print("in");
+                    self.print_separator(span, "in");
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Lowest);
                 }
-                self.print(")");
+                self.print_separator(span, ")");
                 self.print_body(s.body(self.ast));
             }
             StmtData::ForOfStatement(s) => {
@@ -1309,7 +1319,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.for_init_start = self.js.len();
                     self.print_for_of_left(left, is_await);
                     self.print(" ");
-                    self.print("of");
+                    self.print_separator(span, "of");
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Assignment);
                     self.print_newline();
@@ -1324,11 +1334,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     } else {
                         self.print(" ");
                     }
-                    self.print("of");
+                    self.print_separator(span, "of");
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Assignment);
                 }
-                self.print(")");
+                self.print_separator(span, ")");
                 self.print_body(s.body(self.ast));
             }
             StmtData::ForStatement(s) => {
@@ -1349,17 +1359,17 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     }
                     self.forbid_in = old_forbid_in;
                 }
-                self.print(";");
+                self.print_separator(span, ";");
                 self.print_space();
                 if let Some(test) = s.test(self.ast) {
                     self.print_expr(test, Precedence::Lowest);
                 }
-                self.print(";");
+                self.print_separator(span, ";");
                 self.print_space();
                 if let Some(update) = s.update(self.ast) {
                     self.print_expr(update, Precedence::Lowest);
                 }
-                self.print(")");
+                self.print_separator(span, ")");
                 self.print_body(s.body(self.ast));
             }
             StmtData::IfStatement(s) => self.print_if(s),
@@ -1368,7 +1378,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 let label = s.label(self.ast);
                 let name = self.ast.get_utf8(label.name(self.ast));
                 self.print_mapped_name(label.span(self.ast), name, NameKind::Identifier);
-                self.print(":");
+                self.print_separator(span, ":");
                 self.print_body(s.body(self.ast));
             }
             StmtData::ReturnStatement(s) => {
@@ -1406,7 +1416,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_space();
                 self.print("(");
                 self.print_expr(s.test(self.ast), Precedence::Lowest);
-                self.print(")");
+                self.print_separator(span, ")");
                 self.print_body(s.body(self.ast));
             }
             StmtData::WithStatement(s) => {
@@ -1416,7 +1426,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_space();
                 self.print("(");
                 self.print_expr(s.object(self.ast), Precedence::Lowest);
-                self.print(")");
+                self.print_separator(span, ")");
                 self.print_body(s.body(self.ast));
             }
             StmtData::Declaration(d) => {
@@ -1602,7 +1612,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_space();
         self.print("(");
         self.print_expr(s.test(self.ast), Precedence::Lowest);
-        self.print(")");
+        self.print_separator(s.span(self.ast), ")");
         let consequent = s.consequent(self.ast);
         let wrap = s.alternate(self.ast).is_some() && self.ends_in_open_if(consequent);
         if let Some(block) = consequent.as_block_statement(self.ast) {
@@ -1628,7 +1638,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             } else {
                 self.print_indent();
             }
-            self.print("else");
+            self.print_separator(s.span(self.ast), "else");
             if let Some(nested) = alternate.as_if_statement(self.ast) {
                 self.print(" ");
                 let saved = self.indent;
@@ -1663,7 +1673,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_space();
         self.print("(");
         self.print_expr(s.discriminant(self.ast), Precedence::Lowest);
-        self.print(")");
+        self.print_separator(s.span(self.ast), ")");
         self.print_space();
         self.print("{");
         let cases = s.cases(self.ast);
@@ -1681,7 +1691,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print("case");
                 self.print_space();
                 self.print_expr(test, Precedence::Lowest);
-                self.print(":");
+                self.print_separator(case.span(self.ast), ":");
             } else {
                 self.print("default:");
             }
@@ -1719,7 +1729,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_block(s.block(self.ast));
         if let Some(handler) = s.handler(self.ast) {
             self.print_space();
-            self.print("catch");
+            self.print_separator(handler.span(self.ast), "catch");
             if let Some(param) = handler.param(self.ast) {
                 self.print_space();
                 self.print("(");
@@ -1727,14 +1737,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 if let Some(annotation) = handler.type_annotation(self.ast) {
                     self.print_ts_annotation(annotation);
                 }
-                self.print(")");
+                self.print_separator(handler.span(self.ast), ")");
             }
             self.print_space();
             self.print_block(handler.body(self.ast));
         }
         if let Some(finalizer) = s.finalizer(self.ast) {
             self.print_space();
-            self.print("finally");
+            self.print_separator(s.span(self.ast), "finally");
             self.print_space();
             self.print_block(finalizer);
         }
@@ -1831,7 +1841,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             if let Some(value) = d.init(self.ast) {
                 self.print_space();
-                self.print("=");
+                self.print_separator(d.span(self.ast), "=");
                 self.print_space();
                 self.print_expr(value, Precedence::Assignment);
             }
@@ -1923,7 +1933,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let items = params.items(self.ast);
         for (i, id) in items.iter().enumerate() {
             if i != 0 || this_param.is_some() {
-                self.print(",");
+                self.print_separator(params.span(self.ast), ",");
                 self.print_space();
             }
             match self
@@ -1938,7 +1948,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         if let Some(rest) = params.rest(self.ast) {
             if !items.is_empty() || this_param.is_some() {
-                self.print(",");
+                self.print_separator(params.span(self.ast), ",");
                 self.print_space();
             }
             self.print_decorators(rest.decorators(self.ast));
@@ -1948,7 +1958,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_ts_annotation(annotation);
             }
         }
-        self.print(")");
+        self.print_separator(params.span(self.ast), ")");
     }
 
     fn print_formal_parameter(&mut self, parameter: FormalParameter) {
@@ -1964,7 +1974,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let old_forbid_in = self.forbid_in;
             self.forbid_in = false;
             self.print_space();
-            self.print("=");
+            self.print_separator(parameter.span(self.ast), "=");
             self.print_space();
             self.print_expr(initializer, Precedence::Assignment);
             self.forbid_in = old_forbid_in;
@@ -2355,7 +2365,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.add_source_mapping(span);
         self.js.push(b'(');
         print(self);
-        self.js.push(b')');
+        self.print_separator(span, ")");
         self.forbid_in = forbid_in;
     }
 
@@ -2495,6 +2505,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_assignment_target(e.left(self.ast));
                 self.print_space();
                 let operator = e.operator(self.ast);
+                self.unmap_if(e.span(self.ast).is_dummy());
                 self.print_operator(OperatorCode::Assignment, operator.as_str());
                 self.print_space();
                 self.print_expr_with_context(
@@ -2503,7 +2514,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     context.comparison_tail(wrap),
                 );
                 if wrap {
-                    self.print(")");
+                    self.print_separator(e.span(self.ast), ")");
                 }
             }
             ExprData::ConditionalExpression(e) => {
@@ -2527,12 +2538,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 );
                 self.print_expr_with_context(test, Precedence::Conditional.next(), test_context);
                 self.print_space();
-                self.print("?");
+                self.print_separator(e.span(self.ast), "?");
                 self.print_space();
                 self.forbid_in = false;
                 self.print_expr(consequent, Precedence::Yield);
                 self.print_space();
-                self.print(":");
+                self.print_separator(e.span(self.ast), ":");
                 self.print_space();
                 self.forbid_in = old_forbid_in && !wrap;
                 self.print_expr_with_context(
@@ -2541,7 +2552,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     context.comparison_tail(wrap),
                 );
                 if wrap {
-                    self.print(")");
+                    self.print_separator(e.span(self.ast), ")");
                 }
                 self.forbid_in = old_forbid_in;
             }
@@ -2559,7 +2570,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 );
                 for (i, id) in expressions.iter().enumerate() {
                     if i != 0 {
-                        self.print(",");
+                        self.print_separator(e.span(self.ast), ",");
                         self.print_space();
                     }
                     let member_level = if self.options.minify {
@@ -2576,7 +2587,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_expr_with_context(item, member_level, tail);
                 }
                 if wrap {
-                    self.print(")");
+                    self.print_separator(e.span(self.ast), ")");
                 }
             }
             ExprData::MemberExpression(e) => {
@@ -2599,7 +2610,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     chain_context,
                 );
                 if wrap {
-                    self.print(")");
+                    self.print_separator(e.span(self.ast), ")");
                 }
             }
             ExprData::NewExpression(e) => self.print_new(e, level, context),
@@ -2684,7 +2695,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     );
                 }
                 if wrap {
-                    self.print(")");
+                    self.print_separator(e.span(self.ast), ")");
                 }
             }
             ExprData::PrivateIdentifier(e) => {
@@ -2798,7 +2809,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         // need space on the stack.
         let stack_bottom = self.binary_stack.len();
         loop {
-            let (left, operator, right) = e.parts(self.ast);
+            let (left, operator, right, span) = e.parts(self.ast);
             let precedence = operator.precedence();
             let forbid_in = self.forbid_in;
             let wrap = level > precedence
@@ -2807,10 +2818,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     && context.contains(ExprContext::WRAP_TS_COMPARISON)
                     && self.ast.is_ts());
             if wrap {
-                let span = match e {
-                    Binaryish::Binary(b) => b.span(self.ast),
-                    Binaryish::Logical(l) => l.span(self.ast),
-                };
                 self.add_source_mapping(span);
                 self.js.push(b'(');
                 self.forbid_in = false;
@@ -2826,6 +2833,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let frame = BinaryFrame {
                 right,
                 operator,
+                synthetic: span.is_dummy(),
                 forbid_in,
                 wrap,
                 right_level,
@@ -2936,16 +2944,24 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match frame.operator {
             BinaryishOperator::Binary(op @ (BinaryOperator::In | BinaryOperator::Instanceof)) => {
                 self.print_space_before_identifier();
+                self.unmap_if(frame.synthetic);
                 self.print(op.as_str());
             }
             BinaryishOperator::Binary(op) => {
-                self.print_operator(OperatorCode::Binary(op), op.as_str())
+                let code = OperatorCode::Binary(op);
+                self.print_space_before_operator(code, op.as_str());
+                self.unmap_if(frame.synthetic);
+                self.print_operator_token(code, op.as_str());
             }
-            BinaryishOperator::Logical(op) => self.print(op.as_str()),
+            BinaryishOperator::Logical(op) => {
+                self.unmap_if(frame.synthetic);
+                self.print(op.as_str());
+            }
         }
         self.print_space();
         self.print_expr_with_context(frame.right, frame.right_level, frame.right_context);
         if frame.wrap {
+            self.unmap_if(frame.synthetic);
             self.js.push(b')');
             self.forbid_in = frame.forbid_in;
         }
@@ -2966,7 +2982,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let operand_context = context.instantiation_tail(wrap);
         self.print_expr_with_context(e.argument(self.ast), Precedence::Prefix, operand_context);
         if wrap {
-            self.print(")");
+            self.print_separator(e.span(self.ast), ")");
         }
     }
 
@@ -3017,7 +3033,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         };
         self.print_expr_with_context(e.argument(self.ast), Precedence::Prefix, operand_context);
         if wrap {
-            self.print(")");
+            self.print_separator(e.span(self.ast), ")");
         }
     }
 
@@ -3040,7 +3056,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_operator_token(operator_code, op);
         }
         if wrap {
-            self.print(")");
+            self.print_separator(e.span(self.ast), ")");
         }
     }
 
@@ -3084,10 +3100,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.need_space_before_dot = usize::MAX;
         let property = e.property(self.ast);
         if optional {
-            self.print("?.");
+            self.print_separator(e.span(self.ast), "?.");
         }
         if computed {
-            self.print("[");
+            self.print_separator(e.span(self.ast), "[");
             let old_forbid_in = self.forbid_in;
             self.forbid_in = false;
             self.print_property_key_expr(property, Precedence::Lowest);
@@ -3101,7 +3117,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     // "1 .toString" instead.
                     self.print(" ");
                 }
-                self.print(".");
+                self.print_separator(e.span(self.ast), ".");
             }
             self.print_property_key_plain(property);
         }
@@ -3137,7 +3153,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         context.set(ExprContext::NO_INSTANTIATION, !optional);
         self.print_expr_with_context(callee, callee_level, context);
         if optional {
-            self.print("?.");
+            self.print_separator(e.span(self.ast), "?.");
         }
         if let Some(args) = type_arguments {
             self.print_ts_type_args(args);
@@ -3192,7 +3208,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_arguments(arguments, e.span(self.ast));
         }
         if wrap {
-            self.print(")");
+            self.print_separator(e.span(self.ast), ")");
         }
     }
 
@@ -3340,7 +3356,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let empty = args.len() == 0;
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
-        self.print("(");
+        self.print_separator(span, "(");
         let multiline = !self.options.minify
             && !empty
             && self.next_comment_end <= close_offset
@@ -3353,7 +3369,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let mut wrap_destructuring = false;
         for (i, argument) in args.enumerate() {
             if i != 0 {
-                self.print(",");
+                self.print_separator(span, ",");
                 if multiline {
                     self.print_newline();
                 } else {
@@ -3401,7 +3417,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }));
         for (i, id) in elements.iter().enumerate() {
             if i != 0 {
-                self.print(",");
+                self.print_separator(e.span(self.ast), ",");
                 self.print_space();
             }
             if let Some(arg) = self.ast.get_node_in_sub_range(id) {
@@ -3414,7 +3430,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 .get_node_in_sub_range(elements.last().unwrap())
                 .is_none()
         {
-            self.print(",");
+            self.print_separator(e.span(self.ast), ",");
         }
         let close_offset = e.span(self.ast).end.saturating_sub(1);
         self.print_comments_before(close_offset, false, true);
@@ -3439,7 +3455,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         for (i, id) in props.iter().enumerate() {
             if i != 0 {
-                self.print(",");
+                self.print_separator(e.span(self.ast), ",");
                 self.print_space();
             }
             let property = self.ast.get_node_in_sub_range(id);
@@ -3529,7 +3545,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         self.print_property_key(p.key(self.ast), p.computed(self.ast));
         if !self.can_use_shorthand_property(p) {
-            self.print(":");
+            self.print_separator(p.span(self.ast), ":");
             self.print_space();
             self.print_expr(p.value(self.ast), Precedence::Assignment);
         }
@@ -3721,7 +3737,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_ts_annotation(t);
         }
         self.print_space();
-        self.print("=>");
+        self.print_separator(e.span(self.ast), "=>");
         self.print_space();
         match self.ast.arrow_function_body_data(e.body(self.ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => self.print_function_body(body),
@@ -3750,7 +3766,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
         }
         if wrap {
-            self.print(")");
+            self.print_separator(e.span(self.ast), ")");
         }
         self.forbid_in = old_forbid_in;
     }

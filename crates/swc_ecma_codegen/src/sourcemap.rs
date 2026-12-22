@@ -204,21 +204,23 @@ pub(crate) struct Chunk<'a> {
     // is needed when another source map chunk is appended after this one.
     pub(crate) final_generated_column: i32,
     pub(crate) should_ignore: bool,
+    ends_with_unmapped_segment: bool,
 }
 
 impl<'a> Chunk<'a> {
     pub(crate) fn finalize(self, source_path: String) -> SourceMap<&'a str> {
-        let Chunk {
-            buffer: MappingsBuffer { data: mappings, .. },
-            quoted_names: names,
-            ..
-        } = self;
+        let mut mappings = self.buffer.data;
+        // Node's SourceMap only recognizes a one-field segment before a separator.
+        // Terminate it in the final map, leaving joinable chunks untouched.
+        if self.ends_with_unmapped_segment {
+            mappings.push(b';');
+        }
         debug_assert!(str::from_utf8(&mappings).is_ok());
         // SAFETY: `mappings` contains only ASCII VLQ characters, `,`, and `;`.
         let mappings = unsafe { String::from_utf8_unchecked(mappings) };
         SourceMap {
             sources: vec![source_path],
-            names,
+            names: self.quoted_names,
             mappings,
         }
     }
@@ -902,6 +904,8 @@ impl<'a> ChunkBuilder<'a> {
             end_state: self.prev_state,
             final_generated_column: self.generated_column,
             should_ignore,
+            ends_with_unmapped_segment: self.has_mapping_on_line
+                && self.prev_original_loc == u32::MAX,
         }
     }
 
@@ -1584,6 +1588,17 @@ mod tests {
         assert_eq!(last.get_name(), None);
 
         let source = "original;";
+        let mut builder = make_chunk_builder(
+            source,
+            generate_line_offset_tables(source.as_bytes()),
+            source.len(),
+        );
+        builder.add_source_mapping(Span::new(0, 8), b"", &mut false);
+        builder.add_unmapped_source_mapping(b"original", &mut false);
+        let chunk = builder.generate_chunk(b"original();", &mut false);
+        assert_eq!(chunk.buffer.data, b"AAAA,Q");
+        assert_eq!(chunk.finalize("input.js".into()).mappings, "AAAA,Q;");
+
         let mut builder = make_chunk_builder(
             source,
             generate_line_offset_tables(source.as_bytes()),

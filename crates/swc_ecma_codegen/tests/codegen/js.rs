@@ -788,6 +788,98 @@ fn edited_source_map(
     (output.code, map.into_owned(), decoded)
 }
 
+#[track_caller]
+fn expect_synthetic_tokens(
+    source: &str,
+    edit: impl Fn(&mut Ast<'_>, Stmt),
+    synthetic: &[&str],
+    original: &[&str],
+) {
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        let (code, _, map) = edited_source_map(source, &options, |ast| {
+            let stmt = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+            edit(ast, stmt);
+        });
+        for &text in synthetic {
+            let token = source_map_token_at(&code, &map, text);
+            assert!(!token.has_source(), "{text} in {code}");
+        }
+        for &text in original {
+            let token = source_map_token_at(&code, &map, text);
+            let offset = source.find(text).unwrap();
+            assert!(token.has_source(), "{text} in {code}");
+            assert_eq!(
+                token.get_src(),
+                (0, source[..offset].encode_utf16().count() as u32)
+            );
+        }
+    }
+}
+
+#[test]
+fn test_synthetic_expression_tokens() {
+    // Only the parent is synthesized. Its children keep their source positions.
+    let check = |source: &str, synthetic: &[&str], original: &[&str]| {
+        expect_synthetic_tokens(source, clear_expression_span, synthetic, original);
+    };
+    check("key in registry", &["in"], &["key", "registry"]);
+    check("a * b + c", &["+"], &["a", "b", "c"]);
+    check("a && b", &["&&"], &["a", "b"]);
+    check("item instanceof Type", &["instanceof"], &["item", "Type"]);
+    check("x += value", &["+="], &["x", "value"]);
+    check("flag ? yes : no", &["?", ":"], &["flag", "yes", "no"]);
+    check("fn(one, two)", &["(", ",", ")"], &["fn", "one", "two"]);
+    check("arg => result", &["=>"], &["arg", "result"]);
+    check("[one, two]", &[","], &["one", "two"]);
+    check("obj.field", &["."], &["obj", "field"]);
+    check("obj[key]", &["[", "]"], &["obj", "key"]);
+    check("(value)", &[")"], &["value"]);
+}
+
+#[test]
+fn test_synthetic_statement_tokens() {
+    let check = |source: &str, synthetic: &[&str], original: &[&str]| {
+        expect_synthetic_tokens(
+            source,
+            |ast, stmt| stmt.set_span(ast, DUMMY_SP),
+            synthetic,
+            original,
+        );
+    };
+    check(
+        "if (ok) run(); else log();",
+        &[")", "else"],
+        &["ok", "run", "log"],
+    );
+    check("do work(); while (flag);", &["while"], &["work", "flag"]);
+    check("for (k in obj) log(k);", &["in", ")"], &["k", "obj", "log"]);
+    check(
+        "for (x of list) use(x);",
+        &["of", ")"],
+        &["x", "list", "use"],
+    );
+    check(
+        "try { run() } finally { log() }",
+        &["finally"],
+        &["run", "log"],
+    );
+
+    expect_synthetic_tokens(
+        "try { work() } catch (err) { log(err) }",
+        |ast, stmt| {
+            let handler = stmt.as_try_statement(ast).unwrap().handler(ast).unwrap();
+            handler.set_span(ast, DUMMY_SP);
+        },
+        &["catch"],
+        &["work", "err", "log"],
+    );
+}
+
 #[test]
 fn test_source_map_identifier_names() {
     for minify in [false, true] {

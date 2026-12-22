@@ -1,6 +1,6 @@
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, Expr, LogicalExpression, LogicalOperator, Precedence,
-    UnaryOperator, UpdateOperator,
+    Ast, BinaryExpression, BinaryOperator, Expr, GetSpan, LogicalExpression, LogicalOperator,
+    Precedence, Span, UnaryOperator, UpdateOperator,
 };
 
 #[derive(Clone, Copy)]
@@ -10,17 +10,19 @@ pub(crate) enum Binaryish {
 }
 
 impl Binaryish {
-    pub(crate) fn parts(self, ast: &Ast<'_>) -> (Expr, BinaryishOperator, Expr) {
+    pub(crate) fn parts(self, ast: &Ast<'_>) -> (Expr, BinaryishOperator, Expr, Span) {
         match self {
             Self::Binary(e) => (
                 e.left(ast),
                 BinaryishOperator::Binary(e.operator(ast)),
                 e.right(ast),
+                e.span(ast),
             ),
             Self::Logical(e) => (
                 e.left(ast),
                 BinaryishOperator::Logical(e.operator(ast)),
                 e.right(ast),
+                e.span(ast),
             ),
         }
     }
@@ -81,6 +83,7 @@ pub(crate) enum OperatorCode {
 pub(crate) struct BinaryFrame {
     pub(crate) right: Expr,
     pub(crate) operator: BinaryishOperator,
+    pub(crate) synthetic: bool,
     pub(crate) forbid_in: bool,
     pub(crate) wrap: bool,
     pub(crate) right_level: Precedence,
