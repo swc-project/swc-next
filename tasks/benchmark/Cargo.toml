@@ -77,4 +77,8 @@ name    = "markdown"
 
 [[bench]]
 harness = false
+name    = "markup"
+
+[[bench]]
+harness = false
 name    = "yaml"
