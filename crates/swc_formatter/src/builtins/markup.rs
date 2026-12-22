@@ -72,6 +72,25 @@ impl BuiltinFormatters {
                     Err(_) => Ok(unsupported),
                 };
             }
+            "js-parameters" | "ts-parameters" | "ts-type-parameters" => {
+                let producer = EcmaDocumentProducer::new(ParserOptions {
+                    lang: if request.language.starts_with("ts-") {
+                        Lang::Ts
+                    } else {
+                        Lang::Js
+                    },
+                    source_type: SourceType::Module,
+                    ..Default::default()
+                });
+                let mut syntax = self.js;
+                syntax.quote_style = QuoteStyle::Single;
+                let doc = if request.language == "ts-type-parameters" {
+                    producer.type_parameters(context, source, syntax)
+                } else {
+                    producer.parameters(context, source, syntax)
+                };
+                return Ok(doc.map_or(unsupported, DispatchOutcome::Formatted));
+            }
             "js-expression" => (Lang::Js, Inline),
             "ts-expression" | "angular-expression" => (Lang::Ts, Inline),
             "angular-interpolation" => (

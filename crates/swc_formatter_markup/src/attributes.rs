@@ -107,10 +107,15 @@ impl<'a> Formatter<'a, '_> {
                             }
                         } else {
                             let key = self.attribute_name(key, &opening);
-                            if let Some(value) = attr.find(R(S::AttributeValue)) {
+                            if let Some(value) = attr.attribute_value() {
+                                if self.dialect() == Dialect::Svelte
+                                    && self.svelte_attribute(key, value, w)?
+                                {
+                                    continue;
+                                }
                                 w.text(key);
                                 w.text("=");
-                                self.value(value, &opening, key, w)?;
+                                self.value(value, &opening, key, attr.kind == R(S::Directive), w)?;
                             } else {
                                 w.text(key);
                             }
@@ -154,6 +159,62 @@ impl<'a> Formatter<'a, '_> {
                 Ok(())
             },
         )
+    }
+
+    fn attribute_interpolations(
+        &self,
+        node: Node<'_>,
+        trim_class: bool,
+    ) -> Result<Option<Doc<'a>>, EmbeddedError> {
+        let raw = node.text(self.source);
+        let value = syntax::unquote(raw);
+        let mut cursor = node.span.start as usize + usize::from(value.len() < raw.len());
+        let value = if trim_class {
+            value.trim_end_matches([' ', '\t'])
+        } else {
+            value
+        };
+        let end = cursor + value.len();
+        let mut w = Writer::new(self.context.allocator());
+        for interpolation in siblings(node.children).filter(|n| n.kind == R(S::Interpolation)) {
+            if interpolation.damaged {
+                return Ok(None);
+            }
+            w.literal_text(&self.source[cursor..interpolation.span.start as usize]);
+            cursor = interpolation.span.end as usize;
+            let Some(body) = interpolation.find(T(K::Expression)) else {
+                return Ok(None);
+            };
+            let source = body.text(self.source).trim();
+            if self.dialect() == Dialect::Svelte {
+                let Some(doc) = self.operand(source, expression::Site::AttributePart)? else {
+                    return Ok(None);
+                };
+                // Entity escaping inside a Svelte expression changes the JS source.
+                if doc.any_text(|s| s.contains('"')) {
+                    return Ok(None);
+                }
+                w.text("{");
+                w.write_doc(&doc);
+                w.text("}");
+            } else if let Some(doc) =
+                self.angular_expression(source, expression::Site::AttributePart)?
+            {
+                w.group(false, |w| {
+                    w.text("{{");
+                    w.indent(|w| {
+                        w.line();
+                        w.write_doc(&doc);
+                    });
+                    w.line();
+                    w.text("}}");
+                });
+            } else {
+                w.literal_text(interpolation.text(self.source));
+            }
+        }
+        w.literal_text(&self.source[cursor..end]);
+        Ok(Some(w.finish()))
     }
 
     fn attribute_name(&self, key: &'a str, opening: &Opening<'_>) -> &'a str {
@@ -209,6 +270,7 @@ impl<'a> Formatter<'a, '_> {
         node: Node<'_>,
         opening: &Opening<'a>,
         key: &str,
+        directive: bool,
         w: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let tag = opening.name;
@@ -233,9 +295,30 @@ impl<'a> Formatter<'a, '_> {
             return Ok(());
         }
         if let Some(expr) = node.find(R(S::Interpolation)) {
+            let mixed_svelte =
+                self.dialect() == Dialect::Svelte && raw != value && !value.contains('"');
+            let trim_class = mixed_svelte && key == "class" && !tag.starts_with(char::is_uppercase);
+            if (self.dialect() == Dialect::Angular || mixed_svelte)
+                && self.context.embedding_enabled()
+                && let Some(doc) = self.attribute_interpolations(node, trim_class)?
+            {
+                write_quoted(doc, w);
+                return Ok(());
+            }
             if expr.span == node.span && matches!(self.dialect(), Dialect::Astro | Dialect::Svelte)
             {
                 return self.interpolation(expr, w);
+            }
+            if mixed_svelte {
+                w.text("\"");
+                let value = if trim_class {
+                    value.trim_end_matches([' ', '\t'])
+                } else {
+                    value
+                };
+                w.literal_text(value);
+                w.text("\"");
+                return Ok(());
             }
             // Quotes inside mixed template expressions belong to the guest.
             w.literal_text(raw);
@@ -273,9 +356,18 @@ impl<'a> Formatter<'a, '_> {
                 html::allow(value, w);
                 return Ok(());
             }
-            if html::event_attribute(key)
-                && let Some(doc) = self.event_handler(value.trim())?
-            {
+            let doc = if html::event_attribute(key) {
+                self.event_handler(value.trim())?
+            } else {
+                match self.dialect() {
+                    Dialect::Angular if node.kind == R(S::AttributeValue) => {
+                        self.angular_binding(key, value)?
+                    }
+                    Dialect::Vue => self.vue_binding(opening, key, directive, value.trim())?,
+                    _ => None,
+                }
+            };
+            if let Some(doc) = doc {
                 write_quoted(doc, w);
                 return Ok(());
             }

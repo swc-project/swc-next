@@ -4,6 +4,7 @@
 #![deny(clippy::all)]
 #![deny(unused)]
 
+mod angular;
 mod astro;
 mod attributes;
 mod children;
@@ -15,6 +16,7 @@ mod html;
 mod svelte;
 mod syntax;
 mod template;
+mod vue;
 mod xml;
 
 pub use handlebars::handlebars_to_doc;
@@ -216,7 +218,10 @@ impl<'a, 'host> Formatter<'a, 'host> {
     // determined by nodes outside a selection.
     fn prepare<'t>(&mut self, entries: &'t [syntax::Entry], kind: InputKind) -> Option<Node<'t>> {
         let (root, _) = split(entries).expect("markup always has a root");
-        if root.damaged {
+        if root.damaged
+            || self.options.dialect == Dialect::Astro
+                && astro::has_ambiguous_rcdata(root, self.source)
+        {
             return None;
         }
         if kind == InputKind::Document && self.options.dialect == Dialect::Html {

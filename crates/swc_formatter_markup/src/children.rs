@@ -15,6 +15,7 @@ enum Flow {
     Element,
     Control,
     List,
+    Icu,
 }
 
 #[derive(Clone, Copy)]
@@ -319,6 +320,14 @@ impl<'a> Formatter<'a, '_> {
         )
     }
 
+    pub(super) fn case_children(
+        &self,
+        nodes: &[syntax::Entry],
+        w: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        self.children(nodes, Flow::Icu, Tail::None, w)
+    }
+
     fn children(
         &self,
         nodes: &[syntax::Entry],
@@ -346,6 +355,9 @@ impl<'a> Formatter<'a, '_> {
                 } else {
                     EndMarker::Own
                 };
+                if flow == Flow::Icu && child.node.kind == R(S::Interpolation) {
+                    child.verbatim = true;
+                }
                 let group_after = after.breakable() && !child.text_like() && flow != Flow::List;
                 let leading = before.breakable()
                     && previous.is_some_and(Child::text_like)
@@ -464,11 +476,19 @@ impl<'a> Formatter<'a, '_> {
             match node.kind {
                 R(S::Element(_)) => self.element(node, child.position, w)?,
                 R(S::Interpolation) => self.write_interpolation(node, after.breakable(), w)?,
+                R(S::SpecialTag) if self.dialect() == Dialect::Svelte => {
+                    if !self.svelte_declaration(node.text(self.source), w)? {
+                        w.literal_text(node.text(self.source));
+                    }
+                }
                 R(S::Block(_)) if self.dialect() == Dialect::Svelte => {
                     w.group(false, |w| self.control(node, false, w))?
                 }
                 R(S::Block(_)) => self.control(node, after == Gap::Space, w)?,
                 R(S::FrontMatter) => self.astro_header(node, w)?,
+                R(S::LetDeclaration) => self.let_declaration(node, w)?,
+                R(S::Expansion) => self.expansion(node, w)?,
+                R(S::ExpansionCase) => self.expansion_case(node, w)?,
                 T(K::Text | K::Rcdata) => words(node.text(self.source), None, w),
                 T(K::Comment)
                     if self.html_layout() && node.text(self.source).starts_with("<!--[if ") =>
@@ -723,7 +743,7 @@ impl<'a> Formatter<'a, '_> {
                     || self.dialect() == Dialect::Astro
                         && prev.node.kind == R(S::Interpolation)
                         && (next.node.kind == R(S::Interpolation)
-                            || prev.node.text(self.source) == "{\" \"}"))
+                            || astro::explicit_gap(prev.node.text(self.source)).is_some()))
         {
             w.hard_line();
             if blank {

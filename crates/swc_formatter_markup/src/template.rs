@@ -1,6 +1,12 @@
 //! The host owns delimiters, control-flow headers and nested markup.
 use super::*;
 
+pub(super) fn keyword_arg<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+    text.strip_prefix(keyword)
+        .filter(|s| s.starts_with(space))
+        .map(str::trim_start)
+}
+
 impl<'a> Formatter<'a, '_> {
     pub(super) fn interpolation(
         &self,
@@ -20,6 +26,17 @@ impl<'a> Formatter<'a, '_> {
         if node.damaged || !self.context.embedding_enabled() && !self.html_layout() {
             w.literal_text(raw);
             return Ok(());
+        }
+        if self.dialect() == Dialect::Svelte && self.svelte_declaration(raw, w)? {
+            return Ok(());
+        }
+        if self.dialect() == Dialect::Astro {
+            if siblings(node.children).any(|n| matches!(n.kind, R(S::Element(_)))) {
+                return self.astro_markup_expression(node, w);
+            }
+            if astro::host_expression(raw, w) {
+                return Ok(());
+            }
         }
         let Some(body) = node.find(T(K::Expression)) else {
             w.literal_text(raw);
@@ -97,7 +114,11 @@ impl<'a> Formatter<'a, '_> {
                 w.text(header.text(self.source));
                 break;
             }
-            w.literal_text(header.text(self.source));
+            match self.dialect() {
+                Dialect::Angular => self.angular_header(header, w)?,
+                Dialect::Svelte => self.svelte_header(header, w)?,
+                _ => w.literal_text(header.text(self.source)),
+            }
             let mut body = tail;
             while let Some((next, remaining)) = split(body) {
                 if matches!(next.kind, R(S::BlockHeader | S::BlockEnd)) {

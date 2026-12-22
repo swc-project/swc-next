@@ -16,6 +16,79 @@ pub(super) fn parts<'a>(source: &'a str, separator: &'static str) -> impl Iterat
     })
 }
 
+/// Host-owned syntax embedded in an otherwise complete guest expression.
+/// Only whole identifier tokens may be replaced, and the Doc must contain
+/// each substitution exactly once in source order on every layout path.
+#[derive(Default)]
+pub(super) struct Slots<'a>(Vec<Doc<'a>>);
+
+impl<'a> Slots<'a> {
+    const PREFIX: &'static str = "__SWC_MARKUP_SLOT_";
+
+    pub(super) fn push(&mut self, buffer: &mut String, doc: Doc<'a>) {
+        use std::fmt::Write;
+        write!(buffer, "{}{}", Self::PREFIX, self.0.len()).unwrap();
+        self.0.push(doc);
+    }
+
+    pub(super) fn fill(self, source: &str, doc: Doc<'a>, mut w: Writer<'a>) -> Option<Doc<'a>> {
+        if self.0.is_empty() {
+            return Some(doc);
+        }
+        if source.contains(Self::PREFIX) {
+            return None;
+        }
+        let doc = doc.mark_interpolations(|s| {
+            let start = s.find(Self::PREFIX)?;
+            let digits = start + Self::PREFIX.len();
+            let end = s[digits..]
+                .find(|c: char| !c.is_ascii_digit())
+                .map_or(s.len(), |n| digits + n);
+            let index = s[digits..end].parse::<u32>().ok()?;
+            Some(((start..end).into(), index))
+        });
+        let fragments = self.0.iter().map(|d| w.import_doc(d)).collect::<Vec<_>>();
+        let body = w.interpolate(&doc, &fragments)?;
+        w.write_fragment(body);
+        Some(w.finish())
+    }
+}
+
+/// The host, including any outer binding group, determines the guest's
+/// delimiter and indentation context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Site {
+    Attribute,
+    AttributePart,
+    Interpolation,
+    Inline,
+}
+
+impl Site {
+    pub(super) fn part(attribute: bool) -> Self {
+        if attribute {
+            Self::AttributePart
+        } else {
+            Self::Inline
+        }
+    }
+
+    pub(super) fn operand(self) -> Self {
+        match self {
+            Self::Attribute | Self::AttributePart => Self::AttributePart,
+            _ => Self::Inline,
+        }
+    }
+}
+
+pub(super) fn pipeline(source: &str) -> Option<(&str, &str)> {
+    if !source.contains('|') {
+        return None;
+    }
+    let (head, tail) = split_expression_once(source, "|")?;
+    Some((head.trim(), tail))
+}
+
 impl<'a> Formatter<'a, '_> {
     pub(super) fn event_handler(&self, value: &'a str) -> Result<Option<Doc<'a>>, EmbeddedError> {
         if value.is_empty() || has_character_reference(value) {
@@ -54,11 +127,17 @@ impl<'a> Formatter<'a, '_> {
         }
         match self.dialect() {
             Dialect::Astro => self.guest("ts-delimited", source, InputKind::Fragment),
-            _ => self.operand(source),
+            Dialect::Angular => self.angular_expression(source, Site::Interpolation),
+            Dialect::Vue => self.vue_expression(source, Site::Interpolation, true),
+            _ => self.operand(source, Site::Inline),
         }
     }
 
-    fn operand(&self, source: &'a str) -> Result<Option<Doc<'a>>, EmbeddedError> {
+    pub(super) fn operand(
+        &self,
+        source: &'a str,
+        site: Site,
+    ) -> Result<Option<Doc<'a>>, EmbeddedError> {
         if source.is_empty() {
             return Ok(None);
         }
@@ -67,11 +146,19 @@ impl<'a> Formatter<'a, '_> {
         if self.html_layout() && has_character_reference(source) {
             return Ok(None);
         }
-
-        let language = if self.typescript {
-            "ts-expression"
-        } else {
-            "js-expression"
+        let language = match (self.dialect(), self.typescript, site) {
+            (Dialect::Vue, false, Site::Interpolation) => "js-condition",
+            (Dialect::Vue, true, Site::Interpolation) => "ts-condition",
+            (Dialect::Angular, _, Site::Attribute) => "angular-attribute",
+            (Dialect::Angular, _, Site::AttributePart) => "angular-attribute-part",
+            (Dialect::Angular, _, Site::Interpolation) => "angular-interpolation",
+            (Dialect::Angular, _, Site::Inline) => "angular-expression",
+            (_, false, Site::Attribute) => "js-attribute",
+            (_, true, Site::Attribute) => "ts-attribute",
+            (_, false, Site::AttributePart) => "js-attribute-part",
+            (_, true, Site::AttributePart) => "ts-attribute-part",
+            (_, false, _) => "js-expression",
+            (_, true, _) => "ts-expression",
         };
         self.guest(language, source, InputKind::Fragment)
     }

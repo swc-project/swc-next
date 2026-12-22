@@ -57,6 +57,15 @@ impl<'t> Node<'t> {
             .map_or("", |n| n.text(source))
     }
 
+    pub fn attribute_value(self) -> Option<Self> {
+        siblings(self.children).find(|n| {
+            matches!(
+                n.kind,
+                Kind::Region(S::AttributeValue) | Kind::Token(K::AttributeText)
+            )
+        })
+    }
+
     pub fn attribute<'a>(self, source: &'a str, name: &str) -> Option<&'a str> {
         self.attribute_matching(source, |key| key.eq_ignore_ascii_case(name))
     }
@@ -78,7 +87,7 @@ impl<'t> Node<'t> {
     }
 
     pub fn unquoted_value(self, source: &str) -> &str {
-        self.find(Kind::Region(S::AttributeValue))
+        self.attribute_value()
             .map_or("", |n| unquote(n.text(source)))
     }
 }
@@ -202,6 +211,10 @@ impl Sink for Index<'_> {
                 if self.non_bindable.is_some() {
                     if self.non_bindable == Some(closing) {
                         self.non_bindable = None;
+                    } else if kind == S::AttributeValue {
+                        // Only descendants inherit ngNonBindable. The declaring
+                        // element's own attributes have already been indexed.
+                        node.kind = Kind::Token(K::AttributeText);
                     } else if matches!(
                         kind,
                         S::BlockHeader

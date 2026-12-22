@@ -153,6 +153,54 @@ impl EcmaDocumentProducer {
         })
     }
 
+    /// Format binding patterns and their type annotations without
+    /// introducing function or program syntax.
+    pub fn parameters<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        let (parsed, params) =
+            Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+                .parse_parameters()?;
+        if !parsed.comments().is_empty() {
+            return None;
+        }
+        let ast = context.allocator().alloc(parsed);
+        let mut formatter = program_formatter(ast, context, syntax, None);
+        let mut writer = Writer::new(context.allocator());
+        formatter.format_parameter_fragment(params, &mut writer)?;
+        Some(writer.finish())
+    }
+
+    /// Format TypeScript type parameters whose delimiters are owned by the host.
+    pub fn type_parameters<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        let (parsed, params) =
+            Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+                .parse_type_parameter_list()?;
+        let ast = context.allocator().alloc(parsed);
+        let mut formatter = program_formatter(ast, context, syntax, None);
+        let mut writer = Writer::new(context.allocator());
+        formatter.format_type_parameter_fragment(params, &mut writer)?;
+        Some(writer.finish())
+    }
+
     /// Parses source and builds its formatting instructions.
     ///
     /// The writer borrows the source and session storage. Use [`Writer::with_doc`]

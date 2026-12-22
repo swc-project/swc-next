@@ -1735,6 +1735,62 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .then(|| self.current_token.end())
     }
 
+    /// Parse a comma-separated list of parameters without outer parentheses.
+    /// The entire input must match. Use the returned list handle with
+    /// the accompanying AST storage, which has no program root.
+    pub fn parse_parameters(self) -> Option<(AstCtx<'a>, FormalParameters)> {
+        self.parse_bare_parameter_list(|parser, span| {
+            let kind = FormalParameterKind::ArrowFormalParameters;
+            let checkpoint = parser.scratch_a.begin();
+            let rest = parser.parse_formal_parameter_items(kind, false)?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.formal_parameters(span, items, rest, kind))
+        })
+    }
+
+    /// Parse TypeScript type parameters without the surrounding angle brackets.
+    /// As with [Self::parse_parameters], the input must end after the list.
+    pub fn parse_type_parameter_list(self) -> Option<(AstCtx<'a>, TsTypeParameterDeclaration)> {
+        if !self.lang.is_typescript() {
+            return None;
+        }
+        self.parse_bare_parameter_list(|parser, span| {
+            let checkpoint = parser.scratch_a.begin();
+            let context = TypeParameterContext::Declaration;
+            parser.parse_angle_list_items(AngleListKind::Parameters(context), |parser| {
+                Some(parser.parse_type_parameter(context)?.node_id())
+            })?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.ts_type_parameter_declaration(span, items))
+        })
+    }
+
+    fn parse_bare_parameter_list<T>(
+        mut self,
+        parse: impl FnOnce(&mut Self, Span) -> Option<T>,
+    ) -> Option<(AstCtx<'a>, T)> {
+        if self.lexer.hashbang.is_some() {
+            return None;
+        }
+        self.ensure_capacity();
+        self.advance()?;
+        self.boundary_context = BoundaryContext::local();
+        self.statement_context = StatementContext::StatementListItem;
+        let span = Span::new(0, self.source.len() as u32);
+        let parameters = parse(&mut self, span)?;
+        self.report_module_mode_errors();
+        if self.current_token.tag() != TokenTag::Eof || self.diagnostics.len() != 0 {
+            return None;
+        }
+        if !self.preserve_parens {
+            strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
+        }
+        if self.comment_mode != CommentMode::None {
+            self.ast.set_attached_comments(self.lexer.comments);
+        }
+        Some((self.ast.into(), parameters))
+    }
+
     /// Parses the source as exactly one expression in `fragment_context`.
     pub fn parse_expression_fragment(
         mut self,
@@ -4385,6 +4441,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None
         };
         let checkpoint = self.scratch_a.begin();
+        let result = (|| {
+            let rest = self.parse_formal_parameter_items(kind, allow_parameter_properties)?;
+            let end = self.current_token.end();
+            if !self.expect(
+                TokenTag::RightParen,
+                "Expected ')' to close parameter list",
+                None,
+            ) {
+                return None;
+            }
+            let items = self.add_extra_from_scratch_a(checkpoint);
+            let parameters = self
+                .ast
+                .formal_parameters(Span::new(start, end), items, rest, kind);
+            Some((this_param, parameters))
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    // Ordinary parameters go into scratch_a. The AST stores the rest parameter separately.
+    fn parse_formal_parameter_items(
+        &mut self,
+        kind: FormalParameterKind,
+        allow_parameter_properties: bool,
+    ) -> Option<Option<FormalParameterRest>> {
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
@@ -4438,22 +4520,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     break;
                 }
             }
-            let end = self.current_token.end();
-            if !self.expect(
-                TokenTag::RightParen,
-                "Expected ')' to close parameter list",
-                None,
-            ) {
-                return None;
-            }
-            let items = self.add_extra_from_scratch_a(checkpoint);
-            let parameters = self
-                .ast
-                .formal_parameters(Span::new(start, end), items, rest, kind);
-            Some((this_param, parameters))
+            Some(rest)
         })();
         self.ts_context = ts_context;
-        self.scratch_a.reset(checkpoint);
         result
     }
 
@@ -8785,32 +8854,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         kind: AngleListKind,
         close: AngleClose,
-        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+        parse: impl FnMut(&mut Self) -> Option<NodeId>,
     ) -> Option<AngleList> {
         let start = self.consume_angle_open()?;
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            let mut parsed_any = false;
-            while !is_angle_close(self.current_token.tag())
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let node = parse(self)?;
-                self.scratch_a.items.push(node);
-                parsed_any = true;
-                if !self.eat(TokenTag::Comma)? {
-                    break;
-                }
-            }
-            if !parsed_any {
-                self.report(
-                    self.current_token.span(),
-                    match kind {
-                        AngleListKind::Arguments => "A type argument list cannot be empty",
-                        AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
-                    },
-                    ReportOptions::default(),
-                );
-            }
+            self.parse_angle_list_items(kind, parse)?;
             let end = self.consume_angle_close(kind, close)?;
             Some(match kind {
                 AngleListKind::Arguments => {
@@ -8831,6 +8880,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.scratch_a.reset(checkpoint);
         result
+    }
+
+    fn parse_angle_list_items(
+        &mut self,
+        kind: AngleListKind,
+        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+    ) -> Option<()> {
+        let mut parsed_any = false;
+        while !is_angle_close(self.current_token.tag()) && self.current_token.tag() != TokenTag::Eof
+        {
+            let node = parse(self)?;
+            self.scratch_a.items.push(node);
+            parsed_any = true;
+            if !self.eat(TokenTag::Comma)? {
+                break;
+            }
+        }
+        if !parsed_any {
+            self.report(
+                self.current_token.span(),
+                match kind {
+                    AngleListKind::Arguments => "A type argument list cannot be empty",
+                    AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
+                },
+                ReportOptions::default(),
+            );
+        }
+        Some(())
     }
 
     fn parse_type_parameter(&mut self, context: TypeParameterContext) -> Option<TsTypeParameter> {

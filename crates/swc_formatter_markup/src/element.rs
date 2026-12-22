@@ -39,7 +39,12 @@ fn preserve_svg_space(tag: Node<'_>, source: &str, inherited: bool) -> bool {
 }
 
 impl<'a> Formatter<'a, '_> {
-    fn preserve_body(&self, tag: Node<'_>, namespace: Namespace, inherited: bool) -> bool {
+    pub(super) fn preserve_body(
+        &self,
+        tag: Node<'_>,
+        namespace: Namespace,
+        inherited: bool,
+    ) -> bool {
         if namespace == Namespace::Svg && preserve_svg_space(tag, self.source, inherited) {
             return true;
         }
