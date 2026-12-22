@@ -10,6 +10,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_codegen::{
     NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
+    generate_with_raw_source_map,
 };
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
 
@@ -192,6 +193,76 @@ fn test_generate_result_ownership() {
         generated.code
     };
     assert_eq!(code, "const value = 1;\n");
+}
+
+#[test]
+fn test_raw_source_map_matches_vlq() {
+    fn assert_raw_matches_vlq(source: &str, minify: bool, ascii_only: bool) {
+        let allocator = Allocator::new();
+        let parsed = Parser::init(
+            &allocator,
+            source,
+            ParseOptions::default(),
+            NoTokenParserConfig,
+        )
+        .parse();
+        assert!(parsed.diagnostics.is_empty());
+
+        let options = GeneratorOptions {
+            minify,
+            ascii_only,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        let generated = generate(&parsed.ast, options.clone());
+        let raw_generated = generate_with_raw_source_map(&parsed.ast, options);
+        assert_eq!(raw_generated.code, generated.code);
+
+        let vlq_map = generated.map.unwrap();
+        let raw_map = raw_generated.map.unwrap();
+        assert_eq!(raw_map.sources, vlq_map.sources);
+        assert_eq!(raw_map.names, vlq_map.names);
+        assert_eq!(
+            raw_map.generated_lines() as usize,
+            vlq_map.mappings.bytes().filter(|&b| b == b';').count()
+        );
+
+        let decoded =
+            sourcemap::SourceMap::from_slice(vlq_map.to_json_string(None).as_bytes()).unwrap();
+        let expected: Vec<_> = decoded
+            .tokens()
+            .map(|t| {
+                (
+                    t.get_dst(),
+                    t.has_source().then(|| (t.get_src(), t.get_name())),
+                )
+            })
+            .collect();
+        let names = &raw_map.names;
+        let actual: Vec<_> = raw_map
+            .lines()
+            .enumerate()
+            .flat_map(|(line, entries)| {
+                entries.iter().map(move |m| {
+                    (
+                        (line as u32, m.generated_column()),
+                        m.original()
+                            .map(|o| ((o.line, o.column), o.name_index.map(|i| names[i as usize]))),
+                    )
+                })
+            })
+            .collect();
+        assert_eq!(actual, expected);
+    }
+
+    for minify in [false, true] {
+        assert_raw_matches_vlq("const value = 1;", minify, false);
+        assert_raw_matches_vlq(
+            "export function greet(café) {\n  const msg = \"你好😀\" + café;\n  return msg;\n}",
+            minify,
+            true,
+        );
+    }
 }
 
 struct ExpressionOutput {

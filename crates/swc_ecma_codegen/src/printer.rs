@@ -1,4 +1,4 @@
-use std::{borrow::Cow, path::PathBuf};
+use std::borrow::Cow;
 
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
@@ -12,8 +12,11 @@ use crate::util::{
 };
 
 use crate::{
-    SourceMap,
-    sourcemap::{ChunkBuilder, NameKind, generate_line_offset_tables, make_chunk_builder},
+    RawSourceMap, SourceMap,
+    sourcemap::{
+        ChunkBuilder, NameKind, generate_line_offset_tables, make_chunk_builder,
+        make_raw_chunk_builder,
+    },
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, Hash, PartialEq)]
@@ -39,7 +42,7 @@ pub struct Options {
     pub inline_script: bool,
     pub minify: bool,
     pub number_format: NumberFormat,
-    pub source_map_path: Option<PathBuf>,
+    pub source_map_path: Option<String>,
     pub comments: bool,
 }
 
@@ -56,10 +59,10 @@ impl Default for Options {
     }
 }
 
-pub struct GenerateResult<'a> {
+pub struct GenerateResult<M = SourceMap> {
     pub code: String,
     pub legal_comments: Vec<Comment>,
-    pub map: Option<SourceMap<&'a str>>,
+    pub map: Option<M>,
 }
 
 const INFINITY_LITERAL: &str = "1e999";
@@ -200,13 +203,28 @@ impl TsTypeContext {
 }
 
 /// Prints an AST without exposing its unbranded handles.
-pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a> {
+pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<SourceMap<&'a str>> {
     // SAFETY: The printer only reads handles obtained from this AST.
     let ast = unsafe { tree.ast() };
     let comments = ast.comments();
-    let mut printer = Printer::init(ast, comments, ast.source().len(), options);
+    let mut printer = Printer::init(ast, comments, ast.source().len(), options, false);
     printer.print_program(ast.root_program());
     printer.finish(comments)
+}
+
+/// Prints an AST and returns structured source map mappings without VLQ encoding.
+///
+/// When [`Options::source_map_path`] is `None`, returns `map: None`.
+pub fn generate_with_raw_source_map<'a>(
+    tree: &'a AstCtx<'a>,
+    options: Options,
+) -> GenerateResult<RawSourceMap<&'a str>> {
+    // SAFETY: The printer only reads handles obtained from this AST.
+    let ast = unsafe { tree.ast() };
+    let comments = ast.comments();
+    let mut printer = Printer::init(ast, comments, ast.source().len(), options, true);
+    printer.print_program(ast.root_program());
+    printer.finish_raw(comments)
 }
 
 /// Prints one expression of an AST.
@@ -273,7 +291,7 @@ pub fn generate_expression<'a, 'id>(
     ast: &Ast<'a, Brand<'id>>,
     expr: Expr<Brand<'id>>,
     options: Options,
-) -> GenerateResult<'a> {
+) -> GenerateResult<SourceMap<&'a str>> {
     // SAFETY: Both types differ from `Ast<'a>` and `Expr` only in the brand.
     // The shared brand `'id` proves that `expr` belongs to `ast`, and the
     // printer only reads handles obtained from this AST.
@@ -286,7 +304,7 @@ pub fn generate_expression<'a, 'id>(
     let span = expr.span(ast);
     let comments = expression_comments(ast.comments(), span);
     let output_len = span.end.saturating_sub(span.start) as usize;
-    let mut printer = Printer::init(ast, &comments, output_len, options);
+    let mut printer = Printer::init(ast, &comments, output_len, options, false);
     printer.print_expr(expr, Precedence::Lowest);
     // Print the comments that no node printer consumed, as an expression
     // statement does.
@@ -324,23 +342,46 @@ fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
         .collect()
 }
 
+fn finish_result<M>(
+    ast: &Ast<'_>,
+    comments: &[Comment],
+    js: Vec<u8>,
+    map: Option<M>,
+) -> GenerateResult<M> {
+    debug_assert!(std::str::from_utf8(&js).is_ok());
+    // SAFETY: Every write to `js` appends valid UTF-8 (`&str`, ASCII bytes,
+    // `quote_into` which escapes lone UTF-16 surrogates from WTF-8, or UTF-8
+    // slices split only at ASCII or U+2028/U+2029 boundaries), and every
+    // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
+    let code = unsafe { String::from_utf8_unchecked(js) };
+    let legal_comments = collect_legal_comments(ast, comments);
+
+    GenerateResult {
+        code,
+        legal_comments,
+        map,
+    }
+}
+
 impl<'ast, 'a> Printer<'ast, 'a> {
     fn init(
         ast: &'ast Ast<'a>,
         comments: &'ast [Comment],
         output_len: usize,
         options: Options,
+        raw_source_map: bool,
     ) -> Self {
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
         let builder = if has_source_map {
             let source = ast.source();
             let line_offset_tables = generate_line_offset_tables(source.as_bytes());
-            Some(Box::new(make_chunk_builder(
-                source,
-                line_offset_tables,
-                output_len,
-            )))
+            let builder = if raw_source_map {
+                make_raw_chunk_builder(source, line_offset_tables, output_len)
+            } else {
+                make_chunk_builder(source, line_offset_tables, output_len)
+            };
+            Some(Box::new(builder))
         } else {
             None
         };
@@ -390,7 +431,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     /// Returns the printed code and source map, and collects the legal
     /// comments among `comments`.
-    fn finish(self, comments: &[Comment]) -> GenerateResult<'a> {
+    fn finish(self, comments: &[Comment]) -> GenerateResult<SourceMap<&'a str>> {
         let Self {
             ast,
             options,
@@ -400,29 +441,31 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ..
         } = self;
         let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
-            let path = path
-                .into_os_string()
-                .into_string()
-                .expect("source map path must be valid UTF-8");
             let chunk = builder.generate_chunk(js.as_slice(), &mut needs_column_scan);
             Some(chunk.finalize(path))
         } else {
             None
         };
 
-        debug_assert!(std::str::from_utf8(&js).is_ok());
-        // SAFETY: Every write to `js` appends valid UTF-8 (`&str`, ASCII bytes,
-        // `quote_into` which escapes lone UTF-16 surrogates from WTF-8, or UTF-8
-        // slices split only at ASCII or U+2028/U+2029 boundaries), and every
-        // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
-        let code = unsafe { String::from_utf8_unchecked(js) };
-        let legal_comments = collect_legal_comments(ast, comments);
+        finish_result(ast, comments, js, map)
+    }
 
-        GenerateResult {
-            code,
-            legal_comments,
-            map,
-        }
+    fn finish_raw(self, comments: &[Comment]) -> GenerateResult<RawSourceMap<&'a str>> {
+        let Self {
+            ast,
+            options,
+            js,
+            builder,
+            mut needs_column_scan,
+            ..
+        } = self;
+        let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
+            Some(builder.generate_raw_source_map(path, js.as_slice(), &mut needs_column_scan))
+        } else {
+            None
+        };
+
+        finish_result(ast, comments, js, map)
     }
 
     #[inline]
@@ -6270,12 +6313,12 @@ mod tests {
             ..Options::default()
         };
 
-        let mut fast = Printer::init(&ast, &[], 0, options.clone());
+        let mut fast = Printer::init(&ast, &[], 0, options.clone(), false);
         fast.print_non_negative_float(value);
         let fast_need_dot = fast.need_space_before_dot == fast.js.len();
         let fast_out = String::from_utf8(fast.js).unwrap();
 
-        let mut slow = Printer::init(&ast, &[], 0, options);
+        let mut slow = Printer::init(&ast, &[], 0, options, false);
         slow.print_non_negative_float_slow(value);
         let slow_need_dot = slow.need_space_before_dot == slow.js.len();
         let slow_out = String::from_utf8(slow.js).unwrap();
@@ -6295,6 +6338,7 @@ mod tests {
                 minify,
                 ..Options::default()
             },
+            false,
         );
         printer.print_number_value(value, level);
         let need_dot = printer.need_space_before_dot == printer.js.len();

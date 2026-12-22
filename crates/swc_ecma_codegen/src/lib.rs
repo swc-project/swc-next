@@ -10,5 +10,5 @@ mod sourcemap;
 mod util;
 
 pub use printer::{GenerateResult, NumberFormat, Options};
-pub use printer::{generate, generate_expression};
-pub use sourcemap::SourceMap;
+pub use printer::{generate, generate_expression, generate_with_raw_source_map};
+pub use sourcemap::{RawSourceMap, SourceMap, SourceMapMapping, SourceMapOriginal};
