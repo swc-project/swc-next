@@ -54,8 +54,8 @@ first
 ---------- Output ----------
 first
  ? second
-   ? third
-   : fourth
+  ? third
+  : fourth
  : fifth;
 
 ---------- Options ----------

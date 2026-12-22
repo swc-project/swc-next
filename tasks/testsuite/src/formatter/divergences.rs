@@ -337,6 +337,16 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         fixtures: &[fixture("js/comments/issue-11050.js", BOTH_SEMI_OPTIONS)],
     },
     Divergence {
+        reason: "Indent ternary branches one level to keep the Doc independent of print settings",
+        fixtures: &[
+            fixture("js/ternaries/indent.js", &["tabWidth: 4"]),
+            fixture("js/ternaries/nested-in-condition.js", &["tabWidth: 4"]),
+            fixture("js/ternaries/nested.js", &["tabWidth: 4"]),
+            fixture("js/ternaries/parenthesis.js", &["tabWidth: 4"]),
+            fixture("js/ternaries/test.js", &["tabWidth: 4"]),
+        ],
+    },
+    Divergence {
         reason: "Preserve the original rendered JSX text",
         fixtures: &[fixture("js/unicode/nbsp-jsx.js", DEFAULT)],
     },

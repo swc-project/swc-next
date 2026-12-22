@@ -8,8 +8,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::arguments::{
-    ArgumentGroup, CallAlternatives, CallArgumentAlternative, ChainArgumentExpansion,
-    ChainArgumentFacts, LastArgumentObservation, SourceArguments,
+    ArgumentGroup, ChainArgumentFacts, LastArgumentObservation, SourceArguments,
 };
 use super::members::{
     MemberBoundary, MemberCalleeFrame, MemberLookupLayout, PreparedMember, SourceMember,
@@ -29,7 +28,7 @@ use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
-    document::{ConditionTarget, FlatFragment, Fragment, NeutralFragment, Writer, WriterExt},
+    document::{ConditionTarget, Fragment, NeutralFragment, Writer, record},
 };
 
 pub(super) enum FluentChainEligibility {
@@ -400,22 +399,12 @@ struct GroupFacts {
     arguments: ChainArgumentFacts,
     has_boundary_comments: bool,
     source_break: bool,
-    preferred_breaks: bool,
     has_parent_call_group: bool,
-}
-
-#[derive(Clone, Copy)]
-struct CollectionExpansion<'ast> {
-    doc: Fragment<'ast>,
-    /// The terminal call already exceeds a whole line before chain indentation.
-    required: bool,
 }
 
 struct ChainGroup<'ast> {
     doc: Fragment<'ast>,
-    source_measure: Option<SourceMeasure<'ast>>,
-    /// Complete group with its trailing collection expanded in the existing call frame.
-    argument_expansion: Option<CollectionExpansion<'ast>>,
+    source_continuation: bool,
     before: Option<RecordedBoundary<'ast>>,
     facts: GroupFacts,
 }
@@ -424,8 +413,7 @@ impl<'ast> ChainGroup<'ast> {
     fn new(doc: Fragment<'ast>, before: Option<RecordedBoundary<'ast>>, facts: GroupFacts) -> Self {
         Self {
             doc,
-            source_measure: None,
-            argument_expansion: None,
+            source_continuation: false,
             before,
             facts,
         }
@@ -435,27 +423,21 @@ impl<'ast> ChainGroup<'ast> {
         self.facts.arguments.source_expanded_object() && !self.doc.has_intrinsic_lines()
     }
 
-    fn retain_source_layout(
-        &mut self,
-        measure: SourceMeasure<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let (flat, ()) = writer.record_with_value(|writer| {
-            match measure {
-                SourceMeasure::Flat(flat) => writer.write_flat_fragment(flat),
-                SourceMeasure::Primary => writer.write_inline_fragment(self.doc),
+    fn retain_source_layout(&mut self, writer: &mut Writer<'ast>) {
+        let flat = record(writer, |writer| {
+            if let Some(flat) = self.doc.try_flat() {
+                writer.write_flat_fragment(flat);
+            } else {
+                writer.write_inline_fragment(self.doc);
             }
-            Ok::<_, FormatError>(())
-        })?;
+        });
         let group = writer.next_group_id();
-        let (contents, ()) = writer.record_with_value(|writer| {
+        let contents = record(writer, |writer| {
             // Fitting measures the complete flat call before this scope commits
             // its mode. Printing retains the original local argument layouts.
             writer.if_break_doc(ConditionTarget::Group(group), self.doc, flat);
-            Ok::<_, FormatError>(())
-        })?;
+        });
         self.doc = writer.group_fragment_with_id(true.into(), Some(group), contents);
-        Ok(())
     }
 }
 
@@ -464,20 +446,12 @@ struct ChainGroups<'ast> {
     tail: Vec<ChainGroup<'ast>>,
 }
 
-#[derive(Clone, Copy)]
-enum SourceMeasure<'ast> {
-    Flat(FlatFragment<'ast>),
-    // Calls and callbacks can own nested alternatives. Only their primary layout
-    // contributes to the width measurement. Rendering retains their local alternatives.
-    Primary,
-}
-
 enum ChainLayout<'ast> {
     Compact,
     Expanded,
     SourceExpanded,
     Shared(NeutralFragment<'ast>),
-    Alternatives { expand_collection: bool },
+    Alternatives,
 }
 
 impl<'ast> ChainGroups<'ast> {
@@ -495,7 +469,7 @@ impl<'ast> ChainGroups<'ast> {
         arguments: ChainArgumentLayout,
         head_frame: MemberCalleeFrame<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<bool, FormatError> {
+    ) -> bool {
         let merge_head = merge_head.joins(self.tail.len() + 1, head_data)
             && !self.head.facts.has_boundary_comments
             && self.tail.first().is_some_and(|group| {
@@ -503,8 +477,8 @@ impl<'ast> ChainGroups<'ast> {
             });
         match self.layout(merge_head, arguments) {
             ChainLayout::Compact => {
-                writer.group(false, |writer| write_compact(self, None, writer));
-                return Ok(true);
+                writer.group(false, |writer| write_compact(self, writer));
+                return true;
             }
             ChainLayout::Expanded => {
                 writer.group(false, |writer| {
@@ -520,44 +494,25 @@ impl<'ast> ChainGroups<'ast> {
             ChainLayout::Shared(head) => {
                 writer.group(false, |writer| write_shared(self, head, merge_head, writer));
             }
-            ChainLayout::Alternatives { expand_collection } => {
+            ChainLayout::Alternatives => {
                 if let Some(last) = self.tail.last_mut()
-                    && let Some(measure) = last.source_measure
+                    && last.doc.preferred_breaks()
                 {
-                    last.retain_source_layout(measure, writer)?;
-                }
-                if self
-                    .tail
-                    .last()
-                    .is_some_and(|last| last.facts.preferred_breaks)
-                {
+                    if last.source_continuation {
+                        last.retain_source_layout(writer);
+                    }
                     writer.break_parent();
                 }
                 // Curried argument frames observe the selected candidate's
                 // mode without another group choosing its breaks.
-                let (expanded, ()) = writer.record_with_value(|writer| {
-                    write_expanded(self, merge_head, head_frame, writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                let (compact, ()) = writer.record_with_value(|writer| {
-                    write_compact(self, None, writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                if expand_collection
-                    && let Some(last) = self.tail.last()
-                    && let Some(arguments) = last.argument_expansion
-                {
-                    let (collection, ()) = writer.record_with_value(|writer| {
-                        write_compact(self, Some(arguments.doc), writer);
-                        Ok::<_, FormatError>(())
-                    })?;
-                    writer.write_alternatives(&[compact, collection], expanded);
-                } else {
-                    writer.write_alternatives(&[compact], expanded);
-                }
+                let expanded = record(writer, |writer| {
+                    write_expanded(self, merge_head, head_frame, writer)
+                });
+                let compact = record(writer, |writer| write_compact(self, writer));
+                writer.write_alternatives(&[compact], expanded);
             }
         }
-        Ok(false)
+        false
     }
 
     fn layout(&self, merge_head: bool, arguments: ChainArgumentLayout) -> ChainLayout<'ast> {
@@ -576,26 +531,24 @@ impl<'ast> ChainGroups<'ast> {
             return ChainLayout::Expanded;
         }
         let Some((last, earlier)) = self.tail.split_last() else {
-            return ChainLayout::Alternatives {
-                expand_collection: false,
-            };
+            return ChainLayout::Alternatives;
         };
         let mut source_expanded = self.head.source_expanded();
-        if self.head.facts.preferred_breaks && !source_expanded {
+        if self.head.doc.preferred_breaks() && !source_expanded {
             return ChainLayout::Expanded;
         }
         let mut has_function = self.head.facts.arguments.has_function;
         let mut local_scopes = true;
         for group in earlier {
             let source_group = group.source_expanded();
-            if group.facts.source_break || group.facts.preferred_breaks && !source_group {
+            if group.facts.source_break || group.doc.preferred_breaks() && !source_group {
                 return ChainLayout::Expanded;
             }
             source_expanded |= source_group;
             has_function |= group.facts.arguments.has_function;
             local_scopes &= !group.facts.has_parent_call_group;
         }
-        let last_breaks = last.facts.preferred_breaks;
+        let last_breaks = last.doc.preferred_breaks();
         if last.facts.source_break {
             return ChainLayout::Expanded;
         }
@@ -605,24 +558,17 @@ impl<'ast> ChainGroups<'ast> {
         if source_expanded {
             return ChainLayout::SourceExpanded;
         }
-        if has_function
-            && (last_breaks || last.argument_expansion.is_some_and(|args| args.required))
-        {
+        if has_function && last_breaks {
             return ChainLayout::Expanded;
         }
         local_scopes &= !last.facts.has_parent_call_group;
         if local_scopes
             && !last_breaks
-            && last.argument_expansion.is_none()
             && let Some(head) = self.head.doc.try_neutral()
         {
             return ChainLayout::Shared(head);
         }
-        // After an earlier callback, a terminal collection that breaks must also
-        // break the chain. Try the compact form before expanding both together.
-        ChainLayout::Alternatives {
-            expand_collection: !has_function,
-        }
+        ChainLayout::Alternatives
     }
 }
 
@@ -954,14 +900,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn chain_head_attaches(&self, data: ExprData, position: ExpressionPosition) -> bool {
+        // Match the default two-space layout for short statement heads such as d3.
+        const MAX_SHORT_HEAD_UTF16: usize = 2;
+
         match data {
             ExprData::ThisExpression(_) => true,
             ExprData::IdentifierReference(identifier) => {
                 let name = self.ast.get_utf8(identifier.name(self.ast));
                 factory_name(name)
                     || matches!(position, ExpressionPosition::Statement(_))
-                        && name.encode_utf16().count()
-                            <= usize::from(self.options.indent_width.value())
+                        && name.encode_utf16().nth(MAX_SHORT_HEAD_UTF16).is_none()
             }
             _ => false,
         }
@@ -1557,7 +1505,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 source.argument_layout,
                 chain.head_argument_frame,
                 writer,
-            )?;
+            );
             (source.tail, compact)
         };
         let continuation_layout = if !compact
@@ -1777,14 +1725,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             call_head = true;
                         }
                         end = ChainHeadEnd::Other;
-                        self.write_chain_call(
-                            call,
-                            &arguments,
-                            source,
-                            &mut facts,
-                            CallAlternatives::Omit,
-                            writer,
-                        )?;
+                        self.write_chain_call(call, &arguments, source, &mut facts, writer)?;
                     }
                     ChainOperation::NonNull(non_null) => {
                         self.write_chain_non_null(non_null, source, &mut facts, writer)?;
@@ -1794,7 +1735,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Ok::<_, FormatError>(())
         };
         let (doc, ()) = writer.record_with_value(write_head)?;
-        facts.preferred_breaks = doc.preferred_breaks();
         let merge_head = if let Some(pending) = source.pending.as_ref()
             && !call_head
             && !head.has_comments
@@ -1815,8 +1755,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut facts = GroupFacts::default();
         let mut has_parts = false;
         let mut saw_call = false;
-        let mut terminal_arguments = None;
-        let (prefix, ()) = writer.record_with_value(|writer| {
+        let (doc, ()) = writer.record_with_value(|writer| {
             while let Some(operation) = self.next_chain_operation(source)? {
                 match operation {
                     ChainOperation::Member(member) => {
@@ -1848,30 +1787,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     ChainOperation::Call { call, arguments } => {
                         saw_call = true;
-                        if source.parts.peek().is_none()
-                            && source.argument_layout.observes_arguments()
-                            && !arguments.arguments().is_empty()
-                        {
-                            terminal_arguments = Some(writer.record_with_value(|writer| {
-                                self.write_chain_call(
-                                    call,
-                                    &arguments,
-                                    source,
-                                    &mut facts,
-                                    CallAlternatives::Record,
-                                    writer,
-                                )
-                            })?);
-                        } else {
-                            self.write_chain_call(
-                                call,
-                                &arguments,
-                                source,
-                                &mut facts,
-                                CallAlternatives::Omit,
-                                writer,
-                            )?;
-                        }
+                        self.write_chain_call(call, &arguments, source, &mut facts, writer)?;
                     }
                     ChainOperation::NonNull(non_null) => {
                         self.write_chain_non_null(non_null, source, &mut facts, writer)?;
@@ -1882,76 +1798,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             Ok::<_, FormatError>(())
         })?;
-        let (doc, source_flat, argument_expansion) = if let Some((arguments, alternative)) =
-            terminal_arguments
-        {
-            let (alternative_prefix, expansion) = match alternative {
-                Some(CallArgumentAlternative {
-                    prefix: call_prefix,
-                    expansion,
-                }) => (
-                    call_prefix.map_or(prefix, |call_prefix| {
-                        writer.join_fragments(prefix, false, call_prefix)
-                    }),
-                    Some(expansion),
-                ),
-                None => (prefix, None),
-            };
-            let (source_flat, expanded) = match expansion {
-                Some(ChainArgumentExpansion::Array(expanded)) => (None, Some((expanded, false))),
-                Some(ChainArgumentExpansion::Object { flat, expanded })
-                    if let Some(prefix) = alternative_prefix.try_flat() =>
-                {
-                    let (call, ()) = writer.record_with_value(|writer| {
-                        writer.write_flat_fragment(prefix);
-                        writer.write_flat_fragment(flat);
-                        Ok::<_, FormatError>(())
-                    })?;
-                    let call = call.try_flat();
-                    // Keep a fitting terminal call intact when splitting the
-                    // chain could make room for it. An overwide call must
-                    // expand its collection regardless of its placement.
-                    if call.is_some_and(|call| call.exceeds_line_width(self.options.line_width)) {
-                        (None, Some((expanded, true)))
-                    } else {
-                        (
-                            call.filter(|_| facts.arguments.source_expanded_object()),
-                            None,
-                        )
-                    }
-                }
-                _ => (None, None),
-            };
-            (
-                writer.join_fragments(prefix, false, arguments),
-                source_flat,
-                expanded.map(|(doc, required)| CollectionExpansion {
-                    doc: writer.join_fragments(alternative_prefix, false, doc),
-                    required,
-                }),
-            )
-        } else {
-            (prefix, None, None)
-        };
-        facts.preferred_breaks = doc.preferred_breaks();
         let (before, first_member) = before.unzip();
         let mut group = ChainGroup::new(doc, before, facts);
-        group.argument_expansion = argument_expansion;
         // A width-driven chain break can also expand an object. When the terminal
         // member starts a continuation, measure its original compact candidate to
         // keep that break stable. A joined member can fit up to the object's first line.
-        if source.pending.is_none()
-            && group.facts.preferred_breaks
-            && group.argument_expansion.is_none()
+        group.source_continuation = source.pending.is_none()
             && group.source_expanded()
-            && first_member.is_some_and(|start| self.layout_position_starts_line(start))
-        {
-            group.source_measure = Some(
-                source_flat
-                    .or_else(|| doc.try_flat())
-                    .map_or(SourceMeasure::Primary, SourceMeasure::Flat),
-            );
-        }
+            && first_member.is_some_and(|start| self.layout_position_starts_line(start));
         Ok(group)
     }
 
@@ -1989,9 +1843,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         arguments: &SourceArguments<'ast>,
         source: &mut ChainSource<'ast, '_>,
         facts: &mut GroupFacts,
-        alternatives: CallAlternatives,
         writer: &mut Writer<'ast>,
-    ) -> Result<Option<CallArgumentAlternative<'ast>>, FormatError> {
+    ) -> Result<(), FormatError> {
         if let Some((_, head)) = source.operation_head.take_if(|(owner, _)| *owner == call) {
             self.format_node_head(head, ExpressionStart::None, writer)?;
             facts.has_boundary_comments = true;
@@ -2011,35 +1864,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Comments owned by the actual arguments may move inside their opener.
         // Only an outside prefix is a boundary for both merging and expansion.
         facts.has_parent_call_group |= matches!(arguments.group, ArgumentGroup::ParentCall);
-        let alternatives = source
-            .argument_layout
-            .observes_arguments()
-            .then_some(alternatives);
-        let last_argument = if alternatives.is_some()
-            && !facts.arguments.source_expanded_object()
-            && match source.parts.peek() {
-                None => true,
-                Some(ChainPart::Member(member)) => member.starts_group_after_call(),
-                _ => false,
-            } {
-            LastArgumentObservation::SourceObject
-        } else {
-            LastArgumentObservation::AllBreaks
-        };
+        let last_argument = source.argument_layout.observes_arguments().then(|| {
+            if !facts.arguments.source_expanded_object()
+                && match source.parts.peek() {
+                    None => true,
+                    Some(ChainPart::Member(member)) => member.starts_group_after_call(),
+                    _ => false,
+                }
+            {
+                LastArgumentObservation::SourceObject
+            } else {
+                LastArgumentObservation::AllBreaks
+            }
+        });
         let recorded = source.head_argument_frame.write(writer, |writer| {
-            self.format_chain_arguments(
-                arguments,
-                source.tail.take(),
-                alternatives,
-                last_argument,
-                writer,
-            )
+            self.format_chain_arguments(arguments, source.tail.take(), last_argument, writer)
         })?;
         facts.arguments.merge(recorded.facts);
         facts.has_boundary_comments |= recorded.arguments.has_outside_prefix;
         facts.source_break |= recorded.arguments.has_outside_prefix;
         source.tail = recorded.arguments.tail;
-        Ok(recorded.alternative)
+        Ok(())
     }
 }
 
@@ -2072,20 +1917,11 @@ fn write_group<'ast>(group: &ChainGroup<'ast>, expanded: bool, writer: &mut Writ
     write_group_contents(group, writer);
 }
 
-fn write_compact<'ast>(
-    groups: &ChainGroups<'ast>,
-    last_doc: Option<Fragment<'ast>>,
-    writer: &mut Writer<'ast>,
-) {
+fn write_compact<'ast>(groups: &ChainGroups<'ast>, writer: &mut Writer<'ast>) {
     write_group(&groups.head, false, writer);
-    let Some((last, earlier)) = groups.tail.split_last() else {
-        return;
-    };
-    for group in earlier {
+    for group in &groups.tail {
         write_group(group, false, writer);
     }
-    write_group_boundary(last, false, writer);
-    writer.write_fragment(last_doc.unwrap_or(last.doc));
 }
 
 fn write_expanded<'ast>(
@@ -2171,8 +2007,7 @@ mod tests {
                 .format_chain_arguments(
                     &arguments,
                     None,
-                    Some(CallAlternatives::Record),
-                    LastArgumentObservation::SourceObject,
+                    Some(LastArgumentObservation::SourceObject),
                     &mut writer,
                 )
                 .unwrap();

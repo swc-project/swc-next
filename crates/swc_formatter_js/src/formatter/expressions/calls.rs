@@ -114,35 +114,38 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn assignment_call_argument_is_short(&self, mut expression: Expr) -> bool {
+        // Use the 80-column default's short-argument cutoff for every Doc.
+        const MAX_SHORT_ARGUMENT_UTF16: usize = 20;
+
         let ast = self.ast;
-        let threshold = usize::from(self.options.line_width) / 4;
         loop {
             let data = self.expression_data(expression);
             return match data {
                 ExprData::IdentifierReference(identifier) => {
-                    rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold)
+                    rhs_text_is_short(ast.get_utf8(identifier.name(ast)), MAX_SHORT_ARGUMENT_UTF16)
                 }
                 ExprData::UnaryExpression(unary) => {
                     expression = unary.argument(ast);
                     continue;
                 }
                 ExprData::RegExpLiteral(literal) => {
-                    rhs_text_is_short(ast.get_utf8(literal.pattern(ast)), threshold)
+                    rhs_text_is_short(ast.get_utf8(literal.pattern(ast)), MAX_SHORT_ARGUMENT_UTF16)
                 }
                 ExprData::StringLiteral(literal) => {
                     let text = self.string_literal_text(literal, StringContext::Expression);
-                    rhs_text_is_short(&text, threshold)
+                    rhs_text_is_short(&text, MAX_SHORT_ARGUMENT_UTF16)
                 }
-                ExprData::TemplateLiteral(template) => self
-                    .single_template_raw(template)
-                    .is_some_and(|raw| !raw.contains('\n') && rhs_text_is_short(raw, threshold)),
+                ExprData::TemplateLiteral(template) => {
+                    self.single_template_raw(template).is_some_and(|raw| {
+                        !raw.contains('\n') && rhs_text_is_short(raw, MAX_SHORT_ARGUMENT_UTF16)
+                    })
+                }
                 ExprData::CallExpression(call) => {
                     call.arguments(ast).is_empty()
-                        && threshold >= 2
                         && matches!(
                             ast.expr_data(call.callee(ast)),
                             ExprData::IdentifierReference(identifier)
-                                if rhs_text_is_short(ast.get_utf8(identifier.name(ast)), threshold - 2)
+                                if rhs_text_is_short(ast.get_utf8(identifier.name(ast)), MAX_SHORT_ARGUMENT_UTF16 - "()".len())
                         )
                 }
                 ExprData::ThisExpression(_)

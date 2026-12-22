@@ -39,9 +39,9 @@ test
 ---------- Output ----------
 test
     ? (/** @type {number} */ (
-          first
-      ),
-      second)
+            first
+        ),
+        second)
     : third;
 
 ---------- Options ----------
@@ -59,9 +59,9 @@ test
 ---------- Output ----------
 test
  ? (/** @type {number} */ (
-    first
-   ),
-   second)
+   first
+  ),
+  second)
  : third;
 
 ---------- Options ----------

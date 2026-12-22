@@ -33,7 +33,7 @@ condition
 ---------- Output ----------
 condition
     ? (target =
-          other)
+            other)
     : alternate;
 
 ---------- Options ----------

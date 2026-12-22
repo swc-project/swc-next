@@ -65,13 +65,13 @@ outer
 outer
     ? test
         ? first(
-              3,
-              4,
-          )
+                3,
+                4,
+            )
         : (
-              value( 1,  2 )
-              // prettier-ignore
-          ) /* outside */
+                value( 1,  2 )
+                // prettier-ignore
+            ) /* outside */
     : third(5, 6);
 
 ---------- Options ----------
@@ -94,11 +94,11 @@ outer
 ---------- Output ----------
 outer
  ? test
-   ? first(3, 4)
-   : (
-      value( 1,  2 )
-      // prettier-ignore
-     ) /* outside */
+  ? first(3, 4)
+  : (
+    value( 1,  2 )
+    // prettier-ignore
+   ) /* outside */
  : third(5, 6);
 
 ---------- Options ----------

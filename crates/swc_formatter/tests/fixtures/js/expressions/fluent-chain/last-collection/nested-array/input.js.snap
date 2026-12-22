@@ -9,9 +9,13 @@ abc.b().c(foo.bar().baz([{ enabled: JSON.stringify(true) }]));
 abc
   .b()
   .c(
-    foo.bar().baz([
-      { enabled: JSON.stringify(true) },
-    ]),
+    foo
+      .bar()
+      .baz([
+        {
+          enabled: JSON.stringify(true),
+        },
+      ]),
   );
 
 ---------- Options ----------

@@ -38,9 +38,9 @@ first
 ---------- Output ----------
 first
     ? /** @type {number} */ (
-          secondLong +
-              thirdLong
-      )
+            secondLong +
+                thirdLong
+        )
     : fourth;
 
 ---------- Options ----------
@@ -58,9 +58,9 @@ first
 ---------- Output ----------
 first
  ? /** @type {number} */ (
-    secondLong +
-     thirdLong
-   )
+   secondLong +
+    thirdLong
+  )
  : fourth;
 
 ---------- Options ----------

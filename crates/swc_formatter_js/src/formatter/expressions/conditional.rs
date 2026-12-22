@@ -21,7 +21,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{FormatError, FormatOptions, IndentStyle, document::Writer};
+use crate::{FormatError, document::Writer};
 
 /// Continuation responsibility follows only an operation's actual head edge.
 /// A direct root has no extra enclosure; a head borrows that root's scope.
@@ -74,16 +74,12 @@ enum ConditionalLayout {
 impl ConditionalLayout {
     fn indent_branches<'a, T>(
         self,
-        options: FormatOptions,
         writer: &mut Writer<'a>,
         write: impl FnOnce(&mut Writer<'a>) -> T,
     ) -> T {
         match self {
             Self::Root | Self::Enclosed | Self::Test => writer.indent(write),
-            Self::Consequent if options.indent_style == IndentStyle::Space => {
-                let width = usize::from(options.indent_width.value()).saturating_sub(2);
-                writer.align(width, write)
-            }
+            // The containing branch already owns the nested conditional's indent.
             Self::Consequent | Self::Alternate => write(writer),
         }
     }
@@ -979,7 +975,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.break_parent();
         }
         self.format_conditional_tail(&tail, writer)?;
-        let options = self.options;
         let consequent_end = consequent.source_end;
         // An inline consequent may span several lines before the colon.
         // Only branches that start on the target line lose their hanging indent.
@@ -990,7 +985,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let inline_question = target.is_some_and(|line| consequent.source_start < line.end);
         let inline_colon = target.is_some_and(|line| alternate.source_start < line.end);
-        let indent = !chain.is_jsx() && !options.experimental_ternaries;
+        let indent = !chain.is_jsx() && !self.options.experimental_ternaries;
         let write_branches = |writer: &mut Writer<'ast>| {
             let (question_layout, colon_layout) = groups.unzip();
             if let Some(head) = question_head {
@@ -1060,13 +1055,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             };
             if indent && inline_question && !inline_colon {
-                layout.indent_branches(options, writer, write_alternate)
+                layout.indent_branches(writer, write_alternate)
             } else {
                 write_alternate(writer)
             }
         };
         if indent && !inline_question {
-            layout.indent_branches(options, writer, write_branches)
+            layout.indent_branches(writer, write_branches)
         } else {
             write_branches(writer)
         }
@@ -2124,10 +2119,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if chain.is_jsx() || inline_operator {
             return write(writer);
         }
-        match options.indent_style {
-            IndentStyle::Space => writer.align(2, write),
-            IndentStyle::Tab => writer.indent(write),
-        }
+        writer.indent(write)
     }
 }
 

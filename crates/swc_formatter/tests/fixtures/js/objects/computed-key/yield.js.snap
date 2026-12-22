@@ -33,9 +33,10 @@ function* f() {
 ---------- Output ----------
 function* f() {
 	return {
-		[yield a]: veryVeryVeryVeryLongReceiver
-			.longProperty
-			.longProperty
-			.longProperty,
+		[yield a]:
+			veryVeryVeryVeryLongReceiver
+				.longProperty
+				.longProperty
+				.longProperty,
 	};
 }

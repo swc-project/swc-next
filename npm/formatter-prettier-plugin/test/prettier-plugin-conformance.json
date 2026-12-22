@@ -12207,6 +12207,17 @@
         "prettierNative": "const assignedValueName = receiver /* ordinary */.branch\n  .method();\n"
       }
     ],
+    "js/expressions/assignment/conditional-branch.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "condition\n    ? (target =\n            other)\n    : alternate;\n",
+        "prettierNative": "condition\n    ? (target =\n          other)\n    : alternate;\n"
+      }
+    ],
     "js/expressions/assignment/diagnostic-prefix.js": [
       {
         "options": {
@@ -14897,6 +14908,106 @@
         "prettierNative": "new (flag\n  ? yes\n  : no)\n    // fallback\n();\n"
       }
     ],
+    "js/expressions/conditional/array-branches.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "conditionLong\n    ? [\n            firstLong,\n            secondLong,\n            thirdLong,\n        ]\n    : [\n            fourthLong,\n            fifthLong,\n        ];\n",
+        "prettierNative": "conditionLong\n    ? [\n          firstLong,\n          secondLong,\n          thirdLong,\n      ]\n    : [\n          fourthLong,\n          fifthLong,\n      ];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "conditionLong\n ? [\n   firstLong,\n   secondLong,\n   thirdLong,\n  ]\n : [\n   fourthLong,\n   fifthLong,\n  ];\n",
+        "prettierNative": "conditionLong\n ? [\n    firstLong,\n    secondLong,\n    thirdLong,\n   ]\n : [\n    fourthLong,\n    fifthLong,\n   ];\n"
+      }
+    ],
+    "js/expressions/conditional/array-test-chain.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? second\n    : [\n              thirdLong,\n              fourthLong,\n              fifthLong,\n          ]\n        ? sixthLong\n        : seventhLong;\n",
+        "prettierNative": "first\n    ? second\n    : [\n            thirdLong,\n            fourthLong,\n            fifthLong,\n        ]\n      ? sixthLong\n      : seventhLong;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? second\n : [\n     thirdLong,\n     fourthLong,\n     fifthLong,\n    ]\n  ? sixthLong\n  : seventhLong;\n",
+        "prettierNative": "first\n ? second\n : [\n      thirdLong,\n      fourthLong,\n      fifthLong,\n     ]\n   ? sixthLong\n   : seventhLong;\n"
+      }
+    ],
+    "js/expressions/conditional/branch-line-comments.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? // before consequent\n        second\n    : // before alternate\n        third;\n",
+        "prettierNative": "first\n    ? // before consequent\n      second\n    : // before alternate\n      third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? // before consequent\n  second\n : // before alternate\n  third;\n",
+        "prettierNative": "first\n ? // before consequent\n   second\n : // before alternate\n   third;\n"
+      }
+    ],
+    "js/expressions/conditional/branch-operator-chains.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "firstLong\n    ? secondLong +\n        thirdLong\n    : fourthLong &&\n        fifthLong;\n",
+        "prettierNative": "firstLong\n    ? secondLong +\n      thirdLong\n    : fourthLong &&\n      fifthLong;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "firstLong\n ? secondLong +\n  thirdLong\n : fourthLong &&\n  fifthLong;\n",
+        "prettierNative": "firstLong\n ? secondLong +\n   thirdLong\n : fourthLong &&\n   fifthLong;\n"
+      }
+    ],
+    "js/expressions/conditional/cast-branch.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? /** @type {number} */ (\n            secondLong +\n                thirdLong\n        )\n    : fourth;\n",
+        "prettierNative": "first\n    ? /** @type {number} */ (\n          secondLong +\n              thirdLong\n      )\n    : fourth;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? /** @type {number} */ (\n   secondLong +\n    thirdLong\n  )\n : fourth;\n",
+        "prettierNative": "first\n ? /** @type {number} */ (\n    secondLong +\n     thirdLong\n   )\n : fourth;\n"
+      }
+    ],
     "js/expressions/conditional/comment-packet.js": [
       {
         "options": {
@@ -14937,7 +15048,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "test\n    ? (first,\n      second) // inside\n    : /* outside */ third;\n",
+        "swcPlugin": "test\n    ? (first,\n        second) // inside\n    : /* outside */ third;\n",
         "prettierNative": "test\n    ? (first,\n      second) // inside\n      /* outside */\n    : third;\n"
       },
       {
@@ -15008,7 +15119,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "first\n    ? // @ts-expect-error\n      missingLong + otherLong : thirdLong;\n",
+        "swcPlugin": "first\n    ? // @ts-expect-error\n        missingLong + otherLong : thirdLong;\n",
         "prettierNative": "first\n    ? // @ts-expect-error\n      missingLong +\n      otherLong\n    : thirdLong;\n"
       },
       {
@@ -15026,7 +15137,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "first\n ? // @ts-expect-error\n   missingLong + otherLong : thirdLong;\n",
+        "swcPlugin": "first\n ? // @ts-expect-error\n  missingLong + otherLong : thirdLong;\n",
         "prettierNative": "first\n ? // @ts-expect-error\n   missingLong +\n   otherLong\n : thirdLong;\n"
       },
       {
@@ -15120,7 +15231,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "test\n    ? (first,\n      second) // inside\n    : /** @type {number} */ (\n          left,\n          right\n      );\n",
+        "swcPlugin": "test\n    ? (first,\n        second) // inside\n    : /** @type {number} */ (\n            left,\n            right\n        );\n",
         "prettierNative": "test\n    ? (first,\n      second) // inside\n    : /** @type {number} */ (left,\n      right);\n"
       },
       {
@@ -15138,7 +15249,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "test\n ? (first, second) // inside\n : /** @type {number} */ (\n    left, right\n   );\n",
+        "swcPlugin": "test\n ? (first, second) // inside\n : /** @type {number} */ (\n   left, right\n  );\n",
         "prettierNative": "test\n ? (first, second) // inside\n : /** @type {number} */ (left,\n   right);\n"
       }
     ],
@@ -15665,6 +15776,57 @@
         "prettierNative": "result =\r\n  fallback ||\r\n  // eslint-disable-next-line no-undef\r\n  valid()\r\n    ? request(\"success\")()\r\n    : request(\"error\")();\r\n"
       }
     ],
+    "js/expressions/conditional/nested-alternate.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? second\n    : third\n        ? fourth\n        : fifth;\n",
+        "prettierNative": "first\n    ? second\n    : third\n      ? fourth\n      : fifth;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? second\n : third\n  ? fourth\n  : fifth;\n",
+        "prettierNative": "first\n ? second\n : third\n   ? fourth\n   : fifth;\n"
+      }
+    ],
+    "js/expressions/conditional/nested-comments.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? /* before */ second\n        ? third\n        : fourth\n    : fifth\n        ? sixth /* after */\n        : seventh;\n",
+        "prettierNative": "first\n    ? /* before */ second\n        ? third\n        : fourth\n    : fifth\n      ? sixth /* after */\n      : seventh;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? /* before */ second\n  ? third\n  : fourth\n : fifth\n  ? sixth /* after */\n  : seventh;\n",
+        "prettierNative": "first\n ? /* before */ second\n   ? third\n   : fourth\n : fifth\n   ? sixth /* after */\n   : seventh;\n"
+      }
+    ],
+    "js/expressions/conditional/nested-consequent.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? second\n  ? third\n  : fourth\n : fifth;\n",
+        "prettierNative": "first\n ? second\n   ? third\n   : fourth\n : fifth;\n"
+      }
+    ],
     "js/expressions/conditional/nested-test/cast-head/input.js": [
       {
         "options": {
@@ -15825,12 +15987,50 @@
       },
       {
         "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? /* before question */\n        second\n    : /* before colon */\n        third;\n",
+        "prettierNative": "first\n    ? /* before question */\n      second\n    : /* before colon */\n      third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? /* before question */\n  second\n : /* before colon */\n  third;\n",
+        "prettierNative": "first\n ? /* before question */\n   second\n : /* before colon */\n   third;\n"
+      },
+      {
+        "options": {
           "lineWidth": 80,
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
         "swcPlugin": "first ? /* before question */ second : /* before colon */ third;\r\n",
         "prettierNative": "first\r\n  ? /* before question */\r\n    second\r\n  : /* before colon */\r\n    third;\r\n"
+      }
+    ],
+    "js/expressions/conditional/parenthesis-tail.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first\n    ? secondLong +\n        thirdLong /* tail */\n    : fourth;\n",
+        "prettierNative": "first\n    ? secondLong +\n      thirdLong /* tail */\n    : fourth;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 1
+        },
+        "swcPlugin": "first\n ? secondLong +\n  thirdLong /* tail */\n : fourth;\n",
+        "prettierNative": "first\n ? secondLong +\n   thirdLong /* tail */\n : fourth;\n"
       }
     ],
     "js/expressions/conditional/released-head/alternate.js": [
@@ -15987,7 +16187,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "outer\n    ? test\n        ? first(\n              3,\n              4,\n          )\n        : (\n              value( 1,  2 )\n              // prettier-ignore\n          ) /* outside */\n    : third(5, 6);\n",
+        "swcPlugin": "outer\n    ? test\n        ? first(\n                3,\n                4,\n            )\n        : (\n                value( 1,  2 )\n                // prettier-ignore\n            ) /* outside */\n    : third(5, 6);\n",
         "prettierNative": "outer\n    ? test\n        ? first(\n              3,\n              4,\n          )\n        : value( 1,  2 ) /* outside */\n          // prettier-ignore\n    : third(5, 6);\n"
       },
       {
@@ -16005,7 +16205,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "outer\n ? test\n   ? first(3, 4)\n   : (\n      value( 1,  2 )\n      // prettier-ignore\n     ) /* outside */\n : third(5, 6);\n",
+        "swcPlugin": "outer\n ? test\n  ? first(3, 4)\n  : (\n    value( 1,  2 )\n    // prettier-ignore\n   ) /* outside */\n : third(5, 6);\n",
         "prettierNative": "outer\n ? test\n   ? first(3, 4)\n   : value( 1,  2 ) /* outside */\n     // prettier-ignore\n : third(5, 6);\n"
       },
       {
@@ -16903,16 +17103,6 @@
         "prettierNative": "result =\r\n\tFactory.first(\r\n\t\t// prettier-ignore\r\n\t\t{ one :1, two:2 },\r\n\t\t(arg) => {\r\n\t\t\ttrace.push(\r\n\t\t\t\targ,\r\n\t\t\t);\r\n\t\t\treturn arg;\r\n\t\t},\r\n\t).second(other);\r\n"
       }
     ],
-    "js/expressions/fluent-chain/canonical-collection/collapsed.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "expect(pet).to.have.property(\"address\").that.deep.equals({\n  street: \"Alexanderstrasse\",\n  city: \"Berlin\",\n  country: \"Germany\",\n});\n",
-        "prettierNative": "expect(pet)\n  .to.have.property(\"address\")\n  .that.deep.equals({\n    street: \"Alexanderstrasse\",\n    city: \"Berlin\",\n    country: \"Germany\",\n  });\n"
-      }
-    ],
     "js/expressions/fluent-chain/cast-head/input.mjs": [
       {
         "options": {
@@ -16921,27 +17111,6 @@
         },
         "swcPlugin": "/** @type {any} */ (\n  aFunction.b\n).c().c.d();\n",
         "prettierNative": "(aFunction.b)\n  .c/** @type {any} */ ()\n  .c.d();\n"
-      }
-    ],
-    "js/expressions/fluent-chain/last-collection/array-flat.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "quoteStyle": "single"
-        },
-        "swcPlugin": "chain.plugin('extra-define').use(rspack.DefinePlugin, [\n  { ENABLE_TEST: JSON.stringify(true) },\n]);\n",
-        "prettierNative": "chain\n  .plugin('extra-define')\n  .use(rspack.DefinePlugin, [{ ENABLE_TEST: JSON.stringify(true) }]);\n"
-      }
-    ],
-    "js/expressions/fluent-chain/last-collection/nested-array/input.js": [
-      {
-        "options": {
-          "lineWidth": 40,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "abc\n  .b()\n  .c(\n    foo.bar().baz([\n      { enabled: JSON.stringify(true) },\n    ]),\n  );\n",
-        "prettierNative": "abc\n  .b()\n  .c(\n    foo\n      .bar()\n      .baz([\n        {\n          enabled: JSON.stringify(true),\n        },\n      ]),\n  );\n"
       }
     ],
     "js/expressions/fluent-chain/source-head/function-annotation.js": [
@@ -22741,6 +22910,17 @@
         "prettierNative": "/** @type {number} */ ((first, second), third);\r\n"
       }
     ],
+    "js/expressions/sequence/conditional-branch.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "test\n    ? (first,\n        second)\n    : third;\n",
+        "prettierNative": "test\n    ? (first,\n      second)\n    : third;\n"
+      }
+    ],
     "js/expressions/sequence/conditional-first-cast.js": [
       {
         "options": {
@@ -22781,7 +22961,7 @@
           "indentStyle": "space",
           "indentWidth": 4
         },
-        "swcPlugin": "test\n    ? (/** @type {number} */ (\n          first\n      ),\n      second)\n    : third;\n",
+        "swcPlugin": "test\n    ? (/** @type {number} */ (\n            first\n        ),\n        second)\n    : third;\n",
         "prettierNative": "test\n    ? /** @type {number} */\n      ((first),\n      second)\n    : third;\n"
       },
       {
@@ -22799,7 +22979,7 @@
           "indentStyle": "space",
           "indentWidth": 1
         },
-        "swcPlugin": "test\n ? (/** @type {number} */ (\n    first\n   ),\n   second)\n : third;\n",
+        "swcPlugin": "test\n ? (/** @type {number} */ (\n   first\n  ),\n  second)\n : third;\n",
         "prettierNative": "test\n ? /** @type {number} */\n   ((first), second)\n : third;\n"
       },
       {
@@ -31924,6 +32104,17 @@
         "prettierNative": "class C {\n  [/* head */\n  first + name]() {}\n}\n"
       }
     ],
+    "js/objects/computed-key/await.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "async function f() {\n\treturn {\n\t\t[await a]:\n\t\t\tveryVeryVeryVeryLongReceiver\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty,\n\t};\n}\n",
+        "prettierNative": "async function f() {\n\treturn {\n\t\t[await a]: veryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n\t};\n}\n"
+      }
+    ],
     "js/objects/computed-key/ignored-number.js": [
       {
         "options": {
@@ -31933,6 +32124,88 @@
         },
         "swcPlugin": "const o = {\n\t[\n\t\t/* prettier-ignore */ 1.000\n\t]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
         "prettierNative": "const o = {\n\t[/* prettier-ignore */ 1.000]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/inline-comment.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[/*x*/ a]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[/*x*/ a]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/normalized-number.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [1.0]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [1.0]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[1.0]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[1.0]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/unary.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [!!a]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [!!a]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[!!a]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[!!a]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/update.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "space",
+          "indentWidth": 4
+        },
+        "swcPlugin": "const o = {\n    [a++]:\n        veryVeryVeryVeryLongReceiver\n            .longProperty\n            .longProperty\n            .longProperty,\n};\n",
+        "prettierNative": "const o = {\n    [a++]: veryVeryVeryVeryLongReceiver\n        .longProperty.longProperty\n        .longProperty,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "const o = {\n\t[a++]:\n\t\tveryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n};\n",
+        "prettierNative": "const o = {\n\t[a++]: veryVeryVeryVeryLongReceiver\n\t\t.longProperty\n\t\t.longProperty\n\t\t.longProperty,\n};\n"
+      }
+    ],
+    "js/objects/computed-key/yield.js": [
+      {
+        "options": {
+          "lineWidth": 35,
+          "indentStyle": "tab",
+          "indentWidth": 8
+        },
+        "swcPlugin": "function* f() {\n\treturn {\n\t\t[yield a]:\n\t\t\tveryVeryVeryVeryLongReceiver\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty\n\t\t\t\t.longProperty,\n\t};\n}\n",
+        "prettierNative": "function* f() {\n\treturn {\n\t\t[yield a]: veryVeryVeryVeryLongReceiver\n\t\t\t.longProperty\n\t\t\t.longProperty\n\t\t\t.longProperty,\n\t};\n}\n"
       }
     ],
     "js/objects/coverage-lines/counted-call.js": [

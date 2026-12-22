@@ -261,7 +261,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         computed: bool,
         width: usize,
     ) -> bool {
-        if width >= usize::from(self.options.indent_width.value()) + 3 {
+        // Keep the default two-space cutoff for both property values and bindings.
+        const MAX_SHORT_KEY_WIDTH: usize = 4;
+
+        if width > MAX_SHORT_KEY_WIDTH {
             return false;
         }
         if !computed {

@@ -35,11 +35,10 @@ use swc_next_ecma_parser::{TokenReader, TokenTag};
 pub(in crate::formatter) use self::for_initializer::ForInitializerGrammar;
 pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
 
-use self::arrays::{ArrayArgumentArity, RecordedArray, RecordedArrayArgument};
+use self::arrays::{ArrayArgumentArity, RecordedArrayArgument};
 use self::assignment::AssignmentParent;
 use self::binary::{BinaryLayout, BinaryLike, BinaryOperatorKind, OperandSide};
 use self::conditional::{ConditionalChain, ConditionalEnvelope};
-use self::objects::RecordedObject;
 use self::parentheses::{
     ExpressionContent, ExpressionEntry, OrdinaryExpressionEntry, PlannedExpressionEntry,
     PreparedExpressionPlan, ResolvedExpressionHead,
@@ -52,8 +51,36 @@ use super::suppression::ContentMode;
 use crate::formatter::comments::{PunctuationDestination, PunctuationTail};
 use crate::{
     FormatError,
-    document::{BodyOpening, Writer},
+    document::{BodyOpening, Fragment, GroupId, Writer},
 };
+
+/// A collection owns the groups for both renderings of its argument.
+#[derive(Clone, Copy)]
+struct RecordedCollection<'ast> {
+    normal: Fragment<'ast>,
+    forced: Option<Fragment<'ast>>,
+}
+
+impl<'ast> RecordedCollection<'ast> {
+    fn fixed(normal: Fragment<'ast>) -> Self {
+        Self {
+            normal,
+            forced: None,
+        }
+    }
+
+    fn grouped(
+        content: Fragment<'ast>,
+        expand: bool,
+        id: Option<GroupId>,
+        writer: &Writer<'ast>,
+    ) -> Self {
+        let normal = writer.group_fragment_with_id(expand.into(), id, content);
+        let forced = (!normal.preferred_breaks())
+            .then(|| writer.group_fragment_with_id(true.into(), id, content));
+        Self { normal, forced }
+    }
+}
 
 fn is_single_token_value(data: ExprData) -> bool {
     matches!(
@@ -2283,7 +2310,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         expression: Expr,
         object: ObjectExpression,
         writer: &mut Writer<'ast>,
-    ) -> Result<RecordedObject<'ast>, FormatError> {
+    ) -> Result<RecordedCollection<'ast>, FormatError> {
         let layout = self.expression_layout(expression);
         match layout {
             ExpressionLayout::Flat => {
@@ -2292,10 +2319,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_object(object, BodyOpening::Plain, writer)
                     })
                 })?;
-                Ok(RecordedObject {
-                    normal,
-                    forced: None,
-                })
+                Ok(RecordedCollection::fixed(normal))
             }
             ExpressionLayout::Normal => self.record_object(object, writer),
         }
@@ -2316,10 +2340,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_array(array, BodyOpening::Plain, writer)
                     })
                 })?;
-                Ok(RecordedArrayArgument::Selected(RecordedArray {
+                Ok(RecordedArrayArgument::Selected(RecordedCollection::fixed(
                     normal,
-                    forced: None,
-                }))
+                )))
             }
             ExpressionLayout::Normal => self.record_array(array, arity, writer),
         }

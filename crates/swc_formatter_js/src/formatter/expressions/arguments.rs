@@ -23,7 +23,7 @@ use crate::formatter::lists::{
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
-    document::{FlatFragment, Fragment, Writer},
+    document::{Fragment, Writer},
 };
 use callback::TestCallback;
 use swc_next_ecma_ast::{
@@ -488,22 +488,9 @@ impl ChainArgumentFacts {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CallAlternatives {
-    Omit,
-    Record,
-}
-
-/// Both fragments use the opener and comments emitted by the same call.
-pub(super) struct CallArgumentAlternative<'ast> {
-    pub(super) prefix: Option<Fragment<'ast>>,
-    pub(super) expansion: ChainArgumentExpansion<'ast>,
-}
-
 pub(super) struct RecordedChainArguments<'ast> {
     pub(super) arguments: FormattedArguments<'ast>,
     pub(super) facts: ChainArgumentFacts,
-    pub(super) alternative: Option<CallArgumentAlternative<'ast>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -513,19 +500,9 @@ pub(super) enum LastArgumentObservation {
     SourceObject,
 }
 
-struct ChainRecording<'ast> {
-    alternatives: CallAlternatives,
+struct ChainRecording {
     last_argument: LastArgumentObservation,
     facts: ChainArgumentFacts,
-    candidate: Option<CallArgumentAlternative<'ast>>,
-}
-
-pub(super) enum ChainArgumentExpansion<'ast> {
-    Array(Fragment<'ast>),
-    Object {
-        flat: FlatFragment<'ast>,
-        expanded: Fragment<'ast>,
-    },
 }
 
 /// The actual prefix owner reports its emitted boundary after receiving a tail.
@@ -1222,26 +1199,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        alternatives: Option<CallAlternatives>,
-        last_argument: LastArgumentObservation,
+        last_argument: Option<LastArgumentObservation>,
         writer: &mut Writer<'ast>,
     ) -> Result<RecordedChainArguments<'ast>, FormatError> {
-        let mut recording = ChainRecording {
-            alternatives: alternatives.unwrap_or(CallAlternatives::Omit),
+        let mut recording = last_argument.map(|last_argument| ChainRecording {
             last_argument,
             facts: ChainArgumentFacts::default(),
-            candidate: None,
-        };
-        let arguments = self.format_observed_source_arguments(
-            list,
-            tail,
-            alternatives.map(|_| &mut recording),
-            writer,
-        )?;
+        });
+        let arguments =
+            self.format_observed_source_arguments(list, tail, recording.as_mut(), writer)?;
         Ok(RecordedChainArguments {
             arguments,
-            facts: recording.facts,
-            alternative: recording.candidate,
+            facts: recording.map_or_else(ChainArgumentFacts::default, |recording| recording.facts),
         })
     }
 
@@ -1301,7 +1270,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: &SourceArguments<'ast>,
         template: TemplateLiteral,
         span: Span,
-        recording: Option<&mut ChainRecording<'ast>>,
+        recording: Option<&mut ChainRecording>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let gap = Span::new(list.delimiters.start + 1, span.start);
@@ -1351,7 +1320,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        recording: Option<&mut ChainRecording<'ast>>,
+        recording: Option<&mut ChainRecording>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let Some(templates) = &self.embedded_templates else {
@@ -1369,7 +1338,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        recording: Option<&mut ChainRecording<'ast>>,
+        recording: Option<&mut ChainRecording>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let ast = self.ast;
@@ -1401,12 +1370,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,
-        mut recording: Option<&mut ChainRecording<'ast>>,
+        mut recording: Option<&mut ChainRecording>,
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
-        let alternatives = recording
-            .as_ref()
-            .map_or(CallAlternatives::Omit, |recording| recording.alternatives);
         let ast = self.ast;
         let SourceArguments {
             arguments,
@@ -1430,8 +1396,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } = *list;
         let first_mode = first.map_or(ContentMode::Formatted, |argument| argument.mode);
         let opening = delimiters.start;
-        let carries_operator =
-            type_arguments.is_some() || matches!(prefix, SourceArgumentPrefix::Optional { .. });
         let write_prefix = |formatter: &mut Self, writer: &mut Writer<'ast>| {
             let mut has_outside_prefix = false;
             let (prefix_start, tail) = if let Some(types) = type_arguments {
@@ -1572,15 +1536,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             Ok::<_, FormatError>((content_start, has_outside_prefix))
         };
-        let ((content_start, has_outside_prefix), call_prefix) =
-            if carries_operator && alternatives == CallAlternatives::Record {
-                let (prefix, opening) =
-                    writer.record_with_value(|writer| write_prefix(self, writer))?;
-                writer.write_fragment(prefix);
-                (opening, Some(prefix))
-            } else {
-                (write_prefix(self, writer)?, None)
-            };
+        let (content_start, has_outside_prefix) = write_prefix(self, writer)?;
         let content_start = source_opening.map_or(content_start, |opening| opening.span.end);
         let content = Span::new(content_start, delimiters.end - 1);
         if first.is_none() {
@@ -1707,11 +1663,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     recording
                         .as_deref_mut()
                         .map(|recording| &mut recording.facts),
-                    alternatives,
                     writer,
                 )
             };
-            let expansion = match covered_opening {
+            match covered_opening {
                 Some(constraint) => {
                     self.with_lint_continuation(callee_span.end, opening, |formatter, released| {
                         write(formatter, (!released).then_some(constraint))
@@ -1719,12 +1674,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 None => write(self, None),
             }?;
-            if let (Some(recording), Some(expansion)) = (recording, expansion) {
-                recording.candidate = Some(CallArgumentAlternative {
-                    prefix: call_prefix,
-                    expansion,
-                });
-            }
             return Ok(FormattedArguments {
                 tail: None,
                 has_outside_prefix,

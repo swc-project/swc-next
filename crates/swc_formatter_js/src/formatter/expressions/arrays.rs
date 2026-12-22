@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::parentheses::{NumericArgumentContent, NumericContentView};
-use super::{ArgumentValueOwner, ExpressionOutput, Formatter};
+use super::{ArgumentValueOwner, ExpressionOutput, Formatter, RecordedCollection};
 use crate::formatter::array_slots::{ArrayItem, ArrayListLayout, array_slots};
 use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
 use crate::formatter::diagnostics::TerminalCloseBoundary;
@@ -87,15 +87,9 @@ struct ReferenceNumericBounds {
     last: Expr,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct RecordedArray<'ast> {
-    pub(super) normal: Fragment<'ast>,
-    pub(super) forced: Option<Fragment<'ast>>,
-}
-
 pub(super) enum RecordedArrayArgument<'ast> {
     Ordinary(Fragment<'ast>),
-    Selected(RecordedArray<'ast>),
+    Selected(RecordedCollection<'ast>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -235,28 +229,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let group = self.array_trailing_comma_group(source.layout, writer);
         let (content, concise) =
             writer.record_with_value(|writer| self.format_array_contents(source, group, writer))?;
-        let (normal, ()) = writer.record_with_value(|writer| {
-            writer.group_with_id(expand.into(), group, |writer| {
-                writer.write_fragment(content)
-            });
-            Ok::<_, FormatError>(())
-        })?;
         if concise {
-            return Ok(RecordedArrayArgument::Ordinary(normal));
+            return Ok(RecordedArrayArgument::Ordinary(
+                writer.group_fragment_with_id(expand.into(), group, content),
+            ));
         }
-        let forced = if normal.preferred_breaks() {
-            None
-        } else {
-            let (forced, ()) = writer.record_with_value(|writer| {
-                writer.group_with_id(true.into(), group, |writer| writer.write_fragment(content));
-                Ok::<_, FormatError>(())
-            })?;
-            Some(forced)
-        };
-        Ok(RecordedArrayArgument::Selected(RecordedArray {
-            normal,
-            forced,
-        }))
+        Ok(RecordedArrayArgument::Selected(
+            RecordedCollection::grouped(content, expand, group, writer),
+        ))
     }
 
     fn format_array_contents(

@@ -12,8 +12,8 @@ use swc_next_formatter_host::{
     FormatContext, FormatSession, InputKind, TextRequest,
 };
 use swc_next_formatter_js::{
-    EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, IndentWidth, QuoteStyle,
-    Semicolons, SyntaxOptions,
+    EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, IndentStyle, IndentWidth,
+    QuoteStyle, Semicolons, SyntaxOptions, format_to_doc_buffer,
 };
 
 #[test]
@@ -715,6 +715,49 @@ fn host_documents() {
         .produce(&producer, "const value=1", &syntax)
         .unwrap();
     assert_eq!(next.print(layout), "const value = 1;\r\n");
+}
+
+fn assert_reusable_document(source: &str) {
+    let parser = ParserOptions::default();
+    let standard = FormatOptions::prettier();
+    let narrow = FormatOptions {
+        line_width: 20,
+        ..standard
+    };
+    let wide = FormatOptions {
+        line_width: 120,
+        ..standard
+    };
+    let indented = FormatOptions {
+        indent_width: IndentWidth::try_from(4).unwrap(),
+        ..standard
+    };
+    let tabs = FormatOptions {
+        indent_style: IndentStyle::Tab,
+        ..indented
+    };
+    let bytes = format_to_doc_buffer(source, parser, standard).unwrap();
+    for options in [narrow, wide, indented, tabs] {
+        let rebuilt = format_to_doc_buffer(source, parser, options).unwrap();
+        assert!(rebuilt == bytes);
+        let session = FormatSession::new(options.into());
+        let reprinted = session
+            .decode(&bytes)
+            .unwrap()
+            .print(session.print_options());
+        assert_eq!(reprinted, format(source, parser, options).unwrap());
+    }
+}
+
+#[test]
+fn chain_documents() {
+    assert_reusable_document("app.use(router).configure([{ cache: value }]);");
+
+    assert_reusable_document("service.get(key).set({ cache: value, retry: retryCount });");
+
+    assert_reusable_document("config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);");
+
+    assert_reusable_document("config.plugin(name).use({ value: enabled ? on : off });");
 }
 
 struct EcmaDispatcher {

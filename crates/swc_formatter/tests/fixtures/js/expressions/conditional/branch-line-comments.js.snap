@@ -50,9 +50,9 @@ first
 ---------- Output ----------
 first
     ? // before consequent
-      second
+        second
     : // before alternate
-      third;
+        third;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -68,9 +68,9 @@ first
 ---------- Output ----------
 first
  ? // before consequent
-   second
+  second
  : // before alternate
-   third;
+  third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

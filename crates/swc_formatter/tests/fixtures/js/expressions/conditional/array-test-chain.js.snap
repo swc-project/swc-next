@@ -45,12 +45,12 @@ first
 first
     ? second
     : [
-            thirdLong,
-            fourthLong,
-            fifthLong,
-        ]
-      ? sixthLong
-      : seventhLong;
+              thirdLong,
+              fourthLong,
+              fifthLong,
+          ]
+        ? sixthLong
+        : seventhLong;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -71,12 +71,12 @@ first
 first
  ? second
  : [
-      thirdLong,
-      fourthLong,
-      fifthLong,
-     ]
-   ? sixthLong
-   : seventhLong;
+     thirdLong,
+     fourthLong,
+     fifthLong,
+    ]
+  ? sixthLong
+  : seventhLong;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
