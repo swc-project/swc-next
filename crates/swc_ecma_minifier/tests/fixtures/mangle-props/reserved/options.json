@@ -2,6 +2,7 @@
   "minify": {
     "mangle": {
       "props": {
+        "regex": "^(kept|renamed)$",
         "reserved": [
           "kept"
         ]

@@ -1,1 +1,1 @@
-export const object={h:1};export const value=object.h;
+export const object={a:1};export const value=object.a;

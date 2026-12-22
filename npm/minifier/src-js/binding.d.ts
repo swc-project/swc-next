@@ -224,11 +224,8 @@ export interface MangleConfig {
    * Defaults to false.
    */
   keepFnNames?: boolean
-  /**
-   * Property name mangling. `true` uses default options. Defaults to
-   * false.
-   */
-  props?: boolean | ManglePropsConfig
+  /** Property name mangling. Defaults to disabled. */
+  props?: ManglePropsConfig
   /** Names that are never mangled and that mangled names never take. */
   reserved?: Array<string>
   /**
@@ -241,30 +238,25 @@ export interface MangleConfig {
 /** Property mangling options. */
 export interface ManglePropsConfig {
   /**
-   * Mangle DOM and JavaScript builtin property names too.
-   * `constructor` and `__proto__` are still kept. Defaults to false.
-   */
-  builtins?: boolean
-  /**
-   * Keep every property name that is written quoted somewhere. Defaults to
-   * false.
-   */
-  keepQuoted?: boolean
-  /**
    * Mangle only the names that this regular expression matches. The
    * pattern uses the syntax of the Rust `regex` crate and has no slashes
-   * or flags: write `^_`, not `/^_/`. A pattern that does not compile,
-   * such as one with a lookaround, is reported as an error.
+   * or flags: write `^_`, not `/^_/`. An empty pattern mangles nothing; a
+   * pattern that does not compile, such as one with a lookaround, is
+   * reported as an error.
    */
-  regex?: string
-  /** Property names that are never mangled. */
+  regex: string
+  /**
+   * Exclude property names matching this regular expression (Rust `regex`
+   * syntax, such as `^__`), even when they also match `regex`.
+   */
+  excludeRegex?: string
+  /** Property names that are never mangled and never generated. */
   reserved?: Array<string>
   /**
-   * Mangle properties of undeclared globals, `import.meta`, imports,
-   * `require()`/`import()` results, classes extending them, and top-level
-   * `this` too. Defaults to false.
+   * Also mangle quoted property keys and string keys (e.g. `a["b"]`,
+   * `{ "b": 1 }`, `"b" in a`). Defaults to false.
    */
-  undeclared?: boolean
+  mangleQuoted?: boolean
 }
 
 /** JavaScript minification options. */

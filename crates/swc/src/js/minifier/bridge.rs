@@ -211,42 +211,47 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
 
 fn decode_mangle_props(reader: &mut Reader<'_>) -> Option<JsManglePropsConfig> {
     let flags = u32::from(reader.read_u8()?);
-    let builtins = decode_opt_bool(flags)?;
-    let keep_quoted = decode_opt_bool(flags >> 2)?;
-    let undeclared = decode_opt_bool(flags >> 4)?;
-    let regex = if flags & 0x40 != 0 {
+    if flags & !0xf != 0 {
+        return None;
+    }
+    let mangle_quoted = decode_opt_bool(flags)?;
+    let regex = reader.read_string()?;
+    let exclude_regex = if flags & 0x4 != 0 {
         Some(reader.read_string()?)
     } else {
         None
     };
-    let reserved = if flags & 0x80 != 0 {
+    let reserved = if flags & 0x8 != 0 {
         Some(decode_strings(reader)?)
     } else {
         None
     };
     Some(JsManglePropsConfig {
-        builtins,
-        keep_quoted,
         regex,
+        exclude_regex,
         reserved,
-        undeclared,
+        mangle_quoted,
     })
 }
 
 fn decode_mangle(reader: &mut Reader<'_>) -> Option<JsMangleConfig> {
     let flags = u32::from(reader.read_u16()?);
-    if flags & !0x1ff != 0 {
+    if flags & !0xff != 0 {
         return None;
     }
     let keep_class_names = decode_opt_bool(flags)?;
     let keep_fn_names = decode_opt_bool(flags >> 2)?;
     let top_level = decode_opt_bool(flags >> 4)?;
-    let reserved = if flags & 0x100 != 0 {
+    let reserved = if flags & 0x80 != 0 {
         Some(decode_strings(reader)?)
     } else {
         None
     };
-    let props = decode_bool_or(flags >> 6, || decode_mangle_props(reader))?;
+    let props = if flags & 0x40 != 0 {
+        Some(decode_mangle_props(reader)?)
+    } else {
+        None
+    };
     Some(JsMangleConfig {
         keep_class_names,
         keep_fn_names,

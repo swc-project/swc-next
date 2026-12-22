@@ -1,7 +1,0 @@
-{
-  "minify": {
-    "mangle": {
-      "props": true
-    }
-  }
-}

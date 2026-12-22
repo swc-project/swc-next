@@ -28,9 +28,8 @@ cargo run --release -p swc_next_ecma_minifier --example minify -- target/minifie
 
 - Bindings visible to `eval` or a `with` statement keep their names and
   declarations; the rest of the program is optimized as usual.
-- Opt-in property mangling is only safe when the program never computes a
-  mangled property name, and property names exchanged with external code must be
-  reserved.
+- Opt-in regex property mangling is only safe when matched property names are
+  never computed dynamically or exchanged with external code.
 
 ## Testing
 

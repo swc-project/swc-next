@@ -337,10 +337,9 @@ pub struct JsMangleConfig {
     /// the bindings that name them, unless `compress.keepFnNames` is set too.
     /// Defaults to false.
     pub keep_fn_names: Option<bool>,
-    /// Property name mangling. `true` uses default options. Defaults to
-    /// false.
-    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | ManglePropsConfig"))]
-    pub props: Option<BoolOr<JsManglePropsConfig>>,
+    /// Property name mangling. Defaults to disabled.
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "ManglePropsConfig"))]
+    pub props: Option<JsManglePropsConfig>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
     /// Mangle top-level names too. Exported names are kept. Always on for a
@@ -357,11 +356,7 @@ impl From<JsMangleConfig> for MangleOptions {
                 .keep_class_names
                 .unwrap_or(defaults.keep_class_names),
             keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
-            props: match options.props {
-                None | Some(BoolOr::Bool(false)) => None,
-                Some(BoolOr::Bool(true)) => Some(PropertyMangleOptions::default()),
-                Some(BoolOr::Options(options)) => Some(options.into()),
-            },
+            props: options.props.map(Into::into),
             reserved: options.reserved.unwrap_or(defaults.reserved),
             top_level: options.top_level.unwrap_or(defaults.top_level),
         }
@@ -373,38 +368,37 @@ impl From<JsMangleConfig> for MangleOptions {
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
-    serde(default, rename_all = "camelCase", deny_unknown_fields)
+    serde(rename_all = "camelCase", deny_unknown_fields)
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsManglePropsConfig {
-    /// Mangle DOM and JavaScript builtin property names too.
-    /// `constructor` and `__proto__` are still kept. Defaults to false.
-    pub builtins: Option<bool>,
-    /// Keep every property name that is written quoted somewhere. Defaults to
-    /// false.
-    pub keep_quoted: Option<bool>,
     /// Mangle only the names that this regular expression matches. The
     /// pattern uses the syntax of the Rust `regex` crate and has no slashes
-    /// or flags: write `^_`, not `/^_/`. A pattern that does not compile,
-    /// such as one with a lookaround, is reported as an error.
-    pub regex: Option<String>,
-    /// Property names that are never mangled.
+    /// or flags: write `^_`, not `/^_/`. An empty pattern mangles nothing; a
+    /// pattern that does not compile, such as one with a lookaround, is
+    /// reported as an error.
+    pub regex: String,
+    /// Exclude property names matching this regular expression (Rust `regex`
+    /// syntax, such as `^__`), even when they also match `regex`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub exclude_regex: Option<String>,
+    /// Property names that are never mangled and never generated.
+    #[cfg_attr(feature = "serde", serde(default))]
     pub reserved: Option<Vec<String>>,
-    /// Mangle properties of undeclared globals, `import.meta`, imports,
-    /// `require()`/`import()` results, classes extending them, and top-level
-    /// `this` too. Defaults to false.
-    pub undeclared: Option<bool>,
+    /// Also mangle quoted property keys and string keys (e.g. `a["b"]`,
+    /// `{ "b": 1 }`, `"b" in a`). Defaults to false.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mangle_quoted: Option<bool>,
 }
 
 impl From<JsManglePropsConfig> for PropertyMangleOptions {
     fn from(options: JsManglePropsConfig) -> Self {
         let defaults = Self::default();
         Self {
-            builtins: options.builtins.unwrap_or(defaults.builtins),
-            keep_quoted: options.keep_quoted.unwrap_or(defaults.keep_quoted),
-            regex: options.regex.or(defaults.regex),
+            regex: options.regex,
+            exclude_regex: options.exclude_regex,
             reserved: options.reserved.unwrap_or(defaults.reserved),
-            undeclared: options.undeclared.unwrap_or(defaults.undeclared),
+            mangle_quoted: options.mangle_quoted.unwrap_or(defaults.mangle_quoted),
         }
     }
 }
@@ -503,11 +497,11 @@ mod tests {
 
     fn property_regex(regex: &str) -> JsMinifyApiOptions {
         let props = JsManglePropsConfig {
-            regex: Some(regex.into()),
+            regex: regex.into(),
             ..JsManglePropsConfig::default()
         };
         let mangle = JsMangleConfig {
-            props: Some(BoolOr::Options(props)),
+            props: Some(props),
             ..JsMangleConfig::default()
         };
         JsMinifyApiOptions {
@@ -774,6 +768,32 @@ mod tests {
         let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
         assert!(!has_error(&output));
         assert!(!output.code.contains("_b"));
+
+        let mut exclude_invalid = property_regex("^_");
+        if let Some(BoolOr::Options(mangle)) = exclude_invalid
+            .minifier
+            .as_mut()
+            .and_then(|m| m.mangle.as_mut())
+            && let Some(props) = mangle.props.as_mut()
+        {
+            props.exclude_regex = Some("(?=_)".into());
+        }
+        let output = minify_js("export const a = { _b: 1 };", exclude_invalid);
+        assert!(has_error(&output));
+        assert!(output.code.is_empty());
+
+        let mut exclude_valid = property_regex("^_");
+        if let Some(BoolOr::Options(mangle)) = exclude_valid
+            .minifier
+            .as_mut()
+            .and_then(|m| m.mangle.as_mut())
+            && let Some(props) = mangle.props.as_mut()
+        {
+            props.exclude_regex = Some("^__".into());
+        }
+        let output = minify_js("export const a = { _b: 1, __c: 2 };", exclude_valid);
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_b") && output.code.contains("__c"));
     }
 
     #[test]

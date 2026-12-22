@@ -1,9 +1,0 @@
-{
-  "minify": {
-    "mangle": {
-      "props": {
-        "undeclared": true
-      }
-    }
-  }
-}

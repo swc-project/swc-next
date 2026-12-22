@@ -136,7 +136,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | --- | --- | --- | --- |
 | `keepClassNames` | `boolean` | `false` | Keep class names. |
 | `keepFnNames` | `boolean` | `false` | Keep function names. |
-| `props` | `boolean \| ManglePropsConfig` | `false` | Mangle property names. `true` uses the default options. |
+| `props` | `ManglePropsConfig` | `undefined` | Mangle property names matching `regex`. |
 | `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
 | `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on when parsed as `"module"`. |
 
@@ -144,11 +144,10 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `builtins` | `boolean` | `false` | Mangle DOM and JavaScript builtin property names too. `constructor` and `__proto__` are still kept. |
-| `keepQuoted` | `boolean` | `false` | Keep every property name that is written quoted somewhere. |
-| `regex` | `string` | `undefined` | Mangle only the names that this regular expression matches. Use the syntax of the Rust `regex` crate without slashes or flags, such as `^_`. A pattern that does not compile returns an error diagnostic. |
-| `reserved` | `string[]` | `[]` | Property names that are never mangled. |
-| `undeclared` | `boolean` | `false` | Mangle the properties of undeclared globals, `import.meta`, imports, and `import()` results too. |
+| `regex` | `string` | required | Mangle only the names that this regular expression matches. Uses Rust `regex` crate syntax without slashes or flags, such as `^_`. An empty pattern mangles nothing; a pattern that does not compile returns an error diagnostic. |
+| `excludeRegex` | `string` | `undefined` | Exclude property names matching this regular expression (Rust `regex` syntax, such as `^__`), even when they also match `regex`. |
+| `reserved` | `string[]` | `[]` | Property names that are never mangled and never generated. |
+| `mangleQuoted` | `boolean` | `false` | Also mangle quoted property keys and string keys (e.g. `a["b"]`, `{ "b": 1 }`, `"b" in a`). |
 
 ## JsOutput
 

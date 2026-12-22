@@ -1,7 +1,9 @@
 {
   "minify": {
     "mangle": {
-      "props": true
+      "props": {
+        "regex": "Item$"
+      }
     }
   }
 }

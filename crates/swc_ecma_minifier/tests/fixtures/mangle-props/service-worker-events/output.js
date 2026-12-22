@@ -1,1 +1,0 @@
-self.addEventListener("fetch",e=>{e.respondWith(e.preloadResponse||fetch(e.request))}),self.addEventListener("install",e=>{e.waitUntil(caches.open("v1"))}),self.addEventListener("notificationclick",e=>{e.notification.close(),e.waitUntil(clients.openWindow("/"))});export const ids=e=>[e.clientId,e.resultingClientId,e.lastChance];export const local={h:1};

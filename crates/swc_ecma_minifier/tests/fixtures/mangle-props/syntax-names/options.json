@@ -2,7 +2,7 @@
   "minify": {
     "mangle": {
       "props": {
-        "builtins": true
+        "regex": ".*"
       }
     }
   }
