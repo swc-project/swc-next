@@ -4,7 +4,8 @@ use clap::Parser;
 use testsuite::{
     formatter::{
         ConformanceOutput, JAVASCRIPT, TYPESCRIPT, run_conformance, run_graphql_conformance,
-        run_json_conformance, run_markdown_conformance, run_yaml_conformance,
+        run_json_conformance, run_markdown_conformance, run_markup_conformance,
+        run_yaml_conformance,
     },
     util::crate_root,
 };
@@ -30,6 +31,21 @@ struct Args {
     /// Run the Markdown suite, including MDX.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
+    /// Run the HTML, Vue, Angular, Astro and Svelte suites together.
+    #[arg(long)]
+    markup: bool,
+    #[arg(long)]
+    html: bool,
+    #[arg(long)]
+    vue: bool,
+    #[arg(long)]
+    angular: bool,
+    /// Compare whole documents with prettier-plugin-astro.
+    #[arg(long)]
+    astro: bool,
+    /// Run both the formatting and printer suites from prettier-plugin-svelte.
+    #[arg(long)]
+    svelte: bool,
     /// Run the YAML conformance suite.
     #[arg(long)]
     yaml: bool,
@@ -58,6 +74,18 @@ fn main() -> ExitCode {
     }
     if all || args.markdown {
         failed |= update_report("markdown", run_markdown_conformance());
+    }
+    for (enabled, language) in [
+        (args.html, "html"),
+        (args.vue, "vue"),
+        (args.angular, "angular"),
+        (args.astro, "astro"),
+        (args.svelte, "svelte"),
+        (args.svelte, "svelte-printer"),
+    ] {
+        if all || args.markup || enabled {
+            failed |= update_report(language, run_markup_conformance(language));
+        }
     }
     if all || args.yaml {
         failed |= update_report("yaml", run_yaml_conformance());

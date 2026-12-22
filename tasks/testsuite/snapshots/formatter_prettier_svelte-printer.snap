@@ -1,0 +1,44 @@
+formatter * prettier-plugin-svelte 4.2.0 * svelte-printer
+========================================
+Fixture revision: ae7a08a9864378c9acc096f0a0a6be046d794aa9
+Scope: already formatted whole documents
+Passed: 201/201 (100.00%)
+Snapshot matched: 201/201
+Mismatched: 0/201
+Parse errors: 0/201
+Not idempotent: 0/201
+Excluded: 31
+
+# Excluded
+
+- svelte-printer/allow-shorthand-false.html (svelteAllowShorthand)
+- svelte-printer/allow-shorthand-true.html (svelteAllowShorthand)
+- svelte-printer/indent-script-and-style.html (svelteIndentScriptAndStyle)
+- svelte-printer/insert-pragma-present.html (insertPragma)
+- svelte-printer/require-pragma-missing.html (requirePragma)
+- svelte-printer/s-after-style-tag.html (svelteSortOrder)
+- svelte-printer/script-style-script-snipping.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-options-scripts-styles.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-options-styles-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-scripts-options-styles.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-scripts-styles-options.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-styles-options-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-markup-styles-scripts-options.html (svelteSortOrder)
+- svelte-printer/sort-order-none.html (svelteSortOrder)
+- svelte-printer/sort-order-none2.html (svelteSortOrder)
+- svelte-printer/sort-order-none3.html (svelteSortOrder)
+- svelte-printer/sort-order-options-markup-scripts-styles.html (svelteSortOrder)
+- svelte-printer/sort-order-options-markup-styles-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-options-scripts-styles-markup.html (svelteSortOrder)
+- svelte-printer/sort-order-options-styles-markup-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-options-styles-scripts-markup.html (svelteSortOrder)
+- svelte-printer/sort-order-scripts-options-styles-markup.html (svelteSortOrder)
+- svelte-printer/sort-order-scripts-styles-markup-options.html (svelteSortOrder)
+- svelte-printer/sort-order-scripts-styles-options-markup.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-markup-options-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-markup-scripts-options.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-options-markup-scripts.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-options-scripts-markup.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-scripts-markup-options.html (svelteSortOrder)
+- svelte-printer/sort-order-styles-scripts-options-markup.html (svelteSortOrder)
+- svelte-printer/style-scripts-snipping-spans.html (svelteSortOrder)

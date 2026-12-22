@@ -47,3 +47,12 @@ In JavaScript HTML templates, SWC formats static attribute values such as
 keeps that value out of CSS parsing and class whitespace normalization.
 Prettier 3.10.1 [skips these operations for embedded HTML](https://github.com/prettier/prettier/pull/7556#discussion_r376439367)
 even when the value is static.
+
+Run the [Prettier comparisons](../../tasks/testsuite/README.md#formatter-conformance)
+for HTML, Vue and Angular and the pinned Astro and Svelte plugins. Reports
+list intentional differences separately and check that a second pass leaves
+the output unchanged. XML fixtures are maintained outside this repository.
+
+```sh
+cargo run --locked -p testsuite --bin formatter --profile conformance -- --markup
+```

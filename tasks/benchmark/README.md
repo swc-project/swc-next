@@ -39,7 +39,9 @@ with the Extended dialect. It also measures wrapped prose on the Nix changelog.
 
 The `markup` target uses [18 complete files](fixtures/markup) from
 [pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark
-consumes events without building a tree.
+consumes events without building a tree. The formatter benchmark uses the same
+files and includes parsing, embedded languages, layout and printing with the
+default options for each dialect.
 
 | Dialect | Small (1 to <4 KiB) | Medium (6 to <18 KiB) | Large (20 to <100 KiB) |
 | --- | --- | --- | --- |
@@ -127,7 +129,8 @@ as the `json` wall-time target. The filter below selects both JSON and JSONC.
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
 ```
 
-The `parser` group uses the same 18 documents as the `markup` wall-time target.
+The `parser` and `formatter` groups use the same 18 documents as the
+`markup` wall-time target.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markup::*'

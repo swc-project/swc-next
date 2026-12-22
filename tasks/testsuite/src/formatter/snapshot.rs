@@ -73,9 +73,14 @@ impl<'a> Snapshot<'a> {
                     parser = parsers.first().copied();
                 }
                 "printWidth" => {
-                    let width = value.split_whitespace().next()?.parse::<u16>().ok()?;
+                    let width = match value.split_whitespace().next()? {
+                        "Infinity" => u16::MAX,
+                        value => value.parse::<u16>().ok()?,
+                    };
                     options.insert(key.into(), width.into());
                 }
+                // A narrow ruler is printed below the actual option.
+                "| printWidth" if options.contains_key("printWidth") => {}
                 _ => {
                     let value =
                         bound_literal(key, value).or_else(|| serde_json::from_str(value).ok())?;
@@ -154,7 +159,90 @@ impl Results {
         self.excluded.push(message);
     }
 
+    /// Compare exact output and run a second pass whenever the same request
+    /// can be applied to the new text without remapping source offsets.
+    pub fn check_output<E: std::fmt::Display>(
+        &mut self,
+        id: String,
+        source: &str,
+        expected: &str,
+        format: impl Fn(&str) -> Result<String, E>,
+        range: bool,
+        debug: bool,
+    ) {
+        self.tested += 1;
+        let actual = match format(source) {
+            Ok(text) => text,
+            Err(error) => {
+                if debug {
+                    println!("{id}: {error}\n{source}");
+                }
+                self.rejected.push(id);
+                return;
+            }
+        };
+        let unstable = if range {
+            None
+        } else {
+            self.idempotence_checks += 1;
+            match format(&actual) {
+                Ok(second) if second == actual => None,
+                Ok(second) => Some(second),
+                Err(error) => Some(error.to_string()),
+            }
+        };
+        if actual == expected && unstable.is_none() {
+            self.passed += 1;
+            return;
+        }
+        if debug {
+            println!("{id}");
+            print_text_diff(expected, &actual);
+            if let Some(second) = &unstable {
+                println!("--- Second pass\n{second}");
+            }
+        }
+        if actual != expected {
+            // A divergence only describes stable output. Never classify
+            // a rejected or non-idempotent result as intentional.
+            let (path, options) = snapshot_key(&id);
+            if unstable.is_none()
+                && let Some(reason) =
+                    KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
+            {
+                self.known.entry(reason).or_default().push(id);
+                return;
+            }
+            self.mismatched.push(id.clone());
+        }
+        if unstable.is_some() {
+            self.unstable.push(id);
+        }
+    }
+
     pub fn report(&self, language: &str, scope: &str) -> Result<String, String> {
+        self.report_for(
+            language,
+            &format!("{scope} (files and snippets)"),
+            &format!("prettier {PRETTIER_COMPATIBILITY_VERSION}"),
+            PRETTIER_FIXTURE_REVISION,
+        )
+    }
+
+    pub fn report_for(
+        &self,
+        language: &str,
+        scope: &str,
+        reference: &str,
+        revision: &str,
+    ) -> Result<String, String> {
+        let stale = KNOWN_DIVERGENCES.stale_fixtures(
+            &[language],
+            self.known.values().flatten().map(|id| snapshot_key(id)),
+        );
+        if !stale.is_empty() {
+            return Err(stale.join("\n"));
+        }
         let tested = self.tested;
         if tested == 0 {
             return Err(format!("no {language} formatting comparisons"));
@@ -165,7 +253,7 @@ impl Results {
         let matched = formatted - mismatched;
         let rate = 100.0 * self.passed as f64 / tested as f64;
         let mut report = format!(
-            "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * {language}\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: {scope} (files and snippets)\n"
+            "formatter * {reference} * {language}\n========================================\nFixture revision: {revision}\nScope: {scope}\n"
         );
         writeln!(report, "Passed: {}/{tested} ({rate:.2}%)", self.passed).unwrap();
         writeln!(report, "Snapshot matched: {matched}/{tested}").unwrap();
@@ -288,61 +376,18 @@ where
             }
             let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;
             let format = configure(&source, &mut case.options).map_err(|e| format!("{id}: {e}"))?;
-            results.tested += 1;
-            let actual = match format(&source) {
-                Ok(text) => text,
-                Err(error) => {
-                    if filter.is_some() {
-                        println!("{id}: {error}\n{source}");
-                    }
-                    results.rejected.push(id);
-                    continue;
-                }
-            };
-            let expected = case.expected();
-            let second = (!range).then(|| {
-                results.idempotence_checks += 1;
-                format(&actual).unwrap_or_else(|error| error.to_string())
-            });
-            let unstable = second.as_ref().filter(|second| **second != actual);
-            if actual == expected && unstable.is_none() {
-                results.passed += 1;
-                continue;
-            }
-            if filter.is_some() {
-                println!("{id}");
-                print_text_diff(&expected, &actual);
-                if let Some(second) = unstable {
-                    println!("--- Second pass\n{second}");
-                }
-            }
-            if actual != expected {
-                // A divergence only describes stable output. Never classify
-                // a rejected or non-idempotent result as intentional.
-                let (path, options) = snapshot_key(&id);
-                if unstable.is_none()
-                    && let Some(reason) =
-                        KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
-                {
-                    results.known.entry(reason).or_default().push(id);
-                    continue;
-                }
-                results.mismatched.push(id.clone());
-            }
-            if unstable.is_some() {
-                results.unstable.push(id);
-            }
+            results.check_output(
+                id,
+                &source,
+                &case.expected(),
+                format,
+                range,
+                filter.is_some(),
+            );
         }
     }
     if filter.is_some() {
         return Ok(None);
-    }
-    let stale = KNOWN_DIVERGENCES.stale_fixtures(
-        &[language],
-        results.known.values().flatten().map(|id| snapshot_key(id)),
-    );
-    if !stale.is_empty() {
-        return Err(stale.join("\n"));
     }
     results.report(language, scope.description()).map(Some)
 }

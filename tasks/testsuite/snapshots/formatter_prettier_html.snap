@@ -1,0 +1,32 @@
+formatter * prettier 3.10.1 * html
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 245/248 (98.79%)
+Snapshot matched: 245/248
+Mismatched: 3/248
+Known mismatches: 3/248
+Unexplained mismatches: 0/248
+Parse errors: 0/248
+Not idempotent: 0/248
+Excluded: 6
+
+# Excluded
+
+- html/pragma/no-pragma.html - {"insertPragma":true} (insertPragma)
+- html/pragma/no-pragma.html - {"requirePragma":true} (requirePragma)
+- html/pragma/with-pragma.html - {"insertPragma":true} (insertPragma)
+- html/pragma/with-pragma.html - {"requirePragma":true} (requirePragma)
+- html/pragma/with-pragma-2.html - {"insertPragma":true} (insertPragma)
+- html/pragma/with-pragma-2.html - {"requirePragma":true} (requirePragma)
+
+# Known divergences
+
+## Honor text/less on style elements and apply the same Less rules as lang=less
+
+- html/css/less.html
+
+## Keep incomplete HTML intact at EOF without inventing missing end tags
+
+- html/basics/broken-html.html
+- html/prettier_ignore/unclosed2.html
