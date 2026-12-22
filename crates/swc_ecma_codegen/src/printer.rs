@@ -1,4 +1,4 @@
-use std::{borrow::Cow, path::PathBuf};
+use std::borrow::Cow;
 
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
@@ -39,7 +39,7 @@ pub struct Options {
     pub inline_script: bool,
     pub minify: bool,
     pub number_format: NumberFormat,
-    pub source_map_path: Option<PathBuf>,
+    pub source_map_path: Option<String>,
     pub comments: bool,
 }
 
@@ -400,10 +400,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             ..
         } = self;
         let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
-            let path = path
-                .into_os_string()
-                .into_string()
-                .expect("source map path must be valid UTF-8");
             let chunk = builder.generate_chunk(js.as_slice(), &mut needs_column_scan);
             Some(chunk.finalize(path))
         } else {
