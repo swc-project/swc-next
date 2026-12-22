@@ -38756,6 +38756,16 @@
         "prettierNative": "css`\n  &::before {\n    content: \"${text}\";\n  }\n`;\n"
       }
     ],
+    "js/templates/css/supports.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  @supports (SeLeCtOr(.a:hover)) {\n    color: red;\n  }\n`;\n",
+        "prettierNative": "css`\n  @supports (SeLeCtOr(.a: hover)) {\n    color: red;\n  }\n`;\n"
+      }
+    ],
     "js/templates/released-comment-tail-assignment.js": [
       {
         "options": {

@@ -1,0 +1,17 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+css`
+  @supports (SeLeCtOr(.a:hover)) {
+    color: red;
+  }
+`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":36}
+---------- Output ----------
+css`
+  @supports (SeLeCtOr(.a:hover)) {
+    color: red;
+  }
+`;

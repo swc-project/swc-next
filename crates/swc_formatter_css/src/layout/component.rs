@@ -86,9 +86,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             ) if EXTENDED && self.spelling == Spelling::Literal => {
                 w.literal_text(text);
             }
+            Region(S::Parentheses) if mode == Mode::Condition => self.condition_group(w, node),
             Region(S::Parentheses) => {
                 let inner = match mode {
-                    Mode::Condition | Mode::Feature | Mode::Media => Mode::Feature,
+                    Mode::Feature | Mode::Media => Mode::Feature,
                     Mode::Import => Mode::Arguments,
                     _ if EXTENDED && previous.is_some_and(|p| self.text(p.span) == "with") => {
                         Mode::Configuration
@@ -302,12 +303,39 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
     }
 
+    // A nested condition starts with a group or function, optionally after
+    // "not". In a declaration test, selector() can be a user-defined Sass
+    // function in the value.
+    fn condition_group(&self, w: &mut Writer<'a>, node: Node<'_>) {
+        let mut parts = siblings(inside(node))
+            .filter(|part| !matches!(part.kind, Token(K::Comment | K::LineComment)));
+        let mut head = parts.next();
+        if let Some(part) = head
+            && part.kind == Token(K::Ident)
+        {
+            let name = self.text(part.span);
+            if name.eq_ignore_ascii_case("not") {
+                head = parts.next();
+            }
+        }
+        let mode = if head.is_some_and(|p| matches!(p.kind, Region(S::Parentheses | S::Function))) {
+            Mode::Condition
+        } else {
+            Mode::Feature
+        };
+        self.grouped(w, node, mode);
+    }
+
     fn function(&self, w: &mut Writer<'a>, node: Node<'_>, parent: Mode) {
         let opener = self.text(node.children[0].span);
         // A style query compares a custom property's token sequence. The
         // declaration may live in another stylesheet or be supplied by JS.
         if opener.eq_ignore_ascii_case("style(") {
             w.literal_text(self.text(node.span));
+            return;
+        }
+        if parent == Mode::Condition && opener.eq_ignore_ascii_case("selector(") {
+            self.grouped(w, node, Mode::Selector);
             return;
         }
         if EXTENDED && parent == Mode::Condition && one_of(opener, &["and(", "or(", "not("]) {
@@ -364,9 +392,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             let mode = match parent {
                 Mode::Selector => Mode::Selector,
-                Mode::Condition | Mode::Feature if opener.eq_ignore_ascii_case("selector(") => {
-                    Mode::Selector
-                }
                 _ if parent != Mode::Font
                     && one_of(
                         opener,
@@ -457,7 +482,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 }
                 Mode::Selector
             }
-            Mode::Condition if opener.eq_ignore_ascii_case("selector(") => Mode::Selector,
             Mode::Font
                 if self.options.dialect == Dialect::Scss
                     && opener.eq_ignore_ascii_case("calc(") =>
@@ -483,7 +507,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             _ => Mode::Arguments,
         };
-        if mode == Mode::Arguments && self.options.dialect == Dialect::Scss {
+        if mode == Mode::Selector {
+            // Only pseudo-functions use selector spelling. The name of a
+            // selector query belongs to the enclosing condition.
+            text::lowercase(w, opener);
+            self.finish_group(w, node, opener, mode);
+        } else if mode == Mode::Arguments && self.options.dialect == Dialect::Scss {
             self.binding().grouped(w, node, mode);
         } else {
             self.grouped(w, node, mode);
@@ -496,11 +525,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         } else {
             self.text(node.children[0].span)
         };
-        if EXTENDED && mode == Mode::Selector {
-            text::lowercase(w, opener);
-        } else {
-            w.text(opener);
-        }
+        w.text(opener);
+        self.finish_group(w, node, opener, mode);
+    }
+
+    fn finish_group(&self, w: &mut Writer<'a>, node: Node<'_>, opener: &str, mode: Mode) {
         let inner = inside(node);
         if !EXTENDED {
             self.group_contents(w, opener, inner, mode);

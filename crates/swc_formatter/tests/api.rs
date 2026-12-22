@@ -902,6 +902,10 @@ fn css_templates() {
     let output = format_checked("css`:host(.${name}:hover){color:red}`", parser, options);
     assert!(output.contains(":host(.${name}:hover) {"));
 
+    let source = "css`@supports (selector(.${name}:hover)){color:red}`";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains("@supports (selector(.${name}:hover)) {"));
+
     let output = format_checked(
         "styled.button`width:${n}px;color:${p=>p.fg}`",
         parser,
@@ -3349,7 +3353,22 @@ fn css_at_rules() {
     let output = format_css("@supports selector(.a:has(>.b)){.a{color:red}}");
     assert!(output.starts_with("@supports selector(.a:has(> .b)) {"));
 
+    let output = format_stylesheet("@supports (width:SeLeCtOr(2)){}", Dialect::Scss);
+    assert!(output.starts_with("@supports (width: SeLeCtOr(2)) {"));
+
     for dialect in [Dialect::Css, Dialect::Scss, Dialect::Less] {
+        let output = format_stylesheet("@supports (selector(.card:hover)){}", dialect);
+        assert!(output.starts_with("@supports (selector(.card:hover)) {"));
+
+        let output = format_stylesheet("@supports (/* test */ SeLeCtOr(.a:hover)){}", dialect);
+        assert!(output.starts_with("@supports (/* test */ SeLeCtOr(.a:hover)) {"));
+
+        let output = format_stylesheet("@supports (not (selector(*.card :focus))){}", dialect);
+        assert!(output.starts_with("@supports (not (selector(*.card :focus))) {"));
+
+        let output = format_stylesheet("@supports (selector(.card: hover)){}", dialect);
+        assert!(output.starts_with("@supports (selector(.card: hover)) {"));
+
         let output = format_stylesheet("@scope (*.a:hover .b) to (#ABC:focus){a{}}", dialect);
         assert!(output.starts_with("@scope (*.a:hover .b) to (#ABC:focus) {"));
 
