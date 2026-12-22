@@ -978,12 +978,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         if kind == NameKind::Identifier {
             self.print_space_before_identifier();
         }
-        if let Some(builder) = self.builder.as_deref_mut() {
-            if kind != NameKind::Private && builder.is_original_ascii(span, name) {
-                builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
-                self.js.extend_from_slice(name.as_bytes());
-                return;
-            }
+        if self.builder.is_some() {
             self.print_mapped_spelling(span, name, kind);
         } else {
             self.print_name_text(name, kind);
@@ -1003,6 +998,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_mapped_spelling(&mut self, span: Span, name: &str, kind: NameKind) {
+        let builder = self.builder.as_deref_mut().unwrap();
+        if kind != NameKind::Private && builder.is_original_ascii(span, name) {
+            builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
+            self.js.extend_from_slice(name.as_bytes());
+            return;
+        }
+
         // Map the start of the token, but compare its final spelling, including
         // ASCII escapes and '#'. Keep column scanning for the two slices separate.
         let start = self.js.len();
