@@ -891,6 +891,19 @@ impl<'a> ChunkBuilder<'a> {
                 || name.is_ascii())
     }
 
+    // An untouched unescaped string literal borrows its inner slice directly from `source`.
+    #[inline]
+    pub(crate) fn is_original_quoted(&self, span: Span, value: &[u8]) -> bool {
+        let start = span.start as usize;
+        let end = span.end as usize;
+        end >= start + 2
+            && self
+                .source
+                .as_bytes()
+                .get(start + 1..end - 1)
+                .is_some_and(|raw| std::ptr::eq(raw, value))
+    }
+
     pub(crate) fn add_source_mapping_for_name(
         &mut self,
         span: Span,

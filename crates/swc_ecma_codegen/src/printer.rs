@@ -1047,7 +1047,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.js.extend_from_slice(name.as_bytes());
             return;
         }
+        self.print_mapped_spelling_slow(span, name, kind);
+    }
 
+    #[cold]
+    #[inline(never)]
+    fn print_mapped_spelling_slow(&mut self, span: Span, name: &str, kind: NameKind) {
         // Map the start of the token, but compare its final spelling, including
         // ASCII escapes and '#'. Keep column scanning for the two slices separate.
         let start = self.js.len();
@@ -1149,28 +1154,27 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     #[inline]
-    fn print_string_literal(
-        &mut self,
-        literal: StringLiteral,
-        context: ExprContext,
-        allow_backtick: bool,
-    ) {
-        let value = self.ast.get_wtf8(literal.value(self.ast));
-        if let Some(builder) = self.builder.as_deref_mut() {
-            let span = literal.span(self.ast);
-            if context.contains(ExprContext::PROPERTY_KEY) {
-                builder.add_source_mapping_for_name(
-                    span,
-                    value.as_bytes(),
-                    NameKind::QuotedProperty,
-                    &self.js,
-                    &mut self.needs_column_scan,
-                );
-            } else {
-                builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
-            }
+    fn add_quoted_property_mapping(&mut self, span: Span, value: &[u8]) {
+        if self.builder.is_some() {
+            self.add_quoted_property_mapping_slow(span, value);
         }
-        self.print_quoted(value, allow_backtick);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_quoted_property_mapping_slow(&mut self, span: Span, value: &[u8]) {
+        let builder = self.builder.as_deref_mut().unwrap();
+        if builder.is_original_quoted(span, value) {
+            builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
+        } else {
+            builder.add_source_mapping_for_name(
+                span,
+                value,
+                NameKind::QuotedProperty,
+                &self.js,
+                &mut self.needs_column_scan,
+            );
+        }
     }
 
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
@@ -2483,7 +2487,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_identifier(self.ast.get_utf8(e.property(self.ast).name(self.ast)));
             }
             ExprData::StringLiteral(e) => {
-                self.print_string_literal(e, context, true);
+                let value = self.ast.get_wtf8(e.value(self.ast));
+                if context.contains(ExprContext::PROPERTY_KEY) {
+                    self.add_quoted_property_mapping(expr.span(self.ast), value.as_bytes());
+                } else {
+                    self.add_source_mapping(expr.span(self.ast));
+                }
+                self.print_quoted(value, true);
             }
             ExprData::NumericLiteral(e) => {
                 self.add_source_mapping(expr.span(self.ast));
@@ -3654,7 +3664,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_mapped_name(key.span(self.ast), name, NameKind::Private);
                 }
                 ExprData::StringLiteral(e) => {
-                    self.print_string_literal(e, ExprContext::PROPERTY_KEY, true);
+                    let value = self.ast.get_wtf8(e.value(self.ast));
+                    self.add_quoted_property_mapping(key.span(self.ast), value.as_bytes());
+                    self.print_quoted(value, true);
                 }
                 ExprData::NumericLiteral(e) => {
                     self.add_source_mapping(key.span(self.ast));
@@ -3683,7 +3695,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::StringLiteral(value) => {
-                    self.print_string_literal(value, ExprContext::PROPERTY_KEY, false);
+                    let text = self.ast.get_wtf8(value.value(self.ast));
+                    self.add_quoted_property_mapping(key.span(self.ast), text.as_bytes());
+                    self.print_quoted(text, false);
                 }
                 ExprData::NumericLiteral(value) => {
                     self.add_source_mapping(key.span(self.ast));
