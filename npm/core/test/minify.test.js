@@ -115,6 +115,44 @@ test("minify forwards the output target", () => {
   }
 });
 
+test("minify forwards parser options and infers sourceType from filename", () => {
+  const iife = '(() => { "use strict"; a(); })();';
+  const sloppy = "var x = { a: 1 }; with (x) { f(a); }";
+  for (const minify of minifiers) {
+    assert.equal(minify(iife, compact).code, '(()=>{"use strict";a()})();');
+    assert.equal(minify(iife, { ...compact, filename: "bundle.mjs" }).code, "a();");
+    assert.equal(
+      minify(iife, { ...compact, filename: "bundle.mjs", parser: { sourceType: "script" } }).code,
+      '(()=>{"use strict";a()})();',
+    );
+    assert.equal(
+      minify(iife, { ...compact, filename: "bundle.js", parser: { sourceType: "module" } }).code,
+      "a();",
+    );
+    assert.match(minify(sloppy, { ...compact, filename: "bundle.js" }).code, /with\(/);
+    assert.throws(
+      () => minify(sloppy, { ...compact, parser: { sourceType: "module", semanticErrors: true } }),
+      SyntaxError,
+    );
+    assert.throws(
+      () => minify("let a = 1; let a = 2;", { ...compact, parser: { semanticErrors: true } }),
+      SyntaxError,
+    );
+    assert.equal(
+      minify("/* #__PURE__ */ foo();", { ...compact, parser: { comments: "none" } }).code,
+      "foo();",
+    );
+    assert.equal(
+      minify("(a + b);", {
+        ...compact,
+        parser: { preserveParens: true },
+        minifier: { compress: false, mangle: false },
+      }).code,
+      "(a+b);",
+    );
+  }
+});
+
 test("minify transports source maps and diagnostics", () => {
   const source = "export const value = 1;";
   const filename = "雪🌍.js";
@@ -166,7 +204,11 @@ test("minify validates configuration values", () => {
   for (const minify of minifiers) {
     assert.throws(() => minify("", { unknownOption: true }), TypeError);
 
-    assert.throws(() => minify("", { parser: {} }), TypeError);
+    assert.throws(() => minify("", { parser: true }), TypeError);
+
+    assert.throws(() => minify("", { parser: { unknownOption: true } }), TypeError);
+
+    assert.throws(() => minify("", { parser: { sourceType: "esm" } }), TypeError);
 
     assert.throws(() => minify("", { comments: "some" }), TypeError);
 

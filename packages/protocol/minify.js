@@ -1,6 +1,7 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
 // Keep in sync with crates/swc/src/js/minifier/bridge.rs.
 import { storage } from "./buffer.js";
+import { encodeParserConfig } from "./parser.js";
 import { encodeGeneratorConfig } from "./generator.js";
 
 const encoder = new TextEncoder();
@@ -12,7 +13,21 @@ const targets = [
   "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext",
 ];
 
-const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator"]);
+const minifyApiKeys = new Set([
+  "filename",
+  "sourceMap",
+  "comments",
+  "parser",
+  "minifier",
+  "generator",
+]);
+const parserKeys = new Set([
+  "sourceType",
+  "lang",
+  "preserveParens",
+  "comments",
+  "semanticErrors",
+]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
 const minifierKeys = new Set(["compress", "mangle", "target"]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
@@ -249,6 +264,11 @@ export function encodeMinifyApiOptions(options) {
   if (options == null) return empty;
   assertObject(options, "options");
   assertKnownKeys(options, minifyApiKeys, "minify");
+  const parser = options.parser;
+  if (parser != null) {
+    assertObject(parser, "parser");
+    assertKnownKeys(parser, parserKeys, "parser");
+  }
   const generator = options.generator;
   if (generator != null) {
     assertObject(generator, "generator");
@@ -263,10 +283,12 @@ export function encodeMinifyApiOptions(options) {
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
     (minifier != null ? 0x20 : 0);
+  const parserConfig = encodeParserConfig(parser);
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;
   writeU32(1);
+  writeU32(parserConfig);
   writeU32(generatorConfig);
   writeU32(flags);
   if (filename != null) writeString(filename);

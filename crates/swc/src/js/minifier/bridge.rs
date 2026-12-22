@@ -2,10 +2,10 @@
 //! formats do not follow semantic versioning and may change in any release.
 //! Use matching `@swc-next/protocol/minify` helpers and native/Wasm bindings.
 //!
-//! Binary source minification bridge. Options use a 12-byte little-endian
-//! header (format version, packed generator config, and flags), optionally
-//! followed by a length-prefixed UTF-8 filename and/or a binary-encoded
-//! minifier config. Empty options select defaults.
+//! Binary source minification bridge. Options use a 16-byte little-endian
+//! header (format version, packed parser config, packed generator config, and
+//! flags), optionally followed by a length-prefixed UTF-8 filename and/or a
+//! binary-encoded minifier config. Empty options select defaults.
 //! Output uses the shared [`crate::js::bridge`] output format.
 
 use std::collections::BTreeMap;
@@ -27,6 +27,7 @@ use crate::{
             reader::{Reader, decode_opt_bool},
         },
         generator::JsGeneratorConfig,
+        parser::JsParserConfig,
     },
 };
 
@@ -34,16 +35,20 @@ use crate::{
 #[bridge(object)]
 #[derive(Default)]
 pub struct MinifyApiOptions {
-    /// Source filename used for source maps.
+    /// Used to infer the source type, and for diagnostics and source maps.
     pub filename: Option<String>,
     /// Source map generation.
     ///
     /// @default false
     pub source_map: Option<bool>,
-    /// Comment policy for generated output.
+    /// Comment policy for generated output. When `parser.comments` is omitted, `"all"`
+    /// parses all comments and `"none"` still reads optimizer annotations (such as `/*#__PURE__*/`).
     ///
     /// @default "none"
     pub comments: Option<CommentsOption>,
+    /// Parser configuration. Defaults `sourceType` from `filename` (or `"unambiguous"` when
+    /// omitted) and `preserveParens` to `false`.
+    pub parser: Option<JsParserConfig>,
     /// Minifier configuration.
     #[bridge(ts_type = "MinifierConfig")]
     pub minifier: Option<JsMinifierConfig>,
@@ -57,6 +62,7 @@ impl From<MinifyApiOptions> for JsMinifyApiOptions {
             filename: options.filename,
             source_map: options.source_map,
             comments: options.comments,
+            parser: options.parser,
             minifier: options.minifier,
             generator: options.generator,
         }
@@ -284,6 +290,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     if reader.read_u32()? != 1 {
         return None;
     }
+    let parser = <Option<JsParserConfig> as BridgeDecode>::decode(reader.read_u32()?)?;
     let generator = <Option<JsGeneratorConfig> as BridgeDecode>::decode(reader.read_u32()?)?;
     let flags = reader.read_u32()?;
     if flags & !0x3f != 0 {
@@ -313,6 +320,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
         filename,
         source_map,
         comments,
+        parser,
         minifier,
         generator,
     }))

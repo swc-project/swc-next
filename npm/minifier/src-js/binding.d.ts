@@ -291,7 +291,7 @@ export interface MinifierConfig {
 
 /** Options for minifying JavaScript source. */
 export interface MinifyApiOptions {
-  /** Source filename used for source maps. */
+  /** Used to infer the source type, and for diagnostics and source maps. */
   filename?: string
   /**
    * Source map generation.
@@ -300,11 +300,17 @@ export interface MinifyApiOptions {
    */
   sourceMap?: boolean
   /**
-   * Comment policy for generated output.
+   * Comment policy for generated output. When `parser.comments` is omitted, `"all"`
+   * parses all comments and `"none"` still reads optimizer annotations (such as `/*#__PURE__*\/`).
    *
    * @default "none"
    */
   comments?: CommentMode
+  /**
+   * Parser configuration. Defaults `sourceType` from `filename` (or `"unambiguous"` when
+   * omitted) and `preserveParens` to `false`.
+   */
+  parser?: ParserConfig
   /** Minifier configuration. */
   minifier?: MinifierConfig
   /** Generator configuration. */
@@ -336,7 +342,7 @@ export interface ParserConfig {
    */
   preserveParens?: boolean
   /**
-   * Comment policy. Overrides the shared `comments` option when used in `transformSync`.
+   * Comment policy. Overrides the shared `comments` option when used in `transformSync` or `minifySync`.
    *
    * @default "all"
    */
