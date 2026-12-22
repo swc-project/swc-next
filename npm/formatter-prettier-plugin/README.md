@@ -102,6 +102,13 @@ In Less, SWC preserves the spelling of CSS keywords in variables and mixin
 arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
 3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
 
+Less inserts the contents of a variable or property into a quoted string
+without escaping the enclosing quote. For `@size: '12"';`, Prettier 3.10.1
+changes `content: '@{size}'` to `content: "@{size}"`, which compiles to
+invalid CSS. SWC keeps the delimiters around `@{…}` and `${…}` and preserves
+escapes and nested quotes that interpolation can expose. Standalone literals
+and `~`-escaped strings follow `singleQuote` when their contents stay intact.
+
 SWC preserves the spelling of CSS Modules scope operators. Prettier 3.10.1
 changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
 `postcss-modules-local-by-default`, that change makes `Card` global and

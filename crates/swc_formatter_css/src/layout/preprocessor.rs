@@ -4,7 +4,7 @@ use super::{
     CSS_SPACE, Entry, Formatter, K, Mode, Node, Region, S, Token, Writer, inside, siblings,
     span_text, text,
 };
-use crate::Dialect;
+use crate::{Dialect, syntax::Kind};
 
 enum Gap {
     None,
@@ -131,26 +131,79 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
     }
 
-    pub(super) fn less_argument(&self, w: &mut Writer<'a>, node: Node<'_>, preserve_unit: bool) {
+    pub(super) fn less_argument(&self, w: &mut Writer<'a>, node: Node<'_>, binding: bool) {
         let mut pos = node.span.start;
-        for part in node.children {
+        // A semicolon makes commas part of the value instead of argument
+        // separators. Inspect the top level only if the call has a string.
+        let mut separator = None;
+        let mut nested_end = 0;
+        for (i, part) in node.children.iter().enumerate() {
+            if matches!(
+                part.kind,
+                Region(S::Function | S::Parentheses | S::Brackets)
+            ) {
+                nested_end = nested_end.max(part.span.end);
+                continue;
+            }
             if !matches!(part.kind, Token(K::String | K::Dimension))
-                && (preserve_unit || part.kind != Token(K::Number))
+                && (binding || part.kind != Token(K::Number))
             {
                 continue;
             }
             w.literal_text(span_text(self.source, pos..part.span.start));
             let text = self.text(part.span);
             if matches!(part.kind, Token(K::Dimension | K::Number)) {
-                text::number(w, text, preserve_unit);
-            } else if text.starts_with('`') {
-                w.literal_text(text);
+                text::number(w, text, binding);
             } else {
-                text::string(w, text, self.options.single_quote);
+                let prev = node.children[..i].last().map(|n| n.kind);
+                let next = node.children.get(i + 1).map(|n| n.kind);
+                let delimiter = *separator.get_or_insert_with(|| {
+                    if siblings(node.children).any(|n| n.kind == Token(K::Semicolon)) {
+                        Token(K::Semicolon)
+                    } else {
+                        Token(K::Comma)
+                    }
+                });
+                let scalar = part.span.start >= nested_end
+                    && (prev == Some(delimiter)
+                        || matches!(prev, Some(Token(K::Function | K::LParen | K::Colon))))
+                    && (next == Some(delimiter) || next == Some(Token(K::RParen)));
+                self.less_string(w, text, prev, binding && !scalar);
             }
             pos = part.span.end;
         }
         w.literal_text(span_text(self.source, pos..node.span.end));
+    }
+
+    pub(super) fn less_string(
+        &self,
+        w: &mut Writer<'a>,
+        value: &'a str,
+        previous: Option<Kind>,
+        composite: bool,
+    ) {
+        let quote = if self.options.single_quote { "'" } else { "\"" };
+        let inner = &value[1..value.len() - 1];
+        // Less substitutes the raw contents of a variable or property. The
+        // receiving string needs its delimiter and the source needs its escapes,
+        // even when only one side is selected. The ~ operator strips the
+        // delimiters, so only the contents of an escaped string are observable.
+        let quoted = previous != Some(Token(K::Delim('~')));
+        if value.starts_with('`')
+            || value.starts_with(quote)
+            || quoted && composite
+            || inner.bytes().enumerate().any(|(i, byte)| match byte {
+                b'\'' | b'"' => true,
+                b'@' | b'$' if quoted => inner.as_bytes().get(i + 1) == Some(&b'{'),
+                _ => false,
+            })
+        {
+            w.literal_text(value);
+        } else {
+            w.text(quote);
+            w.literal_text(inner);
+            w.text(quote);
+        }
     }
 
     // Resolve syntax before layout. A break can replace a space but cannot

@@ -36,6 +36,8 @@ pub(super) struct Formatter<'a, const EXTENDED: bool> {
     context: Context,
     flat: bool,
     spelling: Spelling,
+    property_interpolation: bool,
+    keep_nested_quotes: bool,
 }
 
 // Preprocessor object keys and font feature value names are case-sensitive.
@@ -145,6 +147,13 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             context: Context::Normal,
             flat: false,
             spelling: Spelling::Css,
+            // A mixin can supply a property read by ${name} or $name
+            // elsewhere in the file, even outside a formatted range. The
+            // attribute suffix operator ($=) is not a property lookup.
+            property_interpolation: EXTENDED
+                && options.dialect == crate::Dialect::Less
+                && source.split('$').skip(1).any(|tail| !tail.starts_with('=')),
+            keep_nested_quotes: false,
         }
     }
 
@@ -355,6 +364,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         Self {
             width: self.width.saturating_sub(self.indent),
             spelling: Spelling::Css,
+            keep_nested_quotes: false,
             ..*self
         }
     }

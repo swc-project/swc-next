@@ -194,6 +194,56 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Keep delimiters around Less variable and property interpolations",
+        fixtures: &[
+            stylesheet_fixture(
+                "less/less/less.less",
+                DEFAULT,
+                "a26097cb9e74efba11d55c34f974bc5698b18ca18e87eec1279b76fbf26318a2",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-config/root-registry/root.less",
+                DEFAULT,
+                "1a76eb97b1145f59b62b0fa79f99d62788a05328dd95d89eaef45638f1f97795",
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Preserve escapes and nested quotes observable through Less interpolation",
+        fixtures: &[
+            stylesheet_fixture(
+                "less/less/quotes-in-comments.less",
+                DEFAULT,
+                "eb61b1cdb2a70a3b7ab834e86259bd137db7fb287ef69d3af644f7f07e65a9ed",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-config/url-args/urls.less",
+                DEFAULT,
+                "1ca637dd287ee2692d97632c3e8eea36b04a134e733377f1231726b6c6d67bb7",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-unit/functions-each/functions-each.less",
+                DEFAULT,
+                "08be30bef28ce34670ef9059f26a5f456d21b9b95b4ad030f37e3d2620a85334",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-unit/strings/strings.less",
+                DEFAULT,
+                "70c11e234630f2e39c87c63d07f1c24bf2269efddc6b073cf70dcb1574368931",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-unit/urls/urls.less",
+                DEFAULT,
+                "dadf4b6560a848d0894366086be351dd6b2953fe439483da120978df6531e753",
+            ),
+            stylesheet_fixture(
+                "less/less-test-suite/snippet: tests-unit/variables/variables.less",
+                DEFAULT,
+                "b0d272b9b6eabd1eb4a263f89dc698704d3a9a8467337e00a1b8f18cef76d4dc",
+            ),
+        ],
+    },
+    Divergence {
         reason: "Preserve the contents of unknown Less at-rule blocks",
         fixtures: &[stylesheet_fixture(
             "less/less-test-suite/snippet: tests-unit/css-3/css-3.less",

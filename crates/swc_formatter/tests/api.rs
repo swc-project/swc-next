@@ -3040,6 +3040,39 @@ fn css_less() {
     let output = format_stylesheet("@name:INITIAL;.theme-@{name}{color:red}", Less);
     assert!(output.starts_with("@name: INITIAL;\n.theme-@{name} {"));
 
+    let output = format_stylesheet(r#"@size:'12"';a::before{content:'Size: @{size}'}"#, Less);
+    assert!(output.contains("content: 'Size: @{size}';"));
+
+    let output = format_stylesheet(r#"a{font-family:'"demo"';content:'${font-family}'}"#, Less);
+    assert!(output.contains("content: '${font-family}';"));
+
+    let output = format_stylesheet(r#"@logo:url('a.svg');a{content:"@{logo}"}"#, Less);
+    assert!(output.starts_with("@logo: url('a.svg');"));
+
+    let output = format_stylesheet(
+        r#"a{font-family:'A',serif;@name:$font-family;content:"@{name}"}"#,
+        Less,
+    );
+    assert!(output.contains("font-family: 'A', serif;"));
+
+    let output = format_stylesheet(r#".label(url('a.svg'),1);"#, Less);
+    assert!(output.contains("url('a.svg')"));
+
+    let output = format_stylesheet(".label('A' serif);", Less);
+    assert_eq!(output, ".label('A' serif);\n");
+
+    let output = format_stylesheet(".label('A',serif;1);", Less);
+    assert_eq!(output, ".label('A',serif;1);\n");
+
+    let output = format_stylesheet("@size:'small';.label(~'@{size}', 'large');", Less);
+    assert_eq!(
+        output,
+        "@size: \"small\";\n.label(~\"@{size}\", \"large\");\n"
+    );
+
+    let output = format_stylesheet(r#".label('@{size}',"12\"");"#, Less);
+    assert_eq!(output.trim_end(), r#".label('@{size}',"12\"");"#);
+
     let output = format_stylesheet(".theme(InHeRiT);", Less);
     assert_eq!(output, ".theme(InHeRiT);\n");
 
@@ -3715,6 +3748,30 @@ fn css_ranges() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "color: @fg;");
+
+    let source = r"@text:'it\'s';a::before{content:'@{text}'}";
+    let edit = format_range(source, text_range(source, "@text"), less)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, r"@text: 'it\'s';");
+
+    let edit = format_range(source, text_range(source, "@{text}"), less)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "content: '@{text}';");
+
+    let source = r#".font(){font-family:'A',serif}a{.font();content:"${font-family}"}"#;
+    let edit = format_range(source, text_range(source, "serif"), less)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "font-family: 'A', serif;");
+
+    less.syntax.single_quote = true;
+    let source = r#"@text:"it's";a::before{content:"@{text}"}"#;
+    let edit = format_range(source, text_range(source, "@{text}"), less)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, r#"content: "@{text}";"#);
 }
 
 #[test]

@@ -210,6 +210,20 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             w.text(if important { " !important;" } else { ";" });
             return;
         }
+        // Less substitutes a single string without its delimiters, but reads
+        // a list or function with the nested quotes intact. This applies to
+        // both variable and property references.
+        let values = if EXTENDED
+            && (self.spelling == super::Spelling::LessBinding || self.property_interpolation)
+            && value.children.len() > 1
+        {
+            &Self {
+                keep_nested_quotes: true,
+                ..*self
+            }
+        } else {
+            self
+        };
         // Single components (including a function with nested arguments)
         // cannot need a fill at declaration level. Avoid scanning them as a
         // list and allocating an indent/group around the same component.
@@ -264,12 +278,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             {
                 Self {
                     flat: true,
-                    ..*self
+                    ..*values
                 }
                 .component(w, only, None, mode);
                 w.text(";");
             } else {
-                self.single_value(w, only, mode, ";");
+                values.single_value(w, only, mode, ";");
             }
             return;
         }
@@ -317,7 +331,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             {
                 &self.binding()
             } else {
-                self
+                values
             };
             formatter.dialect_declaration(w, name, colon, value, children.next().is_some(), custom);
             return;
