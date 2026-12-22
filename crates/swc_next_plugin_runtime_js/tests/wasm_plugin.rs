@@ -49,11 +49,11 @@ fn empty_ast<'a>(arena: &'a Allocator) -> AstCtx<'a> {
 }
 
 fn run_plugin(runtime: &WasmPluginRuntime, plugin: &WasmPlugin, ast: &mut AstCtx<'_>) {
-    let instance = runtime
+    let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(plugin), vec![String::new()])
         .unwrap();
     let handle = instance.read_ast(ast).unwrap();
-    instance.transform(plugin, &handle).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
     instance.write_ast(ast, &handle).unwrap();
 }
 
@@ -100,14 +100,14 @@ fn transform_plugins() {
     // SAFETY: The fixtures only change valid program metadata.
     let first = unsafe { runtime.compile(&first) }.unwrap();
     let second = unsafe { runtime.compile(&second) }.unwrap();
-    let instance = runtime
-        .instantiation(&[first.clone(), second.clone()], vec![String::new(); 2])
+    let (instance, plugins) = runtime
+        .instantiation(&[first, second], vec![String::new(); 2])
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
     let handle = instance.read_ast(&ast).unwrap();
-    instance.transform(&first, &handle).unwrap();
-    instance.transform(&second, &handle).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.transform(&plugins[1], &handle).unwrap();
     instance.write_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.source_type(), SourceType::Script);
     assert_eq!(ast.lang(), Lang::Jsx);
@@ -121,17 +121,14 @@ fn plugin_options() {
     // SAFETY: The fixtures only change valid program metadata.
     let first = unsafe { runtime.compile(&first) }.unwrap();
     let second = unsafe { runtime.compile(&second) }.unwrap();
-    let instance = runtime
-        .instantiation(
-            &[first.clone(), second.clone()],
-            vec!["A".into(), "B".into()],
-        )
+    let (instance, plugins) = runtime
+        .instantiation(&[first, second], vec!["A".into(), "B".into()])
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
     let handle = instance.read_ast(&ast).unwrap();
-    instance.transform(&first, &handle).unwrap();
-    instance.transform(&second, &handle).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.transform(&plugins[1], &handle).unwrap();
     instance.write_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.source_type(), SourceType::Module);
     assert_eq!(ast.lang(), Lang::Jsx);
@@ -139,13 +136,13 @@ fn plugin_options() {
     let wrong = options_guest(b'A', SourceType::Script, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let wrong = unsafe { runtime.compile(&wrong) }.unwrap();
-    let instance = runtime
+    let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(&wrong), vec!["C".into()])
         .unwrap();
     let arena = Allocator::new();
     let ast = empty_ast(&arena);
     let handle = instance.read_ast(&ast).unwrap();
-    assert!(instance.transform(&wrong, &handle).is_err());
+    assert!(instance.transform(&plugins[0], &handle).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -154,7 +151,7 @@ fn multiple_asts() {
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
-    let instance = runtime
+    let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
         .unwrap();
     let first_arena = Allocator::new();
@@ -163,16 +160,16 @@ fn multiple_asts() {
     let mut second = empty_ast(&second_arena);
     let first_handle = instance.read_ast(&first).unwrap();
     let second_handle = instance.read_ast(&second).unwrap();
-    instance.transform(&plugin, &first_handle).unwrap();
-    instance.transform(&plugin, &second_handle).unwrap();
+    instance.transform(&plugins[0], &first_handle).unwrap();
+    instance.transform(&plugins[0], &second_handle).unwrap();
     instance.write_ast(&mut first, &first_handle).unwrap();
     instance.write_ast(&mut second, &second_handle).unwrap();
     assert_eq!(first.lang(), Lang::Ts);
     assert_eq!(second.lang(), Lang::Ts);
-    let other = runtime
+    let (other, _) = runtime
         .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
         .unwrap();
-    assert!(other.transform(&plugin, &first_handle).is_err());
+    assert!(other.transform(&plugins[0], &first_handle).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -200,35 +197,30 @@ fn instance_recovery() {
     // SAFETY: The fixtures only change valid program metadata.
     let change = unsafe { runtime.compile(&change_wasm) }.unwrap();
     let fail_once_reused = unsafe { runtime.compile(&fail_once_wasm) }.unwrap();
+    let plugins = [change, fail_once_reused];
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
-    let instance = runtime
-        .instantiation(
-            &[change.clone(), fail_once_reused.clone()],
-            vec![String::new(); 2],
-        )
+    let (instance, instantiated) = runtime
+        .instantiation(&plugins, vec![String::new(); 2])
         .unwrap();
     let handle = instance.read_ast(&ast).unwrap();
-    instance.transform(&change, &handle).unwrap();
-    instance.transform(&fail_once_reused, &handle).unwrap();
+    instance.transform(&instantiated[0], &handle).unwrap();
+    instance.transform(&instantiated[1], &handle).unwrap();
     instance.write_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
 
     ast.with_mut(|ast| ast.set_source_metadata(SourceType::Script, Lang::Js));
     let handle = instance.read_ast(&ast).unwrap();
-    instance.transform(&change, &handle).unwrap();
-    assert!(instance.transform(&fail_once_reused, &handle).is_err());
+    instance.transform(&instantiated[0], &handle).unwrap();
+    assert!(instance.transform(&instantiated[1], &handle).is_err());
     assert_eq!(ast.lang(), Lang::Js);
 
-    let instance = runtime
-        .instantiation(
-            &[change.clone(), fail_once_reused.clone()],
-            vec![String::new(); 2],
-        )
+    let (instance, instantiated) = runtime
+        .instantiation(&plugins, vec![String::new(); 2])
         .unwrap();
     let handle = instance.read_ast(&ast).unwrap();
-    instance.transform(&change, &handle).unwrap();
-    instance.transform(&fail_once_reused, &handle).unwrap();
+    instance.transform(&instantiated[0], &handle).unwrap();
+    instance.transform(&instantiated[1], &handle).unwrap();
     instance.write_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
 }
@@ -308,11 +300,19 @@ fn shared_allocator() {
 }
 
 #[wasm_bindgen_test]
-fn provider_compatibility() {
+fn plugin_reuse_across_runtimes() {
     let original = WasmPluginRuntime::new().unwrap();
     let other = WasmPluginRuntime::new().unwrap();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { original.compile(&guest) }.unwrap();
-    assert!(other.instantiation(&[plugin], vec![String::new()]).is_err());
+    let (instance, plugins) = other
+        .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
+        .unwrap();
+    let arena = Allocator::new();
+    let mut ast = empty_ast(&arena);
+    let handle = instance.read_ast(&ast).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.write_ast(&mut ast, &handle).unwrap();
+    assert_eq!(ast.lang(), Lang::Ts);
 }

@@ -1,7 +1,7 @@
 use wasm_encoder::{CustomSection, Encode, Section};
 use wasmparser::{Parser, Payload};
 
-use super::super::{Memory, Runtime, Value, WasmPlugin, WasmPluginRuntime};
+use super::super::{HostImport, Runtime, Value, WasmPlugin, WasmPluginRuntime};
 use super::*;
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
@@ -74,27 +74,23 @@ fn provider_bytes() -> Vec<u8> {
             local.get 3 local.get 2 call $alloc local.tee $p local.get 0 local.get 1 memory.copy local.get $p))"#).unwrap()
 }
 
-struct TestMemory;
-
-impl Memory for TestMemory {
-    fn read(&self, _offset: u32, _buf: &mut [u8]) -> anyhow::Result<()> {
-        unreachable!()
-    }
-}
-
 struct TestRuntime;
 
 impl Runtime for TestRuntime {
     type Plugin = ();
     type Instance = ();
     type Function = ();
-    type Memory<'a> = TestMemory;
 
     fn load_plugin(&self, _wasm: &[u8]) -> anyhow::Result<()> {
         unreachable!()
     }
 
-    fn inject_imports(&self, _plugin: &(), _options: Vec<String>) -> anyhow::Result<()> {
+    fn inject_imports<D: 'static>(
+        &self,
+        _plugin: &(),
+        _store_data: D,
+        _imports: Vec<HostImport>,
+    ) -> anyhow::Result<()> {
         unreachable!()
     }
 
@@ -102,7 +98,12 @@ impl Runtime for TestRuntime {
         unreachable!()
     }
 
-    fn memory(&self, _instance: &()) -> TestMemory {
+    fn read_memory_buffer(
+        &self,
+        _instance: &(),
+        _offset: u32,
+        _buf: &mut [u8],
+    ) -> anyhow::Result<()> {
         unreachable!()
     }
 
@@ -206,23 +207,6 @@ fn provider_callees() {
     assert_host_import(&artifact);
     // SAFETY: The fixtures are trusted.
     let _ = unsafe { runtime.compile(&step) }.unwrap();
-}
-
-#[test]
-fn provider_compatibility() {
-    let bytes = provider_bytes();
-    let original = runtime(&bytes);
-    let mut different_build = bytes;
-    CustomSection {
-        name: "build".into(),
-        data: (&b"different"[..]).into(),
-    }
-    .append_to(&mut different_build);
-    let other = runtime(&different_build);
-    let guest = guest();
-    // SAFETY: The fixture is trusted.
-    let plugin = unsafe { original.compile(&guest) }.unwrap();
-    assert!(other.instantiation(&[plugin], vec![String::new()]).is_err());
 }
 
 #[test]

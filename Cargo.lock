@@ -231,6 +231,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "benchmark-wasm-plugin-js"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "swc_next_allocator",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_codegen",
+ "swc_next_ecma_parser",
+ "swc_next_plugin_runtime_js",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "better_scoped_tls"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

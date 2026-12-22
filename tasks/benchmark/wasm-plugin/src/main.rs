@@ -22,10 +22,11 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let wasm = fs::read(args.next().context("expected a plugin Wasm path")?)?;
-    let transform: for<'a> fn(&'a Allocator, &mut AstCtx<'a>) =
+    let transform: Option<for<'a> fn(&'a Allocator, &mut AstCtx<'a>)> =
         match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
-            None | Some("ident-rename") => rename,
-            Some("react-remove-properties") => remove_react_properties,
+            None | Some("ident-rename") => Some(rename),
+            Some("react-remove-properties") => Some(remove_react_properties),
+            Some("react-compiler") => None,
             Some(other) => bail!("unknown plugin benchmark: {other}"),
         };
     let cache_dir = env::var_os("WASM_PLUGIN_CACHE_DIR").map(PathBuf::from);
@@ -38,23 +39,30 @@ fn main() -> Result<()> {
     let plugin = unsafe { runtime.compile(&wasm) }?;
     let compile_ns = start.elapsed().as_nanos();
     let start = Instant::now();
-    let instance = runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
+    let (instance, plugins) =
+        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
     let instantiate_ns = start.elapsed().as_nanos();
 
     let wasm = benchmark(&files, warmup, samples, |ast| {
         let handle = instance.read_ast(ast)?;
-        instance.transform(&plugin, &handle)?;
+        instance.transform(&plugins[0], &handle)?;
         instance.write_ast(ast, &handle)
     })?;
-    let native = benchmark(&files, warmup, samples, |ast| {
-        let allocator = ast.with(|ast| ast.allocator());
-        transform(allocator, ast);
-        Ok(())
-    })?;
-    ensure!(
-        wasm["rawOutputHash"] == native["rawOutputHash"],
-        "Wasm and native output differ"
-    );
+    let native = transform
+        .map(|transform| {
+            benchmark(&files, warmup, samples, |ast| {
+                let allocator = ast.with(|ast| ast.allocator());
+                transform(allocator, ast);
+                Ok(())
+            })
+        })
+        .transpose()?;
+    if let Some(native) = &native {
+        ensure!(
+            wasm["rawOutputHash"] == native["rawOutputHash"],
+            "Wasm and native output differ"
+        );
+    }
     println!(
         "{}",
         json!({ "wasm": wasm, "native": native, "compileNs": compile_ns, "instantiateNs": instantiate_ns })

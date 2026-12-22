@@ -7,6 +7,7 @@ members = [
     "tasks/ast_tools",
     "tasks/benchmark",
     "tasks/benchmark/wasm-plugin",
+    "tasks/benchmark/wasm-plugin-js",
     "tasks/bridge_cli",
     "tasks/js_exec",
     "tasks/minifier_fuzz",
@@ -125,6 +126,7 @@ swc_next_yaml_parser           = { version = "0.12.0", path = "crates/swc_yaml_p
 swc_next_helpers               = { version = "0.12.0", path = "packages/helpers" }
 swc_next_plugin_runtime        = { version = "0.12.0", path = "crates/swc_next_plugin_runtime" }
 swc_next_plugin_runtime_wasmtime = { version = "0.12.0", path = "crates/swc_next_plugin_runtime_wasmtime" }
+swc_next_plugin_runtime_js     = { version = "0.12.0", path = "crates/swc_next_plugin_runtime_js" }
 
 # Dev
 anyhow        = "1.0.105"

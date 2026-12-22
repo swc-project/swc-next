@@ -1,17 +1,17 @@
 //! JavaScript WebAssembly runtime implementation for SWC Next Wasm plugins.
 //!
 //! This runtime instantiates the relinked plugin module through the host's
-//! `WebAssembly` JavaScript API and keeps the per-plugin options import in a
-//! shared JavaScript closure.
+//! `WebAssembly` JavaScript API and bridges host imports to JavaScript
+//! functions backed by Rust callbacks.
 
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{any::Any, cell::RefCell, collections::HashMap, rc::Rc};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use js_sys::{Array, BigInt, Function, Object, Reflect, Uint8Array, WebAssembly};
 use sha2::{Digest, Sha256};
-use swc_next_plugin_runtime::{Memory as PluginMemory, Runtime, Value};
+use swc_next_plugin_runtime::{HostCallback, HostContext, HostImport, Runtime, Value, ValueType};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
 pub use swc_next_plugin_runtime::WasmPlugin;
@@ -35,45 +35,26 @@ impl Default for JsRuntime {
     }
 }
 
-/// An instantiated plugin module and its per-instance options import state.
+/// An instantiated plugin module and its host import state.
 pub struct JsInstance {
     _instance: WebAssembly::Instance,
     exports: Object,
     memory: WebAssembly::Memory,
-    state: Rc<RefCell<OptionsState>>,
-    _options: Closure<dyn FnMut(u32) -> u64>,
+    state: Rc<RefCell<JsStoreData>>,
+    _host_functions: Vec<Box<dyn Any>>,
 }
 
-/// Read-only view of a plugin instance's exported linear memory.
-pub struct JsMemory<'a> {
-    memory: &'a WebAssembly::Memory,
-}
-
-struct OptionsState {
-    options: Vec<String>,
-    heap_alloc: Option<Function>,
+struct JsStoreData {
+    store_data: Box<dyn Any>,
+    exports: Option<Object>,
     memory: Option<WebAssembly::Memory>,
     error: Option<String>,
-}
-
-impl PluginMemory for JsMemory<'_> {
-    fn read(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
-        let len = u32::try_from(buf.len()).context("memory read overflow")?;
-        let end = offset.checked_add(len).context("memory read overflow")?;
-        let view = Uint8Array::new(&self.memory.buffer());
-        ensure!(end <= view.length(), "memory read out of bounds");
-        if !buf.is_empty() {
-            view.subarray(offset, end).copy_to(buf);
-        }
-        Ok(())
-    }
 }
 
 impl Runtime for JsRuntime {
     type Plugin = WebAssembly::Module;
     type Instance = JsInstance;
     type Function = Function;
-    type Memory<'a> = JsMemory<'a>;
 
     fn load_plugin(&self, wasm: &[u8]) -> Result<WebAssembly::Module> {
         let key: [u8; 32] = Sha256::digest(wasm).into();
@@ -88,49 +69,42 @@ impl Runtime for JsRuntime {
         Ok(module)
     }
 
-    fn inject_imports(
+    fn inject_imports<D: 'static>(
         &self,
         plugin: &WebAssembly::Module,
-        options: Vec<String>,
+        store_data: D,
+        imports: Vec<HostImport>,
     ) -> Result<JsInstance> {
-        let state = Rc::new(RefCell::new(OptionsState {
-            options,
-            heap_alloc: None,
+        let state = Rc::new(RefCell::new(JsStoreData {
+            store_data: Box::new(store_data),
+            exports: None,
             memory: None,
             error: None,
         }));
-        let options_state = Rc::clone(&state);
-        let options_closure: Closure<dyn FnMut(u32) -> u64> =
-            Closure::new(move |index| plugin_options(&options_state, index));
+        let import_object = Object::new();
+        let mut host_functions = Vec::new();
+        for import in imports {
+            let module = import.module.clone();
+            let name = import.name.clone();
+            let (function, keepalive) = wrap_host_function(Rc::clone(&state), import)?;
+            host_functions.push(keepalive);
+            set_import(&import_object, &module, &name, &function)?;
+        }
 
-        let env = Object::new();
-        let defined = Reflect::set(
-            env.as_ref(),
-            &JsValue::from_str("swc_plugin_get_options"),
-            options_closure.as_ref(),
-        )
-        .map_err(js_error)?;
-        ensure!(defined, "failed to define plugin options import");
-        let imports = Object::new();
-        let defined = Reflect::set(imports.as_ref(), &JsValue::from_str("env"), env.as_ref())
-            .map_err(js_error)?;
-        ensure!(defined, "failed to define plugin imports");
-
-        let instance = WebAssembly::Instance::new(plugin, &imports).map_err(js_error)?;
+        let instance = WebAssembly::Instance::new(plugin, &import_object).map_err(js_error)?;
         let exports = instance.exports();
         let memory = export::<WebAssembly::Memory>(&exports, "memory")?;
-        let heap_alloc = export::<Function>(&exports, "swc_provider_heap_alloc")?;
         {
             let mut state = state.borrow_mut();
+            state.exports = Some(exports.clone());
             state.memory = Some(memory.clone());
-            state.heap_alloc = Some(heap_alloc);
         }
         Ok(JsInstance {
             _instance: instance,
             exports,
             memory,
             state,
-            _options: options_closure,
+            _host_functions: host_functions,
         })
     }
 
@@ -138,10 +112,8 @@ impl Runtime for JsRuntime {
         export::<Function>(&instance.exports, name)
     }
 
-    fn memory<'a>(&self, instance: &'a JsInstance) -> JsMemory<'a> {
-        JsMemory {
-            memory: &instance.memory,
-        }
+    fn read_memory_buffer(&self, instance: &JsInstance, offset: u32, buf: &mut [u8]) -> Result<()> {
+        read_memory(&instance.memory, offset, buf)
     }
 
     fn write_memory_buffer(
@@ -150,14 +122,7 @@ impl Runtime for JsRuntime {
         offset: u32,
         bytes: &[u8],
     ) -> Result<()> {
-        let len = u32::try_from(bytes.len()).context("memory write overflow")?;
-        let end = offset.checked_add(len).context("memory write overflow")?;
-        let view = Uint8Array::new(&instance.memory.buffer());
-        ensure!(end <= view.length(), "memory write out of bounds");
-        if !bytes.is_empty() {
-            view.subarray(offset, end).copy_from(bytes);
-        }
-        Ok(())
+        write_memory(&instance.memory, offset, bytes)
     }
 
     fn call_function(
@@ -166,100 +131,303 @@ impl Runtime for JsRuntime {
         function: &Function,
         args: &[Value],
     ) -> Result<Option<Value>> {
-        let js_args = Array::new();
-        for value in args {
-            let value = match *value {
-                Value::I32(value) => JsValue::from(value as i32),
-                Value::I64(value) => JsValue::from(BigInt::from(value as i64)),
-            };
-            js_args.push(&value);
-        }
-        let result = match function.apply(&JsValue::undefined(), &js_args) {
+        let result = match call_js_function(function, args) {
             Ok(result) => result,
             Err(error) => {
                 if let Some(error) = instance.state.borrow_mut().error.take() {
                     bail!("{error}");
                 }
-                return Err(js_error(error));
+                return Err(error);
             }
         };
         if let Some(error) = instance.state.borrow_mut().error.take() {
             bail!("{error}");
         }
-        if result.is_undefined() {
-            return Ok(None);
-        }
-        if result.is_bigint() {
-            let signed = i64::try_from(result).map_err(js_error)?;
-            return Ok(Some(Value::I64(signed as u64)));
-        }
-        if result.as_f64().is_some() {
-            let value = js_i32_bits(&result).context("invalid Wasm ABI i32 result")?;
-            return Ok(Some(Value::I32(value)));
-        }
-        bail!("unsupported Wasm ABI result value")
+        Ok(result)
     }
 }
 
-fn plugin_options(state: &Rc<RefCell<OptionsState>>, index: u32) -> u64 {
-    match allocate_plugin_options(state, index) {
-        Ok(value) => value,
-        Err(error) => {
-            let mut state = state.borrow_mut();
-            if state.error.is_none() {
-                state.error = Some(format!("{error:#}"));
-            }
-            0
-        }
-    }
+struct JsHostContext<'a> {
+    state: &'a mut JsStoreData,
 }
 
-fn allocate_plugin_options(state: &Rc<RefCell<OptionsState>>, index: u32) -> Result<u64> {
-    let (options, heap_alloc, memory) = {
-        let state = state.borrow();
-        let heap_alloc = state
-            .heap_alloc
-            .as_ref()
-            .context("Wasm plugin options imports are not initialized")?
-            .clone();
-        let memory = state
+impl HostContext for JsHostContext<'_> {
+    fn store_data(&self) -> &dyn Any {
+        &*self.state.store_data
+    }
+
+    fn store_data_mut(&mut self) -> &mut dyn Any {
+        &mut *self.state.store_data
+    }
+
+    fn read_memory(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
+        let memory = self
+            .state
             .memory
             .as_ref()
-            .context("Wasm plugin options imports are not initialized")?
-            .clone();
-        let options = state
-            .options
-            .get(index as usize)
-            .cloned()
-            .with_context(|| format!("unknown Wasm plugin index {index}"))?;
-        (options, heap_alloc, memory)
-    };
-    let len = u32::try_from(options.len())
-        .ok()
-        .filter(|len| *len <= i32::MAX as u32)
-        .context("Wasm plugin options exceed ABI limits")?;
-    let pointer = heap_alloc
-        .call2(
-            &JsValue::undefined(),
-            &JsValue::from(len.max(1)),
-            &JsValue::from(1u32),
-        )
-        .map_err(js_error)?;
-    let pointer = js_i32_bits(&pointer)
-        .filter(|pointer| *pointer != 0)
-        .context("invalid plugin options allocation")?;
-    if len != 0 {
-        let end = pointer
-            .checked_add(len)
-            .context("plugin options allocation overflow")?;
-        let view = Uint8Array::new(&memory.buffer());
-        ensure!(
-            end <= view.length(),
-            "plugin options allocation is out of bounds"
-        );
-        view.subarray(pointer, end).copy_from(options.as_bytes());
+            .context("Wasm plugin memory is not initialized")?;
+        read_memory(memory, offset, buf)
     }
-    Ok(u64::from(pointer) | (u64::from(len) << 32))
+
+    fn write_memory(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
+        let memory = self
+            .state
+            .memory
+            .as_ref()
+            .context("Wasm plugin memory is not initialized")?;
+        write_memory(memory, offset, bytes)
+    }
+
+    fn call_export(&mut self, name: &str, args: &[Value]) -> Result<Option<Value>> {
+        let exports = self
+            .state
+            .exports
+            .as_ref()
+            .context("Wasm plugin exports are not initialized")?;
+        let function = export::<Function>(exports, name)?;
+        call_js_function(&function, args)
+    }
+}
+
+macro_rules! wrap_host {
+    ($state:expr, $callback:expr, $params:expr, $results:expr, ($($arg:ident),*), ($($ty:ty),*)) => {{
+        let state = $state;
+        let mut callback = $callback;
+        let params = $params;
+        let results = $results;
+        let closure: Closure<dyn FnMut($($ty),*) -> JsValue> =
+            Closure::new(move |$($arg: $ty),*| {
+                let args: &[JsValue] = &[$($arg),*];
+                invoke_host(&state, &mut callback, &params, &results, args)
+            });
+        let value: JsValue = closure.as_ref().clone();
+        (value, Box::new(closure) as Box<dyn Any>)
+    }};
+}
+
+fn wrap_host_function(
+    state: Rc<RefCell<JsStoreData>>,
+    import: HostImport,
+) -> Result<(JsValue, Box<dyn Any>)> {
+    let HostImport {
+        params,
+        results,
+        function,
+        ..
+    } = import;
+    ensure!(
+        results.len() <= 1,
+        "host functions support at most one result"
+    );
+    match params.len() {
+        0 => Ok(wrap_host!(state, function, params, results, (), ())),
+        1 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0),
+            (JsValue)
+        )),
+        2 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1),
+            (JsValue, JsValue)
+        )),
+        3 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1, a2),
+            (JsValue, JsValue, JsValue)
+        )),
+        4 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1, a2, a3),
+            (JsValue, JsValue, JsValue, JsValue)
+        )),
+        5 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1, a2, a3, a4),
+            (JsValue, JsValue, JsValue, JsValue, JsValue)
+        )),
+        6 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1, a2, a3, a4, a5),
+            (JsValue, JsValue, JsValue, JsValue, JsValue, JsValue)
+        )),
+        7 => Ok(wrap_host!(
+            state,
+            function,
+            params,
+            results,
+            (a0, a1, a2, a3, a4, a5, a6),
+            (
+                JsValue, JsValue, JsValue, JsValue, JsValue, JsValue, JsValue
+            )
+        )),
+        count => bail!("host function arity {count} exceeds supported maximum of 7"),
+    }
+}
+
+fn invoke_host(
+    state: &Rc<RefCell<JsStoreData>>,
+    callback: &mut HostCallback,
+    params: &[ValueType],
+    results: &[ValueType],
+    args: &[JsValue],
+) -> JsValue {
+    let values = match js_args_to_values(args, params) {
+        Ok(values) => values,
+        Err(error) => {
+            set_host_error(state, &error);
+            return default_host_result(results);
+        }
+    };
+    let outcome = {
+        let mut state = state.borrow_mut();
+        let mut context = JsHostContext { state: &mut state };
+        callback(&mut context, &values)
+    };
+    match outcome {
+        Ok(value) => match host_result_to_js(value, results) {
+            Ok(value) => value,
+            Err(error) => {
+                set_host_error(state, &error);
+                default_host_result(results)
+            }
+        },
+        Err(error) => {
+            set_host_error(state, &error);
+            default_host_result(results)
+        }
+    }
+}
+
+fn set_host_error(state: &Rc<RefCell<JsStoreData>>, error: &anyhow::Error) {
+    let mut state = state.borrow_mut();
+    if state.error.is_none() {
+        state.error = Some(format!("{error:#}"));
+    }
+}
+
+fn js_args_to_values(args: &[JsValue], params: &[ValueType]) -> Result<Vec<Value>> {
+    ensure!(
+        args.len() == params.len(),
+        "host function argument count mismatch"
+    );
+    args.iter()
+        .zip(params)
+        .map(|(arg, ty)| match ty {
+            ValueType::I32 => js_i32_bits(arg)
+                .map(Value::I32)
+                .context("invalid i32 host argument"),
+            ValueType::I64 => {
+                let value = i64::try_from(arg.clone()).map_err(js_error)?;
+                Ok(Value::I64(value as u64))
+            }
+        })
+        .collect()
+}
+
+fn host_result_to_js(value: Option<Value>, results: &[ValueType]) -> Result<JsValue> {
+    match (results, value) {
+        ([], None) => Ok(JsValue::undefined()),
+        ([ValueType::I32], Some(Value::I32(value))) => Ok(JsValue::from(value as i32)),
+        ([ValueType::I64], Some(Value::I64(value))) => {
+            Ok(JsValue::from(BigInt::from(value as i64)))
+        }
+        _ => bail!("host function result does not match signature"),
+    }
+}
+
+fn default_host_result(results: &[ValueType]) -> JsValue {
+    match results.first() {
+        Some(ValueType::I32) => JsValue::from(0),
+        Some(ValueType::I64) => JsValue::from(BigInt::from(0)),
+        None => JsValue::undefined(),
+    }
+}
+
+fn set_import(imports: &Object, module: &str, name: &str, function: &JsValue) -> Result<()> {
+    let module_key = JsValue::from_str(module);
+    let module_object = match Reflect::get(imports.as_ref(), &module_key).map_err(js_error)? {
+        value if value.is_undefined() || value.is_null() => {
+            let object = Object::new();
+            let defined =
+                Reflect::set(imports.as_ref(), &module_key, object.as_ref()).map_err(js_error)?;
+            ensure!(defined, "failed to define import module `{module}`");
+            object
+        }
+        value => value
+            .dyn_into::<Object>()
+            .map_err(|_| anyhow!("invalid import module `{module}`"))?,
+    };
+    let defined = Reflect::set(module_object.as_ref(), &JsValue::from_str(name), function)
+        .map_err(js_error)?;
+    ensure!(defined, "failed to define host import `{module}.{name}`");
+    Ok(())
+}
+
+fn read_memory(memory: &WebAssembly::Memory, offset: u32, buf: &mut [u8]) -> Result<()> {
+    let len = u32::try_from(buf.len()).context("memory read overflow")?;
+    let end = offset.checked_add(len).context("memory read overflow")?;
+    let view = Uint8Array::new(&memory.buffer());
+    ensure!(end <= view.length(), "memory read out of bounds");
+    if !buf.is_empty() {
+        view.subarray(offset, end).copy_to(buf);
+    }
+    Ok(())
+}
+
+fn write_memory(memory: &WebAssembly::Memory, offset: u32, bytes: &[u8]) -> Result<()> {
+    let len = u32::try_from(bytes.len()).context("memory write overflow")?;
+    let end = offset.checked_add(len).context("memory write overflow")?;
+    let view = Uint8Array::new(&memory.buffer());
+    ensure!(end <= view.length(), "memory write out of bounds");
+    if !bytes.is_empty() {
+        view.subarray(offset, end).copy_from(bytes);
+    }
+    Ok(())
+}
+
+fn call_js_function(function: &Function, args: &[Value]) -> Result<Option<Value>> {
+    let js_args = Array::new();
+    for value in args {
+        let value = match *value {
+            Value::I32(value) => JsValue::from(value as i32),
+            Value::I64(value) => JsValue::from(BigInt::from(value as i64)),
+        };
+        js_args.push(&value);
+    }
+    let result = function
+        .apply(&JsValue::undefined(), &js_args)
+        .map_err(js_error)?;
+    if result.is_undefined() {
+        return Ok(None);
+    }
+    if result.is_bigint() {
+        let signed = i64::try_from(result).map_err(js_error)?;
+        return Ok(Some(Value::I64(signed as u64)));
+    }
+    if result.as_f64().is_some() {
+        let value = js_i32_bits(&result).context("invalid Wasm ABI i32 result")?;
+        return Ok(Some(Value::I32(value)));
+    }
+    bail!("unsupported Wasm ABI result value")
 }
 
 fn export<T: JsCast>(exports: &Object, name: &str) -> Result<T> {
@@ -321,10 +489,11 @@ impl WasmPluginRuntime {
         &self,
         plugins: &[WasmPlugin],
         options: Vec<String>,
-    ) -> Result<WasmPluginInstance> {
+    ) -> Result<(WasmPluginInstance, Vec<InstantiatedWasmPlugin>)> {
         self.inner.instantiation(plugins, options)
     }
 }
 
 pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<JsRuntime>;
+pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<JsRuntime>;
 pub type AstHandle<'a> = swc_next_plugin_runtime::AstHandle<'a, JsRuntime>;

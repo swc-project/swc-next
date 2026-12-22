@@ -48,7 +48,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
     let Some(fixture) = plugin_fixture() else {
         return;
     };
-    let instance = fixture
+    let (instance, plugins) = fixture
         .runtime
         .instantiation(std::slice::from_ref(&fixture.plugin), vec![String::new()])
         .unwrap();
@@ -70,7 +70,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
             .read_ast(&ast)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         instance
-            .transform(&fixture.plugin, &handle)
+            .transform(&plugins[0], &handle)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         instance
             .write_ast(&mut ast, &handle)

@@ -17,8 +17,8 @@ use self::layout::{Allocation, Binding, SideModule};
 mod layout;
 
 const HOST_FUNCTIONS: u32 = 1;
-const HOST_IMPORT_MODULE: &str = "env";
-const HOST_GET_OPTIONS: &str = "swc_plugin_get_options";
+pub(super) const HOST_IMPORT_MODULE: &str = "env";
+pub(super) const HOST_GET_OPTIONS: &str = "swc_plugin_get_options";
 
 pub(super) fn transform_export(index: usize) -> String {
     format!("swc_guest_transform_{index}")
