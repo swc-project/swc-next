@@ -20,9 +20,9 @@ declare function minifySync(
 ): JsOutput;
 ```
 
-`source` is JavaScript module source. TypeScript and JSX are not supported; remove them with [`transformSync`](/api/javascript/transformer) first. Omitting `options` or passing `null` uses the defaults below. Minification is synchronous.
+`source` is JavaScript source. TypeScript and JSX are not supported; remove them with [`transformSync`](/api/javascript/transformer) first. Omitting `options` or passing `null` uses the defaults below. Minification is synchronous.
 
-Syntax and configuration errors throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached). Invalid option types or unknown option fields throw a `TypeError`.
+Syntax, semantic, and configuration errors throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached). Invalid option types or unknown option fields throw a `TypeError`.
 
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `minifySync` again while it is encoding options.
 
@@ -49,11 +49,24 @@ The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/d
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map. |
+| `filename` | `string` | `undefined` | Infer `parser.sourceType` with [`sourceTypeFromPath`](/api/javascript/parser#path-helpers) when omitted, and set the `sources` entry of the generated source map (defaults to `"input.js"`). |
 | `sourceMap` | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
-| `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. Both modes read optimizer annotations such as `/*#__PURE__*/`. |
+| `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. When `parser.comments` is omitted, `"all"` parses all comments and `"none"` still reads optimizer annotations such as `/*#__PURE__*/`. |
+| [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser source type, language, comments, parentheses, or semantic checks. |
 | [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
 | `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
+
+### parser
+
+Type: `ParserConfig`
+
+Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except:
+
+- `sourceType` resolves in order: explicit `parser.sourceType`, [`sourceTypeFromPath`](/api/javascript/parser#path-helpers) on `filename`, then `"unambiguous"`.
+- `lang` defaults to `"js"` and is not inferred from `filename`.
+- `preserveParens` defaults to `false`.
+- `comments` overrides parser comment collection when set; when omitted, `comments: "all"` collects all comments and `comments: "none"` still reads optimizer annotations such as `/*#__PURE__*/`.
+- `semanticErrors` defaults to `false`; when `true`, semantic early errors throw a `DiagnosticError` before minification.
 
 ## MinifierConfig
 
@@ -102,7 +115,7 @@ Boolean options default to `true` unless noted.
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
-| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
+| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on when parsed as `"module"`. Defaults to `false`. |
 | `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
@@ -125,7 +138,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | `keepFnNames` | `boolean` | `false` | Keep function names. |
 | `props` | `boolean \| ManglePropsConfig` | `false` | Mangle property names. `true` uses the default options. |
 | `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
-| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on for a module, which is how the source is parsed. |
+| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on when parsed as `"module"`. |
 
 `ManglePropsConfig`:
 
