@@ -1,0 +1,21 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const first = signature.typeArguments![0] as TypeNode;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":52}
+---------- Output ----------
+const first = signature
+  .typeArguments![0] as TypeNode;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const first = signature.typeArguments![0] as TypeNode;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":52,"semicolons":"as-needed"}
+---------- Output ----------
+const first = signature
+  .typeArguments![0] as TypeNode

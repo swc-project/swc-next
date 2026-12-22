@@ -210,13 +210,17 @@ enum MemberChainLayout {
     Local,
 }
 
+// Keep the inline layouts adjacent so `keeps_lookup_inline` can use a single comparison.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemberLayout {
     Normal,
-    Tight,
     Rhs,
+    /// Another lookup follows, even through a postfix non-null assertion.
+    Receiver,
     /// A direct lookup stays inline while fluent calls keep their chain groups.
     RhsNonIdentifierTarget,
+    /// Keep lookups inline and disable fluent chain grouping.
+    Tight,
 }
 
 /// One lexical head discovery is shared by a call's callee and receiver path.
