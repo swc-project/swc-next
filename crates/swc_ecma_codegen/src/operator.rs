@@ -42,7 +42,8 @@ impl BinaryishOperator {
 
     // `<`, `|`, and `&` can extend a type in a cast or type argument list.
     // Instantiations need grouping before `<`, `>`, `+`, and `-`. TypeScript's
-    // scanner also starts `>=`, `>>`, and `>>>` with `>`.
+    // scanner also starts `>=`, `>>`, and `>>>` with `>`. `in` treats its left
+    // operand as a property key for source map name recovery.
     pub(crate) fn following_context(self) -> ExprContext {
         let continues_type = ExprContext::WRAP_TS_CAST | ExprContext::WRAP_TS_COMPARISON;
         match self {

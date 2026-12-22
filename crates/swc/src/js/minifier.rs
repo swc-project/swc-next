@@ -682,6 +682,37 @@ mod tests {
             [source.find("_b").unwrap(), source.rfind("_b").unwrap()]
         );
 
+        let mut quoted_options = JsMinifyApiOptions {
+            source_map: Some(true),
+            ..property_regex("^_")
+        };
+        if let Some(BoolOr::Options(mangle)) = quoted_options
+            .minifier
+            .as_mut()
+            .and_then(|m| m.mangle.as_mut())
+            && let Some(props) = mangle.props.as_mut()
+        {
+            props.mangle_quoted = Some(true);
+        }
+        let source = r#"export const a = { "_display-name": 1 }; export const { "_display-name": v } = a; a["_display-name"]; "_display-name" in a;"#;
+        let output = minify_js(source, quoted_options);
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_display-name"));
+        let map = output.map.unwrap();
+        assert_eq!(map.names, ["_display-name"]);
+        let decoded =
+            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
+        let columns: Vec<_> = decoded
+            .tokens()
+            .filter(|token| token.get_name() == Some("_display-name"))
+            .map(|token| token.get_src_col() as usize)
+            .collect();
+        let expected: Vec<_> = source
+            .match_indices(r#""_display-name""#)
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(columns, expected);
+
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
         // Keep the moved function body as a call, which `collapse_vars` would remove.
         let keep_call = JsCompressConfig {

@@ -1018,7 +1018,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[inline(always)]
     fn print_mapped_name(&mut self, span: Span, name: &str, kind: NameKind) {
-        if kind == NameKind::Identifier {
+        if matches!(kind, NameKind::Identifier | NameKind::Property) {
             self.print_space_before_identifier();
         }
         if self.builder.is_some() {
@@ -1148,6 +1148,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    #[inline]
     fn print_string_literal(
         &mut self,
         literal: StringLiteral,
@@ -1157,10 +1158,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let value = self.ast.get_wtf8(literal.value(self.ast));
         if let Some(builder) = self.builder.as_deref_mut() {
             let span = literal.span(self.ast);
-            // Property mangling clears the raw lexeme when it rewrites a key.
-            if context.contains(ExprContext::PROPERTY_KEY)
-                && literal.raw(self.ast) == self.ast.empty_utf8()
-            {
+            if context.contains(ExprContext::PROPERTY_KEY) {
                 builder.add_source_mapping_for_name(
                     span,
                     value.as_bytes(),
@@ -3646,7 +3644,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             PropertyKeyData::IdentifierName(e) => self.print_mapped_name(
                 key.span(self.ast),
                 self.ast.get_utf8(e.name(self.ast)),
-                NameKind::Identifier,
+                NameKind::Property,
             ),
             // Literal and private keys must not consume expression-leading comments
             // after a property's modifiers have already been printed.
@@ -3681,7 +3679,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match data {
             PropertyKeyData::IdentifierName(value) => {
                 let name = self.ast.get_utf8(value.name(self.ast));
-                self.print_mapped_name(key.span(self.ast), name, NameKind::Identifier);
+                self.print_mapped_name(key.span(self.ast), name, NameKind::Property);
             }
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::StringLiteral(value) => {
