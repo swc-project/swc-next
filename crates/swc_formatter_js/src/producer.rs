@@ -19,7 +19,8 @@ use crate::{
 /// each document, while layout comes from the session. Comment collection and
 /// parenthesis preservation are always enabled.
 ///
-/// Whole-program Docs omit a leading BOM. Range documents include any BOM
+/// Whole-program Docs omit a leading BOM. In an embedded context, the
+/// parent supplies the final line break. Range documents include any BOM
 /// covered by the replacement.
 ///
 /// ```
@@ -352,6 +353,7 @@ fn program_formatter<'a, 'host>(
         options,
         context.allocator(),
         context.input_origin(),
+        context.is_embedded(),
         templates,
     )
 }

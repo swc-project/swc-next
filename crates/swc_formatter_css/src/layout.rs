@@ -16,7 +16,7 @@ use swc_next_css_parser::{AtRuleKind as At, Span, SyntaxKind as S, TokenKind as 
 use swc_next_formatter_core::Writer;
 
 use crate::{
-    Error, SyntaxOptions,
+    Boundary, Document, Error, SyntaxOptions,
     syntax::{
         self, Entry,
         Kind::{Region, Token},
@@ -78,9 +78,19 @@ struct Items {
     template_prefix: bool,
     // Verbatim, unterminated declarations own all trivia up to the '}'.
     owns_closing_gap: bool,
+    // At the end of an embedded input the enclosing document supplies the break.
+    trim_final_lines: bool,
 }
 
 impl Items {
+    fn literal_tail<'a>(&self, w: &mut Writer<'a>, text: &'a str) {
+        w.literal_text(if self.trim_final_lines {
+            text.trim_end_matches(['\r', '\n'])
+        } else {
+            text
+        });
+    }
+
     fn finish_document(&self, w: &mut Writer<'_>, source: &str) {
         if self.end.is_some() {
             if self.owns_closing_gap {
@@ -181,10 +191,18 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         span_text(self.source, span)
     }
 
-    pub fn document(&self, w: &mut Writer<'a>, root: syntax::Root) -> Result<(), Error> {
+    pub fn document(&self, w: &mut Writer<'a>, document: Document) -> Result<(), Error> {
         let mut items = Items::default();
         w.reserve_instructions(self.source.len() / if EXTENDED { 2 } else { 3 });
-        syntax::parse(self.source, self.options.dialect, root, |node| {
+        syntax::parse(self.source, self.options.dialect, document.root, |node| {
+            // A header is followed by a separator only if a CSS item is emitted.
+            if document.boundary == Boundary::AfterFrontMatter
+                && items.end.is_none()
+                && node.kind != Token(K::Semicolon)
+            {
+                w.hard_line();
+                w.hard_line();
+            }
             // Only byte zero has BOM or encoding declaration semantics.
             if items.end.is_none() && node.span.start > 0 && !self.source.starts_with('\u{feff}') {
                 let first = self.text(node.span);
@@ -192,9 +210,13 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     w.literal_text(span_text(self.source, 0..node.span.start));
                 }
             }
+            items.trim_final_lines =
+                document.boundary != Boundary::File && node.span.end as usize == self.source.len();
             self.item(w, &mut items, node);
         })?;
-        items.finish_document(w, self.source);
+        if document.boundary == Boundary::File {
+            items.finish_document(w, self.source);
+        }
         Ok(())
     }
 
@@ -297,7 +319,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     fn verbatim(&self, w: &mut Writer<'a>, items: &mut Items, text: &'a str) {
-        w.literal_text(text);
+        items.literal_tail(w, text);
         // An omitted terminator can leave the final line break inside the
         // prelude. Do not add it again at the end of this block or document.
         if EXTENDED && text.ends_with(CSS_SPACE) {

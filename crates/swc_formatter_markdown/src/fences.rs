@@ -253,7 +253,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let child = self.context.with_print_options(child_options);
         match child.embed_code_fence(language, body)? {
             DispatchOutcome::Formatted(guest) => {
-                let guest = guest.strip_trailing_hardline().replace_end_of_line();
+                let guest = guest.replace_end_of_line();
                 // Measure and emit the same layout when the guest can produce
                 // a delimiter. Literal lines also keep required blank prefixes.
                 if layout.blank_lines == FenceBlankLines::Preserve

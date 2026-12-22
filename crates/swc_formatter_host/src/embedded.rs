@@ -205,7 +205,10 @@ pub struct TemplateDocument<'a> {
 /// # Ok::<(), EmbeddedError>(())
 /// ```
 pub trait EmbeddedDispatcher {
-    /// Formats a plain document or fragment. Template-only providers can use the default.
+    /// Formats the body of a document or fragment. Omit the file's final line
+    /// break, but keep breaks required by the syntax, such as after a line
+    /// comment before a closing delimiter. The parent owns the surrounding layout.
+    /// Template-only providers can use the default.
     fn dispatch_text<'a>(
         &self,
         _context: FormatContext<'a, '_>,

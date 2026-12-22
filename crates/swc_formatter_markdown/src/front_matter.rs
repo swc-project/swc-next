@@ -98,8 +98,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 arena.alloc_str(&body())
             })?;
         let formatted = match outcome {
-            // Front matter starts at the document root. Let the guest own
-            // all its line endings, including those inside a final scalar.
+            // Front matter starts at the document root. Keep line endings
+            // inside the body, including those belonging to a final scalar.
             DispatchOutcome::Formatted(doc) => Some(doc.print(PrintOptions {
                 line_ending: LineEnding::Lf,
                 ..self.context.print_options()
@@ -119,7 +119,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(explicit);
             writer.hard_line();
             write_source_lines(writer, &formatted);
-            if !formatted.is_empty() && !formatted.ends_with(['\r', '\n']) {
+            if !formatted.is_empty() {
                 writer.literal_line();
             }
             writer.text(closing);

@@ -44,6 +44,10 @@ impl<'a> Formatter<'a> {
         if key.is_empty() {
             // Preserve an explicit "? :" pair for readers that reject a bare
             // colon. A lone "?" has no separator and denotes an empty entry.
+            if !flow && value.is_empty() {
+                w.text(":");
+                return Ok(());
+            }
             if flow && explicit && !parts.is_empty() {
                 w.text("? ");
             }
@@ -179,7 +183,7 @@ impl<'a> Formatter<'a> {
             } else {
                 ": "
             });
-            w.text(self.text(comment));
+            self.comment(w, comment);
             return w.align(self.width, |w| {
                 w.hard_line();
                 self.value_inner(w, value, ValuePosition::Aligned(self.width))
@@ -209,7 +213,7 @@ impl<'a> Formatter<'a> {
         }
         if leading_comment {
             w.space();
-            w.text(self.text(&value[0]));
+            self.comment(w, &value[0]);
             inline = true;
         }
         if flow && inline {
@@ -307,7 +311,7 @@ impl<'a> Formatter<'a> {
         let (contents, ()) = w.record_with_value(|w| {
             if let Some(comment) = opening_comment {
                 w.space();
-                w.text(self.text(comment));
+                self.comment(w, comment);
                 w.hard_line();
                 self.value_inner(w, value, ValuePosition::AfterOpeningComment)
             } else {

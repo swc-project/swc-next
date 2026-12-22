@@ -1,7 +1,7 @@
 //! A closed header at the beginning of a file is host metadata. Preserve
 //! unsupported forms and keep them out of the CSS selector grammar.
 
-use swc_next_formatter_core::Writer;
+use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind};
 
 use crate::Error;
@@ -57,7 +57,7 @@ impl<'a> FrontMatter<'a> {
         None
     }
 
-    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<String>, Error> {
+    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<Doc<'a>>, Error> {
         if !matches!(self.opening[3..].trim(), "" | "yaml" | "yml") {
             return Ok(None);
         }
@@ -70,12 +70,14 @@ impl<'a> FrontMatter<'a> {
         let DispatchOutcome::Formatted(doc) = outcome else {
             return Ok(None);
         };
-        let formatted = doc.print(context.print_options());
-        // A newly exposed delimiter would prematurely close the header.
-        Ok((!formatted
-            .lines()
-            .any(|l| matches!(l.trim_end(), "---" | "...")))
-        .then_some(formatted))
+        // A break before a delimiter could expose it at column zero. Check
+        // all alternatives without choosing a layout for the guest.
+        let doc = doc.replace_end_of_line();
+        Ok((!doc.any_text(|part| {
+            part.lines()
+                .any(|line| matches!(line.trim(), "---" | "..."))
+        }))
+        .then_some(doc))
     }
 
     pub fn write(self, w: &mut Writer<'a>, context: FormatContext<'a, '_>) -> Result<(), Error> {
@@ -83,21 +85,19 @@ impl<'a> FrontMatter<'a> {
             w.text(self.opening.trim_end());
             w.hard_line();
             if !formatted.is_empty() {
-                let body = formatted
-                    .strip_suffix('\n')
-                    .unwrap_or(&formatted)
-                    .trim_end_matches('\r');
-                let text: &str = context.allocator().alloc_str(body);
-                w.literal_text(text);
-                w.hard_line();
+                w.write_doc(&formatted);
+                // Trailing spaces can be part of the final YAML block scalar.
+                w.literal_line_with_indent();
             }
             w.text(self.closing);
         } else {
             w.literal_text(self.raw);
         }
-        w.hard_line();
-        if !self.rest.trim().is_empty() {
+        if !context.is_embedded() {
             w.hard_line();
+            if !self.rest.trim().is_empty() {
+                w.hard_line();
+            }
         }
         Ok(())
     }

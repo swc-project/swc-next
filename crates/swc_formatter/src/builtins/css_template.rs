@@ -98,7 +98,7 @@ pub(super) fn format<'a>(
     let Ok(doc) = CssDocumentProducer.write_template(context, source, options) else {
         return Ok(unsupported);
     };
-    let mut body = doc.finish().strip_trailing_hardline();
+    let mut body = doc.finish();
     if quasis.len() > 1 {
         body = body.mark_interpolations(marker);
         if !body.has_interpolation_slots(quasis.len() - 1) {

@@ -349,7 +349,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     declaration.span.start..only.span.start,
                 ));
                 self.component(w, only, None, Mode::Font);
-                w.literal_text(span_text(self.source, only.span.end..declaration.span.end));
+                items.literal_tail(
+                    w,
+                    span_text(self.source, only.span.end..declaration.span.end),
+                );
             } else if !ignore
                 && custom
                 && let [bang, flag] = value.children
@@ -364,9 +367,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     declaration.span.start..flag.span.start,
                 ));
                 w.text("important");
-                w.literal_text(span_text(self.source, flag.span.end..declaration.span.end));
+                items.literal_tail(
+                    w,
+                    span_text(self.source, flag.span.end..declaration.span.end),
+                );
             } else {
-                w.literal_text(self.text(declaration.span));
+                items.literal_tail(w, self.text(declaration.span));
             }
             if children.next().is_some() {
                 return;

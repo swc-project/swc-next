@@ -11,7 +11,8 @@ use super::{
     module_selector, siblings, syntax,
 };
 use crate::{
-    CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions, front_matter::FrontMatter,
+    Boundary, CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions,
+    front_matter::FrontMatter,
 };
 
 impl RangeDocumentProducer for CssDocumentProducer {
@@ -39,7 +40,13 @@ impl RangeDocumentProducer for CssDocumentProducer {
             if let Some(header) = header {
                 header.write(&mut writer, context)?;
             }
-            crate::write_body(&mut writer, source, body, *options)?;
+            crate::write_stylesheet(
+                &mut writer,
+                source,
+                body,
+                *options,
+                Boundary::for_input(context, header),
+            )?;
             return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
         }
 
@@ -73,7 +80,7 @@ impl RangeDocumentProducer for CssDocumentProducer {
         };
         let start = offset + bounds.start;
         let end = offset + bounds.end;
-        if start == 0 && end as usize == source.len() {
+        if start == 0 && end as usize == source.len() && !context.is_embedded() {
             selection.items.finish_document(&mut writer, source);
         }
         let prefix = source[..start as usize]
