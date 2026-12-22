@@ -363,6 +363,11 @@ impl StatementSourceLine {
     }
 }
 
+struct StatementBoundaries<'coverage> {
+    lines: Option<StatementLineSources<'coverage>>,
+    code_fence: bool,
+}
+
 #[derive(Clone, Copy)]
 struct StatementLineSources<'coverage> {
     lint: bool,
@@ -911,30 +916,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             lint: has_lint_lines,
             coverage,
         });
-        // Ordinary whole-file sequences need neither selection capture nor a source-line frontier.
-        match (self.range.is_some(), lines) {
-            (true, lines) => {
-                self.write_statement_sequence::<true, true>(statements, span, kind, lines, writer)
-            }
-            (false, Some(lines)) => self.write_statement_sequence::<false, true>(
-                statements,
-                span,
-                kind,
-                Some(lines),
-                writer,
-            ),
-            (false, None) => {
-                self.write_statement_sequence::<false, false>(statements, span, kind, None, writer)
-            }
+        // Only a program can inherit a fence. Keep ordinary statement loops,
+        // including nested blocks inside a fence, free of source boundary checks.
+        let boundaries = StatementBoundaries {
+            lines,
+            code_fence: matches!(kind, StatementSequenceKind::Program { .. })
+                && self.input_origin == InputOrigin::CodeFence,
+        };
+        if self.range.is_some() {
+            self.write_statement_sequence::<true, true>(statements, span, kind, boundaries, writer)
+        } else if boundaries.lines.is_some() || boundaries.code_fence {
+            self.write_statement_sequence::<false, true>(statements, span, kind, boundaries, writer)
+        } else {
+            self.write_statement_sequence::<false, false>(
+                statements, span, kind, boundaries, writer,
+            )
         }
     }
 
-    fn write_statement_sequence<const RANGE: bool, const SOURCE_LINES: bool>(
+    fn write_statement_sequence<const RANGE: bool, const SOURCE_BOUNDARIES: bool>(
         &mut self,
         mut statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
-        lines: Option<StatementLineSources<'_>>,
+        boundaries: StatementBoundaries<'_>,
         outer_writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
@@ -954,7 +959,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let lines = if SOURCE_LINES { lines } else { None };
+        let lines = if SOURCE_BOUNDARIES {
+            boundaries.lines
+        } else {
+            None
+        };
         let has_lint_lines = lines.is_some_and(|lines| lines.lint);
         let coverage = lines.map_or(&[][..], |lines| lines.coverage);
         let coverage_end = coverage.last().map(|range| range.end);
@@ -1004,18 +1013,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             header_barrier,
             prologue,
         };
-        let mut pending = self.prepare_next_statement::<SOURCE_LINES>(
+        let mut pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
             &mut statements,
             incoming,
             &mut preparation,
         );
         while let Some(prepared) = pending {
-            let source_line = if SOURCE_LINES {
+            let source_line = if SOURCE_BOUNDARIES {
                 preparation.source_line
             } else {
                 StatementSourceLine::default()
             };
-            pending = self.prepare_next_statement::<SOURCE_LINES>(
+            pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
                 &mut statements,
                 incoming,
                 &mut preparation,
@@ -1046,7 +1055,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     omitted.map_or(empty.start, |span| span.start),
                     empty.end,
                 ));
-                pending = self.prepare_next_statement::<SOURCE_LINES>(
+                pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
                     &mut statements,
                     incoming,
                     &mut preparation,
@@ -1161,10 +1170,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             // A fence delimits a lone JSX example at both ends. Count only
             // retained statements so a discarded ASI guard cannot change the next pass.
-            let fenced_jsx = self.input_origin == InputOrigin::CodeFence
+            let fenced_jsx = SOURCE_BOUNDARIES
+                && boundaries.code_fence
                 && first_statement
                 && pending.is_none()
-                && matches!(kind, StatementSequenceKind::Program { .. })
                 && statement.expression(ast).is_some_and(|expression| {
                     matches!(
                         self.expression_data(expression),
@@ -1174,19 +1183,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let gap = StatementGap {
                 current: &prepared,
                 content,
-                semicolons: if fenced_jsx && matches!(content, StatementMode::Formatted) {
-                    Semicolons::AsNeeded
-                } else {
-                    self.options.semicolons
-                },
                 next: pending.as_ref(),
                 after_next,
                 sequence_end: span.end,
                 kind,
                 coverage_end,
             };
+            let semicolons = if fenced_jsx && matches!(content, StatementMode::Formatted) {
+                Semicolons::AsNeeded
+            } else {
+                self.options.semicolons
+            };
             let mut ending = gap.resolve(
                 self,
+                semicolons,
                 source_line,
                 flat_terminator,
                 suppression_tail.as_ref(),
