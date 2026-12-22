@@ -32,6 +32,145 @@ const VLQ_2BYTE: [[u8; 2]; 1024] = {
     table
 };
 
+/// Original source position and optional name index for a mapped [`SourceMapMapping`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SourceMapOriginal {
+    pub line: u32,
+    pub column: u32,
+    pub name_index: Option<u32>,
+}
+
+/// A single source map entry with zero-based UTF-16 column and original
+/// position.
+///
+/// The generated line is tracked per-line by [`RawSourceMap::lines`]. When
+/// [`Self::original`] returns `None`, the entry represents a 1-field unmapped
+/// segment that breaks source-map inheritance for synthetic generated code.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SourceMapMapping {
+    generated_column: u32,
+    /// `u32::MAX` for unmapped 1-field segments.
+    original_line: u32,
+    original_column: u32,
+    /// `u32::MAX` when no name is attached.
+    name_index: u32,
+}
+
+impl SourceMapMapping {
+    /// Create a mapped source map entry.
+    #[inline]
+    pub const fn mapped(
+        generated_column: u32,
+        original_line: u32,
+        original_column: u32,
+        name_index: Option<u32>,
+    ) -> Self {
+        Self {
+            generated_column,
+            original_line,
+            original_column,
+            name_index: match name_index {
+                Some(idx) => idx,
+                None => u32::MAX,
+            },
+        }
+    }
+
+    /// Create a 1-field unmapped source map entry.
+    #[inline]
+    pub const fn unmapped(generated_column: u32) -> Self {
+        Self {
+            generated_column,
+            original_line: u32::MAX,
+            original_column: 0,
+            name_index: u32::MAX,
+        }
+    }
+
+    /// Zero-based generated UTF-16 column number.
+    #[inline]
+    pub const fn generated_column(&self) -> u32 {
+        self.generated_column
+    }
+
+    /// Original source position and optional name index, or `None` for an
+    /// unmapped segment.
+    #[inline]
+    pub const fn original(&self) -> Option<SourceMapOriginal> {
+        if self.original_line == u32::MAX {
+            None
+        } else {
+            Some(SourceMapOriginal {
+                line: self.original_line,
+                column: self.original_column,
+                name_index: if self.name_index == u32::MAX {
+                    None
+                } else {
+                    Some(self.name_index)
+                },
+            })
+        }
+    }
+}
+
+/// Structured source map data produced without VLQ encoding.
+///
+/// Stores [`SourceMapMapping`] entries grouped by generated line so bundlers
+/// composing with an upstream source map can consume coordinates directly
+/// without a VLQ encode/decode round trip.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RawSourceMap<N = String> {
+    pub sources: Vec<String>,
+    pub names: Vec<N>,
+    mappings: Vec<SourceMapMapping>,
+    /// Mapping index where each generated line `1..=generated_lines` starts.
+    line_starts: Vec<u32>,
+}
+
+impl<N> RawSourceMap<N> {
+    /// All structured mappings in generated order without generated line numbers.
+    ///
+    /// Use [`Self::lines`] to iterate with zero-based generated line indices.
+    #[inline]
+    pub fn mappings(&self) -> &[SourceMapMapping] {
+        &self.mappings
+    }
+
+    /// Number of generated line breaks (`;` separators in VLQ output).
+    #[inline]
+    pub fn generated_lines(&self) -> u32 {
+        self.line_starts.len() as u32
+    }
+
+    /// Iterate over mappings grouped by zero-based generated line.
+    #[inline]
+    pub fn lines(&self) -> impl Iterator<Item = &[SourceMapMapping]> + '_ {
+        let mut start = 0usize;
+        let line_count = self.line_starts.len() + 1;
+        (0..line_count).map(move |line| {
+            let end = self
+                .line_starts
+                .get(line)
+                .map_or(self.mappings.len(), |&idx| idx as usize);
+            let slice = &self.mappings[start..end];
+            start = end;
+            slice
+        })
+    }
+}
+
+impl RawSourceMap<&str> {
+    /// Convert borrowed `names` into owned `String`s.
+    pub fn into_owned(self) -> RawSourceMap {
+        RawSourceMap {
+            sources: self.sources,
+            names: self.names.into_iter().map(str::to_owned).collect(),
+            mappings: self.mappings,
+            line_starts: self.line_starts,
+        }
+    }
+}
+
 /// Source map v3 data produced by code generation and transform APIs.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SourceMap<N = String> {
@@ -622,6 +761,9 @@ pub(crate) struct ChunkBuilder<'a> {
     first_name_offset: Option<u32>,
     has_prev_state: bool,
     has_mapping_on_line: bool,
+    is_raw: bool,
+    raw_mappings: Vec<SourceMapMapping>,
+    raw_line_starts: Vec<u32>,
 }
 
 pub(crate) fn make_chunk_builder<'a>(
@@ -632,6 +774,8 @@ pub(crate) fn make_chunk_builder<'a>(
     ChunkBuilder {
         source,
         source_map: Vec::with_capacity(source_len - (source_len >> 2)),
+        raw_mappings: Vec::new(),
+        raw_line_starts: Vec::new(),
         quoted_names: Vec::new(),
         names_map: FxHashMap::default(),
         line_offset_tables,
@@ -645,6 +789,34 @@ pub(crate) fn make_chunk_builder<'a>(
         first_name_offset: None,
         has_prev_state: false,
         has_mapping_on_line: false,
+        is_raw: false,
+    }
+}
+
+pub(crate) fn make_raw_chunk_builder<'a>(
+    source: &'a str,
+    line_offset_tables: LineOffsetTables,
+    source_len: usize,
+) -> ChunkBuilder<'a> {
+    ChunkBuilder {
+        source,
+        source_map: Vec::new(),
+        raw_mappings: Vec::with_capacity(source_len >> 2),
+        raw_line_starts: Vec::new(),
+        quoted_names: Vec::new(),
+        names_map: FxHashMap::default(),
+        line_offset_tables,
+        prev_state: SourceMapState::default(),
+        prev_line_start: 0,
+        prev_line_end: 0,
+        prev_line_non_ascii_start: i32::MAX,
+        last_generated_update: 0,
+        generated_column: 0,
+        prev_original_loc: u32::MAX,
+        first_name_offset: None,
+        has_prev_state: false,
+        has_mapping_on_line: false,
+        is_raw: true,
     }
 }
 
@@ -667,7 +839,11 @@ impl<'a> ChunkBuilder<'a> {
         needs_column_scan: &mut bool,
     ) {
         if !self.skip_mapping(span, original_loc, output, needs_column_scan) {
-            self.emit_mapping::<false>(original_loc, 0, output, needs_column_scan);
+            if self.is_raw {
+                self.emit_mapping_raw::<false>(original_loc, 0, output, needs_column_scan);
+            } else {
+                self.emit_mapping::<false>(original_loc, 0, output, needs_column_scan);
+            }
         }
     }
 
@@ -702,7 +878,13 @@ impl<'a> ChunkBuilder<'a> {
             && original.as_bytes() != printed
             && let Some(index) = self.intern_name(original, kind)
         {
-            self.emit_mapping::<true>(span.start, index, output, needs_column_scan);
+            if self.is_raw {
+                self.emit_mapping_raw::<true>(span.start, index, output, needs_column_scan);
+            } else {
+                self.emit_mapping::<true>(span.start, index, output, needs_column_scan);
+            }
+        } else if self.is_raw {
+            self.emit_mapping_raw::<false>(span.start, 0, output, needs_column_scan);
         } else {
             self.emit_mapping::<false>(span.start, 0, output, needs_column_scan);
         }
@@ -739,24 +921,29 @@ impl<'a> ChunkBuilder<'a> {
             return;
         }
         self.update_generated_line_and_column(output, needs_column_scan);
-        let delta = self.generated_column - self.prev_state.generated_column;
-        if self.source_map.capacity() - self.source_map.len() < 36 {
-            reserve_mapping_capacity(&mut self.source_map);
+        if self.is_raw {
+            self.raw_mappings
+                .push(SourceMapMapping::unmapped(self.generated_column as u32));
+        } else {
+            let delta = self.generated_column - self.prev_state.generated_column;
+            if self.source_map.capacity() - self.source_map.len() < 36 {
+                reserve_mapping_capacity(&mut self.source_map);
+            }
+            let len = self.source_map.len();
+            // SAFETY: The capacity check leaves space for the comma and the VLQ.
+            unsafe {
+                let base = self.source_map.as_mut_ptr().add(len);
+                base.write(b',');
+                let ptr = base.add(usize::from(self.has_mapping_on_line));
+                let end = encode_vlq_ptr::<false>(ptr, delta);
+                self.source_map
+                    .set_len(len + end.offset_from(base) as usize);
+            }
+            self.has_mapping_on_line = true;
+            self.prev_state.generated_column = self.generated_column;
+            self.prev_state.has_original_name = false;
         }
-        let len = self.source_map.len();
-        // SAFETY: The capacity check leaves space for the comma and the VLQ.
-        unsafe {
-            let base = self.source_map.as_mut_ptr().add(len);
-            base.write(b',');
-            let ptr = base.add(usize::from(self.has_mapping_on_line));
-            let end = encode_vlq_ptr::<false>(ptr, delta);
-            self.source_map
-                .set_len(len + end.offset_from(base) as usize);
-        }
-        self.has_mapping_on_line = true;
-        self.prev_state.generated_column = self.generated_column;
         self.prev_original_loc = u32::MAX;
-        self.prev_state.has_original_name = false;
     }
 
     #[inline]
@@ -774,6 +961,74 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_loc == original_loc
             && self.has_prev_state
             && self.last_generated_update == output.len()
+    }
+
+    #[inline(never)]
+    fn emit_mapping_raw<const HAS_NAME: bool>(
+        &mut self,
+        original_loc: u32,
+        name_index: u32,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
+        self.prev_original_loc = original_loc;
+
+        let original_loc_i32 = original_loc as i32;
+        let original_line =
+            if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
+                self.prev_state.original_line as usize
+            } else {
+                let (line, start, end) = self.line_offset_tables.find_line(
+                    original_loc_i32,
+                    self.prev_state.original_line as usize,
+                    self.has_prev_state,
+                );
+                self.prev_line_start = start;
+                self.prev_line_end = end;
+                self.prev_line_non_ascii_start = if self.line_offset_tables.non_ascii.is_empty() {
+                    i32::MAX
+                } else {
+                    self.line_offset_tables
+                        .non_ascii
+                        .get(&(line as u32))
+                        .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
+                };
+                line
+            };
+
+        let mut original_column = original_loc_i32 - self.prev_line_start;
+        if original_column >= self.prev_line_non_ascii_start {
+            original_column = self
+                .line_offset_tables
+                .non_ascii_column(original_line, original_column);
+        }
+
+        self.update_generated_line_and_column(output, needs_column_scan);
+
+        self.prev_state.original_line = original_line as i32;
+        self.has_prev_state = true;
+
+        self.raw_mappings.push(SourceMapMapping {
+            generated_column: self.generated_column as u32,
+            original_line: original_line as u32,
+            original_column: original_column as u32,
+            name_index: if HAS_NAME { name_index } else { u32::MAX },
+        });
+    }
+
+    pub(crate) fn generate_raw_source_map(
+        mut self,
+        source_path: String,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) -> RawSourceMap<&'a str> {
+        self.update_generated_line_and_column(output, needs_column_scan);
+        RawSourceMap {
+            sources: vec![source_path],
+            names: self.quoted_names,
+            mappings: self.raw_mappings,
+            line_starts: self.raw_line_starts,
+        }
     }
 
     fn emit_mapping<const HAS_NAME: bool>(
@@ -977,7 +1232,11 @@ impl<'a> ChunkBuilder<'a> {
 
             let b = output[index];
             if b == b'\n' {
-                self.source_map.push(b';');
+                if self.is_raw {
+                    self.raw_line_starts.push(self.raw_mappings.len() as u32);
+                } else {
+                    self.source_map.push(b';');
+                }
                 self.prev_state.generated_line += 1;
                 self.prev_state.generated_column = 0;
                 self.has_mapping_on_line = false;
@@ -989,7 +1248,11 @@ impl<'a> ChunkBuilder<'a> {
                         index += 1;
                         continue;
                     }
-                    self.source_map.push(b';');
+                    if self.is_raw {
+                        self.raw_line_starts.push(self.raw_mappings.len() as u32);
+                    } else {
+                        self.source_map.push(b';');
+                    }
                     self.prev_state.generated_line += 1;
                     self.prev_state.generated_column = 0;
                     self.has_mapping_on_line = false;
@@ -1002,7 +1265,11 @@ impl<'a> ChunkBuilder<'a> {
                 let (code_point, width) = next_code_point(output, index);
                 match code_point {
                     0x2028 | 0x2029 => {
-                        self.source_map.push(b';');
+                        if self.is_raw {
+                            self.raw_line_starts.push(self.raw_mappings.len() as u32);
+                        } else {
+                            self.source_map.push(b';');
+                        }
                         self.prev_state.generated_line += 1;
                         self.prev_state.generated_column = 0;
                         self.has_mapping_on_line = false;
