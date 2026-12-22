@@ -77,20 +77,20 @@ fn provider_bytes() -> Vec<u8> {
 struct TestRuntime;
 
 impl Runtime for TestRuntime {
-    type Plugin = ();
     type Instance = ();
     type Function = ();
 
-    fn load_plugin(&self, _wasm: &[u8]) -> anyhow::Result<()> {
-        unreachable!()
-    }
-
-    fn inject_imports<D: 'static>(
+    fn load_plugins<F, D: 'static>(
         &self,
-        _plugin: &(),
+        _plugins: &[WasmPlugin],
+        _provider_hash: &[u8; 32],
         _store_data: D,
         _imports: Vec<HostImport>,
-    ) -> anyhow::Result<()> {
+        _relink: F,
+    ) -> anyhow::Result<()>
+    where
+        F: FnOnce(&[WasmPlugin]) -> anyhow::Result<Box<[u8]>>,
+    {
         unreachable!()
     }
 

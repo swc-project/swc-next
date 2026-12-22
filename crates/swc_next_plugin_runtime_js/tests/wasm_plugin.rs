@@ -2,7 +2,8 @@
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
-use swc_next_plugin_runtime_js::{WasmPlugin, WasmPluginRuntime};
+use swc_next_plugin_runtime::Runtime as _;
+use swc_next_plugin_runtime_js::{JsRuntime, WasmPlugin, WasmPluginRuntime};
 use wasm_bindgen_test::*;
 use wasm_encoder::{CustomSection, Encode, Section};
 
@@ -170,6 +171,10 @@ fn multiple_asts() {
         .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
         .unwrap();
     assert!(other.transform(&plugins[0], &first_handle).is_err());
+    let other_arena = Allocator::new();
+    let other_ast = empty_ast(&other_arena);
+    let other_handle = other.read_ast(&other_ast).unwrap();
+    assert!(other.transform(&plugins[0], &other_handle).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -315,4 +320,32 @@ fn plugin_reuse_across_runtimes() {
     instance.transform(&plugins[0], &handle).unwrap();
     instance.write_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
+}
+
+#[wasm_bindgen_test]
+fn relink_each_instantiation() {
+    let runtime = WasmPluginRuntime::new().unwrap();
+    let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
+    // SAFETY: The fixture only changes valid program metadata.
+    let plugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let runtime = JsRuntime::new();
+    let wasm = wat::parse_str(r#"(module (memory (export "memory") 1))"#).unwrap();
+    let calls = std::cell::Cell::new(0);
+    let provider_hash = [5u8; 32];
+    for _ in 0..2 {
+        runtime
+            .load_plugins(
+                std::slice::from_ref(&plugin),
+                &provider_hash,
+                (),
+                Vec::new(),
+                |plugins| {
+                    assert_eq!(plugins.len(), 1);
+                    calls.set(calls.get() + 1);
+                    Ok(wasm.clone().into_boxed_slice())
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(calls.get(), 2);
 }

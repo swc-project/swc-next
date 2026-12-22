@@ -6,26 +6,21 @@
 
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
-use std::{any::Any, cell::RefCell, collections::HashMap, rc::Rc};
+use std::{any::Any, cell::RefCell, rc::Rc};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use js_sys::{Array, BigInt, Function, Object, Reflect, Uint8Array, WebAssembly};
-use sha2::{Digest, Sha256};
 use swc_next_plugin_runtime::{HostCallback, HostContext, HostImport, Runtime, Value, ValueType};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
 pub use swc_next_plugin_runtime::WasmPlugin;
 
 /// JavaScript `WebAssembly` runtime for SWC Next Wasm plugins.
-pub struct JsRuntime {
-    modules: RefCell<HashMap<[u8; 32], WebAssembly::Module>>,
-}
+pub struct JsRuntime;
 
 impl JsRuntime {
     pub fn new() -> Self {
-        Self {
-            modules: RefCell::new(HashMap::new()),
-        }
+        Self
     }
 }
 
@@ -51,30 +46,34 @@ struct JsStoreData {
     error: Option<String>,
 }
 
+/// A JavaScript function handle bound to the instance that exported it.
+#[derive(Clone)]
+pub struct JsFunction {
+    function: Function,
+    state: Rc<RefCell<JsStoreData>>,
+}
+
 impl Runtime for JsRuntime {
-    type Plugin = WebAssembly::Module;
     type Instance = JsInstance;
-    type Function = Function;
+    type Function = JsFunction;
 
-    fn load_plugin(&self, wasm: &[u8]) -> Result<WebAssembly::Module> {
-        let key: [u8; 32] = Sha256::digest(wasm).into();
-        if let Some(module) = self.modules.borrow().get(&key).cloned() {
-            return Ok(module);
-        }
-        let bytes = Uint8Array::new_from_slice(wasm);
-        let module = WebAssembly::Module::new(bytes.as_ref())
-            .map_err(js_error)
-            .context("compiling linked Wasm plugin module")?;
-        self.modules.borrow_mut().insert(key, module.clone());
-        Ok(module)
-    }
-
-    fn inject_imports<D: 'static>(
+    fn load_plugins<F, D: 'static>(
         &self,
-        plugin: &WebAssembly::Module,
+        plugins: &[WasmPlugin],
+        _provider_hash: &[u8; 32],
         store_data: D,
         imports: Vec<HostImport>,
-    ) -> Result<JsInstance> {
+        relink: F,
+    ) -> Result<JsInstance>
+    where
+        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
+    {
+        let wasm = relink(plugins)?;
+        let bytes = Uint8Array::new_from_slice(&wasm);
+        let plugin = WebAssembly::Module::new(bytes.as_ref())
+            .map_err(js_error)
+            .context("compiling linked Wasm plugin module")?;
+
         let state = Rc::new(RefCell::new(JsStoreData {
             store_data: Box::new(store_data),
             exports: None,
@@ -91,7 +90,7 @@ impl Runtime for JsRuntime {
             set_import(&import_object, &module, &name, &function)?;
         }
 
-        let instance = WebAssembly::Instance::new(plugin, &import_object).map_err(js_error)?;
+        let instance = WebAssembly::Instance::new(&plugin, &import_object).map_err(js_error)?;
         let exports = instance.exports();
         let memory = export::<WebAssembly::Memory>(&exports, "memory")?;
         {
@@ -108,8 +107,11 @@ impl Runtime for JsRuntime {
         })
     }
 
-    fn function(&self, instance: &mut JsInstance, name: &str) -> Result<Function> {
-        export::<Function>(&instance.exports, name)
+    fn function(&self, instance: &mut JsInstance, name: &str) -> Result<JsFunction> {
+        Ok(JsFunction {
+            function: export::<Function>(&instance.exports, name)?,
+            state: Rc::clone(&instance.state),
+        })
     }
 
     fn read_memory_buffer(&self, instance: &JsInstance, offset: u32, buf: &mut [u8]) -> Result<()> {
@@ -128,10 +130,14 @@ impl Runtime for JsRuntime {
     fn call_function(
         &self,
         instance: &mut JsInstance,
-        function: &Function,
+        function: &JsFunction,
         args: &[Value],
     ) -> Result<Option<Value>> {
-        let result = match call_js_function(function, args) {
+        ensure!(
+            Rc::ptr_eq(&instance.state, &function.state),
+            "Wasm function belongs to a different instance"
+        );
+        let result = match call_js_function(&function.function, args) {
             Ok(result) => result,
             Err(error) => {
                 if let Some(error) = instance.state.borrow_mut().error.take() {
@@ -192,13 +198,13 @@ impl HostContext for JsHostContext<'_> {
 macro_rules! wrap_host {
     ($state:expr, $callback:expr, $params:expr, $results:expr, ($($arg:ident),*), ($($ty:ty),*)) => {{
         let state = $state;
-        let mut callback = $callback;
+        let callback = $callback;
         let params = $params;
         let results = $results;
-        let closure: Closure<dyn FnMut($($ty),*) -> JsValue> =
+        let closure: Closure<dyn Fn($($ty),*) -> JsValue> =
             Closure::new(move |$($arg: $ty),*| {
                 let args: &[JsValue] = &[$($arg),*];
-                invoke_host(&state, &mut callback, &params, &results, args)
+                invoke_host(&state, callback, &params, &results, args)
             });
         let value: JsValue = closure.as_ref().clone();
         (value, Box::new(closure) as Box<dyn Any>)
@@ -285,7 +291,7 @@ fn wrap_host_function(
 
 fn invoke_host(
     state: &Rc<RefCell<JsStoreData>>,
-    callback: &mut HostCallback,
+    callback: HostCallback,
     params: &[ValueType],
     results: &[ValueType],
     args: &[JsValue],

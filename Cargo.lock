@@ -4378,7 +4378,6 @@ version = "0.12.0"
 dependencies = [
  "anyhow",
  "js-sys",
- "sha2 0.11.3",
  "swc_next_allocator",
  "swc_next_ecma_ast",
  "swc_next_plugin_runtime",

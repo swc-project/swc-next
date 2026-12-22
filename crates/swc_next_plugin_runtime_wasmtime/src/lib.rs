@@ -2,12 +2,12 @@ use std::{
     any::Any,
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
-use swc_next_plugin_runtime::{HostContext, HostImport, Runtime, Value, ValueType};
+use swc_next_plugin_runtime::{ABI_VERSION, HostContext, HostImport, Runtime, Value, ValueType};
 use wasmtime::{
     AsContextMut, Config, Engine, Extern, ExternType, Func, Inlining, Instance,
     Memory as WasmMemory, Module, Store, Val, ValType,
@@ -17,11 +17,14 @@ mod cache;
 
 pub use swc_next_plugin_runtime::WasmPlugin;
 
+type CompileSlot = Arc<OnceLock<Result<Module, String>>>;
+type CompileCache = Mutex<HashMap<[u8; 32], CompileSlot>>;
+
 /// Wasmtime-backed runtime for SWC Next Wasm plugins.
 pub struct WasmtimeRuntime {
     engine: Engine,
     cache: cache::Cache,
-    modules: Mutex<HashMap<[u8; 32], Module>>,
+    compiling: CompileCache,
 }
 
 impl WasmtimeRuntime {
@@ -40,8 +43,112 @@ impl WasmtimeRuntime {
         Ok(Self {
             engine,
             cache,
-            modules: Mutex::new(HashMap::new()),
+            compiling: Mutex::new(HashMap::new()),
         })
+    }
+
+    fn resolve_module<F>(
+        &self,
+        plugins: &[WasmPlugin],
+        provider_hash: &[u8; 32],
+        relink: F,
+    ) -> Result<Module>
+    where
+        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
+    {
+        let key = cache_key(provider_hash, plugins);
+        let disk_key = self.cache.key(&key);
+        let (slot, cached) = {
+            let mut compiling = self
+                .compiling
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            match compiling.get(&key) {
+                Some(slot) => match slot.get() {
+                    Some(Ok(module)) => (None, Some(module.clone())),
+                    Some(Err(_)) => {
+                        compiling.remove(&key);
+                        (None, None)
+                    }
+                    None => (Some(slot.clone()), None),
+                },
+                None => (None, None),
+            }
+        };
+        if let Some(module) = cached {
+            return Ok(module);
+        }
+
+        // Cache file reads happen without holding the module cache lock, so
+        // multiple threads can deserialize the same entry concurrently.
+        if let Some(module) = unsafe {
+            // SAFETY: The caller guarantees the cache directory is trusted.
+            self.cache.load(&disk_key, &self.engine)
+        } {
+            let slot = slot.unwrap_or_else(|| {
+                let mut compiling = self
+                    .compiling
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                compiling
+                    .entry(key)
+                    .or_insert_with(|| Arc::new(OnceLock::new()))
+                    .clone()
+            });
+            let _ = slot.set(Ok(module.clone()));
+            return Ok(module);
+        }
+
+        let slot = match slot {
+            Some(slot) => slot,
+            None => {
+                let mut compiling = self
+                    .compiling
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                match compiling.get(&key) {
+                    Some(existing) => match existing.get() {
+                        Some(Ok(module)) => return Ok(module.clone()),
+                        Some(Err(_)) => {
+                            let slot = Arc::new(OnceLock::new());
+                            compiling.insert(key, slot.clone());
+                            slot
+                        }
+                        None => existing.clone(),
+                    },
+                    None => {
+                        let slot = Arc::new(OnceLock::new());
+                        compiling.insert(key, slot.clone());
+                        slot
+                    }
+                }
+            }
+        };
+        let result = slot
+            .get_or_init(|| {
+                let wasm = relink(plugins).map_err(|error| format!("{error:#}"))?;
+                let module =
+                    Module::from_binary(&self.engine, &wasm).map_err(|error| error.to_string())?;
+                self.cache.store(&disk_key, &module);
+                Ok(module)
+            })
+            .clone();
+        match result {
+            Ok(module) => Ok(module),
+            Err(error) => {
+                let mut compiling = self
+                    .compiling
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if compiling
+                    .get(&key)
+                    .is_some_and(|current| Arc::ptr_eq(current, &slot))
+                {
+                    compiling.remove(&key);
+                }
+                bail!("{error}")
+            }
+        }
     }
 }
 
@@ -49,46 +156,33 @@ pub struct WasmtimeInstance {
     store: Store<StoreData>,
     instance: Instance,
     memory: WasmMemory,
+    instance_id: Arc<()>,
+}
+
+/// A Wasmtime function handle bound to the instance that exported it.
+#[derive(Clone)]
+pub struct WasmtimeFunction {
+    func: Func,
+    instance_id: Arc<()>,
 }
 
 impl Runtime for WasmtimeRuntime {
-    type Plugin = Module;
     type Instance = WasmtimeInstance;
-    type Function = Func;
+    type Function = WasmtimeFunction;
 
-    fn load_plugin(&self, wasm: &[u8]) -> Result<Module> {
-        let key: [u8; 32] = Sha256::digest(wasm).into();
-        if let Some(module) = self
-            .modules
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(&key)
-            .cloned()
-        {
-            return Ok(module);
-        }
-        let disk_key = self.cache.key(&key);
-        // SAFETY: The caller guarantees the cache directory is trusted.
-        let module = if let Some(module) = unsafe { self.cache.load(&disk_key, &self.engine) } {
-            module
-        } else {
-            let module = Module::from_binary(&self.engine, wasm)?;
-            self.cache.store(&disk_key, &module);
-            module
-        };
-        self.modules
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(key, module.clone());
-        Ok(module)
-    }
-
-    fn inject_imports<D: 'static>(
+    fn load_plugins<F, D: 'static>(
         &self,
-        plugin: &Module,
+        plugins: &[WasmPlugin],
+        provider_hash: &[u8; 32],
         store_data: D,
         imports: Vec<HostImport>,
-    ) -> Result<WasmtimeInstance> {
+        relink: F,
+    ) -> Result<WasmtimeInstance>
+    where
+        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
+    {
+        let plugin = self.resolve_module(plugins, provider_hash, relink)?;
+
         let mut store = Store::new(
             &self.engine,
             StoreData {
@@ -124,7 +218,6 @@ impl Runtime for WasmtimeRuntime {
                 types_match(ty.results(), &results),
                 "host import `{module}.{name}` result mismatch"
             );
-            let callback = Arc::new(Mutex::new(function));
             let result_types = results;
             let func = Func::new(&mut store, ty, move |mut caller, args, out| {
                 let values = val_args_to_values(args).map_err(wasmtime::Error::from_anyhow)?;
@@ -132,15 +225,14 @@ impl Runtime for WasmtimeRuntime {
                     let mut context = WasmtimeHostContext {
                         caller: &mut caller,
                     };
-                    let mut callback = callback.lock().unwrap_or_else(|error| error.into_inner());
-                    callback(&mut context, &values)
+                    function(&mut context, &values)
                 }
                 .map_err(wasmtime::Error::from_anyhow)?;
                 write_results(out, &result_types, outcome).map_err(wasmtime::Error::from_anyhow)
             });
             externs.push(func.into());
         }
-        let instance = Instance::new(&mut store, plugin, &externs)?;
+        let instance = Instance::new(&mut store, &plugin, &externs)?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .context("missing main plugin memory")?;
@@ -149,14 +241,19 @@ impl Runtime for WasmtimeRuntime {
             store,
             instance,
             memory,
+            instance_id: Arc::new(()),
         })
     }
 
-    fn function(&self, instance: &mut WasmtimeInstance, name: &str) -> Result<Func> {
-        instance
+    fn function(&self, instance: &mut WasmtimeInstance, name: &str) -> Result<WasmtimeFunction> {
+        let func = instance
             .instance
             .get_func(&mut instance.store, name)
-            .with_context(|| format!("missing export {name}"))
+            .with_context(|| format!("missing export {name}"))?;
+        Ok(WasmtimeFunction {
+            func,
+            instance_id: instance.instance_id.clone(),
+        })
     }
 
     fn read_memory_buffer(
@@ -200,10 +297,14 @@ impl Runtime for WasmtimeRuntime {
     fn call_function(
         &self,
         instance: &mut WasmtimeInstance,
-        function: &Func,
+        function: &WasmtimeFunction,
         args: &[Value],
     ) -> Result<Option<Value>> {
-        call_func(&mut instance.store, function, args)
+        ensure!(
+            Arc::ptr_eq(&instance.instance_id, &function.instance_id),
+            "Wasm function belongs to a different instance"
+        );
+        call_func(&mut instance.store, &function.func, args)
     }
 }
 
@@ -267,6 +368,19 @@ impl HostContext for WasmtimeHostContext<'_, '_> {
         };
         call_func(&mut *self.caller, &function, args)
     }
+}
+
+fn cache_key(provider_hash: &[u8; 32], plugins: &[WasmPlugin]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(ABI_VERSION.to_le_bytes());
+    hasher.update(provider_hash);
+    hasher.update((plugins.len() as u64).to_le_bytes());
+    for plugin in plugins {
+        let bytes = plugin.bytes();
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    }
+    hasher.finalize().into()
 }
 
 fn call_func(

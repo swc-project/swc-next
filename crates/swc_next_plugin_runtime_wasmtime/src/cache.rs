@@ -27,9 +27,9 @@ impl Cache {
         Self { dir, key_prefix }
     }
 
-    pub(super) fn key(&self, chain_key: &[u8; 32]) -> [u8; 32] {
+    pub(super) fn key(&self, plugin_key: &[u8; 32]) -> [u8; 32] {
         let mut hasher = self.key_prefix.clone();
-        hasher.update(chain_key);
+        hasher.update(plugin_key);
         hasher.finalize().into()
     }
 
