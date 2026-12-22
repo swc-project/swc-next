@@ -621,6 +621,28 @@ mod tests {
             "AAAA,OAAO,SAAS,CAAC,CAACA,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
         );
 
+        let options = JsMinifyApiOptions {
+            source_map: Some(true),
+            ..property_regex("^_")
+        };
+        let source = "export const a = { _b: 1 }; a._b;";
+        let output = minify_js(source, options);
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_b"));
+        let map = output.map.unwrap();
+        assert_eq!(map.names, ["_b"]);
+        let decoded =
+            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
+        let columns: Vec<_> = decoded
+            .tokens()
+            .filter(|token| token.get_name() == Some("_b"))
+            .map(|token| token.get_src_col() as usize)
+            .collect();
+        assert_eq!(
+            columns,
+            [source.find("_b").unwrap(), source.rfind("_b").unwrap()]
+        );
+
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
         // Keep the moved function body as a call, which `collapse_vars` would remove.
         let keep_call = JsCompressConfig {
@@ -768,27 +790,9 @@ mod tests {
         assert!(has_error(&output));
         assert!(output.code.is_empty());
 
-        let options = JsMinifyApiOptions {
-            source_map: Some(true),
-            ..property_regex("^_")
-        };
-        let source = "export const a = { _b: 1 }; a._b;";
-        let output = minify_js(source, options);
+        let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
         assert!(!has_error(&output));
         assert!(!output.code.contains("_b"));
-        let map = output.map.unwrap();
-        assert_eq!(map.names, ["_b"]);
-        let decoded =
-            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
-        let columns: Vec<_> = decoded
-            .tokens()
-            .filter(|token| token.get_name() == Some("_b"))
-            .map(|token| token.get_src_col() as usize)
-            .collect();
-        assert_eq!(
-            columns,
-            [source.find("_b").unwrap(), source.rfind("_b").unwrap()]
-        );
 
         let mut exclude_invalid = property_regex("^_");
         if let Some(BoolOr::Options(mangle)) = exclude_invalid
