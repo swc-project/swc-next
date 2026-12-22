@@ -113,6 +113,8 @@ pub(super) enum ControlCondition {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExpressionPosition {
     Statement(StringStatement),
+    /// A complete expression delimited by the embedding language.
+    Embedded,
     ExportDefault,
     Nested,
     Decorator,
@@ -262,8 +264,8 @@ enum MemberChainLayout {
 enum MemberLayout {
     Normal,
     Rhs,
-    /// Another lookup follows, even through a postfix non-null assertion.
-    Receiver,
+    /// A lookup nested in another member, as receiver or computed key.
+    Nested,
     /// A direct lookup stays inline while fluent calls keep their chain groups.
     RhsNonIdentifierTarget,
     /// Keep lookups inline and disable fluent chain grouping.
@@ -1575,6 +1577,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | ExprData::ArrayExpression(_)
             | ExprData::TemplateLiteral(_)
             | ExprData::RegExpLiteral(_) => Some(false),
+            ExprData::ObjectExpression(object)
+                if self.fragment_boundary.requires_parentheses(object) =>
+            {
+                Some(true)
+            }
             // Only these two positions need to inspect the head of a call or lookup.
             ExprData::MemberExpression(_)
             | ExprData::CallExpression(_)
@@ -1917,6 +1924,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (position, ExprData::AssignmentExpression(_)) => !matches!(
                 position,
                 ExpressionPosition::Statement(_)
+                    | ExpressionPosition::Embedded
                     | ExpressionPosition::AssignmentRight(_)
                     | ExpressionPosition::TypePropertyKey
                     | ExpressionPosition::EnumInitializer

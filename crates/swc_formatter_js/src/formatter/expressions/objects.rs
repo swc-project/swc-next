@@ -445,14 +445,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 property_span.end,
                                 terminal_line,
                                 |formatter| match ast.object_property_kind_data(property) {
-                                    ObjectPropertyKindData::ObjectProperty(property) => formatter
-                                        .format_object_property(
+                                    ObjectPropertyKindData::ObjectProperty(property) => {
+                                        use crate::formatter::fragments::Boundary;
+                                        let outer = formatter.fragment_boundary;
+                                        if terminal && matches!(outer, Boundary::Interpolation(_)) {
+                                            formatter.fragment_boundary = Boundary::Interpolation(
+                                                formatter.trailing_object(property.value(ast)),
+                                            );
+                                        }
+                                        let result = formatter.format_object_property(
                                             property,
                                             quoting,
                                             preserves_gap,
                                             !coverage.is_empty(),
                                             writer,
-                                        ),
+                                        );
+                                        formatter.fragment_boundary = outer;
+                                        result
+                                    }
                                     ObjectPropertyKindData::SpreadElement(spread) => {
                                         let frame = if preserves_gap {
                                             formatter.source_comment_frame(spread.argument(ast))

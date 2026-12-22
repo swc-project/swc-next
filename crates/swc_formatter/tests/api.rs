@@ -1063,6 +1063,49 @@ fn css_templates() {
 }
 
 #[test]
+fn markup_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let output = format_checked("html` <p   >${a+b}</p>`", parser, options);
+    assert_eq!(output, "html` <p>${a + b}</p>`;\n");
+
+    let output = format_checked("html`<span   >ok</span> `", parser, options);
+    assert_eq!(output, "html`<span>ok</span> `;\n");
+
+    let source = "html`<script>f((${expr}) / 2);</script>`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "html`<script>\n  f((${expr}) / 2);\n</script>`;\n");
+
+    let source = "html`<script>const x='${name}'</script>`";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains("const x = \"${name}\";"));
+
+    let source = r"html`<script>const t=html\`<i   >${outer}\${inner}</i>\`;</script>`";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r"html\`<i>${outer}\${inner}</i>\`"));
+
+    let source = r#"html`<i class="  a   ${b}  " style="color : red"></i>`"#;
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r#"class="  a   ${b}  " style="color: red""#));
+
+    let source = r#"html`<i class="  a   b  " style="color : ${c}"></i>`"#;
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r#"class="a b" style="color : ${c}""#));
+
+    let source = "@Component({template:`<p  >{{x+1}}</p>`}) class Card {}";
+    let output = format_checked(
+        source,
+        ParserOptions {
+            lang: Lang::Ts,
+            ..parser
+        },
+        options,
+    );
+    assert!(output.contains("template: `<p>{{ x + 1 }}</p>`"));
+}
+
+#[test]
 fn graphql_templates() {
     let parser = ParserOptions::default();
     let options = FormatOptions::prettier();
@@ -3811,6 +3854,34 @@ fn css_ranges() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, r#"content: "@{text}";"#);
+}
+
+#[test]
+fn markup_documents() {
+    use swc_next_formatter::markup::{FormatOptions, format};
+
+    let source = "\u{feff}<script>let x=1</script>";
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}<script>\r\n  let x = 1;\r\n</script>\r\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.embedded.enabled = false;
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}<script>let x=1</script>\r\n");
+}
+
+#[test]
+fn markdown_markup() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```angular-html\n<p   >{{x+1}}</p>\n```\n", options).unwrap();
+    assert_eq!(output, "```angular-html\n<p>{{ x + 1 }}</p>\n```\n");
+
+    let output = format("```html\n<p   >hello</p>\n```\n", options).unwrap();
+    assert_eq!(output, "```html\n<p>hello</p>\n```\n");
 }
 
 #[test]

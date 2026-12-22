@@ -33,3 +33,9 @@ spaces into a continued string when reindenting the surrounding tag.
 In embedded SVG, SWC honors inherited `xml:space="preserve"` until a descendant
 resets it with `xml:space="default"`. For example, `<text xml:space="preserve">A  B</text>`
 keeps both spaces. Prettier 3.10.1 collapses them, changing the rendered label.
+
+In JavaScript HTML templates, SWC formats static attribute values such as
+`style="color:red"` and `class="a   b"`. An interpolation in one attribute
+keeps that value out of CSS parsing and class whitespace normalization.
+Prettier 3.10.1 [skips these operations for embedded HTML](https://github.com/prettier/prettier/pull/7556#discussion_r376439367)
+even when the value is static.

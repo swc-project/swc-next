@@ -1,6 +1,8 @@
 mod css_template;
 mod graphql_template;
 pub(crate) mod markdown_template;
+mod markup;
+mod markup_template;
 
 use std::borrow::Cow;
 
@@ -49,6 +51,22 @@ pub struct BuiltinFormatters {
 }
 
 impl BuiltinFormatters {
+    fn js_program<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        producer: EcmaDocumentProducer,
+    ) -> DispatchResult<Doc<'a>> {
+        match context
+            .produce(&producer, source, &self.js)
+            .map_err(FormatError::into_kind)
+        {
+            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
+            Err(FormatErrorKind::Embedded(error)) => Err(error),
+            Err(_) => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
+        }
+    }
+
     /// Share quote and prose options with embedded YAML documents.
     pub fn for_markdown(markdown: MarkdownSyntaxOptions) -> Self {
         Self {
@@ -97,7 +115,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             let kind = match request.language {
                 "mdx-jsx" => MdxBlock::Jsx,
                 "mdx-esm" => MdxBlock::Esm,
-                _ => return Ok(unsupported),
+                _ => return self.markup_fragment(context, request),
             };
             return Ok(
                 swc_next_formatter_js::mdx_to_doc(context, request.source, self.js, kind)
@@ -174,14 +192,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             source_type,
             ..Default::default()
         });
-        match context
-            .produce(&producer, request.source, &self.js)
-            .map_err(FormatError::into_kind)
-        {
-            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
-            Err(FormatErrorKind::Embedded(error)) => Err(error),
-            Err(_) => Ok(unsupported),
-        }
+        self.js_program(context, request.source, producer)
     }
 
     fn dispatch_template<'a>(
@@ -193,6 +204,21 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             ("css", quasis) => css_template::format(context, quasis, self.css),
             ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
             ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
+            ("html" | "angular", quasis) => {
+                let dialect = if request.language == "angular" {
+                    MarkupDialect::Angular
+                } else {
+                    MarkupDialect::Html
+                };
+                markup_template::format(
+                    context,
+                    quasis,
+                    MarkupSyntaxOptions {
+                        dialect,
+                        ..self.markup
+                    },
+                )
+            }
             _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
         }
     }

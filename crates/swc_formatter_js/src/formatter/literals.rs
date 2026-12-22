@@ -36,6 +36,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: StringContext,
     ) -> Cow<'ast, str> {
         let raw = self.ast.get_utf8(literal.raw(self.ast));
+        let context = if matches!(
+            self.fragment_boundary,
+            super::fragments::Boundary::Attribute { .. }
+        ) && matches!(context, StringContext::Expression)
+        {
+            StringContext::Attribute
+        } else {
+            context
+        };
         string::format_string(raw, self.options.quote_style, context)
     }
 

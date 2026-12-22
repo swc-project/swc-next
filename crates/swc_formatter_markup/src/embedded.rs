@@ -1,7 +1,7 @@
 //! Select a guest from the host element. The dispatcher owns parser and
 //! option selection. A declined guest leaves its original source in place.
 use super::*;
-use swc_next_formatter_host::DispatchOutcome;
+use swc_next_formatter_host::{DispatchOutcome, write_fenced_body};
 
 impl<'a> Formatter<'a, '_> {
     pub(super) fn guest(
@@ -79,7 +79,7 @@ impl<'a> Formatter<'a, '_> {
     /// Line continuations and template literals can make indentation part of a value.
     /// Without a guest to identify token boundaries, keep such bodies intact.
     fn reindent_raw_body(&self, raw: &'a str) -> Option<Doc<'a>> {
-        if self.context.embedding_enabled() && !raw.contains(['\r', '\n']) || raw.contains('`') {
+        if !(raw.contains(['\r', '\n']) || self.contains_slot(raw)) || raw.contains('`') {
             return None;
         }
         if raw.contains('\\')
@@ -179,7 +179,14 @@ impl<'a> Formatter<'a, '_> {
             Some("sass") if astro && style => Ok(Some(self.astro_sass(raw))),
             Some(_) if style && HtmlHeader::parse(source).is_some() => Ok(None),
             Some(language @ ("md" | "markdown" | "mdx")) => {
-                self.guest(language, self.dedent_prose(source), InputKind::Document)
+                // raw_body supplies one line break before the document. A
+                // second blank line belongs to Markdown and can disallow a header.
+                let start = source.trim_start_matches([' ', '\t']);
+                let body = start
+                    .strip_prefix("\r\n")
+                    .or_else(|| start.strip_prefix(['\r', '\n']))
+                    .unwrap_or(source);
+                self.guest(language, self.dedent_prose(body), InputKind::Document)
             }
             Some(language) => self.guest(language, source, InputKind::Document),
         }
@@ -243,11 +250,7 @@ impl<'a> Formatter<'a, '_> {
             })
         {
             w.text(header.open.trim_end());
-            w.hard_line();
-            if !doc.is_empty() {
-                w.write_doc(&doc);
-                w.hard_line();
-            }
+            write_fenced_body(w, doc);
             w.text(header.close);
         } else {
             w.literal_text(header.raw);

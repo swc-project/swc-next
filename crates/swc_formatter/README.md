@@ -27,9 +27,11 @@ to replace and its replacement text.
 
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
-The JavaScript APIs use the built-in formatters for CSS, GraphQL (`gql` and
-`graphql`) and Markdown (`md` and `markdown`) templates. GraphQL interpolations
-can separate complete documents. Incomplete queries retain their template text.
+The JavaScript APIs use the built-in formatters for CSS, HTML, Angular
+component templates, GraphQL (`gql` and `graphql`) and Markdown (`md` and
+`markdown`). JavaScript formats the expressions in HTML substitutions.
+GraphQL interpolations can separate complete documents. Incomplete queries
+retain their template text.
 To supply custom guests for CSS in JS (`css`), GraphQL, HTML,
 Angular templates, or Markdown, use `js::format_with_dispatcher` or
 `js::format_ast_with_dispatcher`. The dispatcher returns a template Doc with

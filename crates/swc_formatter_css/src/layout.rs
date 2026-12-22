@@ -75,6 +75,7 @@ struct Items {
     end: Option<u32>,
     ignore: bool,
     conditional: bool,
+    attribute: bool,
     template_prefix: bool,
     // Verbatim, unterminated declarations own all trivia up to the '}'.
     owns_closing_gap: bool,
@@ -192,6 +193,9 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub fn document(&self, w: &mut Writer<'a>, document: Document) -> Result<(), Error> {
+        if document.boundary == Boundary::Attribute {
+            return self.style_attribute(w, document.root);
+        }
         let mut items = Items::default();
         let body_instructions = self.source.len() / if EXTENDED { 2 } else { 3 };
         // The separator after front matter is deferred until the first CSS item.
@@ -224,6 +228,26 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         Ok(())
     }
 
+    fn style_attribute(&self, w: &mut Writer<'a>, root: syntax::Root) -> Result<(), Error> {
+        if self.source.is_empty() {
+            return Ok(());
+        }
+        let mut items = Items {
+            attribute: true,
+            ..Items::default()
+        };
+        w.group(false, |w| {
+            w.indent(|w| {
+                w.soft_line();
+                syntax::parse(self.source, self.options.dialect, root, |node| {
+                    self.item(w, &mut items, node)
+                })
+            })?;
+            w.soft_line();
+            Ok(())
+        })
+    }
+
     fn ignore_comment(&self, node: Node<'_>) -> bool {
         let text = self.text(node.span);
         let body = if EXTENDED && node.kind == Token(K::LineComment) {
@@ -246,6 +270,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 || (items.conditional && directive.is_some_and(|text| text.starts_with("@else")))
             {
                 w.space();
+            } else if items.attribute && !blank_line(gap) {
+                w.line();
             } else {
                 w.hard_line();
                 if blank_line(gap) {

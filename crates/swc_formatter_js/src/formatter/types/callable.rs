@@ -721,16 +721,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let independent_parameters = match observed {
             SignatureReturnBody::SeparateGroups => false,
             _ if object_return || doc.preferred_breaks() => true,
-            SignatureReturnBody::Recorded(body) => body.try_flat().is_some_and(|flat| {
-                writer.flat_child_line_exceeds_width(
-                    parameters,
-                    doc,
-                    flat,
-                    ")".len(),
-                    continuation_width,
-                    self.options.into(),
-                )
-            }),
+            SignatureReturnBody::Recorded(body) => {
+                if let Some(layout) = self.standalone_layout()
+                    && let Some(flat) = body.try_flat()
+                {
+                    writer.flat_child_line_exceeds_width(
+                        parameters,
+                        doc,
+                        flat,
+                        ")".len(),
+                        continuation_width,
+                        layout,
+                    )
+                } else {
+                    false
+                }
+            }
             SignatureReturnBody::Off | SignatureReturnBody::Observe => false,
         };
         Ok((

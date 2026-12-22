@@ -129,6 +129,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let colon = children.find(|node| node.kind == Token(K::Colon)).unwrap();
         let value = children.next().unwrap();
         let raw = self.text(value.span);
+        let last_in_attribute =
+            items.attribute && declaration.span.end as usize == self.source.len();
         if self.properties == Properties::Module && declaration.kind == Region(S::Declaration) {
             // The ICSS loader reads the declaration value as text. Preserve
             // internal spaces, quotes, numeric spelling and case.
@@ -269,7 +271,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             } else {
                 Mode::property(property, custom)
             };
-            values.single_value(w, only, mode, ";");
+            if last_in_attribute {
+                values.single_value(w, only, mode, "");
+                w.if_break(";");
+            } else {
+                values.single_value(w, only, mode, ";");
+            }
             return;
         }
         // A function body supplied as plugin data is opaque. Normalize only
@@ -439,7 +446,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             if !value.children.is_empty() {
                 self.value(w, self.text(name.span), value, custom);
             }
-            w.text(";");
+            if last_in_attribute {
+                w.if_break(";");
+            } else {
+                w.text(";");
+            }
             return;
         }
         w.space();

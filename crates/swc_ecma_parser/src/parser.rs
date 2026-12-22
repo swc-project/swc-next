@@ -139,31 +139,17 @@ impl Default for Context {
     }
 }
 
-impl From<SourceType> for Context {
-    fn from(source_type: SourceType) -> Self {
-        let mut context = Self::default();
-        context.set(Self::AWAIT, source_type == SourceType::Module);
-        context.set(Self::RETURN, source_type == SourceType::CommonJs);
-        context
-    }
-}
-
 impl Context {
-    fn for_fragment(
-        source_type: SourceType,
-        fragment_context: FragmentContext,
-        statement_context: StatementContext,
-    ) -> Self {
+    fn for_fragment(source_type: SourceType, fragment_context: FragmentContext) -> Self {
         let mut context = Self::default();
-        context.set(Self::YIELD, fragment_context.allows_yield());
-        let allows_await = fragment_context.allows_await()
-            || source_type == SourceType::Module
-                && statement_context == StatementContext::ModuleItem;
-        context.set(Self::AWAIT, allows_await);
-        context.set(
-            Self::RETURN,
-            fragment_context.is_function() || source_type == SourceType::CommonJs,
-        );
+        if fragment_context.is_function() {
+            context.insert(Self::RETURN);
+            context.set(Self::AWAIT, fragment_context.allows_await());
+            context.set(Self::YIELD, fragment_context.allows_yield());
+        } else {
+            context.set(Self::AWAIT, source_type == SourceType::Module);
+            context.set(Self::RETURN, source_type == SourceType::CommonJs);
+        }
         context
     }
 }
@@ -624,16 +610,6 @@ impl StatementContext {
 }
 
 impl FragmentContext {
-    /// Returns the broadest statement grammar which is valid for this
-    /// enclosing context.
-    fn statement_context(self, source_type: SourceType) -> StatementContext {
-        if self.is_function() {
-            StatementContext::StatementListItem
-        } else {
-            source_type.into()
-        }
-    }
-
     const fn is_function(self) -> bool {
         !matches!(self, Self::TopLevel)
     }
@@ -1587,23 +1563,33 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    pub fn parse(mut self) -> ParseReturn<'a> {
+    pub fn parse(self) -> ParseReturn<'a> {
+        self.parse_program_fragment(FragmentContext::TopLevel)
+    }
+
+    /// Parse a program whose statements execute in the given context.
+    ///
+    /// The context selects the `return`, `await` and `yield` grammar. The
+    /// program retains its declaration scope and lexical `new.target`
+    /// binding. A host can therefore keep imports and exports at module
+    /// scope while running statements in an async arrow function.
+    pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
         }
         match self.source_type {
-            SourceType::Unambiguous => self.parse_unambiguous_program(),
+            SourceType::Unambiguous => self.parse_unambiguous_program(fragment_context),
             source_type => {
-                self.enter_program_context(source_type);
+                self.enter_program_context(source_type, fragment_context);
                 let body = self.parse_program_body();
                 self.finish_program(body)
             }
         }
     }
 
-    fn parse_unambiguous_program(mut self) -> ParseReturn<'a> {
-        self.enter_program_context(SourceType::Module);
+    fn parse_unambiguous_program(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+        self.enter_program_context(SourceType::Module, fragment_context);
         let body = self.parse_program_body();
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1613,7 +1599,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             UnambiguousParseAction::RelabelAsScript => self.set_source_type(SourceType::Script),
             UnambiguousParseAction::RetryAsScript => {
                 cold_path();
-                let (mut parser, body) = self.reparse_unambiguous_program_as(SourceType::Script);
+                let mut parser = self.restart_unambiguous();
+                parser.enter_program_context(SourceType::Script, fragment_context);
+                let body = parser.parse_program_body();
                 if body.is_some()
                     && !parser.diagnostics.has_errors()
                     && !parser.module_detection.is_esm()
@@ -1624,17 +1612,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         };
         self.finish_program(body)
-    }
-
-    /// Keep Unambiguous's lexical recovery while selecting a definite grammar.
-    fn reparse_unambiguous_program_as(
-        &self,
-        source_type: SourceType,
-    ) -> (Self, Option<ParsedBody>) {
-        let mut parser = self.restart_unambiguous();
-        parser.enter_program_context(source_type);
-        let body = parser.parse_program_body();
-        (parser, body)
     }
 
     /// Preserve lexical recovery for both program and expression-fragment retries.
@@ -1659,11 +1636,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         parser
     }
 
-    fn enter_program_context(&mut self, source_type: SourceType) {
+    fn enter_program_context(
+        &mut self,
+        source_type: SourceType,
+        fragment_context: FragmentContext,
+    ) {
         self.set_source_type(source_type);
-        self.context = Context::from(source_type);
-        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        self.context = Context::for_fragment(source_type, fragment_context);
         self.statement_context = source_type.into();
+        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        if fragment_context.is_function() {
+            // An await supplied by the host is not evidence of a module.
+            self.boundary_context
+                .remove(BoundaryContext::DETECT_MODULE_AWAIT);
+        }
     }
 
     fn finish_program(mut self, parsed_body: Option<ParsedBody>) -> ParseReturn<'a> {
@@ -1725,7 +1711,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// declaration from the end of a complete (or invalid) module.
     #[doc(hidden)]
     pub fn module_needs_more_input(mut self) -> bool {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         let complete = self.advance().is_some() && self.parse_program_body().is_some();
         !complete && self.lexer.cursor as usize == self.source.len()
     }
@@ -1735,7 +1721,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Accept empty, comment-only and JSX spread containers.
     #[doc(hidden)]
     pub fn expression_container_end(mut self) -> Option<u32> {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         self.advance()?;
         if self.current_token.tag() != TokenTag::LeftBrace {
             return None;
@@ -1771,7 +1757,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         match self.source_type {
             SourceType::Unambiguous => self.parse_unambiguous_expression_fragment(fragment_context),
             source_type => {
-                self.enter_fragment_context(source_type, fragment_context);
+                self.enter_expression_context(source_type, fragment_context);
                 let expr = self.parse_value_expression(Precedence::Lowest);
                 self.finish_expression_fragment(expr)
             }
@@ -1782,7 +1768,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        self.enter_fragment_context(SourceType::Module, fragment_context);
+        self.enter_expression_context(SourceType::Module, fragment_context);
         let expr = self.parse_value_expression(Precedence::Lowest);
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1794,7 +1780,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 cold_path();
                 let mut parser = self.restart_unambiguous();
                 let expr = {
-                    parser.enter_fragment_context(SourceType::Script, fragment_context);
+                    parser.enter_expression_context(SourceType::Script, fragment_context);
                     parser.parse_value_expression(Precedence::Lowest)
                 };
                 if expr.is_some()
@@ -1810,21 +1796,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.finish_expression_fragment(expr)
     }
 
-    fn enter_fragment_context(
+    fn enter_expression_context(
         &mut self,
         source_type: SourceType,
         fragment_context: FragmentContext,
-    ) -> StatementContext {
-        let statement_context = fragment_context.statement_context(source_type);
-        self.set_source_type(source_type);
-        self.context = Context::for_fragment(source_type, fragment_context, statement_context);
-        self.boundary_context = if fragment_context.is_function() {
-            BoundaryContext::local()
-        } else {
-            self.module_detection.program_scope(source_type, self.lang)
-        };
-        self.statement_context = statement_context;
-        statement_context
+    ) {
+        self.enter_program_context(source_type, fragment_context);
+        if fragment_context.is_function() {
+            self.boundary_context = BoundaryContext::local();
+            self.statement_context = StatementContext::StatementListItem;
+        }
     }
 
     fn finish_expression_fragment(
@@ -2260,7 +2241,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// The program driver owns statement commits; nested body parsing never
     /// retires cover evidence that can belong to an enclosing speculation.
     fn parse_program_body(&mut self) -> Option<ParsedBody> {
-        let body = self.parse_body_with(None, self.source_type.into(), |parser, statement| {
+        let body = self.parse_body_with(None, self.statement_context, |parser, statement| {
             parser.record_statement_module_syntax(statement);
             if !parser.cover.changes.is_empty() {
                 parser

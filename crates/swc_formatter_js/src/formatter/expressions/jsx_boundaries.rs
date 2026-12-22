@@ -117,6 +117,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     | ExpressionPosition::RestrictedArgument
                     | ExpressionPosition::YieldArgument
                     | ExpressionPosition::PropertyValue
+                    | ExpressionPosition::BinaryOperand {
+                        operator: BinaryOperatorKind::Binary(_),
+                        ..
+                    }
                     | ExpressionPosition::ExportDefault
             )
     }

@@ -223,7 +223,12 @@ impl<'a> Formatter<'a, '_> {
             }
             return Ok(());
         }
-        if raw.starts_with('`') && self.dialect() == Dialect::Astro {
+        // A substitution may supply an entire unquoted value. Keep quoted
+        // values on the ordinary quote path, without parsing them as code.
+        let has_slot = self.contains_slot(raw);
+        if has_slot && raw.len() == value.len()
+            || raw.starts_with('`') && self.dialect() == Dialect::Astro
+        {
             w.literal_text(raw);
             return Ok(());
         }
@@ -244,7 +249,10 @@ impl<'a> Formatter<'a, '_> {
         } else {
             value
         };
-        if self.context.embedding_enabled() && self.html_layout() {
+        // An interpolated value is not a complete attribute in its own grammar.
+        // This applies to class tokenization as well as embedded parsers.
+        let format_html_value = !has_slot && self.html_layout();
+        if format_html_value && self.context.embedding_enabled() {
             let plain = || !value.contains('&') && !value.contains("{{");
             if key == "style"
                 && plain()
@@ -300,7 +308,7 @@ impl<'a> Formatter<'a, '_> {
         {
             astro::class_names(value, w);
         } else if key == "class"
-            && self.html_layout()
+            && format_html_value
             && !value.trim_ascii().is_empty()
             && !value.contains("{{")
         {

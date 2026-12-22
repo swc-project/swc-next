@@ -84,11 +84,40 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
-        let kind = context.input_kind();
+        self.write_input(context, source, options, false)
+            .map(|(writer, _)| writer)
+    }
+
+    /// The template host reserves U+E000 and U+E001 around numbered slots.
+    /// These are legal string data but cannot masquerade as JS identifiers.
+    /// A script using a slot as code therefore takes the normal guest fallback.
+    /// The host owns surrounding whitespace and indentation of multiple roots.
+    pub fn write_template<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> Result<(Writer<'a>, bool), EmbeddedError> {
+        self.write_input(context, source.trim_ascii(), options, true)
+    }
+
+    fn write_input<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+        template: bool,
+    ) -> Result<(Writer<'a>, bool), EmbeddedError> {
         u32::try_from(source.len()).map_err(EmbeddedError::new)?;
+        let kind = if template {
+            InputKind::Fragment
+        } else {
+            context.input_kind()
+        };
         let fragment = kind == InputKind::Fragment;
         let mut w = Writer::new(context.allocator());
         let (mut f, header) = Formatter::from_source(context, source, options, kind);
+        f.template = template;
         if let Some(header) = header {
             f.html_header(&header, &mut w)?;
             if !f.source.trim_ascii().is_empty() {
@@ -98,7 +127,7 @@ impl MarkupDocumentProducer {
         let entries = syntax::parse(f.source, options.dialect, fragment);
         let Some(root) = f.prepare(&entries, kind) else {
             w.literal_text(f.source);
-            return Ok(w);
+            return Ok((w, false));
         };
         if !f.source.trim_ascii().is_empty() {
             // Each indexed region typically emits both text and layout instructions.
@@ -110,7 +139,8 @@ impl MarkupDocumentProducer {
         } else if fragment && !f.source.is_empty() {
             w.space();
         }
-        Ok(w)
+        let multiple = fragment && siblings(root.children).nth(1).is_some();
+        Ok((w, multiple))
     }
 }
 
@@ -140,6 +170,7 @@ struct Formatter<'a, 'host> {
     html_document: bool,
     metadata_only: bool,
     preserve_whitespace: bool,
+    template: bool,
 }
 
 fn space(ch: char) -> bool {
@@ -151,6 +182,11 @@ fn has_space(text: &str) -> bool {
 }
 
 impl<'a, 'host> Formatter<'a, 'host> {
+    // Slot delimiters are ordinary text outside a template.
+    fn contains_slot(&self, text: &str) -> bool {
+        self.template && text.contains('\u{e000}')
+    }
+
     fn from_source(
         context: FormatContext<'a, 'host>,
         source: &'a str,
@@ -171,6 +207,7 @@ impl<'a, 'host> Formatter<'a, 'host> {
             html_document: options.dialect == Dialect::Html,
             metadata_only: false,
             preserve_whitespace: false,
+            template: false,
         };
         (formatter, header)
     }
