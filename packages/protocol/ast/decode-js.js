@@ -40,6 +40,7 @@ let sourceBytes;
 let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
+let spanMetadata;
 let pureCalls;
 let semNodeSemantic;
 let semNodesById;
@@ -51,6 +52,16 @@ let payloadsI32 = 0;
 let extraI32 = 0;
 let strings = 0;
 let sourceType = "module";
+
+// ESTree includes the optional marker and type annotation in a binding's
+// range. Preserve the token end for source maps, including cloned nodes.
+function setPatternEnd(pattern, end) {
+  if (spanMetadata !== undefined && pattern.end < end &&
+      pattern.start < pattern.end && pattern.type === "Identifier") {
+    (spanMetadata.bindingEnds ??= new Map()).set(pattern.start, [end, pattern.end]);
+  }
+  pattern.end = end;
+}
 
 const str = (start, end) => start === end
   ? ""
@@ -136,7 +147,7 @@ function formalParameter(index) {
       const left = f_pattern;
       if (f_initializer === null) {
         result = left;
-        result.end = end;
+        setPatternEnd(result, end);
       } else {
         result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
       }
@@ -903,7 +914,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       const left = f_pattern;
       if (f_initializer === null) {
         result = left;
-        result.end = end;
+        setPatternEnd(result, end);
       } else {
         result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
       }
@@ -1188,6 +1199,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
     fromTransform = transformed;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
+    spanMetadata = paramSpans === undefined ? undefined : options.metadata;
     pureCalls = pureCallSet;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
@@ -1223,6 +1235,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
+      spanMetadata = undefined;
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;

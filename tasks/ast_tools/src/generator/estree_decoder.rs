@@ -837,7 +837,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
       if (f_initializer === null) {
         f_pattern.optional = f_optional;
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
+        setPatternEnd(f_pattern, end);
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
         result = f_pattern;
       } else {
@@ -845,9 +845,9 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         left.optional = f_optional;
         if (f_typeAnnotation !== null) {
           left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
+          setPatternEnd(left, f_typeAnnotation.end);
         } else if (f_optional) {
-          left.end += 1;
+          setPatternEnd(left, left.end + 1);
         }
         result = {
           type: "AssignmentPattern", start: left.start, end,
@@ -860,7 +860,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 } else {
                     output.push_str("      const left = f_pattern;\n");
                     output.push_str(
-                        "      if (f_initializer === null) {\n        result = left;\n        result.end = end;\n",
+                        "      if (f_initializer === null) {\n        result = left;\n        setPatternEnd(result, end);\n",
                     );
                     output.push_str(
                         "      } else {\n        result = { type: \"AssignmentPattern\", start: left.start, end, left, right: f_initializer };\n",
@@ -1459,6 +1459,7 @@ let sourceBytes;
 let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
+let spanMetadata;
 let pureCalls;
 let semNodeSemantic;
 let semNodesById;
@@ -1470,6 +1471,16 @@ let payloadsI32 = 0;
 let extraI32 = 0;
 let strings = 0;
 let sourceType = "module";
+
+// ESTree includes the optional marker and type annotation in a binding's
+// range. Preserve the token end for source maps, including cloned nodes.
+function setPatternEnd(pattern, end) {
+  if (spanMetadata !== undefined && pattern.end < end &&
+      pattern.start < pattern.end && pattern.type === "Identifier") {
+    (spanMetadata.bindingEnds ??= new Map()).set(pattern.start, [end, pattern.end]);
+  }
+  pattern.end = end;
+}
 
 const str = (start, end) => start === end
   ? ""
@@ -1579,7 +1590,7 @@ const formalParameters = index => {
 
 const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typeAnnotation) {
   target.typeAnnotation = typeAnnotation;
-  target.end = typeAnnotation.end;
+  setPatternEnd(target, typeAnnotation.end);
 }
 "#;
 
@@ -1711,6 +1722,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     fromTransform = transformed;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
+    spanMetadata = paramSpans === undefined ? undefined : options.metadata;
     pureCalls = pureCallSet;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
@@ -1746,6 +1758,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
+      spanMetadata = undefined;
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;

@@ -4,6 +4,8 @@ import { decode } from "@swc-next/protocol/ast/decode";
 import { encode } from "@swc-next/protocol/ast/encode";
 import { createRoundtripMetadata } from "../../../packages/protocol/ast/roundtrip.js";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
+import { encodeParserConfig } from "@swc-next/protocol/parser";
+import { encodeSource } from "@swc-next/protocol/source";
 import { generateSync as generateStandalone } from "@swc-next/generator";
 import * as binding from "../dist/binding.js";
 import { parseSync, generateSync } from "@swc-next/core";
@@ -110,4 +112,51 @@ test("codec round-trip preserves external source offsets, parameter spans, and p
   assert.equal(decodedMetadata.pureCalls.has(decodedCall), true);
   assert.equal(decodedFn.id.name, "f");
   assert.equal(decodedCall.callee.name, "g");
+});
+
+test("codec round-trip preserves typed binding token ends", () => {
+  const source =
+    "const value: number = 1; function f(original?: string, defaulted: number = 1, edited?: boolean) {}";
+  const sourceBytes = encodeSource(source);
+  const buffer = binding.parseSync(
+    sourceBytes,
+    source.length,
+    encodeParserConfig({ lang: "ts" }),
+  );
+  const metadata = createRoundtripMetadata({ parameterSpans: true });
+  const { program } = decode(buffer, source, { sourceBytes, metadata });
+
+  const decl = program.body[0].declarations[0];
+  const [originalParam, defaultedParam, editedParam] = program.body[1].params;
+  const spanOf = (text) => {
+    const start = source.indexOf(text);
+    return [start, start + text.length];
+  };
+
+  assert.deepEqual([decl.id.start, decl.id.end], spanOf("value: number"));
+  assert.deepEqual([originalParam.start, originalParam.end], spanOf("original?: string"));
+  assert.deepEqual(
+    [defaultedParam.left.start, defaultedParam.left.end],
+    spanOf("defaulted: number"),
+  );
+
+  // Clone and rename a typed binding, and explicitly edit another binding's range.
+  decl.id = { ...decl.id, name: "v" };
+  editedParam.end = editedParam.start + 2;
+
+  const [, spans, kinds] = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
+  const spanView = new DataView(spans.buffer, spans.byteOffset, spans.byteLength);
+  const bindingSpanAt = (start) => {
+    for (let i = 0; i < kinds.length; i++) {
+      if (kinds[i] === 13 && spanView.getUint32(i * 8, true) === start) {
+        return [start, spanView.getUint32(i * 8 + 4, true)];
+      }
+    }
+    return null;
+  };
+
+  assert.deepEqual(bindingSpanAt(decl.id.start), spanOf("value"));
+  assert.deepEqual(bindingSpanAt(originalParam.start), spanOf("original"));
+  assert.deepEqual(bindingSpanAt(defaultedParam.left.start), spanOf("defaulted"));
+  assert.deepEqual(bindingSpanAt(editedParam.start), [editedParam.start, editedParam.start + 2]);
 });

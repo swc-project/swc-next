@@ -838,6 +838,8 @@ fn is_ts_field(node: &str, field: &str, ty: &AstType, schema: &Schema) -> bool {
 fn span_expression(node: &str) -> (&'static str, &'static str) {
     if node == "FormalParameters" {
         ("_start", "_end")
+    } else if node == "BindingIdentifier" {
+        ("n.start", "bindingEnd(n)")
     } else {
         // Keep span loads local to each node shape; allocNode converts them to u32.
         ("n.start", "n.end")
@@ -1579,7 +1581,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
-let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, bindingEnds, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -1605,7 +1607,7 @@ function createBuffers(sizeHint) {
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
     spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
-    paramSpans = pureCallSet = asciiSource = undefined;
+    paramSpans = bindingEnds = pureCallSet = asciiSource = undefined;
     baseOffset = 0;
     hasExternalSource = false;
   }
@@ -1628,6 +1630,13 @@ const HELPERS: &str = r#"  function clearState() {
     new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
     payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
   }
+
+  function bindingEnd(node) {
+    // Respect explicit range edits made by a plugin.
+    const saved = bindingEnds?.get(node.start);
+    return saved !== undefined && saved[0] === node.end ? saved[1] : node.end;
+  }
+
   function allocNode(kind, start, end) {
     ensureNodes();
     const index = nodeCount++;
@@ -1857,6 +1866,7 @@ function _encode(program, options) {
       : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
+  bindingEnds = metadata?.bindingEnds;
   pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.
