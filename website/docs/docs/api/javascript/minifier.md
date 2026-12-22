@@ -60,7 +60,7 @@ The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/d
 
 Type: `ParserConfig`
 
-Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except:
+Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery` and `semantic`:
 
 - `sourceType` resolves in order: explicit `parser.sourceType`, [`sourceTypeFromPath`](/api/javascript/parser#path-helpers) on `filename`, then `"unambiguous"`.
 - `lang` defaults to `"js"` and is not inferred from `filename`.
