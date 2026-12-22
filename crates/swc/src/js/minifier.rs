@@ -597,11 +597,11 @@ mod tests {
             output.code,
             "export default function Page(){throw Error(\"boom\")}"
         );
-        assert_eq!(output.segment_at("Error"), ((1, 8), Some("Error")));
+        assert_eq!(output.segment_at("Error"), ((1, 8), None));
 
         let output = minify_mapped("export const a = new Array(3)", None);
         assert_eq!(output.code, "export const a=Array(3);");
-        assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
+        assert_eq!(output.segment_at("Array"), ((0, 17), None));
 
         let output = minify_mapped(page, Some(keep_new));
         assert_eq!(
@@ -609,13 +609,38 @@ mod tests {
             "export default function Page(){throw new Error(\"boom\")}"
         );
         assert_eq!(output.segment_at("new"), ((1, 8), None));
-        assert_eq!(output.segment_at("Error"), ((1, 12), Some("Error")));
+        assert_eq!(output.segment_at("Error"), ((1, 12), None));
 
         let output = minify_mapped("export function f(o) { return o.run(1) }", None);
         assert_eq!(output.code, "export function f(n){return n.run(1)}");
+        assert_eq!(output.segment_at("f("), ((0, 16), None));
+        assert_eq!(output.segment_at("n)"), ((0, 18), Some("o")));
+        assert_eq!(output.segment_at("n.run"), ((0, 30), Some("o")));
         assert_eq!(
             output.mappings,
-            "AAAA,OAAO,SAASA,CAAC,CAACC,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
+            "AAAA,OAAO,SAAS,CAAC,CAACA,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
+        );
+
+        let options = JsMinifyApiOptions {
+            source_map: Some(true),
+            ..property_regex("^_")
+        };
+        let source = "export const a = { _b: 1 }; a._b;";
+        let output = minify_js(source, options);
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_b"));
+        let map = output.map.unwrap();
+        assert_eq!(map.names, ["_b"]);
+        let decoded =
+            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
+        let columns: Vec<_> = decoded
+            .tokens()
+            .filter(|token| token.get_name() == Some("_b"))
+            .map(|token| token.get_src_col() as usize)
+            .collect();
+        assert_eq!(
+            columns,
+            [source.find("_b").unwrap(), source.rfind("_b").unwrap()]
         );
 
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";

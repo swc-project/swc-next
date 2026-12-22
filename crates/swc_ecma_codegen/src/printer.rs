@@ -13,7 +13,7 @@ use crate::util::{
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, NameKind, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -249,7 +249,7 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 ///     generate_expression(ast, right, options)
 /// });
 /// assert_eq!(generated.code, "a + b");
-/// assert_eq!(generated.map.unwrap().names, ["a", "b"]);
+/// assert_eq!(generated.map.unwrap().sources, ["input.js"]);
 /// ```
 ///
 /// A handle from another AST does not compile:
@@ -334,8 +334,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
         let builder = if has_source_map {
-            let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
-            Some(Box::new(make_chunk_builder(line_offset_tables, output_len)))
+            let source = ast.source();
+            let line_offset_tables = generate_line_offset_tables(source.as_bytes());
+            Some(Box::new(make_chunk_builder(
+                source,
+                line_offset_tables,
+                output_len,
+            )))
         } else {
             None
         };
@@ -455,18 +460,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn add_source_mapping_at(&mut self, span: Span, offset: u32) {
         if let Some(builder) = self.builder.as_deref_mut() {
             builder.add_source_mapping_at(span, offset, &self.js, &mut self.needs_column_scan);
-        }
-    }
-
-    #[inline]
-    fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if let Some(builder) = self.builder.as_deref_mut() {
-            builder.add_source_mapping_for_name(
-                span,
-                original_name,
-                self.js.as_slice(),
-                &mut self.needs_column_scan,
-            );
         }
     }
 
@@ -980,6 +973,51 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    #[inline(always)]
+    fn print_mapped_name(&mut self, span: Span, name: &str, kind: NameKind) {
+        if kind == NameKind::Identifier {
+            self.print_space_before_identifier();
+        }
+        if self.builder.is_some() {
+            self.print_mapped_spelling(span, name, kind);
+        } else {
+            self.print_name_text(name, kind);
+        }
+    }
+
+    #[inline]
+    fn print_name_text(&mut self, name: &str, kind: NameKind) {
+        if kind == NameKind::Private {
+            self.js.push(b'#');
+        }
+        if kind == NameKind::Jsx {
+            self.print_jsx_identifier(name);
+        } else {
+            self.print_identifier_text(name);
+        }
+    }
+
+    fn print_mapped_spelling(&mut self, span: Span, name: &str, kind: NameKind) {
+        let builder = self.builder.as_deref_mut().unwrap();
+        if kind != NameKind::Private && builder.is_original_ascii(span, name) {
+            builder.add_source_mapping(span, &self.js, &mut self.needs_column_scan);
+            self.js.extend_from_slice(name.as_bytes());
+            return;
+        }
+
+        // Map the start of the token, but compare its final spelling, including
+        // ASCII escapes and '#'. Keep column scanning for the two slices separate.
+        let start = self.js.len();
+        let mut scan_prefix = std::mem::take(&mut self.needs_column_scan);
+        self.print_name_text(name, kind);
+        let (prefix, printed) = self.js.split_at(start);
+        self.builder
+            .as_deref_mut()
+            .unwrap()
+            .add_source_mapping_for_name(span, printed, kind, prefix, &mut scan_prefix);
+        self.needs_column_scan |= scan_prefix;
+    }
+
     #[inline]
     fn print_identifier(&mut self, name: &str) {
         self.print_space_before_identifier();
@@ -1112,8 +1150,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 if let Some(label) = s.label(self.ast) {
                     self.print(" ");
                     let name = self.ast.get_utf8(label.name(self.ast));
-                    self.add_source_mapping_for_name(label.span(self.ast), name);
-                    self.print_identifier(name);
+                    self.print_mapped_name(label.span(self.ast), name, NameKind::Identifier);
                 }
                 self.print_semicolon_after_statement();
             }
@@ -1124,8 +1161,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 if let Some(label) = s.label(self.ast) {
                     self.print(" ");
                     let name = self.ast.get_utf8(label.name(self.ast));
-                    self.add_source_mapping_for_name(label.span(self.ast), name);
-                    self.print_identifier(name);
+                    self.print_mapped_name(label.span(self.ast), name, NameKind::Identifier);
                 }
                 self.print_semicolon_after_statement();
             }
@@ -1331,8 +1367,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 self.print_indent();
                 let label = s.label(self.ast);
                 let name = self.ast.get_utf8(label.name(self.ast));
-                self.add_source_mapping_for_name(label.span(self.ast), name);
-                self.print_identifier(name);
+                self.print_mapped_name(label.span(self.ast), name, NameKind::Identifier);
                 self.print(":");
                 self.print_body(s.body(self.ast));
             }
@@ -1938,9 +1973,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_binding_identifier(&mut self, id: BindingIdentifier) {
         let name = self.ast.get_utf8(id.name(self.ast));
-        self.print_space_before_identifier();
-        self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier_text(name);
+        self.print_mapped_name(id.span(self.ast), name, NameKind::Identifier);
     }
 
     #[inline(always)]
@@ -1950,9 +1983,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         if wrap {
             self.print("(");
         }
-        self.print_space_before_identifier();
-        self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier_text(name);
+        self.print_mapped_name(id.span(self.ast), name, NameKind::Identifier);
         if wrap {
             self.print(")");
         }
@@ -2658,9 +2689,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ExprData::PrivateIdentifier(e) => {
                 let name = self.ast.get_utf8(e.name(self.ast));
-                self.add_source_mapping_for_name(expr.span(self.ast), name);
-                self.print("#");
-                self.print_identifier(name);
+                self.print_mapped_name(expr.span(self.ast), name, NameKind::Private);
             }
             ExprData::TsAsExpression(e) => self.print_ts_cast(
                 expr.span(self.ast),
@@ -3537,17 +3566,17 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn print_property_key_expr(&mut self, key: PropertyKey, level: Precedence) {
         match self.ast.property_key_data(key) {
-            PropertyKeyData::IdentifierName(e) => {
-                self.add_source_mapping(key.span(self.ast));
-                self.print_identifier(self.ast.get_utf8(e.name(self.ast)))
-            }
+            PropertyKeyData::IdentifierName(e) => self.print_mapped_name(
+                key.span(self.ast),
+                self.ast.get_utf8(e.name(self.ast)),
+                NameKind::Identifier,
+            ),
             // Literal and private keys must not consume expression-leading comments
             // after a property's modifiers have already been printed.
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::PrivateIdentifier(e) => {
-                    self.add_source_mapping(key.span(self.ast));
-                    self.print("#");
-                    self.print_identifier(self.ast.get_utf8(e.name(self.ast)));
+                    let name = self.ast.get_utf8(e.name(self.ast));
+                    self.print_mapped_name(key.span(self.ast), name, NameKind::Private);
                 }
                 ExprData::StringLiteral(e) => {
                     self.add_source_mapping(key.span(self.ast));
@@ -3575,9 +3604,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn print_property_key_plain_data(&mut self, key: PropertyKey, data: PropertyKeyData) {
         match data {
             PropertyKeyData::IdentifierName(value) => {
-                self.add_source_mapping(key.span(self.ast));
                 let name = self.ast.get_utf8(value.name(self.ast));
-                self.print_identifier(name);
+                self.print_mapped_name(key.span(self.ast), name, NameKind::Identifier);
             }
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::StringLiteral(value) => {
@@ -4720,8 +4748,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.module_export_name_data(name) {
             ModuleExportNameData::IdentifierName(i) => {
                 let text = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(name.span(self.ast), text);
-                self.print_identifier(text)
+                self.print_mapped_name(name.span(self.ast), text, NameKind::Identifier)
             }
             ModuleExportNameData::StringLiteral(s) => {
                 let text = self.ast.get_wtf8(s.value(self.ast));
@@ -5332,8 +5359,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.ts_type_name_data(n) {
             TsTypeNameData::IdentifierReference(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsTypeNameData::TsQualifiedName(q) => self.print_ts_qualified(q),
         }
@@ -5343,18 +5369,15 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.ts_qualified_name_left_data(q.left(self.ast)) {
             TsQualifiedNameLeftData::IdentifierReference(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsQualifiedNameLeftData::IdentifierName(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsQualifiedNameLeftData::BindingIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsQualifiedNameLeftData::ThisExpression(_) => {
                 self.add_source_mapping(q.left(self.ast).span(self.ast));
@@ -5365,8 +5388,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print(".");
         let right = q.right(self.ast);
         let name = self.ast.get_utf8(right.name(self.ast));
-        self.add_source_mapping_for_name(right.span(self.ast), name);
-        self.print_identifier(name);
+        self.print_mapped_name(right.span(self.ast), name, NameKind::Identifier);
     }
 
     fn print_ts_import_type(&mut self, t: TsImportType) {
@@ -5393,8 +5415,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.ts_import_type_qualifier_data(q) {
             TsImportTypeQualifierData::IdentifierName(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsImportTypeQualifierData::TsQualifiedName(q) => self.print_ts_qualified(q),
         }
@@ -5457,8 +5478,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             TsTupleElementData::TsNamedTupleMember(n) => {
                 let label = n.label(self.ast);
                 let name = self.ast.get_utf8(label.name(self.ast));
-                self.add_source_mapping_for_name(label.span(self.ast), name);
-                self.print_identifier(name);
+                self.print_mapped_name(label.span(self.ast), name, NameKind::Identifier);
                 if n.optional(self.ast) {
                     self.print("?");
                 }
@@ -5744,8 +5764,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.ts_enum_member_name_data(n) {
             TsEnumMemberNameData::IdentifierName(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Identifier)
             }
             TsEnumMemberNameData::StringLiteral(s) => {
                 self.add_source_mapping(s.span(self.ast));
@@ -5840,8 +5859,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         let id = d.id(self.ast);
         let name = self.ast.get_utf8(id.name(self.ast));
-        self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier(name);
+        self.print_mapped_name(id.span(self.ast), name, NameKind::Identifier);
         self.print_space();
         let b = d.body(self.ast);
         self.add_source_mapping(b.span(self.ast));
@@ -5986,8 +6004,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         match self.ast.jsx_element_name_data(n) {
             JsxElementNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_jsx_identifier(name)
+                self.print_mapped_name(n.span(self.ast), name, NameKind::Jsx)
             }
             JsxElementNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast));
@@ -6006,24 +6023,21 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         {
             JsxMemberExpressionObjectData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_jsx_identifier(name)
+                self.print_mapped_name(i.span(self.ast), name, NameKind::Jsx)
             }
             JsxMemberExpressionObjectData::JsxMemberExpression(m) => self.print_jsx_member(m),
         }
         self.print(".");
         let property = m.property(self.ast);
         let name = self.ast.get_utf8(property.name(self.ast));
-        self.add_source_mapping_for_name(property.span(self.ast), name);
-        self.print_jsx_identifier(name);
+        self.print_mapped_name(property.span(self.ast), name, NameKind::Jsx);
     }
 
     fn print_jsx_attr_name(&mut self, n: JsxAttributeName) {
         match self.ast.jsx_attribute_name_data(n) {
             JsxAttributeNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
-                self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_jsx_identifier(name)
+                self.print_mapped_name(n.span(self.ast), name, NameKind::Jsx)
             }
             JsxAttributeNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast));

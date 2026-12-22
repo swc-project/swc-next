@@ -146,7 +146,7 @@ test("transform transports source maps and diagnostics", () => {
     assert.equal(output.map.version, 3);
     assert.deepEqual(output.map.sources, [filename]);
     assert.deepEqual(output.map.sourcesContent, [source]);
-    assert.deepEqual(output.map.names, ["value"]);
+    assert.deepEqual(output.map.names, []);
     assert.equal(typeof output.map.mappings, "string");
     assert.equal("diagnostics" in output, false);
 

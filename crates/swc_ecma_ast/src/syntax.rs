@@ -223,12 +223,17 @@ pub fn is_identifier(text: &[u8]) -> bool {
         return false;
     };
     let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|code_point| matches!(code_point, '$' | '_') || is_id_start(code_point))
-        && chars.all(|code_point| {
-            matches!(code_point, '$' | '_' | '\u{200c}' | '\u{200d}') || is_id_continue(code_point)
-        })
+    chars.next().is_some_and(is_identifier_start) && chars.all(is_identifier_continue)
+}
+
+#[inline]
+pub fn is_identifier_start(ch: char) -> bool {
+    matches!(ch, '$' | '_') || is_id_start(ch)
+}
+
+#[inline]
+pub fn is_identifier_continue(ch: char) -> bool {
+    matches!(ch, '$' | '_' | '\u{200c}' | '\u{200d}') || is_id_continue(ch)
 }
 
 static ASCII_IDENT_CONTINUE: [bool; 256] = {
