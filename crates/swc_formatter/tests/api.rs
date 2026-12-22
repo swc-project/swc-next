@@ -4189,6 +4189,51 @@ fn check_mdx(source: &str, expected: &str) {
     assert_eq!(format(expected, options).unwrap(), expected);
 }
 
+fn check_jsx_fence(lang: &str, source: &str, expected: &str) {
+    use swc_next_formatter::{BuiltinFormatters, markdown};
+
+    let source = format!("```{lang}\n{source}\n```\n");
+    let expected = format!("```{lang}\n{expected}\n```\n");
+    let markdown = markdown::FormatOptions::default();
+    for options in [markdown, mdx_options()] {
+        let mut guests = BuiltinFormatters::for_markdown(options.syntax);
+        for semicolons in [Semicolons::Always, Semicolons::AsNeeded] {
+            guests.js.semicolons = semicolons;
+            let format =
+                |text: &str| markdown::format_with_dispatcher(text, options, &guests).unwrap();
+            let output = format(&source);
+            assert_eq!(output, expected);
+            assert_eq!(format(&output), output);
+        }
+    }
+}
+
+#[test]
+fn markdown_jsx_fences() {
+    check_jsx_fence("jsx", "(<Button/>)", "<Button />");
+
+    check_jsx_fence("jsx", ";<Button/>", "<Button />");
+
+    check_jsx_fence("tsx", "<List<T>/>; // note", "<List<T> /> // note");
+
+    check_jsx_fence("js", "<>Hello</>", "<>Hello</>");
+
+    check_mdx(
+        "```jsx\nrender(<Button/>)\n```",
+        "```jsx\nrender(<Button />);\n```\n",
+    );
+
+    check_mdx(
+        "```jsx\n<Button onClick={() => {save()}}/>\n```",
+        "```jsx\n<Button\n  onClick={() => {\n    save();\n  }}\n/>\n```\n",
+    );
+
+    check_mdx(
+        "```jsx\n\"use client\";\n<App/>\n```",
+        "```jsx\n\"use client\";\n<App />;\n```\n",
+    );
+}
+
 #[test]
 fn mdx_expressions() {
     check_mdx(

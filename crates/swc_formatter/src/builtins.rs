@@ -73,7 +73,6 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             use swc_next_formatter_js::MdxBlock;
             let kind = match request.language {
                 "mdx-jsx" => MdxBlock::Jsx,
-                "mdx-jsx-code" => MdxBlock::JsxCode,
                 "mdx-esm" => MdxBlock::Esm,
                 _ => return Ok(unsupported),
             };

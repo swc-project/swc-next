@@ -112,7 +112,6 @@ impl EcmaDocumentProducer {
 pub enum MdxBlock {
     Esm,
     Jsx,
-    JsxCode,
 }
 
 /// Decline invalid fragments so the caller can preserve their source.
@@ -131,7 +130,7 @@ pub fn mdx_to_doc<'a>(
     // Adjacent JSX siblings are valid here. Their synthetic parent never
     // enters the Markdown source map or appears in the resulting Doc.
     let source = match kind {
-        MdxBlock::Esm | MdxBlock::JsxCode => source,
+        MdxBlock::Esm => source,
         MdxBlock::Jsx => context.allocator().alloc_str(&format!("<>{source}</>")),
     };
     let parsed = producer.parse_in(context, source).ok()?;
@@ -157,20 +156,10 @@ pub fn mdx_to_doc<'a>(
                 .ok()
                 .map(Writer::finish)
         }
-        MdxBlock::Jsx | MdxBlock::JsxCode => {
+        MdxBlock::Jsx => {
             let mut writer = Writer::new(context.allocator());
             let mut printer = program_formatter(parsed, context, syntax, None);
-            if printer
-                .format_mdx_jsx(&mut writer, matches!(kind, MdxBlock::Jsx))
-                .is_none()
-            {
-                return match kind {
-                    MdxBlock::JsxCode => ast_to_writer(parsed, context, syntax)
-                        .ok()
-                        .map(Writer::finish),
-                    _ => None,
-                };
-            }
+            printer.format_mdx_jsx(&mut writer)?;
             Some(writer.finish())
         }
     }
@@ -358,7 +347,13 @@ fn program_formatter<'a, 'host>(
     let templates = formatted_arguments
         .filter(|_| contains_node_kind(&ast.node_kinds().raw, NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
-    Formatter::for_program(ast, options, context.allocator(), templates)
+    Formatter::for_program(
+        ast,
+        options,
+        context.allocator(),
+        context.input_origin(),
+        templates,
+    )
 }
 
 /// Produces a JavaScript plugin document with deferred embedded templates and their

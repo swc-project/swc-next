@@ -251,15 +251,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut child_options = self.context.print_options();
         child_options.line_width = layout.body_width;
         let child = self.context.with_print_options(child_options);
-        let (language, kind) = if self.document.dialect() == swc_next_markdown_parser::Dialect::Mdx
-            && language.eq_ignore_ascii_case("jsx")
-            && body.trim_start().starts_with('<')
-        {
-            ("mdx-jsx-code", InputKind::Fragment)
-        } else {
-            (language, InputKind::Document)
-        };
-        match child.embed_text(language, kind, body)? {
+        match child.embed_code_fence(language, body)? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 // Measure and emit the same layout when the guest can produce

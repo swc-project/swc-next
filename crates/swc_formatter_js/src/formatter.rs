@@ -46,6 +46,7 @@ mod variables;
 use std::cell::Cell;
 
 use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Program, Span, StmtData};
+use swc_next_formatter_host::InputOrigin;
 
 use self::candidates::SourceObjectObservation;
 use self::comments::{CommentCursor, FileCommentAnalysis};
@@ -61,6 +62,7 @@ pub(crate) struct Formatter<'ast, 'host> {
     pub(crate) template_host: Option<&'host swc_next_formatter_host::FormatContext<'ast, 'host>>,
     pub(crate) allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
+    input_origin: InputOrigin,
     range: Option<Box<RangeFormatting<'ast>>>,
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
@@ -174,13 +176,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
     ) -> Self {
-        Self::for_program(ast, options, allocator, None)
+        Self::for_program(ast, options, allocator, InputOrigin::Unspecified, None)
     }
 
     pub(crate) fn for_program(
         ast: &'ast Ast<'ast>,
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
+        input_origin: InputOrigin,
         embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     ) -> Self {
         let FileCommentAnalysis {
@@ -203,6 +206,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ast,
             allocator,
             options,
+            input_origin,
             range: None,
             embedded_templates,
             annotated_templates,

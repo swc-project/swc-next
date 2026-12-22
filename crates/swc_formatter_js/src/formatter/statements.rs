@@ -23,7 +23,6 @@ use swc_next_ecma_ast::{
     Stmt, StmtData, SubRange, TsModuleBlock, TsType,
 };
 
-use super::Formatter;
 use super::comments::{
     CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceCommentText,
 };
@@ -38,6 +37,7 @@ use super::literals::StringContext;
 use super::range::{BlockRangeTrigger, RangeFormatting, StatementRange};
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;
+use super::{Formatter, InputOrigin};
 use crate::{FormatError, Semicolons, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -1159,9 +1159,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
+            // A fence delimits a lone JSX example at both ends. Count only
+            // retained statements so a discarded ASI guard cannot change the next pass.
+            let fenced_jsx = self.input_origin == InputOrigin::CodeFence
+                && first_statement
+                && pending.is_none()
+                && matches!(kind, StatementSequenceKind::Program { .. })
+                && statement.expression(ast).is_some_and(|expression| {
+                    matches!(
+                        self.expression_data(expression),
+                        ExprData::JsxElement(_) | ExprData::JsxFragment(_)
+                    )
+                });
             let gap = StatementGap {
                 current: &prepared,
                 content,
+                semicolons: if fenced_jsx && matches!(content, StatementMode::Formatted) {
+                    Semicolons::AsNeeded
+                } else {
+                    self.options.semicolons
+                },
                 next: pending.as_ref(),
                 after_next,
                 sequence_end: span.end,
@@ -1206,15 +1223,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source_gap.unwrap_or_else(|| self.line_constraint(boundary.end(), next_start));
                 (boundary, constraint)
             });
-            let mut start = boundary::StatementStart::resolve(
-                self,
-                preceding,
-                source_line,
-                first_statement.then_some(&kind),
-                &prepared,
-                mode,
-                leading,
-            )?;
+            let mut start = if fenced_jsx {
+                boundary::StatementStart::GUARDED
+            } else {
+                boundary::StatementStart::resolve(
+                    self,
+                    preceding,
+                    source_line,
+                    first_statement.then_some(&kind),
+                    &prepared,
+                    mode,
+                    leading,
+                )?
+            };
             if range_start && let Some(previous) = previous {
                 start.after_unformatted(previous);
             }

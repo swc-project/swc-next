@@ -184,34 +184,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Print the children of one synthetic MDX root without statement or
     /// expression punctuation. Reject input that closed the wrapper early.
-    pub(crate) fn format_mdx_jsx(
-        &mut self,
-        writer: &mut Writer<'ast>,
-        wrapped: bool,
-    ) -> Option<()> {
+    pub(crate) fn format_mdx_jsx(&mut self, writer: &mut Writer<'ast>) -> Option<()> {
         let ast = self.ast;
-        let body = ast.root_program().body(ast);
-        let mut statements = body.iter();
-        let statement = ast.get_node_in_sub_range(statements.next()?);
-        let swc_next_ecma_ast::StmtData::ExpressionStatement(stmt) = ast.stmt_data(statement)
+        let program = ast.root_program();
+        let body = program.body(ast);
+        if !program.directives(ast).is_empty() || body.len() != 1 {
+            return None;
+        }
+        let swc_next_ecma_ast::StmtData::ExpressionStatement(stmt) =
+            ast.stmt_data(body.get_node(ast, 0)?)
         else {
             return None;
         };
-        let expression = stmt.expression(ast);
-        if statements.next().is_some() || !ast.root_program().directives(ast).is_empty() {
-            return None;
-        }
-        if !wrapped {
-            match ast.expr_data(expression) {
-                ExprData::JsxFragment(fragment) => {
-                    self.format_jsx_fragment(fragment, writer).ok()?
-                }
-                ExprData::JsxElement(element) => self.format_jsx_element(element, writer).ok()?,
-                _ => return None,
-            }
-            return self.comments.first().is_none().then_some(());
-        }
-        let ExprData::JsxFragment(root) = ast.expr_data(expression) else {
+        let ExprData::JsxFragment(root) = ast.expr_data(stmt.expression(ast)) else {
             return None;
         };
         if root.span(ast).end as usize != ast.source().len() {

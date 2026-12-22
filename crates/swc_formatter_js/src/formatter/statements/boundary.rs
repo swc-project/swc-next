@@ -335,6 +335,7 @@ impl ContinuationBoundary {
 pub(super) struct StatementGap<'a, 'ast> {
     pub(super) current: &'a PreparedStatement<'ast>,
     pub(super) content: StatementMode,
+    pub(super) semicolons: Semicolons,
     pub(super) next: Option<&'a PreparedStatement<'ast>>,
     pub(super) after_next: Option<StatementItem>,
     pub(super) sequence_end: u32,
@@ -511,7 +512,7 @@ impl<'ast> StatementGap<'_, 'ast> {
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
         // Ordinary formatted statements with explicit semicolons need no lookahead.
-        if formatter.options.semicolons == Semicolons::Always
+        if self.semicolons == Semicolons::Always
             && matches!(self.content, StatementMode::Formatted)
             && source_line.outgoing.is_none()
             && suppression.is_none()
@@ -549,7 +550,7 @@ impl<'ast> StatementGap<'_, 'ast> {
                 },
             })
             .or_else(|| suppression.and_then(|tail| tail.source_packet));
-        let style = if formatter.options.semicolons == Semicolons::Always
+        let style = if self.semicolons == Semicolons::Always
             && matches!(
                 self.content,
                 StatementMode::Verbatim(VerbatimContent::FormattedTerminator(_) | VerbatimContent::UnterminatedSource(_))
@@ -564,7 +565,7 @@ impl<'ast> StatementGap<'_, 'ast> {
         {
             Semicolons::AsNeeded
         } else {
-            formatter.options.semicolons
+            self.semicolons
         };
         let following = self.following_syntax(formatter, style);
         let punctuation = if source_line.owns()
