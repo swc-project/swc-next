@@ -128,7 +128,7 @@ pub fn format_ast_with_dispatcher(
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsFormatterConfig {
     /// Maximum line width.
     ///
@@ -261,7 +261,7 @@ impl JsFormatterConfig {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsSemicolons {
     Always,
     AsNeeded,
@@ -278,7 +278,7 @@ impl From<JsSemicolons> for formatter::Semicolons {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsQuoteStyle {
     Double,
     Single,
@@ -295,7 +295,7 @@ impl From<JsQuoteStyle> for formatter::QuoteStyle {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsQuoteProperties {
     AsNeeded,
     Consistent,
@@ -314,7 +314,7 @@ impl From<JsQuoteProperties> for formatter::QuoteProperties {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsTrailingCommas {
     All,
     Es5,
@@ -333,7 +333,7 @@ impl From<JsTrailingCommas> for formatter::TrailingCommas {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsArrowParentheses {
     Always,
     AsNeeded,
@@ -350,7 +350,7 @@ impl From<JsArrowParentheses> for formatter::ArrowParentheses {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsObjectWrap {
     Preserve,
     Collapse,
@@ -367,7 +367,7 @@ impl From<JsObjectWrap> for formatter::ObjectWrap {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsOperatorPosition {
     End,
     Start,

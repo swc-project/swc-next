@@ -1,5 +1,5 @@
 /// SWC's `nullish_coalescing::Config`. All flags default to `false`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Config {
     /// Assume values cannot be the special `document.all` object, allowing
     /// `value != null` instead of separate null and undefined comparisons.

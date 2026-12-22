@@ -5,7 +5,7 @@ pub(crate) use self::logical_assignment_operators::LogicalAssignmentOperatorsPas
 mod logical_assignment_operators;
 
 /// Selects ES2021 transforms. All transforms are disabled by default.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ES2021Options {
     /// Lower `&&=`, `||=`, and `??=` using SWC's `logical_assignments` pass.
     /// Nullish coalescing produced by `??=` is selected separately through

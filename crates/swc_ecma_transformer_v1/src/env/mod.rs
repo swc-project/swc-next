@@ -26,7 +26,7 @@ use crate::{es2016, es2017, es2018, es2019, es2020, es2021, es2022, regexp};
 /// Edition groups select passes rather than full language-target presets. This
 /// crate currently covers ES2016–ES2022 and RegExp; choosing an older target
 /// selects only these passes, not ES2015 or ES3 lowering.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EnvOptions {
     pub es2016: es2016::ES2016Options,
     pub es2017: es2017::ES2017Options,

@@ -1,5 +1,5 @@
 /// SWC's `object_rest_spread::Config`. All flags default to `false`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Config {
     /// Exclude symbol keys when copying object-rest properties.
     pub no_symbol: bool,

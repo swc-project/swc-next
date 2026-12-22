@@ -28,7 +28,7 @@ use swc_next_allocator::{
 use swc_next_ecma_ast::jsx::decode_jsx_entity;
 
 /// SWC's React JSX runtime selection. The default runtime is classic.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Runtime {
     Automatic,
     #[default]
@@ -47,7 +47,7 @@ pub enum Runtime {
 /// The React preset includes display names and purity annotations. Development
 /// mode also enables source/self metadata; these are not independent SWC options.
 /// Text options use owned strings instead of legacy SWC's atom/byte-string types.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct Options {
     /// SWC compatibility flag, currently unused by the reference React lowering.
     pub next: Option<bool>,

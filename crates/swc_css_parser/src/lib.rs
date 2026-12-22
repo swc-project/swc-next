@@ -31,7 +31,7 @@ pub use parser::{parse_style_block_with, parse_with};
 pub use syntax::{AtRuleKind, SyntaxKind, TokenKind};
 
 /// Grammar of a standalone stylesheet. CSS never infers a dialect from its contents.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Dialect {
     #[default]
     Css,
@@ -56,7 +56,7 @@ impl Dialect {
 }
 
 /// Parser configuration. The default grammar is standard CSS.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ParseOptions {
     pub dialect: Dialect,
 }

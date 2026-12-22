@@ -22,7 +22,7 @@ pub use range::{FormatRangeError, format_range};
 use syntax::Node;
 
 /// Options independent of the shared document layout.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     /// Prefer single quotes when doing so doesn't introduce extra escapes.
     pub single_quote: bool,
@@ -45,7 +45,7 @@ impl Default for SyntaxOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,

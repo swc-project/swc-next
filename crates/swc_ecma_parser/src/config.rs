@@ -2,7 +2,7 @@ pub trait ParserConfig: Clone {
     fn tokens(&self) -> bool;
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct TokenParserConfig;
 
 impl ParserConfig for TokenParserConfig {
@@ -12,7 +12,7 @@ impl ParserConfig for TokenParserConfig {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct NoTokenParserConfig;
 
 impl ParserConfig for NoTokenParserConfig {

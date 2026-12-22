@@ -13,7 +13,7 @@ use swc_next_bridge::napi;
 )]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum CommentsOption {
     /// Keep all comments.
     All,
@@ -47,7 +47,7 @@ cfg_select! {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsTransformApiOptions {
     /// Used to infer the language and source type, and for diagnostics and source maps.
     pub filename: Option<String>,
@@ -78,7 +78,7 @@ pub struct JsTransformApiOptions {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsMinifyApiOptions {
     /// Used to infer the source type, and for diagnostics and source maps.
     pub filename: Option<String>,

@@ -32,7 +32,7 @@ pub use swc_next_markdown_parser::{
 use swc_next_markdown_parser::{RecoveryReason, Span};
 
 /// Markdown options independent of shared document layout.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     /// Input dialect when formatting source. Preparsed documents carry their own.
     pub dialect: Dialect,

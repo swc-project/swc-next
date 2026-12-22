@@ -8,7 +8,7 @@ mod legacy;
 mod v2023_11;
 
 /// Decorator proposal version to lower.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DecoratorVersion {
     /// Legacy (Stage 1 / TypeScript `experimentalDecorators`).
     Legacy,
@@ -18,7 +18,7 @@ pub enum DecoratorVersion {
 }
 
 /// Decorator transform options.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DecoratorOptions {
     /// Decorator version to lower.
     pub version: DecoratorVersion,

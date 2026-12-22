@@ -853,7 +853,7 @@ pub struct SemanticReturn<'a, A: AstBorrow<'a>> {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct AnalyzeOptions {
     /// Which scope-dependent syntax errors to check and report.
     ///

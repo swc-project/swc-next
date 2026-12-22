@@ -8,7 +8,7 @@ pub struct ES2019 {
     optional_catch_binding: bool,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct ES2019Options {
     pub optional_catch_binding: bool,
 }

@@ -26,7 +26,7 @@ use super::{EnvOptions, Target, TargetError, compat::Feature};
 /// assert!(options.es2019.optional_catch_binding);
 /// assert!(!options.es2016.exponentiation);
 /// ```
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct EnvConfig {
     pub target: Option<Target>,
     pub es2016: ES2016Config,
@@ -42,7 +42,7 @@ pub struct EnvConfig {
 macro_rules! config {
     ($(#[$attribute:meta])* $name:ident { $($(#[$field_attribute:meta])* $field:ident: $value:ty),* $(,)? }) => {
         $(#[$attribute])*
-        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
         pub struct $name {
             $($(#[$field_attribute])* pub $field: Option<$value>,)*
         }

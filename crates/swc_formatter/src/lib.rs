@@ -61,7 +61,7 @@ fn print_source_document_with_capacity(
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct PrintConfig {
     /// Maximum line width.
     ///
@@ -112,7 +112,7 @@ impl TryFrom<PrintConfig> for PrintOptions {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum IndentStyle {
     Tab,
     Space,
@@ -129,7 +129,7 @@ impl From<IndentStyle> for swc_next_formatter_core::IndentStyle {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum LineEnding {
     Lf,
     CrLf,

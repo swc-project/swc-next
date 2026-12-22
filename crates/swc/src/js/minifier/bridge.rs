@@ -33,7 +33,7 @@ use crate::{
 
 /// Options for minifying JavaScript source.
 #[bridge(object)]
-#[derive(Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct MinifyApiOptions {
     /// Used to infer the source type, and for diagnostics and source maps.
     pub filename: Option<String>,

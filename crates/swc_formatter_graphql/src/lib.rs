@@ -18,7 +18,7 @@ use layout::Formatter;
 pub use range::{FormatRangeError, format_range};
 
 /// GraphQL layout choices independent of the shared printer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     /// Separate a nonempty object value from its braces in flat layout.
     pub bracket_spacing: bool,
@@ -33,7 +33,7 @@ impl Default for SyntaxOptions {
 }
 
 /// Options for a standalone GraphQL document.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,

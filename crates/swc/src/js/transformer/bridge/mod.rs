@@ -38,7 +38,7 @@ use crate::{
 
 /// Options for transforming JavaScript and TypeScript source.
 #[bridge(object)]
-#[derive(Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct TransformApiOptions {
     /// Used to infer the language and source type, and for diagnostics and source maps.
     pub filename: Option<String>,

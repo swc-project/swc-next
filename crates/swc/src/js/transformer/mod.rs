@@ -33,7 +33,7 @@ pub use v2::transform_js_recovering as transform_js_v2_recovering;
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsTransformerConfig {
     /// Source filename used by transforms, including JSX development metadata.
     /// Overrides the API's shared filename when set.
@@ -97,7 +97,7 @@ pub struct JsTransformerConfig {
 /// Target environment for ECMAScript lowering.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum JsTarget {
     /// ES edition (`"es2020"`, `"esnext"`) or a single browserslist query.
     Query(String),
@@ -114,7 +114,7 @@ pub enum JsTarget {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct JsPolyfillConfig {
     /// Polyfill injection strategy (Babel 8 naming).
     #[cfg_attr(
@@ -149,7 +149,7 @@ pub struct JsPolyfillConfig {
 /// Polyfill injection mode (Babel 8 naming).
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsPolyfillMode {
     /// Expand manual `import "core-js/..."` statements for the target environment.
     EntryGlobal,
@@ -164,7 +164,7 @@ pub enum JsPolyfillMode {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsDecoratorConfig {
     /// Decorator proposal version.
     ///
@@ -179,7 +179,7 @@ pub struct JsDecoratorConfig {
 
 /// Decorator proposal version.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum JsDecoratorVersion {
     #[default]
     #[cfg_attr(feature = "serde", serde(rename = "2023-11"))]
@@ -191,7 +191,7 @@ pub enum JsDecoratorVersion {
 /// Module output configuration or format shorthand.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsModule {
     Type(JsModuleType),
     Config(JsModuleConfig),
@@ -221,7 +221,7 @@ impl From<JsModuleConfig> for JsModule {
 /// Module output configuration discriminated by `type`.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum JsModuleConfig {
     Preserve(JsPreserveModuleConfig),
     CommonJs(JsCommonJsModuleConfig),
@@ -249,7 +249,7 @@ impl JsModuleConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsPreserveModuleConfig {}
 
 /// CommonJS module output configuration.
@@ -259,7 +259,7 @@ pub struct JsPreserveModuleConfig {}
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsCommonJsModuleConfig {
     /// Interoperability strategy for lowered default and namespace imports.
     ///
@@ -305,7 +305,7 @@ pub struct JsCommonJsModuleConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsAmdModuleConfig {
     /// Interoperability strategy for lowered default and namespace imports.
     ///
@@ -348,7 +348,7 @@ pub struct JsAmdModuleConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsUmdModuleConfig {
     /// Interoperability strategy for lowered default and namespace imports.
     ///
@@ -387,7 +387,7 @@ pub struct JsUmdModuleConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsSystemJsModuleConfig {
     // /// Emit `"use strict"` in lowered modules.
     // ///
@@ -402,7 +402,7 @@ pub struct JsSystemJsModuleConfig {
 /// Output module format.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum JsModuleType {
     #[default]
     Preserve,
@@ -415,7 +415,7 @@ pub enum JsModuleType {
 /// Interoperability strategy for lowered default and namespace imports.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum JsModuleInterop {
     #[default]
     Babel,
@@ -426,7 +426,7 @@ pub enum JsModuleInterop {
 /// Dynamic `import()` handling for lowered modules.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum JsDynamicImport {
     #[default]
     Transform,
@@ -501,7 +501,7 @@ pub enum JsFeature {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsTypeScriptConfig {
     /// TypeScript's `verbatimModuleSyntax`: preserve value imports and exports
     /// and disable const enum inlining and removal.
@@ -528,7 +528,7 @@ pub struct JsTypeScriptConfig {
 
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum JsxRuntime {
     Classic,
     #[default]
@@ -542,7 +542,7 @@ pub enum JsxRuntime {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsxConfig {
     /// @default "automatic"
     #[cfg_attr(feature = "bridge", bridge(ts_type = "\"classic\" | \"automatic\""))]
@@ -590,7 +590,7 @@ pub struct JsxConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsReactRefreshConfig {
     /// @default "$RefreshReg$"
     pub refresh_reg: Option<String>,
@@ -607,7 +607,7 @@ pub struct JsReactRefreshConfig {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsAssumptions {
     // pub array_like_is_iterable: Option<bool>,
     // pub constant_reexports: Option<bool>,

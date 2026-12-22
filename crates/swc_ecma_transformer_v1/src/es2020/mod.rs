@@ -11,7 +11,7 @@ mod export_namespace_from;
 mod nullish_coalescing;
 
 /// Selects ES2020 transforms. All transforms are disabled by default.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ES2020Options {
     /// Lower `export * as namespace from "module"`.
     pub export_namespace_from: bool,

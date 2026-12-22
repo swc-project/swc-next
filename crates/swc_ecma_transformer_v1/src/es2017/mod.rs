@@ -6,7 +6,7 @@ pub(crate) use self::async_to_generator::AsyncToGeneratorPass;
 mod async_to_generator;
 
 /// Selects ES2017 transforms. All transforms are disabled by default.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ES2017Options {
     /// Lower ordinary async functions and async generators.
     pub async_to_generator: Option<AsyncToGeneratorOptions>,

@@ -19,7 +19,7 @@ pub use crate::FormatEdit;
 use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit};
 
 /// Options for Markdown formatting.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     /// Layout shared by the Markdown document and its fences.
     pub layout: PrintOptions,

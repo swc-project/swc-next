@@ -7,7 +7,7 @@ use super::compat::Feature;
 /// Engine versions are numeric minimum versions (`"18"`, `"18.12"`, `"18.12.1"`),
 /// not semver ranges. These are Rust configuration types; the fixture adapter
 /// converts JSON through SWC's configuration types before constructing them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Target {
     EsVersion(EsVersion),
     /// Queries are resolved from bundled Browserslist data; configuration files
@@ -79,7 +79,7 @@ impl fmt::Display for TargetError {
 
 impl Error for TargetError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version(pub u32, pub u32, pub u32);
 
 impl FromStr for Version {

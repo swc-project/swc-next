@@ -1,4 +1,4 @@
-#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum JsxRuntime {
     Classic,
     #[default]
@@ -11,7 +11,7 @@ pub enum JsxRuntime {
 ///
 /// `useSpread` and `useBuiltIns` were removed in Babel 8 and are intentionally
 /// rejected. Lowering object spread syntax belongs to a separate transform.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct JsxOptions {
     pub runtime: JsxRuntime,
     pub development: bool,
@@ -43,7 +43,7 @@ impl Default for JsxOptions {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct ReactRefreshOptions {
     pub refresh_reg: String,
     pub refresh_sig: String,

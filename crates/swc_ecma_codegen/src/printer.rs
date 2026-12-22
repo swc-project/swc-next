@@ -16,7 +16,7 @@ use crate::{
     sourcemap::{ChunkBuilder, NameKind, generate_line_offset_tables, make_chunk_builder},
 };
 
-#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum NumberFormat {
     #[default]
     Preserve,
@@ -28,7 +28,7 @@ pub enum NumberFormat {
     },
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Options {
     pub ascii_only: bool,
     /// Escape closing script tags in strings, JSX text, untagged templates,

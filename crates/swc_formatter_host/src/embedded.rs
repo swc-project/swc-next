@@ -10,7 +10,7 @@ use crate::FormatContext;
 /// For text embedding, the parent supplies the surrounding syntax. A structured
 /// [`TemplateDocument`] supplies its delimiters, and the parent supplies the
 /// interpolations.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum InputKind {
     /// A complete language document, such as the contents of a code fence.
     Document,
@@ -19,7 +19,7 @@ pub enum InputKind {
 }
 
 /// Where the current input came from, independently of its grammar.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum InputOrigin {
     /// No surrounding syntax needs to be communicated to the producer.
     Unspecified,
@@ -28,7 +28,7 @@ pub enum InputOrigin {
 }
 
 /// Policy inherited by all embedded calls in one root context.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct EmbeddedOptions {
     /// Whether a configured dispatcher may be invoked.
     pub enabled: bool,

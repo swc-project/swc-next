@@ -21,7 +21,7 @@ use swc_next_formatter_host::{
 };
 
 /// CSS-specific choices independent of the shared printer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     /// Select the grammar explicitly. Defaults to standard CSS.
     pub dialect: Dialect,
@@ -42,7 +42,7 @@ impl Default for SyntaxOptions {
 }
 
 /// Options for a standalone stylesheet.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,

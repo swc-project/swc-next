@@ -9,7 +9,7 @@ use crate::common::{TraverseCtx, build as b};
 /// All flags default to `false`. Supported switches rewrite selected literals
 /// as `RegExp(...)` calls, preserving the original pattern and flags for the
 /// runtime to interpret.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RegExpOptions {
     /// Rewrite literals with the `s` (dotAll) flag.
     pub dot_all_regex: bool,
