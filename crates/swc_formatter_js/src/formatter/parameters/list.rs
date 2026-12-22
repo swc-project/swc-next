@@ -160,15 +160,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             CallableParameter::Rest(_) => return None,
         };
-        if self.diagnostic_range_is_sensitive(envelope) {
-            return None;
-        }
-        if self.source_has_comment_in_range(Span::new(envelope.start, start))
-            || self.source_has_comment_in_range(Span::new(parameter.span(ast).end, envelope.end))
-        {
-            return None;
-        }
-        Some(hug)
+        (self.list_boundary_allows_inline(envelope.start + 1, start)
+            && self.list_boundary_allows_inline(parameter.span(ast).end, envelope.end - 1))
+        .then_some(hug)
     }
 
     fn parameter_has_object_type(&self, mut node: TsType) -> bool {
