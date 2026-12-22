@@ -644,6 +644,106 @@ fn test_dummy_span_source_maps() {
         );
         assert!(!source_map_token_at(&code, &map, "hello").has_source());
         assert_eq!(source_map_token_at(&code, &map, "</").get_src(), (0, 21));
+
+        let (code, map) = dummy_span_source_map_for_lang(
+            "first(); type T = `hello${A}`;",
+            Lang::Ts,
+            &options,
+            |ast, statement| {
+                let alias = statement
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_ts_type_alias_declaration(ast)
+                    .unwrap();
+                let template = alias
+                    .type_annotation(ast)
+                    .as_ts_template_literal_type(ast)
+                    .unwrap();
+                template
+                    .quasis(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .set_span(ast, DUMMY_SP);
+            },
+        );
+        assert!(!source_map_token_at(&code, &map, "hello").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "A").get_src(), (0, 26));
+
+        let (code, map) = dummy_span_source_map_for_lang(
+            "first(); type T = A | B;",
+            Lang::Ts,
+            &options,
+            |ast, statement| {
+                let alias = statement
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_ts_type_alias_declaration(ast)
+                    .unwrap();
+                let union = alias.type_annotation(ast).as_ts_union_type(ast).unwrap();
+                let first_type = union
+                    .types(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_ts_type_reference(ast)
+                    .unwrap();
+                first_type.type_name(ast).set_span(ast, DUMMY_SP);
+            },
+        );
+        assert!(!source_map_token_at(&code, &map, "A").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "B").get_src(), (0, 22));
+
+        let (code, map) =
+            dummy_span_source_map("first; class C { foo() {} }", &options, |ast, statement| {
+                let class = statement
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_class(ast)
+                    .unwrap();
+                let method = class
+                    .body(ast)
+                    .body(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_method_definition(ast)
+                    .unwrap();
+                method.key(ast).set_span(ast, DUMMY_SP);
+            });
+        assert!(!source_map_token_at(&code, &map, "foo").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "()").get_src(), (0, 20));
+
+        let (code, map) = dummy_span_source_map(
+            "first();\nfunction f() {\n  original(arg);\n}",
+            &options,
+            |ast, statement| {
+                let body = statement
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_function(ast)
+                    .unwrap()
+                    .body(ast)
+                    .body(ast);
+                let call = body
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_expression_statement(ast)
+                    .unwrap()
+                    .expression(ast)
+                    .as_call_expression(ast)
+                    .unwrap();
+                let name = ast.add_utf8("wrapped");
+                let callee = ast.expr_identifier_reference(DUMMY_SP, name);
+                call.set_callee(ast, callee);
+            },
+        );
+        let generated = source_map_token_at(&code, &map, "wrapped");
+        assert!(!generated.has_source());
+        assert_eq!(source_map_token_at(&code, &map, "arg").get_src(), (2, 11));
+        if !minify {
+            assert!(
+                !map.tokens()
+                    .any(|token| token.get_dst() == (2, 0) && token.has_source())
+            );
+        }
     }
 }
 
