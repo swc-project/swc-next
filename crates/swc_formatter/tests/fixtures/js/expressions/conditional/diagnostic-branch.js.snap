@@ -38,7 +38,7 @@ first
 ---------- Output ----------
 first
     ? // @ts-expect-error
-      missingLong + otherLong : thirdLong;
+        missingLong + otherLong : thirdLong;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -52,7 +52,7 @@ first
 ---------- Output ----------
 first
  ? // @ts-expect-error
-   missingLong + otherLong : thirdLong;
+  missingLong + otherLong : thirdLong;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

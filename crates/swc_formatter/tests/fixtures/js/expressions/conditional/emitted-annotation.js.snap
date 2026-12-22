@@ -43,11 +43,11 @@ test
 ---------- Output ----------
 test
     ? (first,
-      second) // inside
+        second) // inside
     : /** @type {number} */ (
-          left,
-          right
-      );
+            left,
+            right
+        );
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -66,8 +66,8 @@ test
 test
  ? (first, second) // inside
  : /** @type {number} */ (
-    left, right
-   );
+   left, right
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

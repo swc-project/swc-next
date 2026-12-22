@@ -36,9 +36,9 @@ firstLong
 ---------- Output ----------
 firstLong
     ? secondLong +
-      thirdLong
+        thirdLong
     : fourthLong &&
-      fifthLong;
+        fifthLong;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -54,9 +54,9 @@ firstLong
 ---------- Output ----------
 firstLong
  ? secondLong +
-   thirdLong
+  thirdLong
  : fourthLong &&
-   fifthLong;
+  fifthLong;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

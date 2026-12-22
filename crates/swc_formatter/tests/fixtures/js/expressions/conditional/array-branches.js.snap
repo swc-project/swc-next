@@ -46,14 +46,14 @@ conditionLong
 ---------- Output ----------
 conditionLong
     ? [
-          firstLong,
-          secondLong,
-          thirdLong,
-      ]
+            firstLong,
+            secondLong,
+            thirdLong,
+        ]
     : [
-          fourthLong,
-          fifthLong,
-      ];
+            fourthLong,
+            fifthLong,
+        ];
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -74,14 +74,14 @@ conditionLong
 ---------- Output ----------
 conditionLong
  ? [
-    firstLong,
-    secondLong,
-    thirdLong,
-   ]
+   firstLong,
+   secondLong,
+   thirdLong,
+  ]
  : [
-    fourthLong,
-    fifthLong,
-   ];
+   fourthLong,
+   fifthLong,
+  ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

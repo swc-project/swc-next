@@ -37,8 +37,8 @@ first
 first
     ? second
     : third
-      ? fourth
-      : fifth;
+        ? fourth
+        : fifth;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -55,8 +55,8 @@ first
 first
  ? second
  : third
-   ? fourth
-   : fifth;
+  ? fourth
+  : fifth;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

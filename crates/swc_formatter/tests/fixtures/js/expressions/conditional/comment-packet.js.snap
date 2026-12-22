@@ -38,7 +38,7 @@ test
 ---------- Output ----------
 test
     ? (first,
-      second) // inside
+        second) // inside
     : /* outside */ third;
 
 ---------- Options ----------

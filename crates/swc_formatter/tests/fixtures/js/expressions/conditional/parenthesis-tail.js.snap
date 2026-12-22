@@ -34,7 +34,7 @@ first
 ---------- Output ----------
 first
     ? secondLong +
-      thirdLong /* tail */
+        thirdLong /* tail */
     : fourth;
 
 ---------- Options ----------
@@ -50,7 +50,7 @@ first
 ---------- Output ----------
 first
  ? secondLong +
-   thirdLong /* tail */
+  thirdLong /* tail */
  : fourth;
 
 ---------- Options ----------
