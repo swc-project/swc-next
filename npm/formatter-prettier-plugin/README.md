@@ -107,10 +107,10 @@ changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
 `postcss-modules-local-by-default`, that change makes `Card` global and
 removes its local export.
 
-SWC formats `selector()` arguments in `@supports` as selectors, including
-inside parentheses. Prettier 3.10.1 prints `(SeLeCtOr(.card:hover))` as
-`(SeLeCtOr(.card: hover))`. The space makes the selector invalid and the
-condition false.
+SWC formats `selector()` arguments as selectors inside `@supports` and
+`@import … supports()`, including nested conditions. Prettier 3.10.1 prints
+`SeLeCtOr(.card:hover)` as `SeLeCtOr(.card: hover)` in these conditions.
+The space makes the selector invalid and the condition false.
 
 In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
 tracks differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.

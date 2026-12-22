@@ -334,6 +334,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             w.literal_text(self.text(node.span));
             return;
         }
+        if parent == Mode::Import && opener.eq_ignore_ascii_case("supports(") {
+            self.condition_group(w, node);
+            return;
+        }
         if parent == Mode::Condition && opener.eq_ignore_ascii_case("selector(") {
             self.grouped(w, node, Mode::Selector);
             return;

@@ -3369,6 +3369,16 @@ fn css_at_rules() {
         let output = format_stylesheet("@supports (selector(.card: hover)){}", dialect);
         assert!(output.starts_with("@supports (selector(.card: hover)) {"));
 
+        let source = r#"@import "a.css" supports((display: grid) and selector(.a:hover));"#;
+        assert_eq!(format_stylesheet(source, dialect), format!("{source}\n"));
+
+        let source = r#"@import "a.css" SuPpOrTs(not (selector(.a:focus)));"#;
+        assert_eq!(format_stylesheet(source, dialect), format!("{source}\n"));
+
+        let source = r#"@import "a.css" supports(display:grid);"#;
+        let output = format_stylesheet(source, dialect);
+        assert!(output.contains("supports(display: grid)"));
+
         let output = format_stylesheet("@scope (*.a:hover .b) to (#ABC:focus){a{}}", dialect);
         assert!(output.starts_with("@scope (*.a:hover .b) to (#ABC:focus) {"));
 
@@ -3589,6 +3599,15 @@ fn css_ranges() {
 
     let edit = format_range(source, text_range(source, "red"), options).unwrap();
     assert!(edit.is_none());
+
+    let source = r#"@import   "a.css" supports(selector(.a:hover));b{color:red}"#;
+    let edit = format_range(source, text_range(source, "hover"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        r#"@import "a.css" supports(selector(.a:hover));b{color:red}"#
+    );
 
     let source = "a{before:1;\n  x:1;/* c */y:2;after:0}";
     let edit = format_range(source, text_range(source, "1;/* c */y"), options)
