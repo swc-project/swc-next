@@ -6,10 +6,30 @@ use swc_next_ecma_ast::{
 };
 
 #[cfg(all(target_arch = "wasm32", not(feature = "react-remove-properties")))]
-swc_next_ecma_ast::wasm_plugin!(rename);
+swc_next_ecma_ast::wasm_plugin!(rename_wasm);
 
 #[cfg(all(target_arch = "wasm32", feature = "react-remove-properties"))]
-swc_next_ecma_ast::wasm_plugin!(remove_react_properties);
+swc_next_ecma_ast::wasm_plugin!(remove_react_properties_wasm);
+
+#[cfg(all(target_arch = "wasm32", not(feature = "react-remove-properties")))]
+fn rename_wasm<'a>(
+    allocator: &'a Allocator,
+    _: &swc_next_ecma_ast::wasm_plugin::Metadata,
+    ctx: &mut AstCtx<'a>,
+    _: &mut swc_next_ecma_ast::wasm_plugin::DiagnosticCollector,
+) {
+    rename(allocator, ctx);
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "react-remove-properties"))]
+fn remove_react_properties_wasm<'a>(
+    allocator: &'a Allocator,
+    _: &swc_next_ecma_ast::wasm_plugin::Metadata,
+    ctx: &mut AstCtx<'a>,
+    _: &mut swc_next_ecma_ast::wasm_plugin::DiagnosticCollector,
+) {
+    remove_react_properties(allocator, ctx);
+}
 
 pub fn rename<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     let program = ctx.root_program();

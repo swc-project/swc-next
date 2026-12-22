@@ -27,7 +27,7 @@ pub(super) fn decode_span(raw: u64) -> Span {
 
 // Guest -> Provider AST imports linked from `swc_next_ecma_ast_provider`.
 //
-// `ctx` is a provider `OwnedAst` handle; `u64` return values pack two `u32`s
+// `input` is a provider `Input` handle; `u64` return values pack two `u32`s
 // (`low = raw as u32`, `high = (raw >> 32) as u32`) for `(ptr, len)` slices,
 // `(start, end)` spans, or `(table_ptr, len_ptr)` pairs.
 // See `crates/swc_ecma_ast_provider/src/provider.rs` for full per-function docs.
@@ -54,10 +54,15 @@ unsafe extern "C" {
     pub(super) fn swc_provider_ast_node_copy_data(ctx: u32, old: u32, new: u32);
     pub(super) fn swc_provider_ast_node_pop_into(ctx: u32, old: u32, new: u32);
 
+    // Input lifecycle, metadata, and diagnostics
+    pub(super) fn swc_provider_input_split(input: u32) -> u64;
+    pub(super) fn swc_provider_metadata_get_filename(input: u32) -> u64;
+    pub(super) fn swc_provider_diagnostic_push(input: u32, diagnostic: u64);
+
     // Guest-created AST lifecycle & whole-AST replacement handoff
     pub(super) fn swc_provider_ast_ctx_new(ptr: *const u8, len: usize, allocator: u32) -> u32;
+    pub(super) fn swc_provider_ast_drop(ast: u32);
     pub(super) fn swc_provider_ast_ctx_adopt_replacement(input: u32, result: u32);
-    pub(super) fn swc_provider_ast_ctx_drop(ctx: u32);
 
     // Source text & interned strings
     pub(super) fn swc_provider_ast_source(ctx: u32) -> u64;
@@ -88,6 +93,9 @@ pub fn get() -> &'static str {
     static OPTIONS: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     OPTIONS.get_or_init(|| unsafe {
         let (ptr, len) = unpack(swc_plugin_get_options(0));
+        if len == 0 {
+            return "";
+        }
         let bytes = slice::from_raw_parts(ptr as *const u8, len as usize);
         std::str::from_utf8_unchecked(bytes)
     })

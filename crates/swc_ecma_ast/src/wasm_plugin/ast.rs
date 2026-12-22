@@ -23,8 +23,8 @@ use crate::{brand::Brand, handle::SubRangeNode, *};
 /// handles from different ASTs separate, including root handles.
 pub struct Ast<'a, B = Brand<'static>> {
     pub(super) handle: u32,
-    kinds: KindSlots,
     owned: bool,
+    kinds: KindSlots,
     allocator: &'a Allocator,
     source: OnceCell<&'a str>,
     comment_table: OnceCell<*const [Comment]>,
@@ -50,7 +50,7 @@ impl KindSlots {
 impl<B> Drop for Ast<'_, B> {
     fn drop(&mut self) {
         if self.owned {
-            unsafe { swc_provider_ast_ctx_drop(self.handle) };
+            unsafe { swc_provider_ast_drop(self.handle) };
         }
     }
 }
@@ -386,8 +386,8 @@ impl<'a> Ast<'a> {
         };
         Self {
             handle,
-            kinds: unsafe { KindSlots::for_handle(handle) },
             owned: true,
+            kinds: unsafe { KindSlots::for_handle(handle) },
             allocator,
             source: OnceCell::from(source),
             comment_table: OnceCell::new(),
@@ -446,28 +446,66 @@ unsafe fn read_bytes<'a>(region: u64) -> &'a [u8] {
     unsafe { slice::from_raw_parts(with_exposed_provenance(ptr as usize), len as usize) }
 }
 
-/// Transform a live provider AST and return the owned result to the chain.
+/// Metadata for the input AST currently being transformed.
+pub struct Metadata {
+    handle: u32,
+}
+
+impl Metadata {
+    /// Returns the filename supplied by the host for this input.
+    pub fn filename(&self) -> &str {
+        let (ptr, len) = unpack(unsafe { swc_provider_metadata_get_filename(self.handle) });
+        if len == 0 {
+            return "";
+        }
+        let bytes =
+            unsafe { slice::from_raw_parts(with_exposed_provenance(ptr as usize), len as usize) };
+        unsafe { std::str::from_utf8_unchecked(bytes) }
+    }
+}
+
+/// Collects diagnostics emitted by a plugin transform.
+pub struct DiagnosticCollector {
+    handle: u32,
+}
+
+impl DiagnosticCollector {
+    /// Emits a diagnostic to the host for the current transform.
+    pub fn push(&mut self, diagnostic: &Diagnostic) {
+        let json = serde_json::to_string(diagnostic).expect("diagnostic must serialize to JSON");
+        let len = u32::try_from(json.len()).expect("diagnostic exceeds Wasm ABI limits");
+        let ptr = json.as_ptr() as u32;
+        unsafe { swc_provider_diagnostic_push(self.handle, pack(ptr, len)) };
+    }
+}
+
+/// Transform a live provider input and synchronize its result back into the
+/// provider-owned header.
 ///
 /// # Safety
 ///
-/// `handle` must be the exclusively owned input AST. `allocator` must refer
-/// to its live arena, which is transferred to the result on replacement.
+/// `input` must be the live provider input prepared by the host and exclusively
+/// owned by this transform.
 #[doc(hidden)]
 pub unsafe fn run(
-    handle: u32,
-    allocator: Allocator,
-    transform: for<'a> fn(&'a Allocator, &mut AstCtx<'a>),
-) -> u32 {
+    input: u32,
+    transform: for<'a> fn(&'a Allocator, &Metadata, &mut AstCtx<'a>, &mut DiagnosticCollector),
+) {
+    let handles = unsafe { swc_provider_input_split(input) };
+    let (ast, arena) = unpack(handles);
+    let allocator = unsafe { Allocator::from_provider_handle(arena) };
     let mut ctx = AstCtx::from(Ast {
-        handle,
-        kinds: unsafe { KindSlots::for_handle(handle) },
+        handle: ast,
         owned: false,
+        kinds: unsafe { KindSlots::for_handle(ast) },
         allocator: &allocator,
         source: OnceCell::new(),
         comment_table: OnceCell::new(),
         _brand: PhantomData,
     });
-    transform(&allocator, &mut ctx);
+    let metadata = Metadata { handle: input };
+    let mut diagnostics = DiagnosticCollector { handle: input };
+    transform(&allocator, &metadata, &mut ctx, &mut diagnostics);
 
     // SAFETY: The transform preserves the AST's handle invariants.
     let mut result = unsafe { ctx.into_ast() };
@@ -479,7 +517,6 @@ pub unsafe fn run(
     if replaced {
         // SAFETY: The transform has ended. The input is distinct from the
         // replacement, which preserves the source and still has live borrows.
-        unsafe { swc_provider_ast_ctx_adopt_replacement(handle, result_handle) };
+        unsafe { swc_provider_ast_ctx_adopt_replacement(input, result_handle) };
     }
-    handle
 }

@@ -285,6 +285,15 @@ impl<'alloc, I: Idx, T> ArenaIndexVec<'alloc, I, T> {
         self.raw.as_mut_slice()
     }
 
+    /// Returns a pointer to the allocation, including spare capacity.
+    ///
+    /// This does not create a reference to the elements.
+    /// Operations that reallocate the vector invalidate this pointer.
+    #[inline]
+    pub fn as_ptr(&self) -> *const T {
+        self.raw.as_ptr()
+    }
+
     /// Returns a mutable pointer to the allocation, including spare capacity.
     ///
     /// This does not create a reference to the elements. The caller must

@@ -582,14 +582,19 @@ pub fn lint(
 swc_next_ecma_ast::wasm_plugin!(compile_wasm);
 
 #[cfg(target_arch = "wasm32")]
-fn compile_wasm<'a>(_: &'a swc_next_allocator::Allocator, ctx: &mut AstCtx<'a>) {
+fn compile_wasm<'a>(
+    _: &'a swc_next_allocator::Allocator,
+    _: &swc_next_ecma_ast::wasm_plugin::Metadata,
+    ctx: &mut AstCtx<'a>,
+    _: &mut swc_next_ecma_ast::wasm_plugin::DiagnosticCollector,
+) {
     let raw = swc_next_ecma_ast::wasm_plugin::get();
     let options = if raw.is_empty() {
         default_plugin_options()
     } else {
         serde_json::from_str(raw).unwrap_or_else(|_| default_plugin_options())
     };
-    // The guest ABI has no diagnostic channel. A conversion error leaves the
-    // program unchanged; Rust callers can inspect the result of `transform`.
+    // The guest ABI does not surface transform errors. A conversion error
+    // leaves the program unchanged; Rust callers can inspect `transform`.
     let _ = transform(ctx, options);
 }

@@ -492,4 +492,4 @@ impl WasmPluginRuntime {
 
 pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<WasmtimeRuntime>;
 pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<WasmtimeRuntime>;
-pub type AstHandle<'a> = swc_next_plugin_runtime::AstHandle<'a, WasmtimeRuntime>;
+pub type AstHandle<'inst, 'ast> = swc_next_plugin_runtime::AstHandle<'inst, 'ast, WasmtimeRuntime>;

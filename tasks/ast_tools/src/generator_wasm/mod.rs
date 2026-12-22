@@ -140,29 +140,28 @@ fn generate_provider_node(ast: &AstStruct, schema: &Schema) -> TokenStream {
             field_ty,
             schema,
             Side::Provider,
-            quote!(unsafe { #node::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.#getter(unsafe { ctx.ast() })),
+            quote!(unsafe { #node::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.#getter(ctx)),
         );
         let set_val = decode_expr(field_ty, schema, Side::Provider, quote!(value));
 
         quote! {
             #[unsafe(no_mangle)]
-            unsafe extern "C" fn #export_getter(ctx: &OwnedAst, node: u32) -> #abi_ty {
+            unsafe extern "C" fn #export_getter(ctx: &Ast<'static>, node: u32) -> #abi_ty {
                 #get_val
             }
 
             #[unsafe(no_mangle)]
-            unsafe extern "C" fn #export_setter(ctx: &mut OwnedAst, node: u32, value: #abi_ty) {
+            unsafe extern "C" fn #export_setter(ctx: &mut Ast<'static>, node: u32, value: #abi_ty) {
                 unsafe { #node::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
-                    .#setter(unsafe { ctx.ast_mut() }, #set_val);
+                    .#setter(ctx, #set_val);
             }
         }
     });
 
     quote! {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn #export_new(ctx: &mut OwnedAst, span: u64) -> u32 {
-            let ast = unsafe { ctx.ast_mut() };
-            ast.#builder(decode_span(span), #(#init_args),*).node_id().raw()
+        unsafe extern "C" fn #export_new(ctx: &mut Ast<'static>, span: u64) -> u32 {
+            ctx.#builder(decode_span(span), #(#init_args),*).node_id().raw()
         }
 
         #(#accessors)*

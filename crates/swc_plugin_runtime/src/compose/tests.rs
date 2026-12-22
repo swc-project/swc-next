@@ -51,16 +51,14 @@ fn provider_bytes() -> Vec<u8> {
         (data (i32.const 64) "\2a")
         (table 2 2 funcref) (func $top (result i32) global.get $sp) (elem (i32.const 1) $top)
         (func (export "swc_provider_host_abi_version") (result i64) i64.const 1)
-        (func (export "swc_provider_host_alloc_descriptor") (result i32) i32.const 48)
-        (func (export "swc_provider_host_prepare_input")
-            (param $out i32) (param $nodes i32) (param $extra i32) (param $source i32)
-            (param $strings i32) (param $comments i32)
-            (result i32)
-            i32.const 12)
-        (func (export "swc_provider_host_commit_input") (param i32 i32 i32) (result i64)
-            local.get 1 i64.extend_i32_u i64.const 12 i64.const 32 i64.shl i64.or)
-        (func (export "swc_provider_host_describe_output") (param i32 i32) local.get 1 local.get 0 i32.store)
-        (func (export "swc_provider_ast_ctx_drop") (param i32))
+        (func (export "swc_provider_host_input_alloc") (result i32) i32.const 12)
+        (func (export "swc_provider_host_prepare_input_ast")
+            (param i32 i32 i32 i32 i32 i32 i32 i32))
+        (func (export "swc_provider_host_prepare_input_metadata")
+            (param i32 i32))
+        (func (export "swc_provider_input_commit") (param i32))
+        (func (export "swc_provider_input_sync") (param i32))
+        (func (export "swc_provider_host_input_drop") (param i32))
         (func (export "ast_get") (param i32) (result i32) local.get 0 i32.load)
         (global $counter (mut i32) (i32.const 0))
         (func $tick (result i32) global.get $counter i32.const 1 i32.add global.set $counter global.get $counter)
@@ -146,8 +144,8 @@ fn guest() -> Vec<u8> {
         &format!(
             r#"
         (import "swc_ast" "ast_get" (func $get (param i32) (result i32)))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
-            {gets} local.get 0 call $get local.get 1 i32.add)"#
+        (func (export "swc_guest_transform") (param i32)
+            {gets} local.get 0 call $get drop)"#
         ),
         (0, 0),
         (0, 0),
@@ -203,7 +201,7 @@ fn linking() {
 #[test]
 fn provider_callees() {
     let runtime = runtime(&provider_bytes());
-    let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) local.get 0 call $step)";
+    let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32) local.get 0 call $step drop)";
     let step = pic(step_wat, (0, 0), (0, 0));
     let artifact = link_plugins(&runtime, &[&step, &step]).unwrap();
     assert_host_import(&artifact);
@@ -214,9 +212,9 @@ fn provider_callees() {
 #[test]
 fn shared_allocator() {
     let runtime = runtime(&provider_bytes());
-    let first_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store local.get $p)";
+    let first_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store)";
     let first = pic(first_wat, (0, 0), (0, 0));
-    let later_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load local.get $p i32.const 8 i32.const 4 call $free)";
+    let later_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_guest_transform\") (param i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load drop local.get $p i32.const 8 i32.const 4 call $free)";
     let later = pic(later_wat, (0, 0), (0, 0));
     let artifact = link_plugins(&runtime, &[&first, &later]).unwrap();
     assert_host_import(&artifact);
@@ -231,7 +229,7 @@ fn metadata_guest_is_valid() {
     let guest = wat::parse_str(
         r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
         (import "env" "memory" (memory 1))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32) local.get 0))"#,
+        (func (export "swc_guest_transform") (param i32)))"#,
     )
     .unwrap();
     let runtime = runtime(&provider_bytes());

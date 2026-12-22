@@ -90,7 +90,7 @@ fn validate_guest(
     let entry = guest.defined_export("swc_guest_transform")?;
     let ty = guest.function_type(entry)?;
     ensure!(
-        ty.params() == [wasmparser::ValType::I32; 2] && ty.results() == [wasmparser::ValType::I32],
+        ty.params() == [wasmparser::ValType::I32] && ty.results().is_empty(),
         "invalid swc_guest_transform signature"
     );
     ensure!(
@@ -135,6 +135,13 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         let (entry, roots) = validate_guest(provider, &guest, &side)?;
         let layout = side.allocation();
 
+        if let Some(guest_maximum) = guest.memory.maximum {
+            match memory.maximum {
+                Some(maximum) if maximum <= guest_maximum => {}
+                Some(_) => bail!("plugin memory maximum is incompatible with provider memory"),
+                None => bail!("plugin memory maximum requires a bounded provider memory"),
+            }
+        }
         memory.minimum = memory.minimum.max(guest.memory.initial);
         if let Some(maximum) = memory.maximum {
             ensure!(
@@ -151,6 +158,11 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
             table_min = table_base
                 .checked_add(layout.table_size)
                 .context("plugin table overflow")?;
+        }
+        if let Some(table) = &side.table {
+            let minimum =
+                u32::try_from(table.initial).context("plugin table exceeds wasm32 limits")?;
+            table_min = table_min.max(minimum);
         }
 
         let memory_base = sections.globals.len();
@@ -206,11 +218,12 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
     sections.exports.export("memory", ExportKind::Memory, 0);
     for name in [
         "swc_provider_host_abi_version",
-        "swc_provider_host_alloc_descriptor",
-        "swc_provider_host_prepare_input",
-        "swc_provider_host_commit_input",
-        "swc_provider_host_describe_output",
-        "swc_provider_ast_ctx_drop",
+        "swc_provider_host_input_alloc",
+        "swc_provider_host_prepare_input_ast",
+        "swc_provider_host_prepare_input_metadata",
+        "swc_provider_input_commit",
+        "swc_provider_input_sync",
+        "swc_provider_host_input_drop",
         "swc_provider_heap_alloc",
     ] {
         sections.exports.export(

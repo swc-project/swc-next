@@ -7,7 +7,9 @@ use std::{
 };
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
+use swc_next_ecma_ast::{
+    AstCtx, DUMMY_SP, Diagnostic, Label, Lang, Severity, SourceType, Span, SubRange,
+};
 use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
 use swc_next_plugin_runtime::Runtime as _;
 use wasm_encoder::{CustomSection, Encode, Section};
@@ -56,21 +58,23 @@ fn run_plugin(runtime: &WasmPluginRuntime, plugin: &WasmPlugin, ast: &mut AstCtx
     let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(plugin), vec![String::new()])
         .unwrap();
-    let handle = instance.read_ast(ast).unwrap();
+    let handle = instance.import_ast(ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
-    instance.write_ast(ast, &handle).unwrap();
+    instance.export_ast(ast, &handle).unwrap();
 }
 
 fn metadata_guest(expected: Lang, source_type: SourceType, lang: Lang) -> Vec<u8> {
     wat::parse_str(format!(
         r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
         (import "env" "memory" (memory 1))
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
         (import "swc_ast" "swc_provider_ast_lang" (func $lang (param i32) (result i32)))
         (import "swc_ast" "swc_provider_ast_set_metadata" (func $set (param i32 i32 i32)))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
-            local.get 0 call $lang i32.const {} i32.ne if unreachable end
-            local.get 0 i32.const {} i32.const {} call $set
-            local.get 0))"#,
+        (func (export "swc_guest_transform") (param i32)
+            (local $ast i32)
+            local.get 0 call $enter i32.wrap_i64 local.set $ast
+            local.get $ast call $lang i32.const {} i32.ne if unreachable end
+            local.get $ast i32.const {} i32.const {} call $set))"#,
         expected as u32, source_type as u32, lang as u32,
     ))
     .unwrap()
@@ -81,16 +85,17 @@ fn options_guest(expected: u8, source_type: SourceType, lang: Lang) -> Vec<u8> {
         r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
         (import "env" "memory" (memory 1))
         (import "env" "swc_plugin_get_options" (func $options (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
         (import "swc_ast" "swc_provider_ast_set_metadata" (func $set (param i32 i32 i32)))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
-            (local $packed i64) (local $p i32) (local $len i32)
+        (func (export "swc_guest_transform") (param i32)
+            (local $ast i32) (local $packed i64) (local $p i32) (local $len i32)
+            local.get 0 call $enter i32.wrap_i64 local.set $ast
             i32.const 99 call $options local.set $packed
             local.get $packed i32.wrap_i64 local.set $p
             local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $len
             local.get $len i32.const 1 i32.ne if unreachable end
             local.get $p i32.load8_u i32.const {expected} i32.ne if unreachable end
-            local.get 0 i32.const {} i32.const {} call $set
-            local.get 0))"#,
+            local.get $ast i32.const {} i32.const {} call $set))"#,
         source_type as u32, lang as u32,
     ))
     .unwrap()
@@ -108,7 +113,7 @@ fn options_constructor_guest(expected: u8) -> Vec<u8> {
             local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $len
             local.get $len i32.const 1 i32.ne if unreachable end
             local.get $p i32.load8_u i32.const {expected} i32.ne if unreachable end)
-        (func (export "swc_guest_transform") (param i32 i32) (result i32) local.get 0))"#,
+        (func (export "swc_guest_transform") (param i32)))"#,
     ))
     .unwrap()
 }
@@ -127,10 +132,10 @@ fn transform_plugins() {
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
     instance.transform(&plugins[1], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.source_type(), SourceType::Script);
     assert_eq!(ast.lang(), Lang::Jsx);
 }
@@ -149,10 +154,10 @@ fn plugin_options() {
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
     instance.transform(&plugins[1], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.source_type(), SourceType::Module);
     assert_eq!(ast.lang(), Lang::Jsx);
 
@@ -164,7 +169,7 @@ fn plugin_options() {
         .unwrap();
     let arena = Allocator::new();
     let ast = empty_ast(&arena);
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     assert!(instance.transform(&plugins[0], &handle).is_err());
 }
 
@@ -182,12 +187,12 @@ fn multiple_asts() {
     let second_arena = Allocator::new();
     let mut first = empty_ast(&first_arena);
     let mut second = empty_ast(&second_arena);
-    let first_handle = instance.read_ast(&first).unwrap();
-    let second_handle = instance.read_ast(&second).unwrap();
+    let first_handle = instance.import_ast(&first, "").unwrap();
+    let second_handle = instance.import_ast(&second, "").unwrap();
     instance.transform(&plugins[0], &first_handle).unwrap();
     instance.transform(&plugins[0], &second_handle).unwrap();
-    instance.write_ast(&mut first, &first_handle).unwrap();
-    instance.write_ast(&mut second, &second_handle).unwrap();
+    instance.export_ast(&mut first, &first_handle).unwrap();
+    instance.export_ast(&mut second, &second_handle).unwrap();
     assert_eq!(first.lang(), Lang::Ts);
     assert_eq!(second.lang(), Lang::Ts);
     let (other, _) = runtime
@@ -196,8 +201,33 @@ fn multiple_asts() {
     assert!(other.transform(&plugins[0], &first_handle).is_err());
     let other_arena = Allocator::new();
     let other_ast = empty_ast(&other_arena);
-    let other_handle = other.read_ast(&other_ast).unwrap();
+    let other_handle = other.import_ast(&other_ast, "").unwrap();
     assert!(other.transform(&plugins[0], &other_handle).is_err());
+}
+
+#[test]
+fn export_ast_checks_host_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
+    // SAFETY: The fixture only changes valid program metadata and uses a private cache.
+    let plugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let (instance, _) = runtime
+        .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
+        .unwrap();
+    let arena = Allocator::new();
+    let mut first = AstCtx::new("first", &arena);
+    first.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+    let mut second = AstCtx::new("second", &arena);
+    second.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+    let handle = instance.import_ast(&first, "").unwrap();
+    assert!(instance.export_ast(&mut second, &handle).is_err());
 }
 
 fn replacement_guest(same_source: bool) -> Vec<u8> {
@@ -219,19 +249,23 @@ fn replacement_guest(same_source: bool) -> Vec<u8> {
     let wat = format!(
         r#"
         {source_import}
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
         (import "swc_ast" "swc_provider_ast_ctx_new" (func $new (param i32 i32 i32) (result i32)))
         (import "swc_ast" "swc_provider_ast_new_program" (func $program (param i32 i64) (result i32)))
         (import "swc_ast" "swc_provider_ast_set_root" (func $set_root (param i32 i32)))
         (import "swc_ast" "swc_provider_ast_ctx_adopt_replacement" (func $adopt (param i32 i32)))
         (data (i32.add (global.get $base) (i32.const 8)) "input")
-        (func (export "swc_guest_transform") (param $ast i32) (param $arena i32) (result i32)
-            (local $new i32) (local $root i32) {extra_local}
+        (func (export "swc_guest_transform") (param $input i32)
+            (local $packed i64) (local $ast i32) (local $arena i32)
+            (local $new_ast i32) (local $root i32) {extra_local}
+            local.get $input call $enter local.set $packed
+            local.get $packed i32.wrap_i64 local.set $ast
+            local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $arena
             {source_args}
-            local.get $arena call $new local.set $new
-            local.get $new i64.const 0 call $program local.set $root
-            local.get $new local.get $root call $set_root
-            local.get $ast local.get $new call $adopt
-            local.get $ast)"#
+            local.get $arena call $new local.set $new_ast
+            local.get $new_ast i64.const 0 call $program local.set $root
+            local.get $new_ast local.get $root call $set_root
+            local.get $input local.get $new_ast call $adopt)"#
     );
     pic(&wat, (13, 0), (0, 0))
 }
@@ -255,17 +289,77 @@ fn replacement_source_address() {
     let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(&same), vec![String::new()])
         .unwrap();
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.source(), "input");
 
     let (instance, plugins) = runtime
         .instantiation(std::slice::from_ref(&different), vec![String::new()])
         .unwrap();
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
-    assert!(instance.write_ast(&mut ast, &handle).is_err());
+    assert!(instance.export_ast(&mut ast, &handle).is_err());
+}
+
+fn metadata_diagnostics_guest() -> Vec<u8> {
+    let json = r#"{"severity":"Warning","message":"hello","span":{"start":0,"end":1},"help":"fix it","labels":[{"span":{"start":2,"end":3},"message":"label"}]}"#;
+    let escaped = json.replace('"', "\\\"");
+    let wat = format!(
+        r#"
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_metadata_get_filename" (func $filename (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_diagnostic_push" (func $push (param i32 i64)))
+        (data (i32.add (global.get $base) (i32.const 8)) "{escaped}")
+        (func (export "swc_guest_transform") (param $ast i32)
+            (local $meta i64) (local $ptr i32)
+            local.get $ast call $enter drop
+            local.get $ast call $filename local.set $meta
+            local.get $meta i64.const 32 i64.shr_u i32.wrap_i64 i32.const 8 i32.ne if unreachable end
+            local.get $meta i32.wrap_i64 local.set $ptr
+            local.get $ptr i32.load8_u i32.const 104 i32.ne if unreachable end
+            local.get $ptr i32.load8_u offset=7 i32.const 115 i32.ne if unreachable end
+            local.get $ast
+            (i64.extend_i32_u (i32.add (global.get $base) (i32.const 8)))
+            i64.const {len} i64.const 32 i64.shl i64.or
+            call $push)"#,
+        len = json.len()
+    );
+    pic(&wat, (8 + json.len() as u32, 0), (0, 0))
+}
+
+#[test]
+fn metadata_and_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let guest = metadata_diagnostics_guest();
+    // SAFETY: The fixture reads metadata and emits one diagnostic using a private cache.
+    let plugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let (instance, plugins) = runtime
+        .instantiation(std::slice::from_ref(&plugin), vec![String::new()])
+        .unwrap();
+    let arena = Allocator::new();
+    let mut ast = empty_ast(&arena);
+    let handle = instance.import_ast(&ast, "hello.js").unwrap();
+    let expected = Diagnostic {
+        severity: Severity::Warning,
+        message: "hello".into(),
+        span: Span::new(0, 1),
+        help: Some("fix it".into()),
+        labels: vec![Label {
+            span: Span::new(2, 3),
+            message: "label".into(),
+        }],
+    };
+    assert_eq!(
+        instance.transform(&plugins[0], &handle).unwrap(),
+        vec![expected.clone()]
+    );
+    assert_eq!(
+        instance.transform(&plugins[0], &handle).unwrap(),
+        vec![expected]
+    );
+    instance.export_ast(&mut ast, &handle).unwrap();
 }
 
 #[test]
@@ -289,9 +383,9 @@ fn parallel_transform() {
                     .unwrap();
                 let arena = Allocator::new();
                 let mut ast = empty_ast(&arena);
-                let handle = instance.read_ast(&ast).unwrap();
+                let handle = instance.import_ast(&ast, "").unwrap();
                 instance.transform(&plugins[0], &handle).unwrap();
-                instance.write_ast(&mut ast, &handle).unwrap();
+                instance.export_ast(&mut ast, &handle).unwrap();
                 assert_eq!(ast.lang(), Lang::Ts);
             });
         }
@@ -308,16 +402,22 @@ fn worker_recovery() {
         .unwrap()
     };
     let change_wasm = guest(&format!(
-        r#"(import "swc_ast" "swc_provider_ast_set_metadata" (func $set (param i32 i32 i32)))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
-            local.get 0 i32.const {} i32.const {} call $set local.get 0)"#,
+        r#"(import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_ast_set_metadata" (func $set (param i32 i32 i32)))
+        (func (export "swc_guest_transform") (param i32)
+            (local $ast i32)
+            local.get 0 call $enter i32.wrap_i64 local.set $ast
+            local.get $ast i32.const {} i32.const {} call $set)"#,
         SourceType::Script as u32,
         Lang::Ts as u32
     ));
     let fail_once_wasm = guest(
-        r#"(global $called (mut i32) (i32.const 0))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
-            global.get $called if unreachable end i32.const 1 global.set $called local.get 0)"#,
+        r#"(import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
+        (global $called (mut i32) (i32.const 0))
+        (func (export "swc_guest_transform") (param i32)
+            local.get 0 call $enter drop
+            global.get $called if unreachable end
+            i32.const 1 global.set $called)"#,
     );
     let dir = tempfile::tempdir().unwrap();
     let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
@@ -330,25 +430,26 @@ fn worker_recovery() {
     let (instance, instantiated) = runtime
         .instantiation(&plugins, vec![String::new(); 2])
         .unwrap();
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&instantiated[0], &handle).unwrap();
     instance.transform(&instantiated[1], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
 
     ast.with_mut(|ast| ast.set_source_metadata(SourceType::Script, Lang::Js));
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&instantiated[0], &handle).unwrap();
     assert!(instance.transform(&instantiated[1], &handle).is_err());
+    assert!(instance.export_ast(&mut ast, &handle).is_err());
     assert_eq!(ast.lang(), Lang::Js);
 
     let (instance, instantiated) = runtime
         .instantiation(&plugins, vec![String::new(); 2])
         .unwrap();
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&instantiated[0], &handle).unwrap();
     instance.transform(&instantiated[1], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
 }
 
@@ -356,7 +457,7 @@ fn worker_recovery() {
 fn grows_shared_memory() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
-    let wat = "(func (export \"swc_guest_transform\") (param i32 i32) (result i32) local.get 0)";
+    let wat = "(func (export \"swc_guest_transform\") (param i32))";
     let large = pic_pages(wat, 32, (0, 0), (0, 0));
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&large) }.unwrap();
@@ -379,12 +480,11 @@ fn relocation_guest(value: u8) -> Vec<u8> {
         (func (export "__wasm_apply_data_relocs") global.get $base global.get $base i32.const 8 i32.add i32.store)
         (func (export "__wasm_call_ctors") global.get $base i32.load i32.load8_u i32.const {value} i32.ne if unreachable end
             global.get $base global.get $base i32.load offset=12 i32.const 1 i32.add i32.store offset=12)
-        (func (export "swc_guest_transform") (param i32 i32) (result i32)
+        (func (export "swc_guest_transform") (param i32)
             global.get $base i32.load offset=12 i32.const 1 i32.ne if unreachable end
             global.get $base i32.const 63 i32.and if unreachable end
             global.get $table i32.const 3 i32.and if unreachable end
-            global.get $table call_indirect (type $read) i32.const {value} i32.ne if unreachable end
-            local.get 0)"#
+            global.get $table call_indirect (type $read) i32.const {value} i32.ne if unreachable end)"#
         ),
         (65540, 6),
         (1, 2),
@@ -414,13 +514,12 @@ fn shared_allocator() {
         (import "swc_ast" "swc_provider_heap_alloc" (func $alloc (param i32 i32) (result i32)))
         (import "swc_ast" "swc_provider_heap_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
         (import "swc_ast" "swc_provider_heap_dealloc" (func $free (param i32 i32 i32)))
-        (func (export "swc_guest_transform") (param i32 i32) (result i32) (local $p i32)
+        (func (export "swc_guest_transform") (param i32) (local $p i32)
             i32.const 8 i32.const 4 call $alloc local.tee $p
             i32.const 123 i32.store
             local.get $p i32.const 8 i32.const 4 i32.const 16 call $realloc local.tee $p
             i32.load i32.const 123 i32.ne if unreachable end
-            local.get $p i32.const 16 i32.const 4 call $free
-            local.get 0)"#;
+            local.get $p i32.const 16 i32.const 4 call $free)"#;
     let wasm = pic(wat, (0, 0), (0, 0));
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&wasm) }.unwrap();
@@ -442,9 +541,9 @@ fn plugin_reuse_across_runtimes() {
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
     assert_eq!(ast.lang(), Lang::Ts);
 }
 
@@ -617,7 +716,7 @@ fn constructor_reads_options() {
         .unwrap();
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
-    let handle = instance.read_ast(&ast).unwrap();
+    let handle = instance.import_ast(&ast, "").unwrap();
     instance.transform(&plugins[0], &handle).unwrap();
-    instance.write_ast(&mut ast, &handle).unwrap();
+    instance.export_ast(&mut ast, &handle).unwrap();
 }

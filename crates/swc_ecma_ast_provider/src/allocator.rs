@@ -40,7 +40,7 @@ unsafe extern "C" fn swc_provider_heap_alloc(size: usize, align: usize) -> *mut 
 /// [`swc_provider_heap_realloc`].
 #[inline(never)]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_provider_heap_dealloc(ptr: *mut u8, size: usize, align: usize) {
+pub(crate) unsafe extern "C" fn swc_provider_heap_dealloc(ptr: *mut u8, size: usize, align: usize) {
     unsafe { System.dealloc(ptr, Layout::from_size_align(size, align).unwrap()) }
 }
 

@@ -67,13 +67,13 @@ fn run_snapshots(subdir: &str, comments: bool) {
             .parse()
             .ast;
         let handle = instance
-            .read_ast(&ast)
+            .import_ast(&ast, path.to_str().unwrap_or(""))
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         instance
             .transform(&plugins[0], &handle)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         instance
-            .write_ast(&mut ast, &handle)
+            .export_ast(&mut ast, &handle)
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let code = generate(
             &ast,

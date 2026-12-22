@@ -10,8 +10,9 @@ version            = "0.12.0"
 
 [dependencies]
 anyhow                     = { workspace = true }
+serde_json                 = { workspace = true }
 sha2                       = { workspace = true }
-swc_next_ecma_ast          = { workspace = true }
+swc_next_ecma_ast          = { workspace = true, features = ["serde"] }
 swc_next_ecma_ast_provider = { workspace = true }
 wasm-encoder               = { workspace = true }
 wasmparser                 = { workspace = true }

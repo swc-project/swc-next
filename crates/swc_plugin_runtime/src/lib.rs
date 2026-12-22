@@ -12,34 +12,23 @@
 
 #![cfg(target_endian = "little")]
 
-use std::{any::Any, cell::RefCell, ops::Range, sync::Arc};
+use std::{
+    any::Any,
+    cell::{Cell, RefCell},
+    ops::Range,
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest as _, Sha256};
-use swc_next_ecma_ast::AstCtx;
+use swc_next_ecma_ast::{AstCtx, Diagnostic, NodeKind};
 pub use swc_next_ecma_ast_provider::abi::ABI_VERSION;
-use swc_next_ecma_ast_provider::abi::{DESCRIPTOR_WORDS, SECTION_COUNT, SOURCE_SECTION, Sections};
+use swc_next_ecma_ast_provider::abi::{
+    INPUT_HEADER_BYTES, InputHeader, KINDS_SECTION, NO_ROOT, SECTION_COUNT, SOURCE_SECTION,
+    Sections,
+};
 
 mod compose;
-
-fn hash_bytes(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-
-/// Marker bound for runtime implementations.
-#[cfg(not(target_family = "wasm"))]
-pub trait RuntimeMarker: Send + Sync + 'static {}
-#[cfg(not(target_family = "wasm"))]
-impl<T: Send + Sync + 'static> RuntimeMarker for T {}
-
-#[cfg(target_family = "wasm")]
-pub trait RuntimeMarker: 'static {}
-#[cfg(target_family = "wasm")]
-impl<T: 'static> RuntimeMarker for T {}
-
-/// Marker bound for exported Wasm function handles.
-pub trait FunctionMarker: Clone + 'static {}
-impl<T: Clone + 'static> FunctionMarker for T {}
 
 /// A Wasm value exchanged with a runtime implementation.
 #[derive(Clone, Copy, Debug)]
@@ -99,11 +88,11 @@ pub struct HostImport {
 ///
 /// Incorrect implementations can cause the generic runtime to trust invalid
 /// native AST tables or corrupt host state.
-pub unsafe trait Runtime: RuntimeMarker {
+pub unsafe trait Runtime: Send + Sync + 'static {
     /// Instantiated module state.
     type Instance;
     /// Handle to an exported Wasm function.
-    type Function: FunctionMarker;
+    type Function: Clone + 'static;
 
     /// Load the linked plugin module for `plugins` and instantiate it with
     /// store data and host imports.
@@ -300,22 +289,24 @@ impl<R: Runtime> WasmPluginRuntime<R> {
             abi_version == ABI_VERSION,
             "incompatible SWC Wasm plugin ABI version {abi_version}, expected {ABI_VERSION}"
         );
-        let allocate_descriptor_fn = self
+        let input_alloc = self
             .runtime
-            .function(&mut instance, "swc_provider_host_alloc_descriptor")?;
-        let descriptor = call_u32(&*self.runtime, &mut instance, &allocate_descriptor_fn, &[])?;
-        let reserve = self
+            .function(&mut instance, "swc_provider_host_input_alloc")?;
+        let prepare_input_ast = self
             .runtime
-            .function(&mut instance, "swc_provider_host_prepare_input")?;
-        let commit = self
+            .function(&mut instance, "swc_provider_host_prepare_input_ast")?;
+        let prepare_input_metadata = self
             .runtime
-            .function(&mut instance, "swc_provider_host_commit_input")?;
-        let describe = self
+            .function(&mut instance, "swc_provider_host_prepare_input_metadata")?;
+        let commit_input = self
             .runtime
-            .function(&mut instance, "swc_provider_host_describe_output")?;
-        let drop_ast = self
+            .function(&mut instance, "swc_provider_input_commit")?;
+        let sync_input = self
             .runtime
-            .function(&mut instance, "swc_provider_ast_ctx_drop")?;
+            .function(&mut instance, "swc_provider_input_sync")?;
+        let drop_input = self
+            .runtime
+            .function(&mut instance, "swc_provider_host_input_drop")?;
         let mut transforms = Vec::with_capacity(plugins.len());
         for i in 0..plugins.len() {
             let name = compose::transform_export(i);
@@ -328,11 +319,13 @@ impl<R: Runtime> WasmPluginRuntime<R> {
                 runtime: self.runtime.clone(),
                 inner: RefCell::new(InstanceInner {
                     instance,
-                    descriptor,
-                    reserve,
-                    commit,
-                    describe,
-                    drop_ast,
+                    input_alloc,
+                    prepare_input_ast,
+                    prepare_input_metadata,
+                    commit_input,
+                    sync_input,
+                    drop_input,
+                    poisoned: false,
                 }),
             },
             transforms,
@@ -359,27 +352,30 @@ pub struct InstantiatedWasmPlugin<R: Runtime> {
 
 /// A handle to an AST stored in a [`WasmPluginInstance`].
 ///
-/// `handle` is the address of the provider-owned `OwnedAst` in wasm linear memory.
-/// Dropping the handle releases the AST through the provider.
-pub struct AstHandle<'a, R: Runtime> {
-    instance: &'a WasmPluginInstance<R>,
+/// `handle` is the address of the provider-owned `Input` in wasm linear memory.
+/// Dropping the handle releases the input through the provider.
+pub struct AstHandle<'inst, 'ast, R: Runtime> {
+    instance: &'inst WasmPluginInstance<R>,
     handle: u32,
-    arena: u32,
-    source: Range<u32>,
+    source: &'ast str,
+    guest_source: Range<u32>,
+    diagnostics_offset: Cell<usize>,
+    poisoned: Cell<bool>,
 }
 
-impl<R: Runtime> std::fmt::Debug for AstHandle<'_, R> {
+impl<R: Runtime> std::fmt::Debug for AstHandle<'_, '_, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AstHandle")
             .field("instance", &(self.instance as *const _))
             .field("handle", &self.handle)
-            .field("arena", &self.arena)
-            .field("source", &self.source)
+            .field("guest_source", &self.guest_source)
+            .field("source", &(self.source.as_ptr() as usize))
+            .field("poisoned", &self.poisoned.get())
             .finish()
     }
 }
 
-impl<R: Runtime> Drop for AstHandle<'_, R> {
+impl<R: Runtime> Drop for AstHandle<'_, '_, R> {
     fn drop(&mut self) {
         self.instance.release_ast(self.handle);
     }
@@ -387,11 +383,35 @@ impl<R: Runtime> Drop for AstHandle<'_, R> {
 
 struct InstanceInner<R: Runtime> {
     instance: R::Instance,
-    descriptor: u32,
-    reserve: R::Function,
-    commit: R::Function,
-    describe: R::Function,
-    drop_ast: R::Function,
+    input_alloc: R::Function,
+    prepare_input_ast: R::Function,
+    prepare_input_metadata: R::Function,
+    commit_input: R::Function,
+    sync_input: R::Function,
+    drop_input: R::Function,
+    poisoned: bool,
+}
+
+impl<R: Runtime> InstanceInner<R> {
+    fn invoke_u32(&mut self, runtime: &R, function: &R::Function, args: &[Value]) -> Result<u32> {
+        match call_u32(runtime, &mut self.instance, function, args) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                self.poisoned = true;
+                Err(error)
+            }
+        }
+    }
+
+    fn invoke_unit(&mut self, runtime: &R, function: &R::Function, args: &[Value]) -> Result<()> {
+        match call_unit(runtime, &mut self.instance, function, args) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.poisoned = true;
+                Err(error)
+            }
+        }
+    }
 }
 
 /// A temporary store with plugins instantiated for serial transforms.
@@ -401,81 +421,134 @@ pub struct WasmPluginInstance<R: Runtime> {
 }
 
 impl<R: Runtime> WasmPluginInstance<R> {
-    /// Write a parsed program into shared guest memory.
+    /// Import a parsed program into shared guest memory.
     ///
+    /// `filename` is exposed to plugins through the transform metadata.
     /// Each call creates a new guest AST; multiple ASTs can live in the same
     /// instance simultaneously. The returned handle releases the AST on drop.
-    pub fn read_ast<'a>(&'a self, ast: &AstCtx<'_>) -> anyhow::Result<AstHandle<'a, R>> {
+    pub fn import_ast<'inst, 'ast>(
+        &'inst self,
+        ast: &AstCtx<'ast>,
+        filename: &str,
+    ) -> anyhow::Result<AstHandle<'inst, 'ast, R>> {
         let mut inner = self.inner.borrow_mut();
-        self.read_ast_inner(&mut inner, ast)
+        self.import_ast_inner(&mut inner, ast, filename)
     }
 
-    fn read_ast_inner<'a>(
-        &'a self,
+    fn import_ast_inner<'inst, 'ast>(
+        &'inst self,
         inner: &mut InstanceInner<R>,
-        ast: &AstCtx<'_>,
-    ) -> Result<AstHandle<'a, R>> {
-        let input = Sections::from_ast(ast).context("Wasm plugin input must be a program")?;
+        ast: &AstCtx<'ast>,
+        filename: &str,
+    ) -> Result<AstHandle<'inst, 'ast, R>> {
+        ensure!(!inner.poisoned, "Wasm plugin instance is poisoned");
+        let input = Sections::from_ctx(ast).context("Wasm plugin input must be a program")?;
         let (nodes, extra, source_len, strings, comments) = input
             .dimensions()
             .context("AST exceeds Wasm plugin ABI limits")?;
         let root = input.root;
         let flags = input.flags;
-        let reserved_handle = call_u32(
-            &*self.runtime,
-            &mut inner.instance,
-            &inner.reserve,
-            &[
-                Value::I32(inner.descriptor),
-                Value::I32(nodes),
-                Value::I32(extra),
-                Value::I32(source_len),
-                Value::I32(strings),
-                Value::I32(comments),
-            ],
-        )
-        .context("reserving plugin AST memory")?;
-        let reserved = read_descriptor(&*self.runtime, &inner.instance, inner.descriptor)?.2;
-        let source = reserved[SOURCE_SECTION].clone();
-        for (range, bytes) in reserved.into_iter().zip(input.bytes) {
-            ensure!(
-                (range.end - range.start) as usize == bytes.len(),
-                "incorrect plugin input section size"
-            );
-            if !bytes.is_empty() {
-                self.runtime
-                    .write_memory_buffer(&mut inner.instance, range.start, bytes)?;
+        let bytes = input.bytes;
+        let filename_len = u32::try_from(filename.len())
+            .ok()
+            .filter(|len| *len <= i32::MAX as u32)
+            .context("Wasm plugin filename exceeds ABI limits")?;
+        let runtime = &*self.runtime;
+        let input_alloc = inner.input_alloc.clone();
+        let handle = inner
+            .invoke_u32(runtime, &input_alloc, &[])
+            .context("allocating plugin input")?;
+        let result = (|| -> Result<AstHandle<'inst, 'ast, R>> {
+            let prepare_input_ast = inner.prepare_input_ast.clone();
+            inner
+                .invoke_unit(
+                    runtime,
+                    &prepare_input_ast,
+                    &[
+                        Value::I32(handle),
+                        Value::I32(nodes),
+                        Value::I32(extra),
+                        Value::I32(source_len),
+                        Value::I32(strings),
+                        Value::I32(comments),
+                        Value::I32(root),
+                        Value::I32(flags),
+                    ],
+                )
+                .context("preparing plugin AST input")?;
+            let prepare_input_metadata = inner.prepare_input_metadata.clone();
+            inner
+                .invoke_unit(
+                    runtime,
+                    &prepare_input_metadata,
+                    &[Value::I32(handle), Value::I32(filename_len)],
+                )
+                .context("preparing plugin metadata")?;
+            let header = read_input_header(runtime, &inner.instance, handle)?;
+            let source_section = header.ast.sections[SOURCE_SECTION];
+            let source_end = source_section
+                .addr
+                .checked_add(source_section.len)
+                .context("plugin source range overflow")?;
+            let guest_source = source_section.addr..source_end;
+            for (section, bytes) in header.ast.sections.into_iter().zip(bytes) {
+                ensure!(
+                    section.len as usize == bytes.len(),
+                    "incorrect plugin input section size"
+                );
+                if !bytes.is_empty() {
+                    ensure!(section.addr != 0, "invalid plugin input section address");
+                    runtime.write_memory_buffer(&mut inner.instance, section.addr, bytes)?;
+                }
             }
+            if filename_len != 0 {
+                ensure!(
+                    header.metadata.filename.len == filename_len,
+                    "incorrect plugin filename size"
+                );
+                ensure!(
+                    header.metadata.filename.addr != 0,
+                    "invalid plugin filename address"
+                );
+                runtime.write_memory_buffer(
+                    &mut inner.instance,
+                    header.metadata.filename.addr,
+                    filename.as_bytes(),
+                )?;
+            } else {
+                ensure!(
+                    header.metadata.filename.len == 0,
+                    "unexpected plugin filename"
+                );
+            }
+            let commit_input = inner.commit_input.clone();
+            inner
+                .invoke_unit(runtime, &commit_input, &[Value::I32(handle)])
+                .context("committing plugin input")?;
+            Ok(AstHandle {
+                instance: self,
+                handle,
+                source: ast.source(),
+                guest_source,
+                diagnostics_offset: Cell::new(0),
+                poisoned: Cell::new(false),
+            })
+        })();
+        if result.is_err() && !inner.poisoned {
+            let drop_input = inner.drop_input.clone();
+            let _ = inner.invoke_unit(runtime, &drop_input, &[Value::I32(handle)]);
         }
-        let handles = call_u64(
-            &*self.runtime,
-            &mut inner.instance,
-            &inner.commit,
-            &[
-                Value::I32(reserved_handle),
-                Value::I32(root),
-                Value::I32(flags),
-            ],
-        )
-        .context("committing plugin AST memory")?;
-        let handle = handles as u32;
-        let arena = (handles >> 32) as u32;
-        Ok(AstHandle {
-            instance: self,
-            handle,
-            arena,
-            source,
-        })
+        result
     }
 
-    /// Run one instantiated plugin on a guest AST.
+    /// Run one instantiated plugin on a guest AST and return emitted diagnostics.
     ///
     /// On failure the original host AST is preserved; discard this instance.
     pub fn transform(
         &self,
         plugin: &InstantiatedWasmPlugin<R>,
-        ast_handle: &AstHandle<'_, R>,
-    ) -> anyhow::Result<()> {
+        ast_handle: &AstHandle<'_, '_, R>,
+    ) -> anyhow::Result<Vec<Diagnostic>> {
         let mut inner = self.inner.borrow_mut();
         self.transform_inner(&mut inner, plugin, ast_handle)
     }
@@ -484,90 +557,145 @@ impl<R: Runtime> WasmPluginInstance<R> {
         &self,
         inner: &mut InstanceInner<R>,
         plugin: &InstantiatedWasmPlugin<R>,
-        ast_handle: &AstHandle<'_, R>,
-    ) -> Result<()> {
+        ast_handle: &AstHandle<'_, '_, R>,
+    ) -> Result<Vec<Diagnostic>> {
+        ensure!(!inner.poisoned, "Wasm plugin instance is poisoned");
         ensure!(
             std::ptr::eq(self, ast_handle.instance),
             "Wasm AST handle belongs to a different instance"
         );
-        let result = call_u32(
-            &*self.runtime,
-            &mut inner.instance,
-            &plugin.transform,
-            &[Value::I32(ast_handle.handle), Value::I32(ast_handle.arena)],
-        )?;
         ensure!(
-            result == ast_handle.handle,
-            "Wasm plugin changed the AST handle"
+            !ast_handle.poisoned.get(),
+            "Wasm AST handle is in an inconsistent state"
         );
-        Ok(())
+        ast_handle.poisoned.set(true);
+        let transform = plugin.transform.clone();
+        inner
+            .invoke_unit(&*self.runtime, &transform, &[Value::I32(ast_handle.handle)])
+            .context("running Wasm plugin transform")?;
+        let sync_input = inner.sync_input.clone();
+        inner
+            .invoke_unit(
+                &*self.runtime,
+                &sync_input,
+                &[Value::I32(ast_handle.handle)],
+            )
+            .context("synchronizing Wasm plugin input")?;
+        ast_handle.poisoned.set(false);
+        self.take_diagnostics(inner, ast_handle)
     }
 
-    /// Copy the guest AST back into the host AST.
-    pub fn write_ast(
-        &self,
-        ast: &mut AstCtx<'_>,
-        ast_handle: &AstHandle<'_, R>,
-    ) -> anyhow::Result<()> {
-        let mut inner = self.inner.borrow_mut();
-        self.write_ast_inner(&mut inner, ast, ast_handle)
-    }
-
-    fn write_ast_inner(
+    fn take_diagnostics(
         &self,
         inner: &mut InstanceInner<R>,
-        ast: &mut AstCtx<'_>,
-        ast_handle: &AstHandle<'_, R>,
+        ast_handle: &AstHandle<'_, '_, R>,
+    ) -> Result<Vec<Diagnostic>> {
+        let header = read_input_header(&*self.runtime, &inner.instance, ast_handle.handle)?;
+        let region = header.metadata.diagnostics;
+        let mut bytes = vec![0; region.len as usize];
+        if region.len != 0 {
+            ensure!(region.addr != 0, "invalid plugin diagnostics address");
+            self.runtime
+                .read_memory_buffer(&inner.instance, region.addr, &mut bytes)?;
+        }
+        let offset = ast_handle.diagnostics_offset.get().min(bytes.len());
+        ast_handle.diagnostics_offset.set(bytes.len());
+        let text = std::str::from_utf8(&bytes[offset..])
+            .context("Wasm plugin diagnostics are not valid UTF-8")?;
+        let mut diagnostics = Vec::new();
+        for line in text.lines().filter(|line| !line.is_empty()) {
+            diagnostics.push(
+                serde_json::from_str(line)
+                    .with_context(|| format!("invalid Wasm plugin diagnostic JSON: {line}"))?,
+            );
+        }
+        Ok(diagnostics)
+    }
+
+    /// Export the guest AST back into the host AST.
+    pub fn export_ast<'inst, 'ast>(
+        &self,
+        ast: &mut AstCtx<'ast>,
+        ast_handle: &AstHandle<'inst, 'ast, R>,
+    ) -> anyhow::Result<()> {
+        let mut inner = self.inner.borrow_mut();
+        self.export_ast_inner(&mut inner, ast, ast_handle)
+    }
+
+    fn export_ast_inner<'inst, 'ast>(
+        &self,
+        inner: &mut InstanceInner<R>,
+        ast: &mut AstCtx<'ast>,
+        ast_handle: &AstHandle<'inst, 'ast, R>,
     ) -> Result<()> {
+        ensure!(!inner.poisoned, "Wasm plugin instance is poisoned");
         ensure!(
             std::ptr::eq(self, ast_handle.instance),
             "Wasm AST handle belongs to a different instance"
         );
-        call_unit(
-            &*self.runtime,
-            &mut inner.instance,
-            &inner.describe,
-            &[Value::I32(ast_handle.handle), Value::I32(inner.descriptor)],
-        )?;
-
-        let (root, flags, sections) = {
-            let (root, flags, ranges) =
-                read_descriptor(&*self.runtime, &inner.instance, inner.descriptor)?;
-            ensure!(
-                ranges[SOURCE_SECTION] == ast_handle.source,
-                "Wasm plugin changed the AST source"
-            );
-            let mut buffers: [Vec<u8>; SECTION_COUNT] = std::array::from_fn(|_| Vec::new());
-            for (buffer, range) in buffers.iter_mut().zip(ranges) {
-                let len = (range.end - range.start) as usize;
-                buffer.resize(len, 0);
-                if len != 0 {
-                    self.runtime
-                        .read_memory_buffer(&inner.instance, range.start, buffer)?;
-                }
+        ensure!(
+            !ast_handle.poisoned.get(),
+            "Wasm AST handle is in an inconsistent state"
+        );
+        ensure!(
+            std::ptr::eq(ast.source().as_ptr(), ast_handle.source.as_ptr())
+                && ast.source().len() == ast_handle.source.len(),
+            "Wasm AST handle belongs to a different AST"
+        );
+        let header = read_input_header(&*self.runtime, &inner.instance, ast_handle.handle)?;
+        let source_section = header.ast.sections[SOURCE_SECTION];
+        let source_end = source_section
+            .addr
+            .checked_add(source_section.len)
+            .context("Wasm plugin source range overflow")?;
+        ensure!(
+            (source_section.addr..source_end) == ast_handle.guest_source,
+            "Wasm plugin changed the AST source"
+        );
+        let mut buffers: [Vec<u8>; SECTION_COUNT] = std::array::from_fn(|_| Vec::new());
+        for (buffer, section) in buffers.iter_mut().zip(header.ast.sections) {
+            let len = section.len as usize;
+            buffer.resize(len, 0);
+            if len != 0 {
+                ensure!(section.addr != 0, "invalid plugin output section address");
+                self.runtime
+                    .read_memory_buffer(&inner.instance, section.addr, buffer)?;
             }
-            (root, flags, buffers)
-        };
+        }
+        let root = header.ast.root;
+        let kinds = &buffers[KINDS_SECTION];
+        ensure!(root != NO_ROOT, "Wasm plugin must return a program");
+        ensure!(
+            (root as usize) < kinds.len() && kinds[root as usize] == NodeKind::Program as u8,
+            "Wasm plugin must return a program"
+        );
         let result = Sections {
             root,
-            flags,
-            bytes: sections.each_ref().map(Vec::as_slice),
+            flags: header.ast.flags,
+            bytes: buffers.each_ref().map(Vec::as_slice),
         };
-        // SAFETY: Trusted plugins must preserve the AST invariants. The
-        // descriptor ranges were read from linear memory above.
+        // SAFETY: Trusted plugins must preserve the AST invariants. The section
+        // ranges were read from linear memory above.
         unsafe { result.apply(ast) };
         Ok(())
     }
 
     fn release_ast(&self, handle: u32) {
         if let Ok(mut inner) = self.inner.try_borrow_mut() {
-            let drop_ast = inner.drop_ast.clone();
-            let _ = call_unit(
+            if inner.poisoned {
+                return;
+            }
+            let drop_input = inner.drop_input.clone();
+            if call_unit(
                 &*self.runtime,
                 &mut inner.instance,
-                &drop_ast,
+                &drop_input,
                 &[Value::I32(handle)],
-            );
+            )
+            .is_err()
+            {
+                inner.poisoned = true;
+            }
         }
     }
 }
@@ -660,23 +788,16 @@ fn plugin_options(ctx: &mut dyn HostContext, args: &[Value]) -> Result<Option<Va
     )))
 }
 
-fn read_descriptor<R: Runtime>(
+fn read_input_header<R: Runtime>(
     runtime: &R,
     instance: &R::Instance,
-    offset: u32,
-) -> Result<(u32, u32, [Range<u32>; SECTION_COUNT])> {
-    let mut bytes = [0u8; DESCRIPTOR_WORDS * 4];
-    runtime.read_memory_buffer(instance, offset, &mut bytes)?;
-    let (chunks, _) = bytes.as_slice().as_chunks::<4>();
-    let word = |index: usize| u32::from_le_bytes(chunks[index]);
-    let mut sections = std::array::from_fn(|_| 0..0);
-    for (index, section) in sections.iter_mut().enumerate() {
-        let start = word(2 + index * 2);
-        let len = word(3 + index * 2);
-        let end = start
-            .checked_add(len)
-            .context("plugin AST section overflow")?;
-        *section = start..end;
-    }
-    Ok((word(0), word(1), sections))
+    input: u32,
+) -> Result<InputHeader> {
+    let mut bytes = [0u8; INPUT_HEADER_BYTES];
+    runtime.read_memory_buffer(instance, input, &mut bytes)?;
+    Ok(InputHeader::from_bytes(&bytes))
+}
+
+fn hash_bytes(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
 }

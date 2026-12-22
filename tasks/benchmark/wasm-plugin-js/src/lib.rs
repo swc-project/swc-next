@@ -63,9 +63,9 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
     let instantiate_ns = now_ns().saturating_sub(start);
 
     let wasm = benchmark_loop(&files, warmup, samples, |ast| {
-        let handle = instance.read_ast(ast)?;
+        let handle = instance.import_ast(ast, "")?;
         instance.transform(&plugins[0], &handle)?;
-        instance.write_ast(ast, &handle)
+        instance.export_ast(ast, &handle)
     })?;
     Ok(serde_json::to_string(&json!({
         "wasm": wasm,

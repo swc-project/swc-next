@@ -44,9 +44,9 @@ fn main() -> Result<()> {
     let instantiate_ns = start.elapsed().as_nanos();
 
     let wasm = benchmark(&files, warmup, samples, |ast| {
-        let handle = instance.read_ast(ast)?;
+        let handle = instance.import_ast(ast, "")?;
         instance.transform(&plugins[0], &handle)?;
-        instance.write_ast(ast, &handle)
+        instance.export_ast(ast, &handle)
     })?;
     let native = transform
         .map(|transform| {

@@ -7,11 +7,13 @@ mod generated {
 
 pub use abi::get;
 use abi::{encode_span, pack, unpack};
-pub use ast::{Ast, run as run_wasm_plugin};
+pub use ast::{Ast, DiagnosticCollector, Metadata, run as run_wasm_plugin};
 
-/// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
+/// Exports a Wasm AST transform taking `&Allocator`, `&Metadata`, `&mut AstCtx<'_>`, and
+/// `&mut DiagnosticCollector`.
 ///
-/// The callback has signature `for<'a> fn(&'a Allocator, &mut AstCtx<'a>)`.
+/// The callback has signature
+/// `for<'a> fn(&'a Allocator, &Metadata, &mut AstCtx<'a>, &mut DiagnosticCollector)`.
 /// Use the supplied allocator to create ASTs and allocate temporary data.
 ///
 /// Enable the `wasm_plugin` feature on `swc_next_ecma_ast` and build the plugin as
@@ -41,12 +43,9 @@ pub use ast::{Ast, run as run_wasm_plugin};
 macro_rules! wasm_plugin {
     ($transform:path) => {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_guest_transform(
-            ast: u32,
-            arena: $crate::__private::Allocator,
-        ) -> u32 {
-            // SAFETY: The linker passes the live AST and its borrowed arena.
-            unsafe { $crate::__private::run_wasm_plugin(ast, arena, $transform) }
+        unsafe extern "C" fn swc_guest_transform(input: u32) {
+            // SAFETY: The linker passes the live provider input handle.
+            unsafe { $crate::__private::run_wasm_plugin(input, $transform) }
         }
     };
 }

@@ -1,17 +1,18 @@
 //! Wasm plugin ABI for loading PIC modules and transferring AST tables through shared memory.
 //!
-//! The descriptor stores the root and metadata flags followed by an offset
-//! and byte length for each section, relative to the shared linear memory.
+//! The host-visible [`InputHeader`] is the first field of the provider's input
+//! object. It stores the root and metadata flags followed by an address, byte
+//! length, and byte capacity for each AST section, plus the filename and
+//! diagnostics regions.
 
 use std::mem::size_of;
 
-use swc_next_ecma_ast::{AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::repr};
+use swc_next_ecma_ast::{Ast, AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::repr};
 
 /// After the first release, bump when changing guest/provider contracts or loader
 /// semantics, including changes that must invalidate previously compiled modules.
 pub const ABI_VERSION: u64 = 1;
 pub const SECTION_COUNT: usize = 8;
-pub const DESCRIPTOR_WORDS: usize = 2 + 2 * SECTION_COUNT;
 
 const KINDS: usize = 1;
 const EXTRA: usize = 4;
@@ -20,6 +21,88 @@ const STRINGS: usize = 6;
 const COMMENTS: usize = 7;
 
 pub const SOURCE_SECTION: usize = SOURCE;
+pub const KINDS_SECTION: usize = KINDS;
+pub const NO_ROOT: u32 = u32::MAX;
+
+/// A byte region in the instance's linear memory.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputBuffer {
+    pub addr: u32,
+    pub len: u32,
+    pub cap: u32,
+}
+
+impl InputBuffer {
+    pub const WORDS: usize = 3;
+
+    fn from_words(words: &[u32]) -> Self {
+        Self {
+            addr: words[0],
+            len: words[1],
+            cap: words[2],
+        }
+    }
+}
+
+/// The AST portion of [`InputHeader`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputAst {
+    pub root: u32,
+    pub flags: u32,
+    pub sections: [InputBuffer; SECTION_COUNT],
+}
+
+/// The metadata portion of [`InputHeader`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputMetadata {
+    pub filename: InputBuffer,
+    pub diagnostics: InputBuffer,
+}
+
+/// Fixed layout at the start of the provider's input object.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InputHeader {
+    pub ast: InputAst,
+    pub metadata: InputMetadata,
+}
+
+pub const INPUT_HEADER_WORDS: usize =
+    2 + SECTION_COUNT * InputBuffer::WORDS + 2 * InputBuffer::WORDS;
+pub const INPUT_HEADER_BYTES: usize = INPUT_HEADER_WORDS * size_of::<u32>();
+
+const _: () = assert!(size_of::<InputHeader>() == INPUT_HEADER_BYTES);
+
+impl InputHeader {
+    pub fn from_words(words: &[u32; INPUT_HEADER_WORDS]) -> Self {
+        let buffer =
+            |offset: usize| InputBuffer::from_words(&words[offset..offset + InputBuffer::WORDS]);
+        let sections = std::array::from_fn(|index| buffer(2 + index * InputBuffer::WORDS));
+        let metadata = 2 + SECTION_COUNT * InputBuffer::WORDS;
+        Self {
+            ast: InputAst {
+                root: words[0],
+                flags: words[1],
+                sections,
+            },
+            metadata: InputMetadata {
+                filename: buffer(metadata),
+                diagnostics: buffer(metadata + InputBuffer::WORDS),
+            },
+        }
+    }
+
+    pub fn from_bytes(bytes: &[u8; INPUT_HEADER_BYTES]) -> Self {
+        let words = std::array::from_fn(|index| {
+            let start = index * size_of::<u32>();
+            u32::from_le_bytes(bytes[start..start + size_of::<u32>()].try_into().unwrap())
+        });
+        Self::from_words(&words)
+    }
+}
 
 pub struct Sections<'a> {
     pub root: u32,
@@ -28,9 +111,7 @@ pub struct Sections<'a> {
 }
 
 impl<'a> Sections<'a> {
-    pub fn from_ast(ctx: &'a AstCtx<'_>) -> Option<Self> {
-        // SAFETY: The owner upholds the AST's handle invariants.
-        let ast = unsafe { ctx.ast() };
+    pub fn from_ast(ast: &'a Ast<'_>) -> Option<Self> {
         let root = repr::root(ast)?;
         if ast.node_kind(root) != NodeKind::Program {
             return None;
@@ -40,6 +121,11 @@ impl<'a> Sections<'a> {
             flags: ast.source_type() as u32 | (ast.lang() as u32) << 8,
             bytes: sections(repr::export_tables(ast), ast.source().as_bytes()),
         })
+    }
+
+    pub fn from_ctx(ctx: &'a AstCtx<'_>) -> Option<Self> {
+        // SAFETY: The owner upholds the AST's handle invariants.
+        Self::from_ast(unsafe { ctx.ast() })
     }
 
     pub fn dimensions(&self) -> Option<(u32, u32, u32, u32, u32)> {
@@ -148,7 +234,7 @@ mod tests {
 
         // SAFETY: The name was created in the host AST above.
         let old = unsafe { host.ast() }.get_utf8(name);
-        let result = Sections::from_ast(&guest).unwrap();
+        let result = Sections::from_ctx(&guest).unwrap();
         // SAFETY: The result is from an independent AST with the same source.
         unsafe { result.apply(&mut host) };
 
@@ -156,8 +242,8 @@ mod tests {
         assert_eq!(host.source_type(), SourceType::Script);
         assert_eq!(host.lang(), Lang::Ts);
         assert_eq!(host.comments(), guest.comments());
-        let host = Sections::from_ast(&host).unwrap();
-        let guest = Sections::from_ast(&guest).unwrap();
+        let host = Sections::from_ctx(&host).unwrap();
+        let guest = Sections::from_ctx(&guest).unwrap();
         assert_eq!(host.root, guest.root);
         assert_eq!(host.flags, guest.flags);
         assert_eq!(host.bytes, guest.bytes);

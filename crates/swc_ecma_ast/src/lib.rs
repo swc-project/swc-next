@@ -19,7 +19,7 @@ mod visit;
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
         pub mod wasm_plugin;
-        pub use wasm_plugin::Ast;
+        pub use wasm_plugin::{Ast, DiagnosticCollector, Metadata};
 
         #[doc(hidden)]
         pub mod __private {
@@ -35,7 +35,8 @@ cfg_select! {
         #[doc(hidden)]
         pub use native::ffi2;
 
-        /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
+        /// Exports a Wasm AST transform taking `&Allocator`, `&Metadata`,
+        /// `&mut AstCtx<'_>`, and `&mut DiagnosticCollector`.
         ///
         /// Expands to the Wasm plugin entry points on `wasm32` targets and to
         /// nothing on other targets.
@@ -70,6 +71,7 @@ pub const DUMMY_SP: Span = Span { start: 0, end: 0 };
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Span {
     pub start: u32,
     pub end: u32,

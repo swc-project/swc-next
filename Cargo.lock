@@ -4005,6 +4005,8 @@ dependencies = [
  "cow-utils",
  "memchr",
  "num-bigint 0.5.1",
+ "serde",
+ "serde_json",
  "swc_next_allocator",
  "swc_next_ast_macros",
  "unicode-id-start",
@@ -4393,6 +4395,7 @@ name = "swc_next_plugin_runtime"
 version = "0.12.0"
 dependencies = [
  "anyhow",
+ "serde_json",
  "sha2 0.11.3",
  "swc_next_ecma_ast",
  "swc_next_ecma_ast_provider",

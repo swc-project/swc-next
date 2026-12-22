@@ -12,12 +12,15 @@ version               = "0.12.0"
 internal_ffi2           = ["dep:memchr"]
 internal_repr           = []
 shared_string_allocator = []
-wasm_plugin             = ["swc_next_allocator/wasm_plugin"]
+serde                   = ["dep:serde"]
+wasm_plugin             = ["swc_next_allocator/wasm_plugin", "serde", "dep:serde_json"]
 
 [dependencies]
 cow-utils        = { workspace = true }
 memchr           = { workspace = true, optional = true }
 num-bigint       = { workspace = true }
+serde            = { workspace = true, features = ["derive"], optional = true }
+serde_json       = { workspace = true, optional = true }
 unicode-id-start = { workspace = true }
 
 swc_next_allocator  = { workspace = true }

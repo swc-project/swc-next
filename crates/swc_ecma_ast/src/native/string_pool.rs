@@ -25,6 +25,44 @@ impl<'a> StringPool<'a> {
         }
     }
 
+    #[cfg(feature = "internal_repr")]
+    pub(crate) fn with_raw_extra(
+        allocator: &'a Allocator,
+        source: &'a str,
+        extra: ArenaVec<'a, u8>,
+    ) -> Self {
+        assert!(source.len() <= u32::MAX as usize);
+        Self {
+            source,
+            extra,
+            dedup: ArenaHashTable::new_in(allocator),
+        }
+    }
+
+    #[cfg(feature = "internal_repr")]
+    pub(crate) fn extra_ptr(&self) -> *const u8 {
+        self.extra.as_ptr()
+    }
+
+    #[cfg(feature = "internal_repr")]
+    pub(crate) fn extra_capacity(&self) -> usize {
+        self.extra.capacity()
+    }
+
+    #[cfg(feature = "internal_repr")]
+    pub(crate) fn set_source(&mut self, source: &'a str) {
+        assert!(source.len() <= u32::MAX as usize);
+        self.source = source;
+    }
+
+    /// # Safety
+    ///
+    /// Every byte in `0..len` must be initialized.
+    #[cfg(feature = "internal_repr")]
+    pub(crate) unsafe fn set_extra_len(&mut self, len: usize) {
+        unsafe { self.extra.set_len(len) };
+    }
+
     #[inline]
     pub fn get_utf8<B>(&self, id: AstUtf8<B>) -> &'a str {
         // SAFETY: `AstUtf8` is guaranteed to reference valid UTF-8.
@@ -99,12 +137,6 @@ impl<'a> StringPool<'a> {
             self.extra = extra;
             self.dedup.clear();
         }
-    }
-
-    #[cfg(feature = "internal_repr")]
-    pub(crate) fn adopt_extra(&mut self, bytes: ArenaVec<'a, u8>) {
-        debug_assert!(self.extra.is_empty());
-        self.extra = bytes;
     }
 
     #[cfg(feature = "internal_ffi2")]

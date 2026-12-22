@@ -43,7 +43,6 @@ struct JsStoreData {
     store_data: Box<dyn Any>,
     exports: Option<Object>,
     memory: Option<WebAssembly::Memory>,
-    error: Option<String>,
 }
 
 /// A JavaScript function handle bound to the instance that exported it.
@@ -78,7 +77,6 @@ unsafe impl Runtime for JsRuntime {
             store_data: Box::new(store_data),
             exports: None,
             memory: None,
-            error: None,
         }));
         let import_object = Object::new();
         let mut host_functions = Vec::new();
@@ -137,19 +135,7 @@ unsafe impl Runtime for JsRuntime {
             Rc::ptr_eq(&instance.state, &function.state),
             "Wasm function belongs to a different instance"
         );
-        let result = match call_js_function(&function.function, args) {
-            Ok(result) => result,
-            Err(error) => {
-                if let Some(error) = instance.state.borrow_mut().error.take() {
-                    bail!("{error}");
-                }
-                return Err(error);
-            }
-        };
-        if let Some(error) = instance.state.borrow_mut().error.take() {
-            bail!("{error}");
-        }
-        Ok(result)
+        call_js_function(&function.function, args)
     }
 }
 
@@ -201,7 +187,7 @@ macro_rules! wrap_host {
         let callback = $callback;
         let params = $params;
         let results = $results;
-        let closure: Closure<dyn Fn($($ty),*) -> JsValue> =
+        let closure: Closure<dyn Fn($($ty),*) -> Result<JsValue, JsValue>> =
             Closure::new(move |$($arg: $ty),*| {
                 let args: &[JsValue] = &[$($arg),*];
                 invoke_host(&state, callback, &params, &results, args)
@@ -295,39 +281,21 @@ fn invoke_host(
     params: &[ValueType],
     results: &[ValueType],
     args: &[JsValue],
-) -> JsValue {
-    let values = match js_args_to_values(args, params) {
-        Ok(values) => values,
-        Err(error) => {
-            set_host_error(state, &error);
-            return default_host_result(results);
-        }
-    };
+) -> Result<JsValue, JsValue> {
+    let values = js_args_to_values(args, params).map_err(js_throw)?;
     let outcome = {
         let mut state = state.borrow_mut();
         let mut context = JsHostContext { state: &mut state };
         callback(&mut context, &values)
     };
     match outcome {
-        Ok(value) => match host_result_to_js(value, results) {
-            Ok(value) => value,
-            Err(error) => {
-                set_host_error(state, &error);
-                default_host_result(results)
-            }
-        },
-        Err(error) => {
-            set_host_error(state, &error);
-            default_host_result(results)
-        }
+        Ok(value) => host_result_to_js(value, results).map_err(js_throw),
+        Err(error) => Err(js_throw(error)),
     }
 }
 
-fn set_host_error(state: &Rc<RefCell<JsStoreData>>, error: &anyhow::Error) {
-    let mut state = state.borrow_mut();
-    if state.error.is_none() {
-        state.error = Some(format!("{error:#}"));
-    }
+fn js_throw(error: anyhow::Error) -> JsValue {
+    JsValue::from_str(&format!("{error:#}"))
 }
 
 fn js_args_to_values(args: &[JsValue], params: &[ValueType]) -> Result<Vec<Value>> {
@@ -357,14 +325,6 @@ fn host_result_to_js(value: Option<Value>, results: &[ValueType]) -> Result<JsVa
             Ok(JsValue::from(BigInt::from(value as i64)))
         }
         _ => bail!("host function result does not match signature"),
-    }
-}
-
-fn default_host_result(results: &[ValueType]) -> JsValue {
-    match results.first() {
-        Some(ValueType::I32) => JsValue::from(0),
-        Some(ValueType::I64) => JsValue::from(BigInt::from(0)),
-        None => JsValue::undefined(),
     }
 }
 
@@ -502,4 +462,4 @@ impl WasmPluginRuntime {
 
 pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<JsRuntime>;
 pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<JsRuntime>;
-pub type AstHandle<'a> = swc_next_plugin_runtime::AstHandle<'a, JsRuntime>;
+pub type AstHandle<'inst, 'ast> = swc_next_plugin_runtime::AstHandle<'inst, 'ast, JsRuntime>;
