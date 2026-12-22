@@ -9,8 +9,7 @@ use super::parentheses::{
     SourceParentheses,
 };
 use super::{
-    ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments,
-    IterationSourceKind, TailOwner,
+    ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments, TailOwner,
 };
 use crate::formatter::comments::PunctuationDestination;
 use crate::formatter::comments::{
@@ -322,8 +321,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExpressionPosition::ForInitializer {
                 grammar: super::ForInitializerGrammar::Expression,
                 ..
-            } | ExpressionPosition::IterationSource(IterationSourceKind::In)
-                | ExpressionPosition::ForUpdate
+            } | ExpressionPosition::ForUpdate
         ) {
             ExpressionPosition::ForSequenceMember
         } else {
@@ -513,7 +511,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if matches!(
                     context.position,
                     ExpressionPosition::Statement(_)
-                        | ExpressionPosition::IterationSource(IterationSourceKind::In)
                         | ExpressionPosition::ForTest
                         | ExpressionPosition::ForUpdate
                         | ExpressionPosition::ForInitializer {

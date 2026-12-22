@@ -84,12 +84,6 @@ pub(super) enum ControlCondition {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum IterationSourceKind {
-    In,
-    Of,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExpressionPosition {
     Statement(StringStatement),
     ExportDefault,
@@ -131,7 +125,9 @@ pub(super) enum ExpressionPosition {
     AssignmentRight(AssignmentParent),
     Initializer(AssignmentParent),
     ControlCondition(ControlCondition),
-    IterationSource(IterationSourceKind),
+    // Print the right side of both `in` and `of` as a single operand, even
+    // though `in` also accepts an unparenthesized comma expression.
+    IterationSource,
     ForTest,
     ForUpdate,
     ForInitializer {
@@ -1706,8 +1702,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::SequenceExpression(_) => {
                 return Some(!matches!(
                     position,
-                    ExpressionPosition::IterationSource(IterationSourceKind::In)
-                        | ExpressionPosition::ForTest
+                    ExpressionPosition::ForTest
                         | ExpressionPosition::ForUpdate
                         | ExpressionPosition::ForInitializer {
                             grammar: ForInitializerGrammar::Expression,
@@ -1871,7 +1866,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     | ExpressionPosition::AssignmentRight(_)
                     | ExpressionPosition::TypePropertyKey
                     | ExpressionPosition::EnumInitializer
-                    | ExpressionPosition::IterationSource(IterationSourceKind::In)
                     | ExpressionPosition::ForUpdate
                     | ExpressionPosition::ForSequenceMember
                     | ExpressionPosition::ForInitializer {

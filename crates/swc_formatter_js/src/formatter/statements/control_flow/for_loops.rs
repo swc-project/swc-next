@@ -16,7 +16,7 @@ use crate::formatter::comments::{
 use crate::formatter::comments::{PunctuationDestination, PunctuationTail};
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, ForInitializerGrammar, IterationSourceKind, TailOwner,
+    ExpressionContext, ExpressionPosition, ForInitializerGrammar, TailOwner,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{
@@ -450,12 +450,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let iteration = IterationGap { operator, right };
-        let kind = if of {
-            IterationSourceKind::Of
-        } else {
-            IterationSourceKind::In
-        };
-        let right = self.for_expression_node(right, ExpressionPosition::IterationSource(kind));
+        let right = self.for_expression_node(right, ExpressionPosition::IterationSource);
         let syntax = HeaderSyntax {
             comments,
             keyword_end,
