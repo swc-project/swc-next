@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+interface Logger {
+  log(// Write a message
+    // Include optional context
+    ...args: string[]
+  ): void;
+  warn(
+    // Include optional context
+    ...args: string[]
+  ): void;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+interface Logger {
+  log( // Write a message
+    // Include optional context
+    ...args: string[]
+  ): void;
+  warn(
+    // Include optional context
+    ...args: string[]
+  ): void;
+}

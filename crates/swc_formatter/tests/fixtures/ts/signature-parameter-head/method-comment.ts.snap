@@ -1,0 +1,19 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Cache = {
+  provide<T>( // Load from the cache or compute a new entry.
+    key: string,
+    callback: (value: T) => void,
+  ): void;
+};
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+type Cache = {
+  provide<T>( // Load from the cache or compute a new entry.
+    key: string,
+    callback: (value: T) => void,
+  ): void;
+};

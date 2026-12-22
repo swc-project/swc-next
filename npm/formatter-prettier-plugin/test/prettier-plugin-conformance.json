@@ -55514,6 +55514,26 @@
         "prettierNative": "invoke(\n  /* outer */\n  /* inner */\n  (first, last),\n  // @ts-ignore\n)\n\ninvoke(\n  /* inner */\n  (first, last),\n  // @ts-ignore\n)\n"
       }
     ],
+    "ts/signature-parameter-head/method-incoming-comments.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "interface Cache {\n  put<T>(\n    /* value */ // Store an entry\n    value: T,\n  ): void;\n}\n",
+        "prettierNative": "interface Cache {\n  put<T> /* value */( // Store an entry\n    value: T,\n  ): void;\n}\n"
+      }
+    ],
+    "ts/signature-parameter-head/method-parameter-directive.ts": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "interface Cache {\n  put(\n    // prettier-ignore\n    key:   string,\n    value: string,\n  ): void;\n}\n",
+        "prettierNative": "interface Cache {\n  put( // prettier-ignore\n    key: string,\n    value: string,\n  ): void;\n}\n"
+      }
+    ],
     "ts/statements/expression-heads/annotated-array-chain.mts": [
       {
         "options": {
