@@ -1,7 +1,7 @@
 # CSS, SCSS and Less benchmarks
 
 Run the [wall-time benchmark](benches/css.rs) from the workspace root to
-measure parsing and full formatting on [nine stylesheets](fixtures/css).
+measure full formatting (including parsing) on [nine stylesheets](fixtures/css).
 The [allocation example](examples/css.rs) accepts the same files or other
 local stylesheets. It reads each file once, selects the dialect from its
 extension and checks that a second formatting pass leaves the result
