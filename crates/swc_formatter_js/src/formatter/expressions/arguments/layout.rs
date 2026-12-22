@@ -7,13 +7,11 @@ use super::{
     ArgumentBreaks, ArgumentGroup, ArgumentHead, ArgumentListLayout, CallAlternatives,
     CallArgumentFrame, ChainArgumentExpansion, ChainArgumentFacts, SelectedArgumentSequence,
 };
-use crate::formatter::expressions::arrays::{
-    ArrayArgumentArity, RecordedArray, RecordedArrayArgument,
-};
-use crate::formatter::expressions::objects::RecordedObject;
+use crate::formatter::expressions::arrays::{ArrayArgumentArity, RecordedArrayArgument};
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
+    RecordedCollection,
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::PreparedItem;
@@ -88,8 +86,7 @@ enum GroupingPolicy {
 
 enum RecordedValue<'a> {
     Ordinary(Fragment<'a>),
-    FinalObject(RecordedObject<'a>),
-    FinalArray(RecordedArray<'a>),
+    Collection(RecordedCollection<'a>),
     TypeWrapped(Fragment<'a>),
     Callback(RecordedCallback<'a>),
 }
@@ -99,8 +96,7 @@ impl<'a> RecordedValue<'a> {
         match self {
             Self::Ordinary(normal) | Self::TypeWrapped(normal) => *normal,
             Self::Callback(callback) => callback.normal,
-            Self::FinalObject(object) => object.normal,
-            Self::FinalArray(array) => array.normal,
+            Self::Collection(collection) => collection.normal,
         }
     }
 }
@@ -114,8 +110,7 @@ struct RecordedArgument<'a> {
 enum GroupedValue<'a> {
     Ordinary(FlatFragment<'a>),
     Retained(Fragment<'a>),
-    FinalObject(RecordedObject<'a>),
-    FinalArray(RecordedArray<'a>),
+    Collection(RecordedCollection<'a>),
     TypeWrapped(Fragment<'a>),
     Callback {
         signature: GroupedSignature<'a>,
@@ -182,8 +177,7 @@ impl<'a> RecordedArgument<'a> {
                     None => return None,
                 }
             }
-            RecordedValue::FinalObject(value) => GroupedValue::FinalObject(value),
-            RecordedValue::FinalArray(value) => GroupedValue::FinalArray(value),
+            RecordedValue::Collection(value) => GroupedValue::Collection(value),
             RecordedValue::TypeWrapped(value) => GroupedValue::TypeWrapped(value),
             RecordedValue::Callback(RecordedCallback {
                 signature,
@@ -738,7 +732,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 has_forced: object.forced.is_some(),
                             };
                             (
-                                RecordedValue::FinalObject(object),
+                                RecordedValue::Collection(object),
                                 ExpressionOutput::closed(None),
                             )
                         }
@@ -754,7 +748,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                         has_forced: array.forced.is_some(),
                                     };
                                     (
-                                        RecordedValue::FinalArray(array),
+                                        RecordedValue::Collection(array),
                                         ExpressionOutput::closed(None),
                                     )
                                 }
@@ -787,7 +781,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && facts.breaks != ArgumentBreaks::Independent
                 {
                     let ((value, output), objects) = self.observe_source_objects(record_value)?;
-                    if matches!(value, RecordedValue::FinalArray(_)) {
+                    if matches!(outcome, SelectionOutcome::FinalArray { .. }) {
                         source_sensitive_array = objects.source_sensitive();
                     }
                     facts.observe_value(objects.expanded(), value.normal());
@@ -967,19 +961,11 @@ fn write_grouped_arguments<'a>(
                     writer.write_fragment(value);
                 }
             }
-            GroupedValue::FinalObject(object) => {
+            GroupedValue::Collection(collection) => {
                 let value = if expand_body {
-                    object.forced.unwrap_or(object.normal)
+                    collection.forced.unwrap_or(collection.normal)
                 } else {
-                    object.normal
-                };
-                writer.write_fragment(value);
-            }
-            GroupedValue::FinalArray(array) => {
-                let value = if expand_body {
-                    array.forced.unwrap_or(array.normal)
-                } else {
-                    array.normal
+                    collection.normal
                 };
                 writer.write_fragment(value);
             }

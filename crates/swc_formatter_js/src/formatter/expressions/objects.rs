@@ -10,7 +10,7 @@ use super::parentheses::{
     EmittedHeadAnnotation, ExpressionContent, OptionalJsxHeadFrame, PreparedGeneratedEnclosure,
     ResolvedExpressionHead, SourceOpeningPacket,
 };
-use super::{ExpressionContext, ExpressionPosition, Formatter};
+use super::{ExpressionContext, ExpressionPosition, Formatter, RecordedCollection};
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
     PreparedCommentAdjacency,
@@ -22,7 +22,7 @@ use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whites
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
-    document::{BodyOpening, Fragment, Writer},
+    document::{BodyOpening, Writer},
 };
 
 enum SourceObject<'ast> {
@@ -46,12 +46,6 @@ enum ObjectContents<'ast> {
         first: ObjectPropertyKind,
         remaining: SubRange<ObjectPropertyKind>,
     },
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct RecordedObject<'ast> {
-    pub(super) normal: Fragment<'ast>,
-    pub(super) forced: Option<Fragment<'ast>>,
 }
 
 struct ObjectBoundary<'ast> {
@@ -296,15 +290,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         object: ObjectExpression,
         writer: &mut Writer<'ast>,
-    ) -> Result<RecordedObject<'ast>, FormatError> {
+    ) -> Result<RecordedCollection<'ast>, FormatError> {
         match self.source_object(object)? {
             SourceObject::Verbatim(span) => {
                 let (normal, ()) =
                     writer.record_with_value(|writer| self.format_verbatim(span, writer))?;
-                Ok(RecordedObject {
-                    normal,
-                    forced: None,
-                })
+                Ok(RecordedCollection::fixed(normal))
             }
             SourceObject::Formatted(FormattedObject { expand, contents }) => {
                 let (content, ()) = writer
@@ -315,13 +306,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     self.note_source_object_expansion();
                 }
-                let normal = writer.group_fragment(expand, content);
-                let forced = if normal.preferred_breaks() {
-                    None
-                } else {
-                    Some(writer.group_fragment(true, content))
-                };
-                Ok(RecordedObject { normal, forced })
+                Ok(RecordedCollection::grouped(content, expand, None, writer))
             }
         }
     }

@@ -6,9 +6,8 @@ use swc_next_ecma_ast::{
 
 use super::arguments::TemplateArgumentLayout;
 use super::arrows::ArrowLayout;
-use super::objects::RecordedObject;
 use super::parentheses::ExpressionContent;
-use super::{ExpressionContext, ExpressionPosition, Formatter};
+use super::{ExpressionContext, ExpressionPosition, Formatter, RecordedCollection};
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::{FollowingItem, ItemBoundary, ListLayout};
@@ -41,7 +40,7 @@ struct ImportSlot {
 
 enum RecordedImportOptions<'a> {
     Ordinary(Fragment<'a>),
-    Selected(RecordedObject<'a>),
+    Selected(RecordedCollection<'a>),
 }
 
 fn flat_import_fragment(fragment: Fragment<'_>) -> Option<FlatFragment<'_>> {
