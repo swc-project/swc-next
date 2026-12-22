@@ -54,9 +54,11 @@ fn provider_bytes() -> Vec<u8> {
         (func (export "swc_provider_host_alloc_descriptor") (result i32) i32.const 48)
         (func (export "swc_provider_host_prepare_input")
             (param $out i32) (param $nodes i32) (param $extra i32) (param $source i32)
-            (param $strings i32) (param $comments i32) (param $root i32) (param $flags i32)
-            (result i64)
-            local.get $root i64.extend_i32_u i64.const 12 i64.const 32 i64.shl i64.or)
+            (param $strings i32) (param $comments i32)
+            (result i32)
+            i32.const 12)
+        (func (export "swc_provider_host_commit_input") (param i32 i32 i32) (result i64)
+            local.get 1 i64.extend_i32_u i64.const 12 i64.const 32 i64.shl i64.or)
         (func (export "swc_provider_host_describe_output") (param i32 i32) local.get 1 local.get 0 i32.store)
         (func (export "swc_provider_ast_ctx_drop") (param i32))
         (func (export "ast_get") (param i32) (result i32) local.get 0 i32.load)
@@ -76,7 +78,7 @@ fn provider_bytes() -> Vec<u8> {
 
 struct TestRuntime;
 
-impl Runtime for TestRuntime {
+unsafe impl Runtime for TestRuntime {
     type Instance = ();
     type Function = ();
 
@@ -128,7 +130,7 @@ impl Runtime for TestRuntime {
 
 fn runtime(provider: &[u8]) -> WasmPluginRuntime<TestRuntime> {
     let provider: &'static [u8] = Box::leak(provider.to_vec().into_boxed_slice());
-    WasmPluginRuntime::new_with_provider(provider, TestRuntime).unwrap()
+    unsafe { WasmPluginRuntime::new_with_provider(provider, TestRuntime) }.unwrap()
 }
 
 fn link_plugins(

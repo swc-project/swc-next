@@ -4,8 +4,8 @@ use anyhow::{Context, Result, bail, ensure};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, EntityType,
     ExportKind, ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
-    Instruction, MemorySection, MemoryType, Module, NameMap, NameSection, StartSection,
-    TableSection, TypeSection, ValType,
+    Instruction, MemorySection, MemoryType, Module, NameMap, NameSection, TableSection,
+    TypeSection, ValType,
     reencode::{self, Error, Reencode},
 };
 use wasmparser::{
@@ -208,6 +208,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         "swc_provider_host_abi_version",
         "swc_provider_host_alloc_descriptor",
         "swc_provider_host_prepare_input",
+        "swc_provider_host_commit_input",
         "swc_provider_host_describe_output",
         "swc_provider_ast_ctx_drop",
         "swc_provider_heap_alloc",
@@ -219,9 +220,10 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         );
     }
 
-    let start = StartSection {
-        function_index: HOST_FUNCTIONS + sections.function(init, &[], &[]),
-    };
+    let init_index = HOST_FUNCTIONS + sections.function(init, &[], &[]);
+    sections
+        .exports
+        .export("swc_provider_host_init", ExportKind::Func, init_index);
     let options_type = provider.info.imports[0].ty;
     sections.imports.import(
         HOST_IMPORT_MODULE,
@@ -243,7 +245,6 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
     module
         .section(&sections.globals)
         .section(&sections.exports)
-        .section(&start)
         .section(&sections.elements);
     if sections.needs_data_count {
         module.section(&DataCountSection {

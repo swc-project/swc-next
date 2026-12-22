@@ -18,7 +18,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest as _, Sha256};
 use swc_next_ecma_ast::AstCtx;
 pub use swc_next_ecma_ast_provider::abi::ABI_VERSION;
-use swc_next_ecma_ast_provider::abi::{DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
+use swc_next_ecma_ast_provider::abi::{DESCRIPTOR_WORDS, SECTION_COUNT, SOURCE_SECTION, Sections};
 
 mod compose;
 
@@ -38,14 +38,7 @@ pub trait RuntimeMarker: 'static {}
 impl<T: 'static> RuntimeMarker for T {}
 
 /// Marker bound for exported Wasm function handles.
-#[cfg(not(target_family = "wasm"))]
-pub trait FunctionMarker: Clone + Send + Sync + 'static {}
-#[cfg(not(target_family = "wasm"))]
-impl<T: Clone + Send + Sync + 'static> FunctionMarker for T {}
-
-#[cfg(target_family = "wasm")]
 pub trait FunctionMarker: Clone + 'static {}
-#[cfg(target_family = "wasm")]
 impl<T: Clone + 'static> FunctionMarker for T {}
 
 /// A Wasm value exchanged with a runtime implementation.
@@ -89,7 +82,24 @@ pub struct HostImport {
 }
 
 /// Runtime abstraction used by [`WasmPluginRuntime`].
-pub trait Runtime: RuntimeMarker {
+///
+/// # Safety
+///
+/// Implementations are trusted by the generic runtime:
+/// - `load_plugins` must instantiate the module produced by `relink` (or an
+///   equivalent cached module for the same inputs), wire the instance's memory
+///   and exports before returning, and reject functions used with the wrong
+///   instance.
+/// - `function` and `call_function` must preserve Wasm ABI values and only
+///   invoke functions belonging to the given instance.
+/// - `read_memory_buffer` and `write_memory_buffer` must faithfully access the
+///   instance's linear memory with bounds checks.
+/// - Host imports must expose only valid memory and exported functions of the
+///   current instance.
+///
+/// Incorrect implementations can cause the generic runtime to trust invalid
+/// native AST tables or corrupt host state.
+pub unsafe trait Runtime: RuntimeMarker {
     /// Instantiated module state.
     type Instance;
     /// Handle to an exported Wasm function.
@@ -207,8 +217,16 @@ impl<R: Runtime> WasmPluginRuntime<R> {
     }
 
     /// Prepare an explicit provider module with `runtime`.
-    #[doc(hidden)]
-    pub fn new_with_provider(provider_bytes: &'static [u8], runtime: R) -> anyhow::Result<Self> {
+    ///
+    /// # Safety
+    ///
+    /// `provider_bytes` must be a trusted provider module built with the
+    /// matching provider ABI, and `runtime` must uphold [`Runtime`]'s contract.
+    #[cfg(test)]
+    pub(crate) unsafe fn new_with_provider(
+        provider_bytes: &'static [u8],
+        runtime: R,
+    ) -> anyhow::Result<Self> {
         let provider_hash = hash_bytes(provider_bytes);
         let provider = compose::prepare(provider_bytes).context("preparing the AST provider")?;
         Ok(Self {
@@ -268,6 +286,11 @@ impl<R: Runtime> WasmPluginRuntime<R> {
                     .context("relinking Wasm plugins")
             },
         )?;
+        let init_fn = self
+            .runtime
+            .function(&mut instance, "swc_provider_host_init")?;
+        call_unit(&*self.runtime, &mut instance, &init_fn, &[])
+            .context("initializing plugin instance")?;
 
         let abi_version_fn = self
             .runtime
@@ -284,6 +307,9 @@ impl<R: Runtime> WasmPluginRuntime<R> {
         let reserve = self
             .runtime
             .function(&mut instance, "swc_provider_host_prepare_input")?;
+        let commit = self
+            .runtime
+            .function(&mut instance, "swc_provider_host_commit_input")?;
         let describe = self
             .runtime
             .function(&mut instance, "swc_provider_host_describe_output")?;
@@ -304,6 +330,7 @@ impl<R: Runtime> WasmPluginRuntime<R> {
                     instance,
                     descriptor,
                     reserve,
+                    commit,
                     describe,
                     drop_ast,
                 }),
@@ -338,6 +365,7 @@ pub struct AstHandle<'a, R: Runtime> {
     instance: &'a WasmPluginInstance<R>,
     handle: u32,
     arena: u32,
+    source: Range<u32>,
 }
 
 impl<R: Runtime> std::fmt::Debug for AstHandle<'_, R> {
@@ -346,6 +374,7 @@ impl<R: Runtime> std::fmt::Debug for AstHandle<'_, R> {
             .field("instance", &(self.instance as *const _))
             .field("handle", &self.handle)
             .field("arena", &self.arena)
+            .field("source", &self.source)
             .finish()
     }
 }
@@ -360,6 +389,7 @@ struct InstanceInner<R: Runtime> {
     instance: R::Instance,
     descriptor: u32,
     reserve: R::Function,
+    commit: R::Function,
     describe: R::Function,
     drop_ast: R::Function,
 }
@@ -389,7 +419,9 @@ impl<R: Runtime> WasmPluginInstance<R> {
         let (nodes, extra, source_len, strings, comments) = input
             .dimensions()
             .context("AST exceeds Wasm plugin ABI limits")?;
-        let handles = call_u64(
+        let root = input.root;
+        let flags = input.flags;
+        let reserved_handle = call_u32(
             &*self.runtime,
             &mut inner.instance,
             &inner.reserve,
@@ -400,14 +432,11 @@ impl<R: Runtime> WasmPluginInstance<R> {
                 Value::I32(source_len),
                 Value::I32(strings),
                 Value::I32(comments),
-                Value::I32(input.root),
-                Value::I32(input.flags),
             ],
         )
         .context("reserving plugin AST memory")?;
-        let handle = handles as u32;
-        let arena = (handles >> 32) as u32;
         let reserved = read_descriptor(&*self.runtime, &inner.instance, inner.descriptor)?.2;
+        let source = reserved[SOURCE_SECTION].clone();
         for (range, bytes) in reserved.into_iter().zip(input.bytes) {
             ensure!(
                 (range.end - range.start) as usize == bytes.len(),
@@ -418,10 +447,24 @@ impl<R: Runtime> WasmPluginInstance<R> {
                     .write_memory_buffer(&mut inner.instance, range.start, bytes)?;
             }
         }
+        let handles = call_u64(
+            &*self.runtime,
+            &mut inner.instance,
+            &inner.commit,
+            &[
+                Value::I32(reserved_handle),
+                Value::I32(root),
+                Value::I32(flags),
+            ],
+        )
+        .context("committing plugin AST memory")?;
+        let handle = handles as u32;
+        let arena = (handles >> 32) as u32;
         Ok(AstHandle {
             instance: self,
             handle,
             arena,
+            source,
         })
     }
 
@@ -490,6 +533,10 @@ impl<R: Runtime> WasmPluginInstance<R> {
         let (root, flags, sections) = {
             let (root, flags, ranges) =
                 read_descriptor(&*self.runtime, &inner.instance, inner.descriptor)?;
+            ensure!(
+                ranges[SOURCE_SECTION] == ast_handle.source,
+                "Wasm plugin changed the AST source"
+            );
             let mut buffers: [Vec<u8>; SECTION_COUNT] = std::array::from_fn(|_| Vec::new());
             for (buffer, range) in buffers.iter_mut().zip(ranges) {
                 let len = (range.end - range.start) as usize;

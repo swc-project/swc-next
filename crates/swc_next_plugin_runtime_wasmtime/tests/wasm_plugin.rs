@@ -96,6 +96,23 @@ fn options_guest(expected: u8, source_type: SourceType, lang: Lang) -> Vec<u8> {
     .unwrap()
 }
 
+fn options_constructor_guest(expected: u8) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
+        (import "env" "memory" (memory 1))
+        (import "env" "swc_plugin_get_options" (func $options (param i32) (result i64)))
+        (func (export "__wasm_call_ctors")
+            (local $packed i64) (local $p i32) (local $len i32)
+            i32.const 0 call $options local.set $packed
+            local.get $packed i32.wrap_i64 local.set $p
+            local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $len
+            local.get $len i32.const 1 i32.ne if unreachable end
+            local.get $p i32.load8_u i32.const {expected} i32.ne if unreachable end)
+        (func (export "swc_guest_transform") (param i32 i32) (result i32) local.get 0))"#,
+    ))
+    .unwrap()
+}
+
 #[test]
 fn transform_plugins() {
     let dir = tempfile::tempdir().unwrap();
@@ -181,6 +198,74 @@ fn multiple_asts() {
     let other_ast = empty_ast(&other_arena);
     let other_handle = other.read_ast(&other_ast).unwrap();
     assert!(other.transform(&plugins[0], &other_handle).is_err());
+}
+
+fn replacement_guest(same_source: bool) -> Vec<u8> {
+    let (source_import, extra_local, source_args) = if same_source {
+        (
+            r#"(import "swc_ast" "swc_provider_ast_source" (func $source (param i32) (result i64)))"#,
+            "(local $source i64)",
+            r#"local.get $ast call $source local.set $source
+            local.get $source i32.wrap_i64
+            local.get $source i64.const 32 i64.shr_u i32.wrap_i64"#,
+        )
+    } else {
+        (
+            "",
+            "",
+            r#"(i32.add (global.get $base) (i32.const 8)) i32.const 5"#,
+        )
+    };
+    let wat = format!(
+        r#"
+        {source_import}
+        (import "swc_ast" "swc_provider_ast_ctx_new" (func $new (param i32 i32 i32) (result i32)))
+        (import "swc_ast" "swc_provider_ast_new_program" (func $program (param i32 i64) (result i32)))
+        (import "swc_ast" "swc_provider_ast_set_root" (func $set_root (param i32 i32)))
+        (import "swc_ast" "swc_provider_ast_ctx_adopt_replacement" (func $adopt (param i32 i32)))
+        (data (i32.add (global.get $base) (i32.const 8)) "input")
+        (func (export "swc_guest_transform") (param $ast i32) (param $arena i32) (result i32)
+            (local $new i32) (local $root i32) {extra_local}
+            {source_args}
+            local.get $arena call $new local.set $new
+            local.get $new i64.const 0 call $program local.set $root
+            local.get $new local.get $root call $set_root
+            local.get $ast local.get $new call $adopt
+            local.get $ast)"#
+    );
+    pic(&wat, (13, 0), (0, 0))
+}
+
+#[test]
+fn replacement_source_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let same = replacement_guest(true);
+    let different = replacement_guest(false);
+    // SAFETY: The fixtures only replace the AST with a valid program and use a private cache.
+    let same = unsafe { runtime.compile(&same) }.unwrap();
+    let different = unsafe { runtime.compile(&different) }.unwrap();
+    let arena = Allocator::new();
+    let mut ast = AstCtx::new("input", &arena);
+    ast.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+
+    let (instance, plugins) = runtime
+        .instantiation(std::slice::from_ref(&same), vec![String::new()])
+        .unwrap();
+    let handle = instance.read_ast(&ast).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.write_ast(&mut ast, &handle).unwrap();
+    assert_eq!(ast.source(), "input");
+
+    let (instance, plugins) = runtime
+        .instantiation(std::slice::from_ref(&different), vec![String::new()])
+        .unwrap();
+    let handle = instance.read_ast(&ast).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    assert!(instance.write_ast(&mut ast, &handle).is_err());
 }
 
 #[test]
@@ -518,4 +603,21 @@ fn concurrent_same_key_compiles_once() {
         }
     });
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn constructor_reads_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let guest = options_constructor_guest(b'A');
+    // SAFETY: The fixture only reads its configured options in a constructor.
+    let plugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let (instance, plugins) = runtime
+        .instantiation(std::slice::from_ref(&plugin), vec!["A".into()])
+        .unwrap();
+    let arena = Allocator::new();
+    let mut ast = empty_ast(&arena);
+    let handle = instance.read_ast(&ast).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.write_ast(&mut ast, &handle).unwrap();
 }

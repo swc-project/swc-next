@@ -53,7 +53,7 @@ pub struct JsFunction {
     state: Rc<RefCell<JsStoreData>>,
 }
 
-impl Runtime for JsRuntime {
+unsafe impl Runtime for JsRuntime {
     type Instance = JsInstance;
     type Function = JsFunction;
 

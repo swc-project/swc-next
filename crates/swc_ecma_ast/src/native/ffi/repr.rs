@@ -59,17 +59,6 @@ pub unsafe fn wtf8_from_raw(raw: u64) -> AstWtf8 {
     AstWtf8::new(raw as u32, (raw >> 32) as u32)
 }
 
-/// Borrows the same source bytes from storage that will survive result handoff.
-///
-/// # Safety
-///
-/// The bytes must match the original source exactly so spans and all string
-/// handles continue to resolve to the same content.
-#[cfg(target_arch = "wasm32")]
-pub unsafe fn rebind_source<'a>(ast: &mut Ast<'a>, source: &'a str) {
-    ast.strings.source = source;
-}
-
 /// The native columns, excluding the separately borrowed source text.
 pub struct Tables<T> {
     pub spans: T,

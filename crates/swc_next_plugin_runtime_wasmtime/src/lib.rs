@@ -166,7 +166,7 @@ pub struct WasmtimeFunction {
     instance_id: Arc<()>,
 }
 
-impl Runtime for WasmtimeRuntime {
+unsafe impl Runtime for WasmtimeRuntime {
     type Instance = WasmtimeInstance;
     type Function = WasmtimeFunction;
 

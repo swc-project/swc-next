@@ -93,6 +93,23 @@ fn options_guest(expected: u8, source_type: SourceType, lang: Lang) -> Vec<u8> {
     .unwrap()
 }
 
+fn options_constructor_guest(expected: u8) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
+        (import "env" "memory" (memory 1))
+        (import "env" "swc_plugin_get_options" (func $options (param i32) (result i64)))
+        (func (export "__wasm_call_ctors")
+            (local $packed i64) (local $p i32) (local $len i32)
+            i32.const 0 call $options local.set $packed
+            local.get $packed i32.wrap_i64 local.set $p
+            local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $len
+            local.get $len i32.const 1 i32.ne if unreachable end
+            local.get $p i32.load8_u i32.const {expected} i32.ne if unreachable end)
+        (func (export "swc_guest_transform") (param i32 i32) (result i32) local.get 0))"#,
+    ))
+    .unwrap()
+}
+
 #[wasm_bindgen_test]
 fn transform_plugins() {
     let runtime = WasmPluginRuntime::new().unwrap();
@@ -348,4 +365,20 @@ fn relink_each_instantiation() {
             .unwrap();
     }
     assert_eq!(calls.get(), 2);
+}
+
+#[wasm_bindgen_test]
+fn constructor_reads_options() {
+    let runtime = WasmPluginRuntime::new().unwrap();
+    let guest = options_constructor_guest(b'A');
+    // SAFETY: The fixture only reads its configured options in a constructor.
+    let plugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let (instance, plugins) = runtime
+        .instantiation(std::slice::from_ref(&plugin), vec!["A".into()])
+        .unwrap();
+    let arena = Allocator::new();
+    let mut ast = empty_ast(&arena);
+    let handle = instance.read_ast(&ast).unwrap();
+    instance.transform(&plugins[0], &handle).unwrap();
+    instance.write_ast(&mut ast, &handle).unwrap();
 }

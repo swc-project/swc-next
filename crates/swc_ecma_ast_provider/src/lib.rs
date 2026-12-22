@@ -33,14 +33,15 @@
 //!   2. swc_provider_host_alloc_descriptor()   -> allocate reusable section descriptor
 //!
 //! Host (per AST)
-//!   3. swc_provider_host_prepare_input(...)   -> allocate OwnedAst + input tables,
-//!                                                 return (ast0, arena), write table ranges
+//!   3. swc_provider_host_prepare_input(...)   -> allocate reserved input + tables,
+//!                                                 write table ranges
 //!   4. memory[range].copy_from_slice(...)     -> copy host AST tables into linear memory
-//!   5. Guest::swc_guest_transform(ast, arena)    (repeated for each plugin in chain)
+//!   5. swc_provider_host_commit_input(...)    -> finalize OwnedAst, return (ast0, arena)
+//!   6. Guest::swc_guest_transform(ast, arena)    (repeated for each plugin in chain)
 //!        └─ Guest calls swc_provider_ast_* / swc_provider_arena_* on the shared OwnedAst
-//!   6. swc_provider_host_describe_output(...) -> write output section ranges to desc
-//!   7. Sections::apply(host_ast)              -> copy transformed tables back to host
-//!   8. swc_provider_ast_ctx_drop(ast)         -> release the guest AST
+//!   7. swc_provider_host_describe_output(...) -> write output section ranges to desc
+//!   8. Sections::apply(host_ast)              -> copy transformed tables back to host
+//!   9. swc_provider_ast_ctx_drop(ast)         -> release the guest AST
 //! ```
 
 #[cfg(target_endian = "little")]

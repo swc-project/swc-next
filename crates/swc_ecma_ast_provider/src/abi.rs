@@ -19,6 +19,8 @@ const SOURCE: usize = 5;
 const STRINGS: usize = 6;
 const COMMENTS: usize = 7;
 
+pub const SOURCE_SECTION: usize = SOURCE;
+
 pub struct Sections<'a> {
     pub root: u32,
     pub flags: u32,
