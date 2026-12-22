@@ -6,6 +6,7 @@ version = "0.0.0"
 
 [dev-dependencies]
 swc_next_allocator        = { workspace = true }
+swc_next_css_parser       = { workspace = true }
 swc_next_ecma_ast         = { workspace = true }
 swc_next_ecma_codegen     = { workspace = true }
 swc_next_ecma_minifier    = { workspace = true }
@@ -56,6 +57,10 @@ name    = "codegen"
 [[bench]]
 harness = false
 name    = "formatter"
+
+[[bench]]
+harness = false
+name    = "css"
 
 [[bench]]
 harness = false
