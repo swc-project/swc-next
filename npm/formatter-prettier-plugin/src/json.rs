@@ -63,7 +63,14 @@ pub fn format_json_range_doc_buffer_sync(
         trailing_commas,
         sort_package_json,
     )?;
-    crate::format_range(&source, start..end, &producer, &syntax, parse_error)
+    crate::format_range(
+        &FormatSession::default(),
+        &source,
+        start..end,
+        &producer,
+        &syntax,
+        parse_error,
+    )
 }
 
 fn json_options(

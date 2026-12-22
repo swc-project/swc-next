@@ -129,6 +129,17 @@ const text = await prettier.format("items:  [tea,coffee]", {
 
 Load both the Markdown and YAML plugins to use SWC for YAML fences and front matter.
 
+For `.prettierrc`, `.stylelintrc` and `.lintstagedrc`, the plugin tries JSON
+first for both whole files and selections. Set `embeddedLanguageFormatting`
+to `"off"` to use YAML directly.
+
+On a Prettier host with `printer.getRangeNodes`, selections expand to complete
+mapping pairs or sequence items. Flow collections and multiline scalars stay
+with their entry. For native or Wasm formatting, pass the result of
+`formatRange` from `@swc-next/formatter-prettier-plugin/yaml/native` to
+`printRange` from `@swc-next/formatter`. Both use UTF-16 offsets. Pass the
+same `indentWidth` to both calls when customizing indentation.
+
 ### Markdown
 
 Load the Markdown entry for the `swc-markdown` and `swc-mdx` parsers. Prettier selects `swc-mdx` for `.mdx` files. MDX uses embedded formatting for module declarations and JSX blocks and preserves inline expressions.

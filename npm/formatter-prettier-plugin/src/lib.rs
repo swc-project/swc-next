@@ -14,6 +14,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{FormatRangeError, FormatSession, RangeDocumentProducer};
 
 fn format_range<P, E: std::fmt::Display>(
+    session: &FormatSession,
     source: &str,
     requested: impl Into<std::range::Range<u32>>,
     producer: &P,
@@ -23,7 +24,6 @@ fn format_range<P, E: std::fmt::Display>(
 where
     P: RangeDocumentProducer<RangeError = FormatRangeError<E>>,
 {
-    let session = FormatSession::default();
     let requested = utf8_range(source, requested)?;
     let selected = match session.produce_range(producer, source, requested, syntax) {
         Ok(Some(selected)) => selected,

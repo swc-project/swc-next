@@ -5,8 +5,9 @@ The formatter preserves document markers, tags, anchors, aliases, comments
 and block scalar content. It supports Prettier's quote, flow collection,
 prose wrapping and ignore options.
 
-Use the [YAML formatting API](../swc_formatter/README.md) for a complete file.
-In a custom host, pass `YamlDocumentProducer` to `FormatSession::produce`.
+Use the [YAML formatting API](../swc_formatter/README.md) for a complete file
+or a UTF-8 byte range. In a custom host, pass `YamlDocumentProducer` to
+`FormatSession::produce` or `FormatSession::produce_range`.
 The producer rejects incomplete structures it cannot print safely. The parser
 does not perform full YAML validation.
 

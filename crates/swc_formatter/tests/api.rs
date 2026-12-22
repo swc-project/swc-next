@@ -2862,6 +2862,150 @@ fn yaml_scalars() {
     assert_eq!(output, "x: >-\n  hello \t world\n");
 }
 
+fn yaml_edit(
+    source: &str,
+    selected: &str,
+    options: swc_next_formatter::yaml::FormatOptions,
+) -> Option<FormatEdit> {
+    swc_next_formatter::yaml::format_range(source, text_range(source, selected), options).unwrap()
+}
+
+#[test]
+fn yaml_ranges() {
+    use swc_next_formatter::yaml::FormatOptions;
+
+    let options = FormatOptions::default();
+    let source = "root:\n    a:  1\n    b:   [2,3]  # note\n    c:  4\n";
+    let edit = yaml_edit(source, "2,3", options).unwrap();
+    assert_eq!(edit.original_text(source), "b:   [2,3]  # note");
+    assert_eq!(
+        apply_edit(source, edit),
+        "root:\n    a:  1\n    b: [2, 3] # note\n    c:  4\n"
+    );
+
+    let source = "items:\n  -  a\n  -   b\n  -  c\n  -   d\n";
+    let edit = yaml_edit(source, "  -   b\n  -  c\n", options).unwrap();
+    assert_eq!(edit.original_text(source), "-   b\n  -  c");
+    assert_eq!(
+        apply_edit(source, edit),
+        "items:\n  -  a\n  - b\n  - c\n  -   d\n"
+    );
+
+    let source = "# config\nfirst:   1\nsecond:   2\n";
+    let edit = yaml_edit(source, "# config\nfirst", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "# config\nfirst: 1\nsecond:   2\n"
+    );
+
+    let source = "---\n  a:   1\n---\nb:   2\n---\nc:   3\n";
+    let edit = yaml_edit(source, "1\n---\nb", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "---\na: 1\n---\nb: 2\n---\nc:   3\n"
+    );
+
+    let source = "---\n{a: 1,b: 2}\n...\n";
+    let edit = yaml_edit(source, "a", options).unwrap();
+    assert_eq!(edit.original_text(source), "{a: 1,b: 2}");
+    assert_eq!(edit.replacement, "{ a: 1, b: 2 }");
+
+    let source = "!!set\n?   apple\n?   pear\n";
+    let edit = yaml_edit(source, "apple", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "!!set\n? apple\n?   pear\n");
+}
+
+#[test]
+fn yaml_range_layout() {
+    use swc_next_formatter::yaml::{FormatOptions, YamlDocumentProducer, format};
+
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    let source = "\u{feff}# 茶\r\nroot:\r\n  text:   |+\r\n    abc  \r\n\r\n  keep:   1\r\n";
+    let edit = yaml_edit(source, "abc", options).unwrap();
+    assert_eq!(edit.original_text(source), "text:   |+\r\n    abc  \r\n");
+    assert_eq!(edit.replacement, "text: |+\r\n    abc  \r\n");
+
+    let session = FormatSession::new(options.layout);
+    let range = 0..source.len() as u32;
+    let doc = session.produce_range(&YamlDocumentProducer, source, range, &options.syntax);
+    let doc = doc.unwrap().unwrap();
+    assert_eq!(doc.source_range(), text_range(source, source));
+    assert_eq!(doc.print(options.layout), format(source, options).unwrap());
+
+    let source = "message:   |+\r\n  value\r\n  ";
+    let edit = yaml_edit(source, "value", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "message: |+\r\n  value\r\n  ");
+
+    options.layout.line_width = 12;
+    let source = "items:\r\n  - key:   [a,b,c]\r\n    other:  2\n";
+    let edit = yaml_edit(source, "b,c", options).unwrap();
+    assert_eq!(edit.original_text(source), "key:   [a,b,c]");
+    assert_eq!(
+        edit.replacement,
+        "key:\r\n      [\r\n        a,\r\n        b,\r\n        c,\r\n      ]"
+    );
+
+    let source = "a:   1\rb:   2\rc:   3\r";
+    let edit = yaml_edit(source, "b", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "a:   1\rb: 2\rc:   3\r");
+
+    options.insert_pragma = true;
+    let source = "\u{feff}a:   1\nb:   2";
+    let edit = yaml_edit(source, "b", options).unwrap();
+    assert_eq!(edit.replacement, "b: 2");
+
+    let edit = yaml_edit(source, source, options).unwrap();
+    assert_eq!(edit.replacement, format(source, options).unwrap());
+    assert!(edit.replacement.starts_with("\u{feff}# @format\r\n"));
+}
+
+#[test]
+fn yaml_range_selection() {
+    use swc_next_formatter::yaml::{FormatOptions, FormatRangeError, format_range};
+
+    let mut options = FormatOptions::default();
+    let source = "a:   1\n# prettier-ignore\nb:  [2,3]\nc:   4\n";
+    assert_eq!(yaml_edit(source, "2,3", options), None);
+
+    let edit = yaml_edit(source, "1\n# prettier-ignore\nb:  [2,3]\nc", options).unwrap();
+    assert_eq!(edit.replacement, "a: 1\n# prettier-ignore\nb:  [2,3]\nc: 4");
+
+    let source = "items:\n  # prettier-ignore\n  - key:   1\n";
+    assert_eq!(yaml_edit(source, "key", options), None);
+
+    let source = "list: [a,\n  # prettier-ignore\n  {b:  2}, c]\n";
+    assert_eq!(yaml_edit(source, "b:", options), None);
+
+    let source = "名: 値\n\nx:   1\n";
+    assert_eq!(yaml_edit(source, "値", options), None);
+    assert_eq!(yaml_edit(source, "\n\n", options), None);
+    assert_eq!(format_range(source, 0..0, options).unwrap(), None);
+
+    let split = format_range(source, 1..1, options);
+    assert!(matches!(split, Err(FormatRangeError::InvalidRange { .. })));
+
+    let invalid = format_range(source, 0..source.len() as u32 + 1, options);
+    assert!(matches!(
+        invalid,
+        Err(FormatRangeError::InvalidRange { .. })
+    ));
+
+    let source = "名:   値\r\nbad: [a}\r\n";
+    let invalid = format_range(source, 0..3, options);
+    assert!(
+        matches!(invalid, Err(FormatRangeError::Format(e)) if e.span == text_range(source, "}"))
+    );
+
+    options.require_pragma = true;
+    let source = "a:   1\nb:   2\n";
+    assert_eq!(yaml_edit(source, "b", options), None);
+
+    let source = "# @format\ra:   1\rb:   2\r";
+    let edit = yaml_edit(source, "b", options).unwrap();
+    assert_eq!(edit.replacement, "b: 2");
+}
+
 #[test]
 fn yaml_line_endings() {
     let options = swc_next_formatter::yaml::FormatOptions::default();
