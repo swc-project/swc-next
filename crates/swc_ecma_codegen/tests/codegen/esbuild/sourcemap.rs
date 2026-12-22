@@ -1,18 +1,16 @@
-// Single-file cases from esbuild's scripts/verify-source-map.js.
+// Based on esbuild's scripts/verify-source-map.js, limited to parser/generator behavior.
 // https://github.com/evanw/esbuild/blob/6ff1d8b0/scripts/verify-source-map.js
 // Decode with an independent consumer and check positions computed from the source and output.
 use sourcemap::{SourceMap as DecodedSourceMap, Token};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::Lang;
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
-use swc_next_ecma_minifier::{MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 
 const SOURCE_PATH: &str = "file name with spaces.js";
 
 struct Config {
     generator: GeneratorOptions,
-    mangle: Option<MangleOptions>,
     newline: &'static str,
 }
 
@@ -25,7 +23,6 @@ fn configurations() -> impl Iterator<Item = Config> {
                 source_map_path: Some(SOURCE_PATH.into()),
                 ..GeneratorOptions::default()
             },
-            mangle: None,
             newline,
         })
     })
@@ -50,17 +47,8 @@ fn generate_output(source: &str, lang: Lang, config: &Config) -> Output {
         comments: CommentMode::Flat,
         ..ParseOptions::default()
     };
-    let mut parsed = Parser::init(&allocator, &source, parse_options, NoTokenParserConfig).parse();
+    let parsed = Parser::init(&allocator, &source, parse_options, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
-    if let Some(mangle) = &config.mangle {
-        Minifier::minify(
-            &mut parsed.ast,
-            MinifierOptions {
-                compress: None,
-                mangle: Some(mangle.clone()),
-            },
-        );
-    }
     let generated = generate(&parsed.ast, config.generator.clone());
     let map = decode_map(generated.map.as_ref().unwrap(), &source);
     assert_eq!(map.get_source_count(), 1);
@@ -125,31 +113,6 @@ impl Output {
         let token = self.expect_mapping(name, name);
         // Like esbuild, accept omitted names when the printed spelling is unchanged.
         assert_eq!(token.get_name().unwrap_or(name), name);
-    }
-
-    #[track_caller]
-    fn expect_renamed(&self, spelling: &str) {
-        let name = spelling.trim_matches(['\'', '"']);
-        assert!(self.source.contains(spelling));
-        assert!(!self.code.contains(name));
-        // A generated '(' can share a source position with the renamed parameter.
-        // Round-trip each occurrence through the named segment, like esbuild's checkNames.
-        let mut named = self.map.tokens().filter(|t| t.get_name() == Some(name));
-        for (offset, _) in self.source.match_indices(spelling) {
-            let (line, column) = named.next().expect("missing renamed token").get_dst();
-            // The ASCII fixtures can use different short names as mangling evolves.
-            let generated = self.code.lines().nth(line as usize).unwrap();
-            let start = generated.as_bytes()[column as usize];
-            if spelling == name {
-                assert!(swc_next_ecma_ast::is_ident_start_ascii(start));
-            } else {
-                assert!(matches!(start, b'\'' | b'"'));
-            }
-            let token = self.map.lookup_token(line, column).unwrap();
-            assert_eq!(token.get_src(), position(&self.source, offset));
-            assert_eq!(token.get_name(), Some(name));
-        }
-        assert!(named.next().is_none());
     }
 
     #[track_caller]
@@ -309,82 +272,6 @@ fn test_names() {
 
         let output = generate_output("foo = 'mangle_' in bar", js, &config);
         output.expect_string("mangle_");
-    }
-}
-
-#[test]
-fn test_mangled_names() {
-    // testCaseNames with identifier mangling, --mangle-props and --mangle-quoted.
-    let js = Lang::Js;
-    let properties = |mangle_quoted| MangleOptions {
-        props: Some(PropertyMangleOptions {
-            regex: "^mangle_$".into(),
-            mangle_quoted,
-            ..PropertyMangleOptions::default()
-        }),
-        ..MangleOptions::default()
-    };
-    for mut config in configurations() {
-        config.mangle = Some(MangleOptions {
-            top_level: true,
-            ..MangleOptions::default()
-        });
-        let output = generate_output("var foo = foo || 0", js, &config);
-        output.expect_renamed("foo");
-
-        let output = generate_output("function fn(bar) {}", js, &config);
-        output.expect_renamed("fn");
-        output.expect_renamed("bar");
-
-        let output = generate_output("class cls {}", js, &config);
-        output.expect_renamed("cls");
-
-        let output = generate_output("export let foo = bar =>\nbar()", js, &config);
-        output.expect_name("foo");
-        output.expect_renamed("bar");
-
-        config.mangle = Some(properties(false));
-        let output = generate_output("var { mangle_: bar } = foo", js, &config);
-        output.expect_renamed("mangle_");
-
-        let output = generate_output("foo.mangle_ = 1", js, &config);
-        output.expect_renamed("mangle_");
-
-        let output = generate_output("foo = { mangle_: 0 }", js, &config);
-        output.expect_renamed("mangle_");
-
-        let output = generate_output("foo = class { mangle_ = 0 }", js, &config);
-        output.expect_renamed("mangle_");
-
-        let output = generate_output("foo['mangle_']", js, &config);
-        output.expect_string("mangle_");
-        assert_eq!(output.map.get_name_count(), 0);
-
-        config.mangle = Some(properties(true));
-        let output = generate_output("foo = 'mangle_'", js, &config);
-        output.expect_string("mangle_");
-        assert_eq!(output.map.get_name_count(), 0);
-
-        let output = generate_output("var { 'mangle_': bar } = foo", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output("foo['mangle_']", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output("foo = { 'mangle_': 0 }", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output("foo = class { 'mangle_' = 0 }", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output("foo = 'mangle_' in bar", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output("foo[flag ? 'mangle_' : 'mangle_']", js, &config);
-        output.expect_renamed("'mangle_'");
-
-        let output = generate_output(r#"foo[(log(), "mangle_")]"#, js, &config);
-        output.expect_renamed(r#""mangle_""#);
     }
 }
 

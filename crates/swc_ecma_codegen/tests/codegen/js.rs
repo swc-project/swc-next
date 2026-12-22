@@ -1053,6 +1053,55 @@ fn test_source_map_identifier_names() {
     }
 }
 
+#[test]
+fn test_source_map_quoted_property_names() {
+    struct RewriteString<'visit, 'ast>(&'visit mut Ast<'ast>);
+
+    impl<'ast> VisitMut<'ast> for RewriteString<'_, 'ast> {
+        fn ast(&mut self) -> &mut Ast<'ast> {
+            self.0
+        }
+
+        fn visit_mut_string_literal(&mut self, literal: StringLiteral) -> Option<StringLiteral> {
+            let value = self.0.add_wtf8(Wtf8::from_str("x"));
+            literal.set_value(self.0, value);
+            literal.set_raw(self.0, AstUtf8::EMPTY);
+            Some(literal)
+        }
+    }
+
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        // Each input has one string. Rewrite its value while retaining its source span.
+        let check = |source: &str, name: Option<&str>| {
+            let (code, map, decoded) = edited_source_map(source, &options, |ast| {
+                ast.root_program().visit_mut_with(&mut RewriteString(ast));
+            });
+            let token = source_map_token_at(&code, &decoded, r#""x""#);
+            let (prefix, _) = source.split_once(['\'', '"']).unwrap();
+            assert_eq!(token.get_src(), (0, prefix.encode_utf16().count() as u32));
+            assert_eq!(token.get_name(), name, "{source}");
+            assert_eq!(map.names, name.as_slice());
+        };
+
+        check("用户['display-name']", Some("display-name"));
+        check(r#"const obj = { "title": 1 }"#, Some("title"));
+        check("const { 'title': value } = obj", Some("title"));
+        check("class C { 'field' = 1 }", Some("field"));
+        check("'field' in obj", Some("field"));
+        check("obj[flag ? 'field' : key]", Some("field"));
+        check("obj[(log(), 'field')]", Some("field"));
+
+        check("obj['x']", None);
+        check("obj[lookup('field')]", None);
+        check("const message = 'hello'", None);
+    }
+}
+
 #[track_caller]
 fn expect_empty_statement(source: &str, expected_minified: &str) {
     let allocator = Allocator::new();
