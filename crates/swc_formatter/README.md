@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown (including MDX) and YAML formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown (including MDX), YAML, HTML, Vue, Angular, Astro, Svelte and XML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -97,6 +97,14 @@ let output = swc_next_formatter::yaml::format("items:  [tea,coffee]", Default::d
 assert_eq!(output, "items: [tea, coffee]\n");
 ```
 
+Use `markup::format` for whole HTML documents. Set `options.syntax.dialect`
+for Vue, Angular, Astro, Svelte or XML. The example selects Angular for
+`.component.html` and XML for standalone SVG and MathML files. SVG and
+MathML inside HTML follow the HTML parser's foreign content rules.
+The [markup producer](../swc_formatter_markup) preserves unsupported embedded
+syntax and XML mixed content. Use `markup::format_with_dispatcher` to provide
+custom guest formatters.
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `markdown::parse_document`. For MDX, set
 `options.syntax.dialect` to `markdown::Dialect::Mdx` and use
@@ -104,7 +112,7 @@ document produced by `markdown::parse_document`. For MDX, set
 The `format` example selects MDX for `.mdx` files or `--parser mdx`.
 
 The built-in formatters handle JavaScript, JSX, TypeScript, TSX, JSON, JSONC,
-CSS, SCSS, Less, GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
+CSS, SCSS, Less, GraphQL, Markdown, MDX, markup and YAML code fences. YAML front matter uses the same
 formatter as YAML fences. Unknown languages and incomplete code examples retain
 their contents.
 
@@ -131,6 +139,7 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
+cargo run -p swc_next_formatter --example format -- index.html App.vue view.component.html page.astro App.svelte feed.xml
 cargo run -p swc_next_formatter --example format -- package.json settings.jsonc style.css schema.graphql config.yaml
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md

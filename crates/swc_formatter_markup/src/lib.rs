@@ -1,0 +1,242 @@
+//! Source-backed markup layout for HTML, XML and component templates.
+//! This producer delegates embedded languages through the current host.
+
+#![deny(clippy::all)]
+#![deny(unused)]
+
+mod astro;
+mod attributes;
+mod children;
+mod element;
+mod embedded;
+mod expression;
+mod handlebars;
+mod html;
+mod svelte;
+mod syntax;
+mod template;
+mod xml;
+
+pub use handlebars::handlebars_to_doc;
+use swc_next_formatter_core::{Doc, GroupId, Writer};
+use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext, InputKind};
+pub use swc_next_markup_parser::Dialect;
+use swc_next_markup_parser::{Namespace, SyntaxKind as S, TokenKind as K};
+
+use embedded::HtmlHeader;
+use syntax::{
+    Kind::{Region as R, Token as T},
+    Node, siblings, split,
+};
+
+/// When whitespace boundaries between HTML children can be changed.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum HtmlWhitespaceSensitivity {
+    /// Respect the default display of built-in HTML elements.
+    #[default]
+    Css,
+    /// Treat every boundary as significant.
+    Strict,
+    /// Allow breaks around all elements.
+    Ignore,
+}
+
+/// Grammar and markup layout choices. File options belong to the host.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct SyntaxOptions {
+    /// Grammar for the document and its template fragments.
+    pub dialect: Dialect,
+    /// Controls whether a line break can introduce a space between children.
+    pub html_whitespace_sensitivity: HtmlWhitespaceSensitivity,
+    /// Keep the closing angle bracket on the line of the last attribute.
+    pub bracket_same_line: bool,
+    /// Break tags that have more than one attribute.
+    pub single_attribute_per_line: bool,
+    /// Prefer single quotes for JSX-style component attributes.
+    pub jsx_single_quote: bool,
+    /// Indent the bodies of top-level script and style blocks in Vue files.
+    pub vue_indent_script_and_style: bool,
+}
+
+/// Builds a Doc that borrows the session and source, never the temporary index.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MarkupDocumentProducer;
+
+impl DocumentProducer for MarkupDocumentProducer {
+    type Options = SyntaxOptions;
+    type Error = EmbeddedError;
+
+    fn produce<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: &SyntaxOptions,
+    ) -> Result<Doc<'a>, EmbeddedError> {
+        self.write(context, source, *options).map(Writer::finish)
+    }
+}
+
+impl MarkupDocumentProducer {
+    /// Build instructions without a file BOM. Fragments omit the file's final newline.
+    pub fn write<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> Result<Writer<'a>, EmbeddedError> {
+        let kind = context.input_kind();
+        u32::try_from(source.len()).map_err(EmbeddedError::new)?;
+        let fragment = kind == InputKind::Fragment;
+        let mut w = Writer::new(context.allocator());
+        let (mut f, header) = Formatter::from_source(context, source, options, kind);
+        if let Some(header) = header {
+            f.html_header(&header, &mut w)?;
+            if !f.source.trim_ascii().is_empty() {
+                w.hard_line();
+            }
+        }
+        let entries = syntax::parse(f.source, options.dialect, fragment);
+        let Some(root) = f.prepare(&entries, kind) else {
+            w.literal_text(f.source);
+            return Ok(w);
+        };
+        if !f.source.trim_ascii().is_empty() {
+            // Each indexed region typically emits both text and layout instructions.
+            w.reserve_instructions(entries.len() * 2);
+            f.root(root, fragment, &mut w)?;
+            if !fragment && !f.verbatim_tail(root) {
+                w.hard_line();
+            }
+        } else if fragment && !f.source.is_empty() {
+            w.space();
+        }
+        Ok(w)
+    }
+}
+
+/// Ownership of the final tag delimiter at a tight sibling boundary.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum EndMarker {
+    #[default]
+    Own,
+    Attached,
+    /// The parent prints the delimiter next to the following text.
+    Deferred,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Position<'a> {
+    top: bool,
+    comment: Option<&'a str>,
+    marker: EndMarker,
+    preformatted: bool,
+}
+
+struct Formatter<'a, 'host> {
+    source: &'a str,
+    context: FormatContext<'a, 'host>,
+    options: SyntaxOptions,
+    typescript: bool,
+    html_document: bool,
+    metadata_only: bool,
+    preserve_whitespace: bool,
+}
+
+fn space(ch: char) -> bool {
+    ch.is_ascii_whitespace()
+}
+
+fn has_space(text: &str) -> bool {
+    text.bytes().any(|b| b.is_ascii_whitespace())
+}
+
+impl<'a, 'host> Formatter<'a, 'host> {
+    fn from_source(
+        context: FormatContext<'a, 'host>,
+        source: &'a str,
+        options: SyntaxOptions,
+        kind: InputKind,
+    ) -> (Self, Option<HtmlHeader<'a>>) {
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+        let header = if kind == InputKind::Document && options.dialect == Dialect::Html {
+            HtmlHeader::parse(source)
+        } else {
+            None
+        };
+        let formatter = Self {
+            source: header.as_ref().map_or(source, |header| header.rest),
+            context,
+            options,
+            typescript: options.dialect == Dialect::Astro,
+            html_document: options.dialect == Dialect::Html,
+            metadata_only: false,
+            preserve_whitespace: false,
+        };
+        (formatter, header)
+    }
+
+    // The script language, document mode and whitespace policy can be
+    // determined by nodes outside a selection.
+    fn prepare<'t>(&mut self, entries: &'t [syntax::Entry], kind: InputKind) -> Option<Node<'t>> {
+        let (root, _) = split(entries).expect("markup always has a root");
+        if root.damaged {
+            return None;
+        }
+        if kind == InputKind::Document && self.options.dialect == Dialect::Html {
+            self.metadata_only = self.has_only_metadata(root.children);
+        }
+        if matches!(self.options.dialect, Dialect::Vue | Dialect::Svelte) {
+            if self.options.dialect == Dialect::Vue {
+                self.html_document = siblings(root.children)
+                    .find(|n| matches!(n.kind, R(S::Element(_)) | T(K::Doctype)))
+                    .is_some_and(|n| {
+                        n.kind == T(K::Doctype)
+                            || n.find(R(S::StartTag)).is_some_and(|tag| {
+                                tag.tag_name(self.source).eq_ignore_ascii_case("html")
+                            })
+                    });
+            }
+            if self.options.dialect == Dialect::Svelte {
+                self.preserve_whitespace = svelte::preserve_whitespace(root, self.source);
+            }
+            self.typescript = siblings(root.children).any(|node| {
+                let Some(tag) = node.find(R(S::StartTag)) else {
+                    return false;
+                };
+                tag.tag_name(self.source) == "script"
+                    && matches!(
+                        tag.attribute(self.source, "lang"),
+                        Some("ts" | "tsx" | "typescript")
+                    )
+            });
+        }
+        Some(root)
+    }
+
+    fn dialect(&self) -> Dialect {
+        self.options.dialect
+    }
+
+    // A trailing newline would become part of plaintext or an unfinished
+    // source region. Walk only the last branch, including optional end tags.
+    fn verbatim_tail(&self, mut node: Node<'_>) -> bool {
+        while node.span.end as usize == self.source.len() {
+            if node.damaged {
+                return true;
+            }
+            let Some(last) = siblings(node.children).last() else {
+                return false;
+            };
+            if node.kind == R(S::Element(Namespace::Html))
+                && matches!(last.kind, R(S::StartTag) | T(K::RawText))
+                && node
+                    .find(R(S::StartTag))
+                    .is_some_and(|tag| tag.tag_name(self.source).eq_ignore_ascii_case("plaintext"))
+            {
+                return true;
+            }
+            node = last;
+        }
+        false
+    }
+}

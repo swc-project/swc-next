@@ -24,6 +24,9 @@ use swc_next_formatter_json::{
 use swc_next_formatter_markdown::{
     Dialect, MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
+use swc_next_formatter_markup::{
+    Dialect as MarkupDialect, MarkupDocumentProducer, SyntaxOptions as MarkupSyntaxOptions,
+};
 use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
 /// Routes embedded documents to the native formatters and supplies their syntax options.
@@ -39,6 +42,8 @@ pub struct BuiltinFormatters {
     pub json: JsonSyntaxOptions,
     /// Options used when the selected producer is Markdown.
     pub markdown: MarkdownSyntaxOptions,
+    /// Markup options for embedded documents and templates.
+    pub markup: MarkupSyntaxOptions,
     /// Options used for YAML fences and front matter.
     pub yaml: YamlSyntaxOptions,
 }
@@ -74,6 +79,19 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         request: TextRequest<'a, '_>,
     ) -> DispatchResult<Doc<'a>> {
         let unsupported = DispatchOutcome::Fallback(FallbackReason::Unsupported);
+        let markup = match request.language {
+            "angular" | "angular-html" => Some(MarkupDialect::Angular),
+            other => MarkupDialect::from_extension(other),
+        };
+        if let Some(dialect) = markup {
+            let options = MarkupSyntaxOptions {
+                dialect,
+                ..self.markup
+            };
+            return context
+                .produce(&MarkupDocumentProducer, request.source, &options)
+                .map(embedded_body);
+        }
         if context.input_kind() == InputKind::Fragment {
             use swc_next_formatter_js::MdxBlock;
             let kind = match request.language {
@@ -101,6 +119,15 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 .map_or(unsupported, DispatchOutcome::Formatted));
         }
         let (lang, source_type) = match request.language {
+            "handlebars" | "hbs" => {
+                let single = self.js.quote_style == swc_next_formatter_js::QuoteStyle::Single;
+                return Ok(swc_next_formatter_markup::handlebars_to_doc(
+                    context,
+                    request.source,
+                    single,
+                )
+                .map_or(unsupported, DispatchOutcome::Formatted));
+            }
             "graphql" | "gql" | "graphqls" => {
                 return Ok(context
                     .produce(&GraphqlDocumentProducer, request.source, &self.graphql)

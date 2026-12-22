@@ -1,0 +1,35 @@
+# swc_formatter_markup
+
+Experimental markup formatting for HTML, Vue, Angular, Astro, Svelte and XML.
+`MarkupDocumentProducer` reads events from `swc_next_markup_parser` and
+builds a reusable Doc in the host session. The printer chooses line breaks.
+
+Use `swc_next_formatter::markup::format` to format a whole file with the
+built-in guest formatters. Select a dialect for component files.
+
+```rust
+use swc_next_formatter::markup::{self, Dialect, FormatOptions};
+
+let mut options = FormatOptions::default();
+options.syntax.dialect = Dialect::Vue;
+let output = markup::format("<template><b>{{x+y}}</b></template>", options)?;
+```
+
+Layout support is partial. The formatter keeps XML mixed content, explicit
+whitespace preservation regions and unsupported template expressions in
+source form. It also preserves regions affected by parser recovery or deep
+nesting. A dispatcher can supply embedded documents and expression fragments.
+
+With the default HTML whitespace sensitivity, SWC keeps adjacent text together
+across scripts and processing instructions. For example, `A<script></script>B`
+still renders as `AB`. This intentionally differs from Prettier, which can
+insert a visible space around the script.
+
+When embedded formatting is disabled or a guest declines a script or style
+body, SWC preserves the original indentation if a line continuation or
+template literal could make it part of a value. Prettier 3.10.1 can insert
+spaces into a continued string when reindenting the surrounding tag.
+
+In embedded SVG, SWC honors inherited `xml:space="preserve"` until a descendant
+resets it with `xml:space="default"`. For example, `<text xml:space="preserve">A  B</text>`
+keeps both spaces. Prettier 3.10.1 collapses them, changing the rendered label.
