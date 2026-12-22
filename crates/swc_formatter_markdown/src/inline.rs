@@ -818,13 +818,18 @@ impl<'a> Prose<'a> {
                     .words
                     .get(index + 1)
                     .is_none_or(|next| next.before >= Separation::SourceLine);
-            let join = may_join_source_line(word, value, wrap) && !setext;
+            let previous_group = self.words[count - 1];
+            let left = previous_group.text(&self.buffer);
+            let join = (may_join_source_line(word, value, wrap)
+                || wrap == ProseWrap::Preserve
+                    && joins_before_marker_like(word, left, value)
+                    // An indented line keeps protecting its own text.
+                    && !matches!(previous_group.prefix, LinePrefix::Indent | LinePrefix::JoinOrIndent))
+                && !setext;
             if join {
                 word.before = Separation::Space;
                 word.prefix = LinePrefix::None;
             }
-            let previous_group = self.words[count - 1];
-            let left = previous_group.text(&self.buffer);
             let cjk = || has_ambiguous_cjk_boundary(left, value);
             let adjacent_html = previous_group.html_only && word.html_only;
             word.before = match word.before {
@@ -909,7 +914,9 @@ impl<'a> Prose<'a> {
         let remaining = rest.iter().copied().chain([self.current]);
         let lines = remaining.map(move |mut word| {
             let line = word.text(text);
-            if may_join_source_line(word, line, ProseWrap::Preserve) {
+            if may_join_source_line(word, line, ProseWrap::Preserve)
+                || joins_before_marker_like(word, previous, line)
+            {
                 return None;
             }
             word.preserve_break(previous, line);
@@ -929,15 +936,15 @@ impl<'a> Prose<'a> {
     }
 
     fn finish_preserved_lines(&mut self) -> bool {
-        let mut previous = self.words[0];
-        let lines = &mut self.words[1..];
-        if lines
-            .iter()
-            .any(|&word| may_join_source_line(word, word.text(&self.buffer), ProseWrap::Preserve))
-        {
+        if self.words.windows(2).any(|pair| {
+            let (previous, text) = (pair[0].text(&self.buffer), pair[1].text(&self.buffer));
+            may_join_source_line(pair[1], text, ProseWrap::Preserve)
+                || joins_before_marker_like(pair[1], previous, text)
+        }) {
             return false;
         }
-        for next in lines {
+        let mut previous = self.words[0];
+        for next in &mut self.words[1..] {
             next.preserve_break(previous.text(&self.buffer), next.text(&self.buffer));
             previous = *next;
         }
@@ -1806,6 +1813,18 @@ fn may_join_source_line(word: Word, text: &str, wrap: ProseWrap) -> bool {
         && (word.prefix == LinePrefix::JoinOrIndent
             || wrap != ProseWrap::Preserve && word.prefix == LinePrefix::Indent
             || text.starts_with('>'))
+}
+
+// Prettier joins a source line break before `*`, `+` or a number followed by
+// `.` or `)`, even in Preserve mode, unless the break follows CJ text.
+fn joins_before_marker_like(word: Word, previous: &str, text: &str) -> bool {
+    let first = text.split([' ', '\t']).next().unwrap_or_default();
+    word.before == Separation::SourceLine
+        && (matches!(first, "*" | "+")
+            || first.strip_suffix(['.', ')']).is_some_and(|digits| {
+                !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+            }))
+        && !has_ambiguous_cjk_boundary(previous, text)
 }
 
 fn protect_trailing_backslash(word: &mut Word, previous: &str) {
