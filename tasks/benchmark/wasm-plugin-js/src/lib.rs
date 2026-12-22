@@ -10,7 +10,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_runtime_js::WasmPluginRuntime;
+use swc_next_plugin_backend_js::WasmPluginRuntime;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]

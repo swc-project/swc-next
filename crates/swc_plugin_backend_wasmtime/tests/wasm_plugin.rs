@@ -8,8 +8,8 @@ use std::{
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
+use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
 use swc_next_plugin_runtime::Runtime as _;
-use swc_next_plugin_runtime_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
 use wasm_encoder::{CustomSection, Encode, Section};
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.

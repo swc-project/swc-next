@@ -227,7 +227,7 @@ dependencies = [
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
- "swc_next_plugin_runtime_wasmtime",
+ "swc_next_plugin_backend_wasmtime",
 ]
 
 [[package]]
@@ -242,7 +242,7 @@ dependencies = [
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
- "swc_next_plugin_runtime_js",
+ "swc_next_plugin_backend_js",
  "wasm-bindgen",
 ]
 
@@ -3918,10 +3918,8 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "swc_next_plugin_backend_wasmtime",
  "swc_next_plugin_runtime",
- "swc_next_plugin_runtime_wasmtime",
- "tempfile",
- "wat",
 ]
 
 [[package]]
@@ -4085,7 +4083,7 @@ dependencies = [
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
- "swc_next_plugin_runtime_wasmtime",
+ "swc_next_plugin_backend_wasmtime",
  "tempfile",
 ]
 
@@ -4360,20 +4358,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "swc_next_plugin_runtime"
-version = "0.12.0"
-dependencies = [
- "anyhow",
- "sha2 0.11.3",
- "swc_next_ecma_ast",
- "swc_next_ecma_ast_provider",
- "wasm-encoder",
- "wasmparser",
- "wat",
-]
-
-[[package]]
-name = "swc_next_plugin_runtime_js"
+name = "swc_next_plugin_backend_js"
 version = "0.12.0"
 dependencies = [
  "anyhow",
@@ -4388,7 +4373,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "swc_next_plugin_runtime_wasmtime"
+name = "swc_next_plugin_backend_wasmtime"
 version = "0.12.0"
 dependencies = [
  "anyhow",
@@ -4400,6 +4385,19 @@ dependencies = [
  "tempfile",
  "wasm-encoder",
  "wasmtime",
+ "wat",
+]
+
+[[package]]
+name = "swc_next_plugin_runtime"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
+ "sha2 0.11.3",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_ast_provider",
+ "wasm-encoder",
+ "wasmparser",
  "wat",
 ]
 

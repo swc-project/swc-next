@@ -2,8 +2,8 @@
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
+use swc_next_plugin_backend_js::{JsRuntime, WasmPlugin, WasmPluginRuntime};
 use swc_next_plugin_runtime::Runtime as _;
-use swc_next_plugin_runtime_js::{JsRuntime, WasmPlugin, WasmPluginRuntime};
 use wasm_bindgen_test::*;
 use wasm_encoder::{CustomSection, Encode, Section};
 

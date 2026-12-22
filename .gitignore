@@ -15,7 +15,7 @@ tasks/testsuite/outputs
 node_modules
 *.node
 *.wasm
-!crates/swc_next_plugin_runtime/src/prebuilt/provider.wasm
+!crates/swc_plugin_runtime/src/prebuilt/provider.wasm
 dist
 /website/docs/doc_build
 /website/docs/.rspress

@@ -34,4 +34,4 @@ swc_next_ecma_parser.workspace  = true
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dev-dependencies]
 insta                             = { workspace = true, features = ["glob"] }
 tempfile.workspace                = true
-swc_next_plugin_runtime_wasmtime = { workspace = true }
+swc_next_plugin_backend_wasmtime = { workspace = true }

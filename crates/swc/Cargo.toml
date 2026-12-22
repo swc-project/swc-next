@@ -22,7 +22,7 @@ js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer"]
 wasm_plugin       = [
     "js",
     "dep:swc_next_plugin_runtime",
-    "dep:swc_next_plugin_runtime_wasmtime",
+    "dep:swc_next_plugin_backend_wasmtime",
 ]
 
 [dependencies]
@@ -39,9 +39,7 @@ swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
 
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 swc_next_plugin_runtime        = { workspace = true, optional = true }
-swc_next_plugin_runtime_wasmtime = { workspace = true, optional = true }
+swc_next_plugin_backend_wasmtime = { workspace = true, optional = true }
 
 [dev-dependencies]
 sourcemap = { workspace = true }
-tempfile  = { workspace = true }
-wat       = { workspace = true }

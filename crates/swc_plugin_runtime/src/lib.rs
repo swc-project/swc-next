@@ -2,7 +2,7 @@
 //!
 //! The AST provider built from `swc_next_ecma_ast_provider` is bundled into
 //! this crate; `ast_tools` regenerates
-//! `crates/swc_next_plugin_runtime/src/prebuilt/provider.wasm`.
+//! `crates/swc_plugin_runtime/src/prebuilt/provider.wasm`.
 //! Enable the `wasm_plugin` feature on the plugin's `swc_next_ecma_ast` dependency.
 //! Build the provider in a separate Cargo invocation using the native AST backend.
 //! Build each plugin as a PIC side module with `swc_next_ecma_ast::wasm_plugin!`.
