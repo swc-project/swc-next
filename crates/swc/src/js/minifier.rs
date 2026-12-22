@@ -554,10 +554,11 @@ mod tests {
         let output = minify_js(source, options);
         assert!(!has_error(&output));
         let map = output.map.unwrap();
+        let mappings = map.encode_mappings();
         let decoded = sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes());
         Mapped {
             code: output.code,
-            mappings: map.mappings,
+            mappings,
             map: decoded.unwrap(),
         }
     }

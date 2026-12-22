@@ -161,7 +161,10 @@ fn expect_token_boundary_mapping(source: &str, expected: &[u8]) {
         ..GeneratorOptions::default()
     };
     let generated = generate(&parsed.ast, generator_options);
-    assert_eq!(generated.map.unwrap().mappings.as_bytes(), expected);
+    assert_eq!(
+        generated.map.unwrap().encode_mappings().as_bytes(),
+        expected
+    );
 }
 
 #[test]
@@ -192,6 +195,66 @@ fn test_generate_result_ownership() {
         generated.code
     };
     assert_eq!(code, "const value = 1;\n");
+}
+
+#[test]
+fn test_source_map_mappings_match_vlq() {
+    fn assert_mappings_match_vlq(source: &str, minify: bool) {
+        let allocator = Allocator::new();
+        let parsed = Parser::init(
+            &allocator,
+            source,
+            ParseOptions::default(),
+            NoTokenParserConfig,
+        )
+        .parse();
+        assert!(parsed.diagnostics.is_empty());
+
+        let generated = generate(
+            &parsed.ast,
+            GeneratorOptions {
+                minify,
+                source_map_path: Some("input.js".into()),
+                ..GeneratorOptions::default()
+            },
+        );
+        let map = generated.map.unwrap();
+        let decoded =
+            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
+        let expected: Vec<_> = decoded
+            .tokens()
+            .map(|t| {
+                (
+                    t.get_dst(),
+                    t.has_source().then(|| (t.get_src(), t.get_name())),
+                )
+            })
+            .collect();
+        let actual: Vec<_> = map
+            .mappings
+            .iter()
+            .map(|m| {
+                (
+                    (m.generated_line, m.generated_column),
+                    m.original.map(|o| {
+                        (
+                            (o.line, o.column),
+                            o.name_index.map(|i| map.names[i as usize]),
+                        )
+                    }),
+                )
+            })
+            .collect();
+        assert_eq!(actual, expected);
+    }
+
+    for minify in [false, true] {
+        assert_mappings_match_vlq("const value = 1;", minify);
+        assert_mappings_match_vlq(
+            "export function greet(name) {\n  const msg = \"你好😀\" + name;\n  return msg;\n}",
+            minify,
+        );
+    }
 }
 
 struct ExpressionOutput {
@@ -2750,7 +2813,7 @@ fn jsx_source_map(source: &str, options: &GeneratorOptions) -> Vec<u8> {
     let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let output = generate(&parsed.ast, options.clone());
-    output.map.unwrap().mappings.into_bytes()
+    output.map.unwrap().encode_mappings().into_bytes()
 }
 
 #[test]

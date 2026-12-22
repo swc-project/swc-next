@@ -45,9 +45,10 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
     output: JsOutput,
     allocate: impl FnOnce(usize) -> Result<T, E>,
 ) -> Result<T, E> {
-    let (mappings, names): (&str, &[String]) = match &output.map {
-        Some(map) => (&map.mappings, &map.names),
-        None => ("", &[]),
+    let encoded_mappings = output.map.as_ref().map(|map| map.encode_mappings());
+    let (mappings, names): (&str, &[String]) = match (&output.map, &encoded_mappings) {
+        (Some(map), Some(mappings)) => (mappings.as_str(), &map.names),
+        _ => ("", &[]),
     };
     let names_size: usize = names.iter().map(|name| 4 + name.len()).sum();
     let size = 16
@@ -59,10 +60,9 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
     let bytes = buffer.as_mut();
     let header = [
         output.code.len() as u32,
-        output
-            .map
+        encoded_mappings
             .as_ref()
-            .map_or(u32::MAX, |map| map.mappings.len() as u32),
+            .map_or(u32::MAX, |mappings| mappings.len() as u32),
         names.len() as u32,
         output.diagnostics.len() as u32,
     ];
@@ -130,7 +130,7 @@ pub fn output_to_node(
             None => Ok(Either3::A(String::into_native(output.code))),
             Some(map) => Ok(Either3::B((
                 String::into_native(output.code),
-                String::into_native(map.mappings),
+                String::into_native(map.encode_mappings()),
                 map.names.into_iter().map(String::into_native).collect(),
             ))),
         };
