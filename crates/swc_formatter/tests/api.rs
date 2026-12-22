@@ -3379,6 +3379,18 @@ fn css_at_rules() {
         let output = format_stylesheet(source, dialect);
         assert!(output.contains("supports(display: grid)"));
 
+        let output = format_stylesheet("@supports (--tag:INITIAL){}", dialect);
+        assert!(output.starts_with("@supports (--tag: INITIAL) {"));
+
+        let output = format_stylesheet("@supports (--list: ,){}", dialect);
+        assert!(output.starts_with("@supports (--list: ,) {"));
+
+        let output = format_stylesheet("@supports (--test: selector(.a:hover)){}", dialect);
+        assert!(output.starts_with("@supports (--test: selector(.a:hover)) {"));
+
+        let source = r#"@import "a.css" supports(--token: );"#;
+        assert_eq!(format_stylesheet(source, dialect), format!("{source}\n"));
+
         let output = format_stylesheet("@scope (*.a:hover .b) to (#ABC:focus){a{}}", dialect);
         assert!(output.starts_with("@scope (*.a:hover .b) to (#ABC:focus) {"));
 

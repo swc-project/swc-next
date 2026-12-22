@@ -316,6 +316,19 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             let name = self.text(part.span);
             if name.eq_ignore_ascii_case("not") {
                 head = parts.next();
+            } else if name.starts_with("--")
+                && parts.next().is_some_and(|p| p.kind == Token(K::Colon))
+            {
+                // A lone identifier lets us format the colon and comments.
+                // Otherwise even a space or comma can be the entire value,
+                // and Sass rejects the declaration if we remove it.
+                if parts.next().is_some_and(|p| p.kind == Token(K::Ident)) && parts.next().is_none()
+                {
+                    self.binding().grouped(w, node, Mode::Feature);
+                } else {
+                    w.literal_text(self.text(node.span));
+                }
+                return;
             }
         }
         let mode = if head.is_some_and(|p| matches!(p.kind, Region(S::Parentheses | S::Function))) {

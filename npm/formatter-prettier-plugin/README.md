@@ -112,6 +112,10 @@ SWC formats `selector()` arguments as selectors inside `@supports` and
 `SeLeCtOr(.card:hover)` as `SeLeCtOr(.card: hover)` in these conditions.
 The space makes the selector invalid and the condition false.
 
+In custom property tests, SWC preserves values such as the comma in
+`@supports (--list: ,)`. Prettier 3.10.1 drops the comma. Even a single
+space can be significant here because Dart Sass rejects an empty value.
+
 In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
 tracks differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
 
