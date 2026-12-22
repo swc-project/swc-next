@@ -4,8 +4,8 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Ast, AstUtf8, BinaryOperator, CallExpression, DUMMY_SP, ExprData, IdentifierReference, Lang,
-    ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt, StmtData,
+    Ast, AstUtf8, BinaryOperator, CallExpression, DUMMY_SP, ExprData, GetSpan, IdentifierReference,
+    Lang, ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Span, Stmt, StmtData,
     StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{
@@ -179,7 +179,7 @@ fn test_generate_result_ownership() {
         let generated = generate(&parsed.ast, generator_options);
         let map = generated.map.unwrap();
         assert_eq!(map.sources, ["路径.js"]);
-        assert_eq!(map.names, ["value"]);
+        assert!(map.names.is_empty());
         assert!(!map.mappings.is_empty());
         assert!(
             map.to_json_string(Some(source))
@@ -188,7 +188,7 @@ fn test_generate_result_ownership() {
         assert!(!map.to_json_string(None).contains("\"sourcesContent\""));
         let owned = map.into_owned();
         assert_eq!(owned.sources, ["路径.js"]);
-        assert_eq!(owned.names, ["value"]);
+        assert!(owned.names.is_empty());
         generated.code
     };
     assert_eq!(code, "const value = 1;\n");
@@ -448,7 +448,7 @@ fn test_expression_token_boundary_controls() {
 #[test]
 fn test_expression_token_boundary_mappings() {
     // VLQ segments map each token after its inserted separator.
-    expect_token_boundary_mapping("await value", b"AAAA,MAAMA");
+    expect_token_boundary_mapping("await value", b"AAAA,MAAM");
 
     expect_token_boundary_mapping("await true", b"AAAA,MAAM");
 
@@ -533,8 +533,12 @@ fn test_dummy_span_source_maps() {
         let (code, map) = dummy_span_source_map(source, &options, clear_expression_statement_span);
         assert_eq!(map.lookup_token(0, 0).unwrap().get_src(), (0, 0));
         assert_eq!(
+            source_map_token_at(&code, &map, "sourceName").get_src(),
+            (0, 14)
+        );
+        assert_eq!(
             source_map_token_at(&code, &map, "sourceName").get_name(),
-            Some("sourceName")
+            None
         );
         let generated = source_map_token_at(&code, &map, "[]");
         assert!(!generated.has_source());
@@ -553,7 +557,7 @@ fn test_dummy_span_source_maps() {
             dummy_span_source_map(source, &options, |ast, stmt| stmt.set_span(ast, DUMMY_SP));
         let last = source_map_token_at(&code, &map, "last");
         assert_eq!(last.get_src(), (1, 0));
-        assert_eq!(last.get_name(), Some("last"));
+        assert_eq!(last.get_name(), None);
 
         let source = "first();\noriginal(arg);\nlast;";
         let (code, map) = dummy_span_source_map(source, &options, |ast, statement| {
@@ -572,7 +576,7 @@ fn test_dummy_span_source_maps() {
         assert_eq!(generated.get_name(), None);
         let argument = source_map_token_at(&code, &map, "arg");
         assert_eq!(argument.get_src(), (1, 9));
-        assert_eq!(argument.get_name(), Some("arg"));
+        assert_eq!(argument.get_name(), None);
         assert_eq!(source_map_token_at(&code, &map, "last").get_src(), (2, 0));
 
         let source = "first(); list[pick(arg)];";
@@ -758,6 +762,197 @@ fn test_dummy_span_source_maps() {
                     .any(|token| token.get_dst() == (2, 0) && token.has_source())
             );
         }
+    }
+}
+
+fn edited_source_map(
+    source: &str,
+    options: &GeneratorOptions,
+    edit: impl FnOnce(&mut Ast<'_>),
+) -> (String, SourceMap, sourcemap::SourceMap) {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        ParseOptions::default(),
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    let ast = unsafe { parsed.ast.ast_mut() };
+    edit(ast);
+    let output = generate(&parsed.ast, options.clone());
+    let map = output.map.unwrap();
+    let json = map.to_json_string(None);
+    let decoded = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+    (output.code, map.into_owned(), decoded)
+}
+
+#[test]
+fn test_source_map_identifier_names() {
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+
+        let (code, map, decoded) = edited_source_map("const value = 1; value;", &options, |_| {});
+        assert!(map.names.is_empty());
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "value").get_name(),
+            None
+        );
+
+        let (code, map, decoded) =
+            edited_source_map("const original = 1; original;", &options, |ast| {
+                let short = ast.add_utf8("x");
+                let body = ast.root_program().body(ast);
+                let decl = body
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_variable_declaration(ast)
+                    .unwrap()
+                    .declarators(ast)
+                    .get_node(ast, 0)
+                    .unwrap();
+                decl.id(ast)
+                    .as_binding_identifier(ast)
+                    .unwrap()
+                    .set_name(ast, short);
+                body.get_node(ast, 1)
+                    .unwrap()
+                    .as_expression_statement(ast)
+                    .unwrap()
+                    .expression(ast)
+                    .as_identifier_reference(ast)
+                    .unwrap()
+                    .set_name(ast, short);
+            });
+        assert_eq!(map.names, ["original"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "x").get_name(),
+            Some("original")
+        );
+
+        let (code, map, decoded) = edited_source_map(r"const f\u006fo = 1;", &options, |_| {});
+        assert_eq!(map.names, [r"f\u006fo"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "foo").get_name(),
+            Some(r"f\u006fo")
+        );
+
+        let (code, map, decoded) = edited_source_map(
+            "class C { #secret = 1; get() { return this.#secret; } }",
+            &options,
+            |_| {},
+        );
+        assert!(map.names.is_empty());
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "#secret").get_name(),
+            None
+        );
+
+        let (code, map, decoded) = edited_source_map(
+            "class C { #secret = 1; get() { return this.#secret; } }",
+            &options,
+            |ast| {
+                let short = ast.add_utf8("a");
+                let members = ast
+                    .root_program()
+                    .body(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_declaration(ast)
+                    .unwrap()
+                    .as_class(ast)
+                    .unwrap()
+                    .body(ast)
+                    .body(ast);
+                members
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_property_definition(ast)
+                    .unwrap()
+                    .key(ast)
+                    .as_expr(ast)
+                    .unwrap()
+                    .as_private_identifier(ast)
+                    .unwrap()
+                    .set_name(ast, short);
+                members
+                    .get_node(ast, 1)
+                    .unwrap()
+                    .as_method_definition(ast)
+                    .unwrap()
+                    .value(ast)
+                    .body(ast)
+                    .body(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .as_return_statement(ast)
+                    .unwrap()
+                    .argument(ast)
+                    .unwrap()
+                    .as_member_expression(ast)
+                    .unwrap()
+                    .property(ast)
+                    .as_expr(ast)
+                    .unwrap()
+                    .as_private_identifier(ast)
+                    .unwrap()
+                    .set_name(ast, short);
+            },
+        );
+        assert_eq!(map.names, ["#secret"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "#a").get_name(),
+            Some("#secret")
+        );
+        let member_prefix = &code[..code.find("this.#a").unwrap() + 5];
+        let member_line = member_prefix.bytes().filter(|&b| b == b'\n').count() as u32;
+        let member_col = member_prefix
+            .rsplit('\n')
+            .next()
+            .unwrap()
+            .encode_utf16()
+            .count() as u32;
+        assert_eq!(
+            decoded
+                .lookup_token(member_line, member_col)
+                .unwrap()
+                .get_name(),
+            Some("#secret")
+        );
+
+        let (code, map, decoded) = edited_source_map("new Error('boom');", &options, |ast| {
+            let stmt = ast
+                .root_program()
+                .body(ast)
+                .get_node(ast, 0)
+                .unwrap()
+                .as_expression_statement(ast)
+                .unwrap();
+            let new_expr = stmt.expression(ast).as_new_expression(ast).unwrap();
+            let full_span = Span::new(new_expr.span(ast).start, new_expr.callee(ast).span(ast).end);
+            let callee = new_expr.callee(ast);
+            callee.set_span(ast, full_span);
+            let call = ast.expr_call_expression(
+                new_expr.span(ast),
+                callee,
+                None,
+                new_expr.arguments(ast),
+                false,
+                false,
+            );
+            stmt.set_expression(ast, call);
+        });
+        assert!(map.names.is_empty());
+        let token = source_map_token_at(&code, &decoded, "Error");
+        assert_eq!(token.get_src(), (0, 0));
+        assert_eq!(token.get_name(), None);
     }
 }
 

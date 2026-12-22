@@ -597,11 +597,11 @@ mod tests {
             output.code,
             "export default function Page(){throw Error(\"boom\")}"
         );
-        assert_eq!(output.segment_at("Error"), ((1, 8), Some("Error")));
+        assert_eq!(output.segment_at("Error"), ((1, 8), None));
 
         let output = minify_mapped("export const a = new Array(3)", None);
         assert_eq!(output.code, "export const a=Array(3);");
-        assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
+        assert_eq!(output.segment_at("Array"), ((0, 17), None));
 
         let output = minify_mapped(page, Some(keep_new));
         assert_eq!(
@@ -609,13 +609,16 @@ mod tests {
             "export default function Page(){throw new Error(\"boom\")}"
         );
         assert_eq!(output.segment_at("new"), ((1, 8), None));
-        assert_eq!(output.segment_at("Error"), ((1, 12), Some("Error")));
+        assert_eq!(output.segment_at("Error"), ((1, 12), None));
 
         let output = minify_mapped("export function f(o) { return o.run(1) }", None);
         assert_eq!(output.code, "export function f(n){return n.run(1)}");
+        assert_eq!(output.segment_at("f("), ((0, 16), None));
+        assert_eq!(output.segment_at("n)"), ((0, 18), Some("o")));
+        assert_eq!(output.segment_at("n.run"), ((0, 30), Some("o")));
         assert_eq!(
             output.mappings,
-            "AAAA,OAAO,SAASA,CAAC,CAACC,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
+            "AAAA,OAAO,SAAS,CAAC,CAACA,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
         );
 
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";

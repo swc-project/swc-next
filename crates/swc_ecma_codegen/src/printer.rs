@@ -249,7 +249,7 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 ///     generate_expression(ast, right, options)
 /// });
 /// assert_eq!(generated.code, "a + b");
-/// assert_eq!(generated.map.unwrap().names, ["a", "b"]);
+/// assert_eq!(generated.map.unwrap().sources, ["input.js"]);
 /// ```
 ///
 /// A handle from another AST does not compile:
@@ -334,8 +334,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
         let builder = if has_source_map {
-            let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
-            Some(Box::new(make_chunk_builder(line_offset_tables, output_len)))
+            let source = ast.source();
+            let line_offset_tables = generate_line_offset_tables(source.as_bytes());
+            Some(Box::new(make_chunk_builder(
+                source,
+                line_offset_tables,
+                output_len,
+            )))
         } else {
             None
         };
@@ -459,11 +464,23 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     #[inline]
-    fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
+    fn add_source_mapping_for_name(&mut self, span: Span, printed_name: &str) {
         if let Some(builder) = self.builder.as_deref_mut() {
             builder.add_source_mapping_for_name(
                 span,
-                original_name,
+                printed_name,
+                self.js.as_slice(),
+                &mut self.needs_column_scan,
+            );
+        }
+    }
+
+    #[inline]
+    fn add_source_mapping_for_private_name(&mut self, span: Span, printed_name: &str) {
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping_for_private_name(
+                span,
+                printed_name,
                 self.js.as_slice(),
                 &mut self.needs_column_scan,
             );
@@ -2658,7 +2675,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ExprData::PrivateIdentifier(e) => {
                 let name = self.ast.get_utf8(e.name(self.ast));
-                self.add_source_mapping_for_name(expr.span(self.ast), name);
+                self.add_source_mapping_for_private_name(expr.span(self.ast), name);
                 self.print("#");
                 self.print_identifier(name);
             }
@@ -3545,9 +3562,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             // after a property's modifiers have already been printed.
             PropertyKeyData::Expr(expression) => match self.ast.expr_data(expression) {
                 ExprData::PrivateIdentifier(e) => {
-                    self.add_source_mapping(key.span(self.ast));
+                    let name = self.ast.get_utf8(e.name(self.ast));
+                    self.add_source_mapping_for_private_name(key.span(self.ast), name);
                     self.print("#");
-                    self.print_identifier(self.ast.get_utf8(e.name(self.ast)));
+                    self.print_identifier(name);
                 }
                 ExprData::StringLiteral(e) => {
                     self.add_source_mapping(key.span(self.ast));
