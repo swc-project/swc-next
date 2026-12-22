@@ -277,7 +277,9 @@ fn scan<'a>(
                     .is_some_and(|value| takes_name(ast, value, keep_fn_names, keep_class_names));
                 occurrences.key(ast, options, property.key(ast), named, index);
             }
-            NodeKindData::BinaryExpression(binary) if binary.operator(ast) == BinaryOperator::In => {
+            NodeKindData::BinaryExpression(binary)
+                if binary.operator(ast) == BinaryOperator::In =>
+            {
                 occurrences.strings(ast, binary.left(ast), !options.mangle_quoted, index);
             }
             NodeKindData::StringLiteral(literal) => {

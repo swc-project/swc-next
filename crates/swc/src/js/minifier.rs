@@ -770,8 +770,10 @@ mod tests {
         assert!(!output.code.contains("_b"));
 
         let mut exclude_invalid = property_regex("^_");
-        if let Some(BoolOr::Options(mangle)) =
-            exclude_invalid.minifier.as_mut().and_then(|m| m.mangle.as_mut())
+        if let Some(BoolOr::Options(mangle)) = exclude_invalid
+            .minifier
+            .as_mut()
+            .and_then(|m| m.mangle.as_mut())
             && let Some(props) = mangle.props.as_mut()
         {
             props.exclude_regex = Some("(?=_)".into());
@@ -781,8 +783,10 @@ mod tests {
         assert!(output.code.is_empty());
 
         let mut exclude_valid = property_regex("^_");
-        if let Some(BoolOr::Options(mangle)) =
-            exclude_valid.minifier.as_mut().and_then(|m| m.mangle.as_mut())
+        if let Some(BoolOr::Options(mangle)) = exclude_valid
+            .minifier
+            .as_mut()
+            .and_then(|m| m.mangle.as_mut())
             && let Some(props) = mangle.props.as_mut()
         {
             props.exclude_regex = Some("^__".into());
