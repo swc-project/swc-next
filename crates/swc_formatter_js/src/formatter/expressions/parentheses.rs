@@ -145,7 +145,7 @@ impl ExpressionPosition {
             self,
             Self::ControlCondition(super::ControlCondition::Test)
                 | Self::ForTest
-                | Self::IterationSource(_)
+                | Self::IterationSource
                 | Self::EnumInitializer
         )
     }
@@ -3022,7 +3022,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let protects_operand = match context.position {
             ExpressionPosition::ControlCondition(super::ControlCondition::ProtectedOperand) => true,
-            ExpressionPosition::IterationSource(_) if context.is_verbatim() => {
+            ExpressionPosition::IterationSource if context.is_verbatim() => {
                 // Releasing the pair can put its directive on the operator line,
                 // where it would protect the left operand on the next pass.
                 source_head_owns_suppression_line()
