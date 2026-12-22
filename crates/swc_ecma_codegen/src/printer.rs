@@ -3667,6 +3667,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         let type_parameters = e.type_parameters(self.ast);
         if let Some(t) = type_parameters {
+            self.add_source_mapping(t.span(self.ast));
             // Disambiguate singleton generic arrows from JSX. The comma is valid in TS too.
             let params = t.params(self.ast);
             let trailing_comma = match params.get_node(self.ast, 0) {
@@ -5016,6 +5017,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                             types.get_node(self.ast, i).unwrap(),
                             TsTypePrecedence::Lowest,
                         );
+                        if let Some(tail) = qs.get_node(self.ast, i + 1) {
+                            let span = tail.span(self.ast);
+                            self.add_source_mapping_at(span, span.start.saturating_sub(1));
+                        }
                         self.print("}");
                     }
                 }

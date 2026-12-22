@@ -645,8 +645,12 @@ fn test_dummy_span_source_maps() {
         assert!(!source_map_token_at(&code, &map, "hello").has_source());
         assert_eq!(source_map_token_at(&code, &map, "</").get_src(), (0, 21));
 
+        let source = "first();\n<T>(x: T) => x;";
+        let (code, map) = dummy_span_source_map_for_lang(source, Lang::Ts, &options, |_, _| {});
+        assert_eq!(source_map_token_at(&code, &map, "<").get_src(), (1, 0));
+
         let (code, map) = dummy_span_source_map_for_lang(
-            "first(); type T = `hello${A}`;",
+            "first(); type T = `hello${A}${B}tail`;",
             Lang::Ts,
             &options,
             |ast, statement| {
@@ -664,10 +668,20 @@ fn test_dummy_span_source_maps() {
                     .get_node(ast, 0)
                     .unwrap()
                     .set_span(ast, DUMMY_SP);
+                let second_type = template.types(ast).get_node(ast, 1).unwrap();
+                second_type
+                    .as_ts_type_reference(ast)
+                    .unwrap()
+                    .type_name(ast)
+                    .set_span(ast, DUMMY_SP);
             },
         );
         assert!(!source_map_token_at(&code, &map, "hello").has_source());
         assert_eq!(source_map_token_at(&code, &map, "A").get_src(), (0, 26));
+        assert!(!source_map_token_at(&code, &map, "B").has_source());
+        let tail = source_map_token_at(&code, &map, "tail");
+        assert_eq!(tail.get_src(), (0, 31)); // The closing brace before the tail.
+        assert_eq!(tail.get_name(), None);
 
         let (code, map) = dummy_span_source_map_for_lang(
             "first(); type T = A | B;",
