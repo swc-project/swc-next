@@ -10,6 +10,8 @@ const components = {
   minifier: ["index"],
   formatter: ["index", "document"],
   "formatter-prettier-plugin": [
+    "css/index",
+    "css/native",
     "graphql/index",
     "graphql/native",
     "javascript/index",

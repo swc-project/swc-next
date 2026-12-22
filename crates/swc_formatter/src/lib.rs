@@ -7,7 +7,7 @@
 //! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
 //!
 //! Provides formatting and configuration for JavaScript, TypeScript, JSON, JSONC,
-//! GraphQL, Markdown (including MDX) and YAML.
+//! CSS, SCSS, Less, GraphQL, Markdown (including MDX) and YAML.
 //! Range formatting uses half-open UTF-8 byte offsets for inputs up to [`u32::MAX`]
 //! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
 //! Apply a returned edit with [`FormatEdit::apply_to`].
@@ -19,6 +19,7 @@ use swc_next_formatter_core::{Doc, InvalidIndentWidth, PrintOptions};
 use swc_next_formatter_host::RangeDocument;
 
 mod builtins;
+pub mod css;
 pub mod js;
 pub mod json;
 pub mod markdown;

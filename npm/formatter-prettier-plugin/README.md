@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -28,7 +28,10 @@ Prettier checks the leading block comment after an optional shebang. Skipped fil
 - `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
 - `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
 
-Prettier formats these embedded languages. SWC formats the surrounding JavaScript or TypeScript and each `${…}` interpolation.
+Prettier selects a guest for each embedded language. Load the CSS plugin to
+use `swc-scss` for CSS templates. Without it the JavaScript plugin requests
+`scss`. SWC formats the surrounding JavaScript or TypeScript and each
+`${…}` interpolation.
 
 | Language | Recognized templates |
 | --- | --- |
@@ -86,6 +89,72 @@ expands nonempty selections to the whole file. For native or Wasm,
 import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
 and pass its result to `printRange` from `@swc-next/formatter`. Provide
 `filepath` for inference or set `lang` explicitly.
+
+### CSS, SCSS and Less
+
+Load `@swc-next/formatter-prettier-plugin/css` for stylesheets and Markdown
+fences. `swc-css` infers the dialect from `filepath` and defaults to CSS.
+It accepts `.css`, `.wxss`, `.pcss`, `.postcss`, `.scss` and `.less`.
+Use `swc-scss` or `swc-less` to force a dialect for snippets without a
+filename. Indented Sass is unsupported.
+
+In Less, SWC preserves the spelling of CSS keywords in variables and mixin
+arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
+3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
+
+Less inserts the contents of a variable or property into a quoted string
+without escaping the enclosing quote. For `@size: '12"';`, Prettier 3.10.1
+changes `content: '@{size}'` to `content: "@{size}"`, which compiles to
+invalid CSS. SWC keeps the delimiters around `@{…}` and `${…}` and preserves
+escapes and nested quotes that interpolation can expose. Standalone literals
+and `~`-escaped strings follow `singleQuote` when their contents stay intact.
+
+SWC preserves the spelling of CSS Modules scope operators. Prettier 3.10.1
+changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
+`postcss-modules-local-by-default`, that change makes `Card` global and
+removes its local export.
+
+SWC preserves [case-sensitive feature value names](https://www.w3.org/TR/css-fonts-4/#font-feature-values)
+inside `@font-feature-values`. For `@styleset { Fancy: 1; fancy: 2; }`,
+Prettier 3.10.1 lowercases both names to `fancy`, leaving `styleset(Fancy)`
+without a matching definition.
+
+SWC formats `selector()` arguments as selectors inside `@supports` and
+`@import … supports()`, including nested conditions. Prettier 3.10.1 prints
+`SeLeCtOr(.card:hover)` as `SeLeCtOr(.card: hover)` in these conditions.
+The space makes the selector invalid and the condition false.
+
+In custom property tests, SWC preserves values such as the comma in
+`@supports (--list: ,)`. Prettier 3.10.1 drops the comma. Even a single
+space can be significant here because Dart Sass rejects an empty value.
+
+In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
+tracks differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
+
+- SWC keeps [selector queries](../../crates/swc_formatter/tests/fixtures/js/templates/css/supports.js)
+  valid inside `@supports` conditions.
+- SWC preserves [CSS Modules scope](../../crates/swc_formatter/tests/fixtures/js/templates/css/scope.js)
+  just as it does in standalone stylesheets.
+- SWC keeps an [interpolated function name](../../crates/swc_formatter/tests/fixtures/js/templates/css/function.js)
+  next to `(`. A line break there turns `translateX(30px)` into an invalid transform.
+- SWC keeps the original quotes around [interpolated strings](../../crates/swc_formatter/tests/fixtures/js/templates/css/string.js).
+  Changing `content: '${text}'` to `content: "${text}"` breaks the declaration
+  when `text` is `12"`. Static strings still follow `singleQuote`.
+
+```js
+import * as css from "@swc-next/formatter-prettier-plugin/css";
+
+await prettier.format(source, {
+  plugins: [css],
+  filepath: "styles.scss",
+});
+```
+
+On hosts with `printer.getRangeNodes`, a selection expands to complete
+rules or declarations in their enclosing block. For Native or Wasm, call
+`formatRange` from `@swc-next/formatter-prettier-plugin/css/native` with
+UTF-16 offsets, then `printRange` from `@swc-next/formatter`. Use `filepath`
+for inference or set `dialect` explicitly.
 
 ### GraphQL
 

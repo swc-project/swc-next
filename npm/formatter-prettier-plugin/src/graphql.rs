@@ -38,7 +38,7 @@ pub fn format_graphql_range_doc_buffer_sync(
     end: u32,
 ) -> Result<FormatDocOutput, String> {
     crate::format_range(
-        &FormatSession::default(),
+        FormatSession::default().context(),
         &source,
         start..end,
         &GraphqlDocumentProducer,

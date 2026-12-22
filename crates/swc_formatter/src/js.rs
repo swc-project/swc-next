@@ -26,6 +26,11 @@ use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_sourc
 fn builtins(options: FormatOptions) -> BuiltinFormatters {
     BuiltinFormatters {
         js: options.into(),
+        css: crate::css::SyntaxOptions {
+            single_quote: options.quote_style == formatter::QuoteStyle::Single,
+            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+            ..Default::default()
+        },
         graphql: crate::graphql::SyntaxOptions {
             bracket_spacing: options.bracket_spacing,
         },

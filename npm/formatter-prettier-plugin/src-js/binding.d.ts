@@ -80,6 +80,12 @@ export declare const enum SourceType {
   Unambiguous = 'unambiguous',
 }
 
+/** Produces a stylesheet document. */
+export declare function formatCssDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, includeEmbeds: boolean, styleBlock: boolean): Uint8Array
+
+/** Produces a stylesheet selection with its actual UTF-16 bounds. */
+export declare function formatCssRangeDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, includeEmbeds: boolean, start: number, end: number): Uint8Array
+
 /** Produces a GraphQL document. */
 export declare function formatGraphqlDocBufferSync(source: string, bracketSpacing: boolean): Uint8Array
 

@@ -38726,6 +38726,46 @@
         "prettierNative": "let x = /* prettier-ignore */ 1+2\n"
       }
     ],
+    "js/templates/css/function.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  transform: ${translate}(${offset}px);\n`;\n",
+        "prettierNative": "css`\n  transform: ${translate}\n    (${offset}px);\n`;\n"
+      }
+    ],
+    "js/templates/css/scope.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  :GLOBAL(.Card:hover) {\n    color: red;\n  }\n`;\n",
+        "prettierNative": "css`\n  :global(.Card:hover) {\n    color: red;\n  }\n`;\n"
+      }
+    ],
+    "js/templates/css/string.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  &::before {\n    content: '${text}';\n  }\n`;\n",
+        "prettierNative": "css`\n  &::before {\n    content: \"${text}\";\n  }\n`;\n"
+      }
+    ],
+    "js/templates/css/supports.js": [
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "css`\n  @supports (SeLeCtOr(.a:hover)) {\n    color: red;\n  }\n`;\n",
+        "prettierNative": "css`\n  @supports (SeLeCtOr(.a: hover)) {\n    color: red;\n  }\n`;\n"
+      }
+    ],
     "js/templates/released-comment-tail-assignment.js": [
       {
         "options": {

@@ -20,10 +20,32 @@ pub(super) const MAX_DEPTH: usize = 128;
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
 pub fn parse_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized)) {
+    parse_body(source, options, sink, Body::Rules);
+}
+
+/// Parse the contents of a style block without its outer braces. The root
+/// remains [SyntaxKind::Stylesheet](crate::SyntaxKind::Stylesheet), but
+/// declarations and nested rules are valid directly inside it. All spans
+/// refer to the supplied fragment.
+///
+/// # Panics
+///
+/// Panics before the first event if the input exceeds [u32::MAX] bytes.
+pub fn parse_style_block_with(
+    source: &str,
+    options: ParseOptions,
+    sink: &mut (impl Sink + ?Sized),
+) {
+    parse_body(source, options, sink, Body::Style);
+}
+
+fn parse_body(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized), body: Body) {
     match options.dialect {
-        Dialect::Css => stylesheet::<false, false>(source, sink, Dialect::Css),
-        Dialect::PostCss => stylesheet::<false, true>(source, sink, Dialect::PostCss),
-        Dialect::Scss | Dialect::Less => stylesheet::<true, false>(source, sink, options.dialect),
+        Dialect::Css => stylesheet::<false, false>(source, sink, Dialect::Css, body),
+        Dialect::PostCss => stylesheet::<false, true>(source, sink, Dialect::PostCss, body),
+        Dialect::Scss | Dialect::Less => {
+            stylesheet::<true, false>(source, sink, options.dialect, body)
+        }
     }
 }
 
@@ -33,6 +55,7 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
     source: &str,
     sink: &mut (impl Sink + ?Sized),
     dialect: Dialect,
+    body: Body,
 ) {
     u32::try_from(source.len()).expect("CSS source exceeds u32::MAX bytes");
     let mut lexer = Lexer::<EXTENDED, POSTCSS>::new(source, dialect);
@@ -57,7 +80,7 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
     {
         parser.error(Error::Unexpected);
     }
-    parser.items(Body::Rules);
+    parser.items(body);
     parser.end(S::Stylesheet);
 }
 

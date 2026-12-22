@@ -579,7 +579,52 @@ impl<'a> Doc<'a> {
 
     /// Maps string Docs in every layout, retaining group scopes and recomputing widths.
     pub fn map_text(mut self, map: impl Fn(&'a str) -> std::borrow::Cow<'a, str>) -> Self {
-        self.root = transform::rewrite(self.allocator, self.root, transform::Operation::Text(&map));
+        let allocator = self.allocator;
+        let replace = |source: &'a str| {
+            let mapped = map(source);
+            if mapped == source {
+                return None;
+            }
+            let text = match mapped {
+                std::borrow::Cow::Borrowed(text) => text,
+                std::borrow::Cow::Owned(text) => allocator.alloc_str(&text),
+            };
+            Some(transform::summarize_array(
+                allocator,
+                [Instruction::text(Text::new(text))],
+            ))
+        };
+        self.root = transform::rewrite(allocator, self.root, transform::Operation::Text(&replace));
+        self
+    }
+
+    /// Replace markers inside text with interpolation slots before measuring
+    /// the guest in its parent. The callback returns the first nonempty UTF-8
+    /// byte range and its slot index in each remaining text slice.
+    pub fn mark_interpolations(
+        mut self,
+        find: impl Fn(&str) -> Option<(std::range::Range<usize>, u32)>,
+    ) -> Self {
+        let allocator = self.allocator;
+        let replace = |mut text: &'a str| {
+            let mut marker = find(text)?;
+            let mut writer = Writer::new(allocator);
+            if !text.is_empty() && marker.0.start == 0 && marker.0.end == text.len() {
+                return Some(writer.interpolation_slot(marker.1));
+            }
+            loop {
+                let (range, index) = marker;
+                assert!(range.start < range.end, "empty interpolation marker");
+                writer.text(&text[..range.start]);
+                writer.label(LabelId(index), |_| {});
+                text = &text[range.end..];
+                let Some(next) = find(text) else { break };
+                marker = next;
+            }
+            writer.text(text);
+            Some(writer.finish().root)
+        };
+        self.root = transform::rewrite(allocator, self.root, transform::Operation::Text(&replace));
         self
     }
 

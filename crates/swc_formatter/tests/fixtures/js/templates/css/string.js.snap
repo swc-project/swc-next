@@ -1,0 +1,17 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+css`
+  &::before {
+    content: '${text}';
+  }
+`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":36}
+---------- Output ----------
+css`
+  &::before {
+    content: '${text}';
+  }
+`;

@@ -1,0 +1,43 @@
+formatter * prettier 3.10.1 * scss
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 131/143 (91.61%)
+Snapshot matched: 131/143
+Mismatched: 11/143
+Known mismatches: 11/143
+Unexplained mismatches: 0/143
+Parse errors: 1/143
+Not idempotent: 0/142
+
+# Parse errors
+
+- scss/no-semicolon/url.scss
+
+# Known divergences
+
+## Keep quoted text literal inside Sass string interpolation
+
+- scss/interpolation/4294.scss - {"trailingComma":"es5"}
+- scss/interpolation/4294.scss - {"trailingComma":"none"}
+
+## Keep the case of Sass directives and interpolated expressions
+
+- scss/case/case.scss
+
+## Preserve whitespace observable in custom property style queries
+
+- scss/parens/parens.scss
+
+## Retain the comma that makes a Sass variable a single-element list
+
+- scss/trailing-comma/list.scss - {"trailingComma":"es5"}
+- scss/trailing-comma/list.scss - {"trailingComma":"none"}
+- scss/trailing-comma/variable.scss - {"trailingComma":"es5"}
+- scss/trailing-comma/variable.scss - {"trailingComma":"none"}
+
+## Retain the spelling of Sass variables that can be interpolated as text
+
+- scss/comments/CRLF.scss
+- scss/scss/3757.scss - {"trailingComma":"es5"}
+- scss/scss/3757.scss - {"trailingComma":"none"}

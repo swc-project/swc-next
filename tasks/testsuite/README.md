@@ -29,12 +29,25 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
-The runner compares JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown
+The runner compares JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown
 (including MDX), and YAML output against the pinned Prettier snapshots. Range
 fixtures exercise the source and available AST range APIs and compare the complete
 file after applying the edit. The runner checks source and AST output parity,
 JS/TS parsing and comment retention, and whole-file idempotency. The
 [divergence list](src/formatter/divergences.rs) tracks verified differences.
+
+Append `-- --css`, `-- --scss` or `-- --less` for the
+[CSS](snapshots/formatter_prettier_css.snap),
+[SCSS](snapshots/formatter_prettier_scss.snap) or
+[Less](snapshots/formatter_prettier_less.snap) report. Combine the flags to
+run all three. Each document or range snapshot counts once for its
+primary parser, including snippets and separate option variants. A pass
+requires an exact match and, for whole documents, an unchanged second pass.
+The reports list verified differences separately, including changes that
+preserve Sass list types or Less selector names. They still count as
+mismatches. Input rejections count as failures. Diagnostics without output
+and cursor cases are excluded. Set `PRETTIER_FILTER=scss/map/` to inspect
+matching differences without rewriting reports.
 
 Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap),
 [JSONC](snapshots/formatter_prettier_jsonc.snap) and

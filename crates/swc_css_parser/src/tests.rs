@@ -23,10 +23,14 @@ fn postcss(source: &str) -> Parsed<'_> {
 }
 
 fn collect(source: &str, options: ParseOptions) -> Parsed<'_> {
+    collect_events(source, |sink| super::parse_with(source, options, sink))
+}
+
+fn collect_events(source: &str, parse: impl FnOnce(&mut dyn super::Sink)) -> Parsed<'_> {
     let mut result = Parsed::default();
     let mut stack = Vec::new();
     let mut cursor = 0;
-    super::parse(source, options, |Event { kind, span }| {
+    parse(&mut |Event { kind, span }| {
         assert_eq!(span.start, cursor);
         let text = span_text(source, span);
         match kind {
@@ -60,6 +64,28 @@ fn stylesheet(source: &str, dialect: Dialect) -> Parsed<'_> {
     let parsed = inspect_dialect(source, dialect);
     assert!(parsed.errors.is_empty());
     parsed
+}
+
+#[test]
+fn style_block_contents() {
+    let source = "--x:hover {} .b {}";
+    let sheet = inspect(source);
+    assert!(!sheet.errors.is_empty());
+
+    let block = collect_events(source, |sink| {
+        super::parse_style_block_with(source, ParseOptions::CSS, sink)
+    });
+    assert!(block.errors.is_empty());
+    assert!(block.regions.contains(&(S::CustomProperty, source)));
+
+    let source = "color:red;&:hover{}--x:1";
+    let block = collect_events(source, |sink| {
+        super::parse_style_block_with(source, ParseOptions::CSS, sink)
+    });
+    assert!(block.errors.is_empty());
+    assert!(block.regions.contains(&(S::Declaration, "color:red;")));
+    assert!(block.regions.contains(&(S::QualifiedRule, "&:hover{}")));
+    assert!(block.regions.contains(&(S::CustomProperty, "--x:1")));
 }
 
 #[test]

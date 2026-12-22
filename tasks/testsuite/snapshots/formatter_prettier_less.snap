@@ -1,0 +1,48 @@
+formatter * prettier 3.10.1 * less
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 228/242 (94.21%)
+Snapshot matched: 228/242
+Mismatched: 13/242
+Known mismatches: 13/242
+Unexplained mismatches: 0/242
+Parse errors: 1/242
+Not idempotent: 0/241
+
+# Parse errors
+
+- less/no-semicolon/url.less
+
+# Known divergences
+
+## Keep comments that distinguish Less at-rules from variable bindings
+
+- less/case/variable.less
+
+## Keep delimiters around Less variable and property interpolations
+
+- less/less/less.less
+- less/less-test-suite/snippet: tests-config/root-registry/root.less
+
+## Keep embedded Less scripts verbatim
+
+- less/less-test-suite/snippet: tests-unit/javascript/javascript.less
+
+## Keep the case of Less arguments that can be interpolated into selectors
+
+- less/case/15460.less
+- less/case/case.less
+
+## Preserve escapes and nested quotes observable through Less interpolation
+
+- less/less/quotes-in-comments.less
+- less/less-test-suite/snippet: tests-config/url-args/urls.less
+- less/less-test-suite/snippet: tests-unit/functions-each/functions-each.less
+- less/less-test-suite/snippet: tests-unit/strings/strings.less
+- less/less-test-suite/snippet: tests-unit/urls/urls.less
+- less/less-test-suite/snippet: tests-unit/variables/variables.less
+
+## Preserve the contents of unknown Less at-rule blocks
+
+- less/less-test-suite/snippet: tests-unit/css-3/css-3.less

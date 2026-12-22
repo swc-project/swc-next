@@ -8,6 +8,7 @@ import * as html from "prettier/plugins/html";
 import * as markdownGuest from "prettier/plugins/markdown";
 import * as postcss from "prettier/plugins/postcss";
 import { printDocBufferSync } from "@swc-next/formatter";
+import * as cssPlugin from "@swc-next/formatter-prettier-plugin/css";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import { formatRange } from "@swc-next/formatter-prettier-plugin/javascript/native";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
@@ -135,6 +136,68 @@ test("Rust exports complete interpolation Docs with byte-accurate raw quasis", (
   assert.equal(
     printHole(20),
     "${choose(\n  theme.primary,\n  other.color,\n)}",
+  );
+});
+
+test("uses the SWC stylesheet guest for CSS template fragments", async (t) => {
+  const parse = t.mock.method(cssPlugin.parsers["swc-scss"], "parse");
+  const options = { parser: "swc", plugins: [javascript, cssPlugin] };
+  const source = "styled.button`width:${n}px;color:${theme.fg}`";
+  const output = await prettier.format(source, options);
+  assert.equal(
+    output,
+    "styled.button`\n  width: ${n}px;\n  color: ${theme.fg};\n`;\n",
+  );
+  assert.equal(parse.mock.callCount(), 1);
+  assert.equal(await prettier.format(output, options), output);
+
+  const disabled = { ...options, embeddedLanguageFormatting: "off" };
+  assert.equal(await prettier.format(source, disabled), source + ";\n");
+  assert.equal(parse.mock.callCount(), 2);
+
+  const property = "css`--x: ${a // note\n};`";
+  assert.equal(
+    await prettier.format(property, options),
+    "css`\n  --x: ${\n    a // note\n  };\n`;\n",
+  );
+
+  const rule = "css`${shared}\n@media (width:${n}px){color:red}`";
+  const media = await prettier.format(rule, options);
+  assert.equal(
+    media,
+    "css`\n  ${shared}\n  @media (width: ${n}px) {\n    color: red;\n  }\n`;\n",
+  );
+  assert.equal(await prettier.format(media, options), media);
+
+  const list = "css`font: ${weight} ${size} ${family}\n`";
+  assert.equal(
+    await prettier.format(list, options),
+    "css`\n  font: ${weight} ${size} ${family};\n`;\n",
+  );
+
+  const statements = "css`${base};${extra};color:red`";
+  await check(
+    statements,
+    "css`\n  ${base};\n  ${extra};\n  color: red;\n`;\n",
+    options,
+  );
+
+  await checkAgainstPrettier(
+    "css`${prop}:\n${value}`",
+    "css`\n  ${prop}: ${value}\n`;\n",
+    options,
+  );
+
+  await checkAgainstPrettier(
+    "css`.${name}:hover,.${name}:focus{color:red}`",
+    "css`\n  .${name}:hover,.${name}:focus {\n    color: red;\n  }\n`;\n",
+    options,
+  );
+
+  const invalid = "css`a{color:${x+y}`";
+  assert.equal(
+    await prettier.format(invalid, options),
+    "css`a{color:${x + y}`;\n",
   );
 });
 
