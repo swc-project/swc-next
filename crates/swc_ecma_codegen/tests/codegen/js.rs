@@ -844,6 +844,32 @@ fn test_source_map_identifier_names() {
             Some(r"f\u006fo")
         );
 
+        let ascii = GeneratorOptions {
+            ascii_only: true,
+            ..options.clone()
+        };
+        let (code, map, decoded) = edited_source_map("const café = 1;", &ascii, |_| {});
+        assert_eq!(map.names, ["café"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, r"caf\u00E9").get_name(),
+            Some("café")
+        );
+
+        let (code, map, _) = edited_source_map(r"const caf\u00E9 = 1;", &ascii, |_| {});
+        assert!(code.contains(r"caf\u00E9"));
+        assert!(map.names.is_empty());
+
+        let (code, map, decoded) = edited_source_map(
+            "class C { #café = 1; get() { return this.#café; } }",
+            &ascii,
+            |_| {},
+        );
+        assert_eq!(map.names, ["#café"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, r"#caf\u00E9").get_name(),
+            Some("#café")
+        );
+
         let (code, map, decoded) = edited_source_map(
             "class C { #secret = 1; get() { return this.#secret; } }",
             &options,

@@ -413,6 +413,30 @@ test("transformSync preserves comments across plugin stages", () => {
   }
 });
 
+test("sourceMap keeps renamed JSX tags and attributes with hyphens", () => {
+  for (const [, transformSync] of transforms) {
+    const { code, map } = transformSync('const el = <custom-element data-x="1" />;', {
+      filename: "input.jsx",
+      sourceMap: true,
+      transformer: { jsx: false },
+      generator: { minify: true },
+      plugins: [
+        {
+          name: "rename-jsx",
+          visitor: {
+            JSXIdentifier(node) {
+              if (node.name === "custom-element") node.name = "Widget";
+              if (node.name === "data-x") node.name = "data-y";
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(code, 'const el=<Widget data-y="1"/>;');
+    assert.deepEqual(map.names, ["custom-element", "data-x"]);
+  }
+});
+
 test("sourceMap tracks moved Unicode nodes and parameter lists across inserted code", async (t) => {
   for (const [name, transformSync] of transforms) {
     const source = 'const 雪 = "🌍";\nconst 星 = 2;\nfunction f(a, b) { return a + b; }';
