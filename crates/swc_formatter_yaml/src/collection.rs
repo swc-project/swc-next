@@ -1,7 +1,7 @@
 use swc_next_formatter_core::Writer;
 use swc_next_yaml_parser::{CollectionKind, CollectionStyle, EventKind as Kind};
 
-use crate::{Formatter, Node, ResultDoc, mapping::PairContext};
+use crate::{Formatter, Node, ResultDoc, lines::starts_with_blank_line, mapping::PairContext};
 
 #[derive(Clone, Copy)]
 pub(super) enum ValuePosition {
@@ -143,7 +143,8 @@ impl<'a> Formatter<'a> {
                     w.hard_line();
                     if prev.kind == Kind::BlockHeader
                         && self.tree.children(prev).last().is_some_and(|body| {
-                            body.span.start > prev.span.end && self.text(body).starts_with("\n\n")
+                            body.span.start > prev.span.end
+                                && starts_with_blank_line(self.text(body))
                         })
                     {
                         // Preserve one blank content line and one separator.

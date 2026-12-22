@@ -2863,6 +2863,21 @@ fn yaml_scalars() {
 }
 
 #[test]
+fn yaml_line_endings() {
+    let options = swc_next_formatter::yaml::FormatOptions::default();
+    let source = "title: one\r\n  two\rtext: |\r  a\r\n  b  \r\n\r\nnext:   1\n";
+    let output = format_yaml(source, options);
+    assert_eq!(
+        output,
+        "title: one\n  two\ntext: |\n  a\n  b  \n\nnext: 1\n"
+    );
+
+    let source = "a:  1\r\n# prettier-ignore\r\nb:\r\n  x:  2\r  y:   3\r\n";
+    let output = format_yaml(source, options);
+    assert_eq!(output, "a: 1\n# prettier-ignore\nb:\n  x:  2\n  y:   3\n");
+}
+
+#[test]
 fn markdown_json_fences() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 

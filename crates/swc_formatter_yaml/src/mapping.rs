@@ -298,7 +298,8 @@ impl<'a> Formatter<'a> {
         ) {
             self.tree.children(first).first().filter(|c| {
                 c.kind == Kind::Comment
-                    && !span_text(self.source, first.span.start..c.span.start).contains('\n')
+                    && !span_text(self.source, first.span.start..c.span.start)
+                        .contains(['\r', '\n'])
             })
         } else {
             None
