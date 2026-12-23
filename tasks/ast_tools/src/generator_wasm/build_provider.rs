@@ -61,6 +61,8 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
             "--locked",
             "-p",
             "swc_next_ecma_ast_provider",
+            "--features",
+            "wasm",
             "--target",
             "wasm32-unknown-unknown",
             "--profile",
@@ -90,7 +92,7 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
     let source = source.ok_or_else(|| {
         std::io::Error::other("cargo build did not produce swc_next_ecma_ast_provider.wasm")
     })?;
-    let destination = "crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm";
+    let destination = "crates/swc_plugin_runtime/src/prebuilt/provider.wasm";
     if let Some(parent) = std::path::Path::new(destination).parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -108,7 +110,7 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
         write!(hex, "{byte:02x}").unwrap();
     }
     RawOutput {
-        path: "crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm.sha2sum".to_owned(),
+        path: "crates/swc_plugin_runtime/src/prebuilt/provider.wasm.sha2sum".to_owned(),
         content: hex.into_bytes(),
     }
     .write_to_file()?;

@@ -7,9 +7,11 @@ members = [
     "tasks/ast_tools",
     "tasks/benchmark",
     "tasks/benchmark/wasm-plugin",
+    "tasks/benchmark/wasm-plugin-js",
     "tasks/bridge_cli",
     "tasks/js_exec",
     "tasks/minifier_fuzz",
+    "tasks/test/wasm-plugin-backend-js",
     "tasks/testsuite",
     "website/playground",
 ]
@@ -32,12 +34,12 @@ browserslist      = { package = "browserslist-rs", version = "=0.22.0", default-
 bumpalo          = "3.20.4"
 chumsky          = { version = "0.14.2", default-features = false }
 cow-utils        = "0.1.3"
-directories      = "6.0.0"
 encoding_rs      = { version = "0.8.44", default-features = false }
 getrandom        = "0.4.4"
 hashbrown        = "0.17.2"
 html-escape      = { version = "0.3.1", default-features = false }
 indexmap         = "2.15.0"
+lru              = "0.19.2"
 memchr           = "2.8.4"
 num-bigint       = "0.5.1"
 oxc_index        = { version = "5.0.1", features = ["nonmax"] }
@@ -76,7 +78,7 @@ napi-derive = "3.8.0"
 cargo_metadata = "0.23.1"
 wasm-encoder   = { version = "0.264.0", default-features = false, features = ["std", "wasmparser"] }
 wasmparser     = { version = "0.264.0", default-features = false, features = ["std"] }
-wasmtime       = { version = "51.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
+wasmtime       = { version = "52.0.0", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
 wat            = "1.264.0"
 
 # Ast tool
@@ -118,6 +120,9 @@ swc_next_simd                  = { version = "0.12.0", path = "crates/swc_simd" 
 swc_next_type_strip            = { version = "0.12.0", path = "crates/swc_type_strip" }
 swc_next_yaml_parser           = { version = "0.12.0", path = "crates/swc_yaml_parser" }
 swc_next_helpers               = { version = "0.12.0", path = "packages/helpers" }
+swc_next_plugin_runtime        = { version = "0.12.0", path = "crates/swc_plugin_runtime" }
+swc_next_plugin_backend_wasmtime = { version = "0.12.0", path = "crates/swc_plugin_backend_wasmtime" }
+swc_next_plugin_backend_js     = { version = "0.12.0", path = "crates/swc_plugin_backend_js" }
 
 # Dev
 anyhow        = "1.0.105"

@@ -57,10 +57,7 @@ try {
   }
   print("wasm", rust.wasm);
   print("native", rust.native);
-  console.log(
-    `Wasmtime module load ${(rust.compileNs / 1e6).toFixed(3)} ms, ` +
-    `instantiation ${(rust.instantiateNs / 1e6).toFixed(3)} ms`,
-  );
+  console.log(`Wasmtime plugin load ${(rust.loadNs / 1e6).toFixed(3)} ms`);
 } finally {
   rmSync(reports, { recursive: true, force: true });
 }

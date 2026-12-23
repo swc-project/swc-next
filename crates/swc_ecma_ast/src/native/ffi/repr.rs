@@ -2,7 +2,7 @@
 
 mod uninit;
 
-pub use uninit::UninitTables;
+pub use uninit::UninitAst;
 
 use std::{mem::size_of, ptr::NonNull, slice};
 
@@ -59,17 +59,6 @@ pub unsafe fn wtf8_from_raw(raw: u64) -> AstWtf8 {
     AstWtf8::new(raw as u32, (raw >> 32) as u32)
 }
 
-/// Borrows the same source bytes from storage that will survive result handoff.
-///
-/// # Safety
-///
-/// The bytes must match the original source exactly so spans and all string
-/// handles continue to resolve to the same content.
-#[cfg(target_arch = "wasm32")]
-pub unsafe fn rebind_source<'a>(ast: &mut Ast<'a>, source: &'a str) {
-    ast.strings.source = source;
-}
-
 /// The native columns, excluding the separately borrowed source text.
 pub struct Tables<T> {
     pub spans: T,
@@ -103,6 +92,54 @@ pub fn export_tables<'a>(ast: &'a Ast<'_>) -> Tables<&'a [u8]> {
             extra: bytes(ast.extra_data.as_raw_slice()),
             strings: ast.strings.extra_bytes(),
             comments: bytes(ast.comments()),
+        }
+    }
+}
+
+/// Returns the raw buffer addresses, live byte lengths, and byte capacities.
+#[inline]
+pub fn export_buffers(ast: &Ast<'_>) -> Tables<(NonNull<u8>, usize, usize)> {
+    let count = ast.node_count();
+    let node_cap = ast.nodes.capacity();
+    // SAFETY: Every table pointer is a valid allocation owned by the AST,
+    // including dangling pointers for zero-capacity tables.
+    unsafe {
+        Tables {
+            spans: (
+                NonNull::new_unchecked(ast.nodes.span.as_ptr().cast()),
+                count * size_of::<Span>(),
+                node_cap * size_of::<Span>(),
+            ),
+            kinds: (
+                NonNull::new_unchecked(ast.nodes.kind.as_ptr().cast()),
+                count * size_of::<NodeKind>(),
+                node_cap * size_of::<NodeKind>(),
+            ),
+            flags: (
+                NonNull::new_unchecked(ast.nodes.flags.as_ptr().cast()),
+                count,
+                node_cap,
+            ),
+            payloads: (
+                NonNull::new_unchecked(ast.nodes.data.as_ptr().cast()),
+                count * size_of::<NodePayload>(),
+                node_cap * size_of::<NodePayload>(),
+            ),
+            extra: (
+                NonNull::new_unchecked(ast.extra_data.as_ptr().cast_mut().cast::<u8>()),
+                ast.extra_data.len() * size_of::<ExtraDataUnit>(),
+                ast.extra_data.capacity() * size_of::<ExtraDataUnit>(),
+            ),
+            strings: (
+                NonNull::new_unchecked(ast.strings.extra_ptr().cast_mut()),
+                ast.strings.extra_bytes().len(),
+                ast.strings.extra_capacity(),
+            ),
+            comments: (
+                NonNull::new_unchecked(ast.attached_comments.as_ptr().cast_mut().cast::<u8>()),
+                size_of_val(ast.comments()),
+                ast.attached_comments.capacity() * size_of::<Comment>(),
+            ),
         }
     }
 }

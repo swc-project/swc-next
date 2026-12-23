@@ -1,43 +1,21 @@
 use std::{
     fs,
-    hash::{DefaultHasher, Hash, Hasher},
     io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
 use sha2::{Digest, Sha256};
-use swc_next_ecma_ast_provider::abi::ABI_VERSION;
 use wasmtime::{Engine, Module};
 
-/// On-disk cache of compiled Wasmtime modules, keyed before linking.
+/// On-disk cache of compiled Wasmtime modules.
 pub(super) struct Cache {
     dir: PathBuf,
-    key_prefix: Sha256,
 }
 
 impl Cache {
-    pub(super) fn new(dir: PathBuf, engine: &Engine, provider_hash: &[u8; 32]) -> Self {
-        let mut compatibility = DefaultHasher::new();
-        engine
-            .precompile_compatibility_hash()
-            .hash(&mut compatibility);
-        let mut key_prefix = Sha256::new();
-        key_prefix.update(compatibility.finish().to_le_bytes());
-        key_prefix.update(provider_hash);
-        key_prefix.update(ABI_VERSION.to_le_bytes());
-
-        Self { dir, key_prefix }
-    }
-
-    pub(super) fn key(&self, role: super::compose::Role, plugin: &[u8]) -> [u8; 32] {
-        let mut hasher = self.key_prefix.clone();
-        hasher.update([match role {
-            super::compose::Role::Main => 0,
-            super::compose::Role::Side => 1,
-        }]);
-        hasher.update(plugin);
-        hasher.finalize().into()
+    pub(super) fn new(dir: PathBuf) -> Self {
+        Self { dir }
     }
 
     /// # Safety
@@ -80,7 +58,7 @@ impl Cache {
     }
 
     fn path(&self, key: &[u8; 32]) -> PathBuf {
-        self.dir.join(format!("{}.cwasm", super::hex(key)))
+        self.dir.join(format!("{}.cwasm", hex(key)))
     }
 }
 
@@ -96,3 +74,13 @@ fn create_cache_dir(path: &Path) -> std::io::Result<()> {
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}

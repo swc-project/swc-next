@@ -1,0 +1,20 @@
+[package]
+edition = "2024"
+name    = "benchmark-wasm-plugin-js"
+publish = false
+version = "0.0.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+anyhow                     = { workspace = true }
+serde                      = { workspace = true, features = ["derive"] }
+serde_json                 = { workspace = true }
+sha2                       = { workspace = true }
+swc_next_allocator         = { workspace = true }
+swc_next_bridge            = { workspace = true }
+swc_next_ecma_ast          = { workspace = true }
+swc_next_ecma_codegen      = { workspace = true }
+swc_next_ecma_parser       = { workspace = true }
+swc_next_plugin_backend_js = { workspace = true }

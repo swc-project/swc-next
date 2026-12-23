@@ -121,9 +121,10 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench
 
 The comparison runs the same fixture selection through both JS plugin APIs,
 a Rust Wasm plugin and the same Rust visitor compiled natively.
-It reports parse, plugin, print and total times, plus Wasmtime module loading
-and instantiation. The Wasm plugin time includes the AST transfers between
-the native host and the Wasm AST provider.
+It reports parse, plugin, print and total times, plus Wasmtime plugin load
+time. Plugin load includes validation, relinking, module compilation or cache
+loading, and instance creation. The Wasm plugin time includes the AST transfers
+between the native host and the Wasm AST provider.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -166,6 +167,22 @@ corpus and sample counts. Custom corpora can report differences in raw output,
 such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
 to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
+When it is unset, compiled modules are cached only in memory.
+
+To run the same relinked Wasm plugin through the JavaScript WebAssembly runtime
+in Node.js, build the benchmark component with `bridge_cli`:
+
+```sh
+cargo run --locked -p bridge_cli -- build wasm-plugin-js \
+  --output-dir target/benchmark-wasm-plugin-js --profile wasm-release
+node tasks/benchmark/wasm-plugin-js/run.mjs \
+  ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+```
+
+The JS runtime benchmark uses the same fixture selection and reports the same
+parse, plugin, print and total phases, plus plugin load time. Its host parser
+and code generator run inside the `bridge_cli`-built Wasm module, while the
+plugin itself still uses the relinked single-module runtime.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The parser benchmark consumes each event without storing it.

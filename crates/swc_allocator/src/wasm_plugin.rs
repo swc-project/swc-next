@@ -115,4 +115,20 @@ impl crate::Allocator {
     pub fn provider_handle(&self) -> u32 {
         self.arena.handle
     }
+
+    /// Reconstructs a borrowed arena reference from its provider handle.
+    ///
+    /// # Safety
+    ///
+    /// `handle` must refer to a live provider arena for the returned
+    /// allocator's lifetime.
+    #[doc(hidden)]
+    pub unsafe fn from_provider_handle(handle: u32) -> Self {
+        Self {
+            arena: Arena {
+                handle,
+                _not_sync: PhantomData,
+            },
+        }
+    }
 }

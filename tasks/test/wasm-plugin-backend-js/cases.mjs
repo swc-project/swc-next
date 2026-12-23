@@ -1,0 +1,16 @@
+export const cases = [
+  "transform_plugins",
+  "plugin_options",
+  "multiple_asts",
+  "instance_recovery",
+  "grows_shared_memory",
+  "relocation",
+  "shared_allocator",
+  "plugin_reuse_across_runtimes",
+  "constructor_reads_options",
+  "grows_memory_before_options",
+  "call_export_limits",
+  "instance_id_recycling",
+  "function_handle_lifetime",
+  "missing_export",
+];

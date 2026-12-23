@@ -1,0 +1,23 @@
+[package]
+description        = "Wasmtime runtime implementation for SWC Next Wasm plugins"
+edition            = "2024"
+homepage.workspace = true
+keywords.workspace = true
+license.workspace  = true
+name               = "swc_next_plugin_backend_wasmtime"
+repository.workspace = true
+version            = "0.12.0"
+
+[dependencies]
+anyhow                    = { workspace = true }
+lru                       = { workspace = true }
+sha2                      = { workspace = true }
+swc_next_plugin_runtime   = { workspace = true }
+wasmtime                  = { workspace = true }
+
+[dev-dependencies]
+swc_next_allocator = { workspace = true }
+swc_next_ecma_ast  = { workspace = true }
+tempfile           = { workspace = true }
+wasm-encoder       = { workspace = true }
+wat                = { workspace = true }

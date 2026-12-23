@@ -108,11 +108,11 @@ jobs:
       - name: Verify bundled AST provider
         run: |
           cargo run --locked -p ast_tools
-          git diff --exit-code -- crates/swc/src/js/wasm_plugin/prebuilt
+          git diff --exit-code -- crates/swc_plugin_runtime/src/prebuilt
       - name: Run Wasm plugin tests
         run: >-
-          cargo test --locked -p swc_next -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
-          --features swc_next/wasm_plugin
+          cargo test --locked -p swc_next_plugin_runtime -p swc_next_plugin_backend_wasmtime
+          -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
       - name: Install the PIC guest toolchain
         run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Build the Wasm plugin guest
