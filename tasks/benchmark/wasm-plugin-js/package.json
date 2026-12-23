@@ -1,0 +1,8 @@
+{
+  "name": "benchmark-wasm-plugin-js",
+  "version": "0.0.0",
+  "private": true,
+  "wasm": {
+    "binaryName": "benchmark-wasm-plugin-js"
+  }
+}

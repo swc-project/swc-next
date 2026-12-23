@@ -6,11 +6,13 @@ use super::descriptor::BridgeDescriptor;
 const METADATA_SECTION: &str = "__wasm_bindgen_unstable";
 const JS_PLUGIN_IMPORT_MODULE: &str = "swc_js_plugin";
 const JS_PLUGIN_IMPORT_NAME: &str = "invoke_js_plugin";
+const WASM_PLUGIN_JS_BACKEND_IMPORT_MODULE: &str = "swc_wasm_plugin_js_backend";
 
 pub(super) struct WasmMetadata {
     pub descriptors: Vec<BridgeDescriptor>,
     pub stripped: Vec<u8>,
     pub has_js_plugin_import: bool,
+    pub has_wasm_plugin_js_backend_import: bool,
 }
 
 pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<WasmMetadata> {
@@ -20,6 +22,9 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
     let mut section_start = 8;
     let mut found_metadata = false;
     let mut has_js_plugin_import = false;
+    let mut has_js_plugin_module_import = false;
+    let mut has_wasm_plugin_js_backend_import = false;
+    let mut has_start_section = false;
 
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload?;
@@ -27,6 +32,9 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
             && (*encoding != Encoding::Module || *num != 1)
         {
             bail!("expected a core WebAssembly module");
+        }
+        if matches!(&payload, Payload::StartSection { .. }) {
+            has_start_section = true;
         }
         let Some((id, range)) = payload.as_section() else {
             continue;
@@ -46,6 +54,15 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
             stripped.extend_from_slice(&bytes[retained_start..section_start]);
             retained_start = section_end;
         } else if let Payload::ImportSection(reader) = &payload {
+            for import in reader.clone().into_imports() {
+                let import = import?;
+                if import.module == JS_PLUGIN_IMPORT_MODULE {
+                    has_js_plugin_module_import = true;
+                }
+                if import.module == WASM_PLUGIN_JS_BACKEND_IMPORT_MODULE {
+                    has_wasm_plugin_js_backend_import = true;
+                }
+            }
             let content_start = usize::try_from(range.start)?;
             if let Some(rewritten) = rewrite_plugin_import_section(
                 bytes,
@@ -66,11 +83,18 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
     }
 
     ensure!(found_metadata, "missing bridge metadata");
+    if has_wasm_plugin_js_backend_import || has_js_plugin_module_import {
+        ensure!(
+            !has_start_section,
+            "start section is not supported with JavaScript runtime imports"
+        );
+    }
     stripped.extend_from_slice(&bytes[retained_start..]);
     Ok(WasmMetadata {
         descriptors,
         stripped,
         has_js_plugin_import,
+        has_wasm_plugin_js_backend_import,
     })
 }
 

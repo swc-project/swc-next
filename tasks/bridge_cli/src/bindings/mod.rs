@@ -27,5 +27,10 @@ pub(super) fn generate(input: &Path, output_dir: &Path, name: &str, version: &st
         let output = output_dir.join(name);
         fs::write(&output, content)?;
     }
-    environment::write_entries(output_dir, name, version)
+    environment::write_entries(
+        output_dir,
+        name,
+        version,
+        metadata.has_wasm_plugin_js_backend_import,
+    )
 }

@@ -10,29 +10,21 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_js::WasmPluginRuntime;
-use wasm_bindgen::prelude::*;
+use swc_next_plugin_backend_js::{WasmPluginRuntime, js_runtime_now_ms};
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = performance, js_name = now)]
-    fn performance_now() -> f64;
-}
-
-#[wasm_bindgen]
+#[swc_next_bridge::bridge]
 pub fn benchmark(
     plugin_wasm: &[u8],
-    fixtures_json: &str,
+    fixtures_json: String,
     warmup: u32,
     samples: u32,
-) -> Result<String, JsValue> {
+) -> Result<String> {
     run(
         plugin_wasm,
-        fixtures_json,
+        &fixtures_json,
         warmup as usize,
         samples as usize,
     )
-    .map_err(|error| JsValue::from_str(&format!("{error:#}")))
 }
 
 fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -> Result<String> {
@@ -87,7 +79,7 @@ struct Fixture {
 }
 
 fn now_ns() -> u128 {
-    (performance_now() * 1_000_000.0) as u128
+    (js_runtime_now_ms() * 1_000_000.0) as u128
 }
 
 fn benchmark_loop(
@@ -161,6 +153,16 @@ fn benchmark_loop(
         .map(|_| run(None))
         .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({ "coldPluginNs": cold["pluginNs"], "rawOutputHash": format!("{:x}", hash.finalize()), "samples": samples }),
+        json!({ "coldPluginNs": cold["pluginNs"], "rawOutputHash": hex(&hash.finalize()), "samples": samples }),
     )
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }

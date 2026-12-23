@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const [pluginPath, plugin = "ident-rename"] = process.argv.slice(2);
 assert(pluginPath, "Usage: node run.mjs <plugin.wasm> [plugin]");
@@ -13,12 +13,13 @@ const defaults = new Map([
 assert(defaults.has(plugin), `Unknown plugin benchmark: ${plugin}`);
 
 const bindingPath = resolve(
-  import.meta.dirname,
   process.env.WASM_PLUGIN_JS_BINDING ??
-    "../../../target/benchmark-wasm-plugin-js/benchmark_wasm_plugin_js.cjs",
+    join(
+      import.meta.dirname,
+      "../../../target/benchmark-wasm-plugin-js/benchmark-wasm-plugin-js.node.mjs",
+    ),
 );
-const require = createRequire(import.meta.url);
-const { benchmark } = require(bindingPath);
+const { benchmark } = await import(pathToFileURL(bindingPath).href);
 
 function loadFixtures() {
   const selected = process.env.JS_PLUGIN_FILES;

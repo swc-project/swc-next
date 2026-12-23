@@ -75,3 +75,8 @@ fn allocation_word_len(payload_len: usize) -> usize {
         .unwrap_or_else(|| super::invalid_abi())
         .div_ceil(HEADER_SIZE)
 }
+
+// Keep the bridge allocation exports in the final Wasm module even when they
+// are only referenced from JavaScript.
+#[used]
+static LINK_RUNTIME: (extern "C" fn(u32) -> u32, unsafe extern "C" fn(u32)) = (alloc, free);

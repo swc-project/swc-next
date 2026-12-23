@@ -1,0 +1,18 @@
+[package]
+edition = "2024"
+name    = "wasm-plugin-backend-js-test"
+publish = false
+version = "0.0.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+anyhow                     = { workspace = true }
+swc_next_allocator         = { workspace = true }
+swc_next_bridge            = { workspace = true }
+swc_next_ecma_ast          = { workspace = true }
+swc_next_plugin_backend_js = { workspace = true }
+swc_next_plugin_runtime    = { workspace = true }
+wasm-encoder               = { workspace = true }
+wat                        = { workspace = true }

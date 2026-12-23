@@ -10,13 +10,5 @@ version            = "0.12.0"
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 anyhow                  = { workspace = true }
-js-sys                  = { workspace = true }
+swc_next_bridge         = { workspace = true }
 swc_next_plugin_runtime = { workspace = true }
-wasm-bindgen            = { workspace = true }
-
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
-swc_next_allocator = { workspace = true }
-swc_next_ecma_ast  = { workspace = true }
-wasm-bindgen-test  = { workspace = true }
-wasm-encoder       = { workspace = true }
-wat                = { workspace = true }

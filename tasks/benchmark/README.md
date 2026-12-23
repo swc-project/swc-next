@@ -168,24 +168,19 @@ to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
 
 To run the same relinked Wasm plugin through the JavaScript WebAssembly runtime
-in Node.js, build the wasm-bindgen benchmark module and generate its Node.js
-bindings:
+in Node.js, build the benchmark component with `bridge_cli`:
 
 ```sh
-cargo build --locked --target wasm32-unknown-unknown --profile wasm-release -p benchmark-wasm-plugin-js
-wasm-bindgen --target nodejs --out-dir target/benchmark-wasm-plugin-js \
-  --out-name benchmark_wasm_plugin_js \
-  target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin_js.wasm
-mv target/benchmark-wasm-plugin-js/benchmark_wasm_plugin_js.js \
-  target/benchmark-wasm-plugin-js/benchmark_wasm_plugin_js.cjs
+cargo run --locked -p bridge_cli -- build wasm-plugin-js \
+  --output-dir target/benchmark-wasm-plugin-js --profile wasm-release
 node tasks/benchmark/wasm-plugin-js/run.mjs \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
 
 The JS runtime benchmark uses the same fixture selection and reports the same
 parse, plugin, print and total phases. Its host parser and code generator run
-inside the wasm-bindgen module, while the plugin itself still uses the relinked
-single-module runtime.
+inside the `bridge_cli`-built Wasm module, while the plugin itself still uses
+the relinked single-module runtime.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The parser benchmark consumes each event without storing it.

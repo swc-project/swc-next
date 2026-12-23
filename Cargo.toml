@@ -11,6 +11,7 @@ members = [
     "tasks/bridge_cli",
     "tasks/js_exec",
     "tasks/minifier_fuzz",
+    "tasks/test/wasm-plugin-backend-js",
     "tasks/testsuite",
     "website/playground",
 ]
@@ -75,15 +76,10 @@ napi-derive = "3.8.0"
 
 # Bridge tooling
 cargo_metadata = "0.23.1"
-js-sys         = "=0.3.107"
-wasm-bindgen   = "=0.2.130"
 wasm-encoder   = { version = "0.264.0", default-features = false, features = ["std", "wasmparser"] }
 wasmparser     = { version = "0.264.0", default-features = false, features = ["std"] }
 wasmtime       = { version = "52.0.0", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
 wat            = "1.264.0"
-
-# WebAssembly tests
-wasm-bindgen-test = "=0.3.80"
 
 # Ast tool
 convert_case = "0.12.0"
