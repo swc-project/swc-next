@@ -1,5 +1,9 @@
 import { decodeJsOutput } from "@swc-next/protocol/output";
-import type { Diagnostic, DiagnosticError } from "@swc-next/protocol/output";
+import type {
+  Diagnostic,
+  DiagnosticError,
+  SourceMap,
+} from "@swc-next/protocol/output";
 import {
   decodeWithSemantic,
   encodeParseApiOptions,
@@ -163,6 +167,7 @@ function toApiOptions(options: Options) {
   );
   return {
     filename,
+    sourceMap: options.generator.sourceMap,
     comments: options.generator.comments ? "all" : "none",
     parser: {
       lang,
@@ -214,6 +219,7 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
     const sourceBytes = encodeSource(data.source);
     const apiOptions = toApiOptions(data.options);
     let code = "";
+    let map: SourceMap | undefined;
     let diagnostics: Diagnostic[] = [];
     try {
       const transformed = decodeJsOutput(
@@ -226,6 +232,7 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
         apiOptions.filename,
       );
       code = transformed.code;
+      map = transformed.map;
     } catch (error) {
       if (
         error instanceof SyntaxError &&
@@ -251,6 +258,7 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
     response = {
       id: data.id,
       code,
+      map,
       ast: structuredClone(program),
       semantic,
       diagnostics,

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import * as monaco from "monaco-editor/editor.js";
 import "monaco-editor/features/register.all.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
@@ -47,7 +47,10 @@ monaco.editor.defineTheme("workspace-light", {
   },
 });
 
+export type Editor = monaco.editor.IStandaloneCodeEditor;
+
 interface Props {
+  editorRef?: RefObject<Editor | null>;
   value: string;
   language: string;
   theme: "dark" | "light";
@@ -64,6 +67,7 @@ export default function CodeEditor({
   language,
   theme,
   readOnly = false,
+  editorRef,
   onChange,
   onCursor,
   diagnostics = [],
@@ -71,7 +75,8 @@ export default function CodeEditor({
   highlights = [],
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
-  const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const localRef = useRef<Editor | null>(null);
+  const instance = editorRef ?? localRef;
   const decorations = useRef<monaco.editor.IEditorDecorationsCollection | null>(
     null,
   );

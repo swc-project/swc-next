@@ -2,6 +2,7 @@ import {
   Braces,
   Check,
   ChevronRight,
+  ChevronUp,
   CircleAlert,
   Clock3,
   Code2,
@@ -9,20 +10,22 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  Map as MapIcon,
   Moon,
   Network,
   RotateCcw,
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { CSSProperties, KeyboardEvent } from "react";
 import swcLogo from "../../docs/docs/public/images/swc.png";
 import AstTree from "./components/AstTree";
-import CodeEditor from "./components/CodeEditor";
+import CodeEditor, { type Editor } from "./components/CodeEditor";
 import OptionsPanel from "./components/OptionsPanel";
 import SemanticView from "./components/SemanticView";
+import SourceMapPanel, { SourceMapStatus } from "./components/SourceMapPanel";
 import {
   sourceAtom,
   optionsAtom,
@@ -62,10 +65,19 @@ function stringify(value: unknown) {
 
 export default function App() {
   useCompiler();
+  const input = useRef<Editor | null>(null);
+  const output = useRef<Editor | null>(null);
   const [source, setSource] = useAtom(sourceAtom);
   const options = useAtomValue(optionsAtom);
   const [theme, setTheme] = useAtom(themeAtom);
   const [tab, setTab] = useAtom(tabAtom);
+  const canPreviewMap = tab === "code" && options.generator.sourceMap;
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  function closeMap() {
+    setMapOpen(false);
+    mapButton.current?.focus();
+  }
   const result = useAtomValue(resultAtom);
   const compiling = useAtomValue(compilingAtom);
   const error = useAtomValue(compilerErrorAtom);
@@ -80,6 +92,10 @@ export default function App() {
   const [diagnosticsOpen, setDiagnosticsOpen] = useAtom(diagnosticsOpenAtom);
   const resetPlayground = useSetAtom(resetPlaygroundAtom);
   const editors = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!canPreviewMap) setMapOpen(false);
+  }, [canPreviewMap]);
 
   useEffect(() => {
     if (!notification) return;
@@ -239,8 +255,12 @@ export default function App() {
       <main className="grid min-h-0 flex-1 grid-cols-[276px_minmax(0,1fr)] overflow-hidden bg-card max-[1000px]:grid-cols-[260px_minmax(0,1fr)] max-[720px]:flex max-[720px]:flex-none max-[720px]:flex-col">
         <OptionsPanel />
         <div
+          onKeyDown={(event) => {
+            if (mapOpen && event.key === "Escape" && !event.defaultPrevented)
+              closeMap();
+          }}
           ref={editors}
-          className="grid min-h-0 min-w-0 grid-cols-[minmax(0,var(--source-width))_5px_minmax(0,var(--output-width))] max-[720px]:flex max-[720px]:flex-col"
+          className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,var(--source-width))_5px_minmax(0,var(--output-width))] max-[720px]:flex max-[720px]:flex-col"
           style={
             {
               "--source-width": `${sourceWidth}fr`,
@@ -267,6 +287,7 @@ export default function App() {
               </span>
             </div>
             <CodeEditor
+              editorRef={input}
               value={source}
               language={editorLanguage}
               theme={theme}
@@ -384,7 +405,7 @@ export default function App() {
             }
           />
           <section
-            className="flex min-h-0 min-w-0 flex-col bg-card max-[720px]:h-120"
+            className="@container flex min-h-0 min-w-0 flex-col bg-card max-[720px]:h-120"
             aria-label="Output"
             data-panel="output"
             aria-busy={compiling}
@@ -403,7 +424,7 @@ export default function App() {
                     aria-controls={`result-${item}`}
                     aria-selected={tab === item}
                     tabIndex={tab === item ? 0 : -1}
-                    className="relative flex items-center gap-1.75 bg-transparent px-4 text-sm text-muted hover:text-heading aria-selected:text-heading aria-selected:after:absolute aria-selected:after:right-4 aria-selected:after:-bottom-px aria-selected:after:left-4 aria-selected:after:h-0.5 aria-selected:after:bg-heading"
+                    className="relative flex items-center gap-1.75 bg-transparent px-4 text-sm text-muted @max-[410px]:px-2 @max-[410px]:[&>svg]:hidden hover:text-heading aria-selected:text-heading aria-selected:after:absolute aria-selected:after:right-4 aria-selected:after:-bottom-px aria-selected:after:left-4 aria-selected:after:h-0.5 aria-selected:after:bg-heading"
                     onClick={() => setTab(item)}
                     onKeyDown={selectTab}
                   >
@@ -477,32 +498,78 @@ export default function App() {
                 </div>
               ) : (
                 <CodeEditor
+                  editorRef={output}
                   value={result.code}
                   language={outputLanguage}
                   theme={theme}
                   readOnly
                 />
               )}
+              {canPreviewMap && mapOpen && !hasErrors && !error && (
+                <div
+                  id="source-map"
+                  className="flex h-[40%] max-h-80 min-h-0 flex-col border-t border-border"
+                >
+                  {!compiling && result?.map ? (
+                    <SourceMapPanel
+                      key={result.id}
+                      map={result.map}
+                      code={result.code}
+                      input={input}
+                      output={output}
+                      onClose={closeMap}
+                    />
+                  ) : (
+                    <span className="m-auto text-sm text-muted">
+                      Generating source map…
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex h-9 min-h-9 items-center justify-between gap-2.5 overflow-hidden border-t border-border px-5 text-xs/4.5 whitespace-nowrap text-muted tabular-nums max-[1000px]:px-3.5">
               <span
-                className={`flex items-center gap-1.75 ${hasErrors || error ? "text-error" : "text-muted"}`}
+                className={`flex min-w-0 items-center gap-1.75 ${hasErrors || error ? "text-error" : "text-muted"}`}
                 role="status"
               >
                 <span
                   className={`size-1.25 shrink-0 rounded-full ${compiling ? "animate-pulse bg-accent motion-reduce:animate-none" : hasErrors || error ? "bg-error" : "bg-success"}`}
                 />
-                {status}
+                <span className="truncate">
+                  {mapOpen && outputAvailable && result?.map ? (
+                    <SourceMapStatus />
+                  ) : (
+                    status
+                  )}
+                </span>
               </span>
-              <span className="max-[1000px]:hidden">
+              <span className="ml-auto truncate max-[1000px]:hidden">
                 {tab === "ast"
                   ? "Click a node to locate source"
                   : tab === "semantic"
                     ? "Hover or click to highlight bindings"
-                    : result && !hasErrors
+                    : result && !hasErrors && !mapOpen
                       ? `${new TextEncoder().encode(result.code).length.toLocaleString()} bytes`
                       : ""}
               </span>
+              {canPreviewMap && (
+                <button
+                  className="flex h-6 shrink-0 items-center gap-1.5 rounded px-2 hover:bg-hover hover:text-heading aria-expanded:bg-ring/10 aria-expanded:text-heading"
+                  disabled={!mapOpen && !outputAvailable}
+                  ref={mapButton}
+                  aria-expanded={mapOpen}
+                  aria-controls={
+                    mapOpen && !hasErrors && !error ? "source-map" : undefined
+                  }
+                  onClick={() => setMapOpen(!mapOpen)}
+                >
+                  <MapIcon size={13} /> Source Map{" "}
+                  <ChevronUp
+                    size={12}
+                    className={mapOpen ? "rotate-180" : undefined}
+                  />
+                </button>
+              )}
             </div>
           </section>
         </div>

@@ -147,3 +147,35 @@
 .semantic-hl-scope {
   background-color: color-mix(in srgb, var(--ring) 9%, transparent);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .options-panel details::details-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition:
+      grid-template-rows 180ms ease,
+      content-visibility 180ms allow-discrete;
+  }
+
+  .options-panel details[open]::details-content {
+    grid-template-rows: 1fr;
+  }
+}
+
+.source-map-hit {
+  background: color-mix(in srgb, var(--ring) 27%, transparent);
+  box-shadow: inset 0 -2px var(--ring);
+  border-radius: 2px;
+}
+
+.source-map-related {
+  background: color-mix(in srgb, var(--ring) 12%, transparent);
+}
+
+.mapping-row {
+  @apply grid h-[30px] grid-cols-[9%_29%_29%_18%_15%] items-center border-b border-border px-2 text-xs;
+}
+
+.mapping-row > span {
+  @apply truncate px-1;
+}

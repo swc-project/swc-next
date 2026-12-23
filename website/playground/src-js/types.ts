@@ -1,3 +1,4 @@
+import type { SourceMap } from "@swc-next/protocol/output";
 import type { Diagnostic } from "@swc-next/protocol/ast/decode";
 import type { Lang, Program, SourceType } from "@swc-next/types";
 import type { BindingKind, ScopeKind } from "@swc-next/types/semantic";
@@ -62,6 +63,7 @@ export interface Options {
     assumptions: AssumptionsOptions;
   };
   generator: {
+    sourceMap: boolean;
     minify: boolean;
     asciiOnly: boolean;
     inlineScript: boolean;
@@ -146,6 +148,7 @@ export type CompileResponse =
   | {
       id: number;
       code: string;
+      map?: SourceMap;
       ast: Program;
       semantic: SemanticSnapshot;
       diagnostics: Diagnostic[];
