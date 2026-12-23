@@ -982,10 +982,10 @@ impl<'a> ChunkBuilder<'a> {
                 self.source_map
                     .set_len(len + end.offset_from(base) as usize);
             }
-            self.has_mapping_on_line = true;
             self.prev_state.generated_column = self.generated_column;
             self.prev_state.has_original_name = false;
         }
+        self.has_mapping_on_line = true;
         self.prev_original_loc = u32::MAX;
     }
 
@@ -1014,6 +1014,7 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        self.update_generated_line_and_column(output, needs_column_scan);
         self.prev_original_loc = original_loc;
 
         let original_loc_i32 = original_loc as i32;
@@ -1046,10 +1047,10 @@ impl<'a> ChunkBuilder<'a> {
                 .non_ascii_column(original_line, original_column);
         }
 
-        self.update_generated_line_and_column(output, needs_column_scan);
-
         self.prev_state.original_line = original_line as i32;
+        self.prev_state.original_column = original_column;
         self.has_prev_state = true;
+        self.has_mapping_on_line = true;
 
         self.raw_mappings.push(SourceMapMapping {
             generated_column: self.generated_column as u32,
@@ -1065,7 +1066,7 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) -> RawSourceMap<&'a str> {
-        self.update_generated_line_and_column(output, needs_column_scan);
+        self.finish_generated_lines(output, needs_column_scan);
         RawSourceMap {
             sources: vec![source_path],
             names: self.quoted_names,
@@ -1081,7 +1082,15 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        self.update_generated_line_and_column(output, needs_column_scan);
         self.prev_original_loc = original_loc;
+
+        // At most 1 comma + 1 byte ('A' for source_delta=0) + 4 VLQ-encoded i32 values
+        // (up to 7 bytes each) = 30 bytes; keep 36 bytes of spare capacity so every
+        // `encode_vlq_ptr` call has at least 7 writable bytes available.
+        if self.source_map.capacity() - self.source_map.len() < 36 {
+            reserve_mapping_capacity(&mut self.source_map);
+        }
 
         let original_loc_i32 = original_loc as i32;
         let (original_line, original_line_delta) =
@@ -1113,8 +1122,6 @@ impl<'a> ChunkBuilder<'a> {
                 .non_ascii_column(original_line, original_column);
         }
 
-        self.update_generated_line_and_column(output, needs_column_scan);
-
         let gen_col = self.generated_column;
         let gen_col_delta = gen_col - self.prev_state.generated_column;
         let orig_col_delta = original_column - self.prev_state.original_column;
@@ -1139,13 +1146,6 @@ impl<'a> ChunkBuilder<'a> {
             self.has_mapping_on_line,
             matches!(self.source_map.last(), Some(&b) if b != b';')
         );
-
-        // At most 1 comma + 1 byte ('A' for source_delta=0) + 4 VLQ-encoded i32 values
-        // (up to 7 bytes each) = 30 bytes; keep 36 bytes of spare capacity so every
-        // `encode_vlq_ptr` call has at least 7 writable bytes available.
-        if self.source_map.capacity() - self.source_map.len() < 36 {
-            reserve_mapping_capacity(&mut self.source_map);
-        }
 
         let orig_len = self.source_map.len();
         // SAFETY: The capacity check above guarantees at least 36 writable bytes at `orig_len`.
@@ -1189,7 +1189,7 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) -> Chunk<'a> {
-        self.update_generated_line_and_column(output, needs_column_scan);
+        self.finish_generated_lines(output, needs_column_scan);
         let should_ignore = !self.has_prev_state;
         Chunk {
             buffer: MappingsBuffer {
@@ -1228,6 +1228,55 @@ impl<'a> ChunkBuilder<'a> {
         }
         *needs_column_scan = false;
         self.update_generated_line_and_column_slow(output);
+    }
+
+    fn finish_generated_lines(&mut self, output: &[u8], needs_column_scan: &mut bool) {
+        self.update_generated_line_and_column(output, needs_column_scan);
+        // Compact output can end without a line terminator.
+        if self.generated_column > 0 {
+            self.cover_generated_line();
+        }
+    }
+
+    #[inline]
+    fn cover_generated_line(&mut self) {
+        // Never extend a mapping into explicitly unmapped output or before
+        // the first source position. A line with its own segment needs no fallback.
+        if !self.has_mapping_on_line && self.prev_original_loc != u32::MAX {
+            self.emit_line_coverage();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn emit_line_coverage(&mut self) {
+        if self.is_raw {
+            self.raw_mappings.push(SourceMapMapping::mapped(
+                0,
+                self.prev_state.original_line as u32,
+                self.prev_state.original_column as u32,
+                None,
+            ));
+        } else {
+            // Four zero VLQ deltas: column zero, same source, line and column.
+            // Omit the name without changing the base for the next name delta.
+            self.source_map.extend_from_slice(b"AAAA");
+            self.prev_state.has_original_name = false;
+        }
+        self.has_mapping_on_line = true;
+    }
+
+    #[inline(always)]
+    fn advance_generated_line(&mut self) {
+        self.cover_generated_line();
+        if self.is_raw {
+            self.raw_line_starts.push(self.raw_mappings.len() as u32);
+        } else {
+            self.source_map.push(b';');
+        }
+        self.prev_state.generated_line += 1;
+        self.prev_state.generated_column = 0;
+        self.has_mapping_on_line = false;
     }
 
     #[cold]
@@ -1275,14 +1324,7 @@ impl<'a> ChunkBuilder<'a> {
 
             let b = output[index];
             if b == b'\n' {
-                if self.is_raw {
-                    self.raw_line_starts.push(self.raw_mappings.len() as u32);
-                } else {
-                    self.source_map.push(b';');
-                }
-                self.prev_state.generated_line += 1;
-                self.prev_state.generated_column = 0;
-                self.has_mapping_on_line = false;
+                self.advance_generated_line();
                 generated_column = 0;
                 index += 1;
             } else if b < 0x80 {
@@ -1291,14 +1333,7 @@ impl<'a> ChunkBuilder<'a> {
                         index += 1;
                         continue;
                     }
-                    if self.is_raw {
-                        self.raw_line_starts.push(self.raw_mappings.len() as u32);
-                    } else {
-                        self.source_map.push(b';');
-                    }
-                    self.prev_state.generated_line += 1;
-                    self.prev_state.generated_column = 0;
-                    self.has_mapping_on_line = false;
+                    self.advance_generated_line();
                     generated_column = 0;
                 } else {
                     generated_column += 1;
@@ -1308,14 +1343,7 @@ impl<'a> ChunkBuilder<'a> {
                 let (code_point, width) = next_code_point(output, index);
                 match code_point {
                     0x2028 | 0x2029 => {
-                        if self.is_raw {
-                            self.raw_line_starts.push(self.raw_mappings.len() as u32);
-                        } else {
-                            self.source_map.push(b';');
-                        }
-                        self.prev_state.generated_line += 1;
-                        self.prev_state.generated_column = 0;
-                        self.has_mapping_on_line = false;
+                        self.advance_generated_line();
                         generated_column = 0;
                     }
                     _ if code_point <= 0xffff => generated_column += 1,
@@ -1854,6 +1882,42 @@ mod tests {
             .finalize("test.js".into());
         assert_eq!(map.names, vec!["beta"]);
         assert_eq!(map.mappings, "AAAA,IAAI;AACJ,IAAIA;");
+    }
+
+    #[test]
+    fn generated_line_coverage() {
+        let source = "first\nsecond";
+        for newline in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
+            let tables = generate_line_offset_tables(source.as_bytes());
+            let mut builder = make_chunk_builder(source, tables, source.len());
+            let mut output = format!("header{newline}");
+            builder.add_source_mapping_for_name(
+                Span::new(6, 12),
+                b"s",
+                NameKind::Identifier,
+                output.as_bytes(),
+                &mut true,
+            );
+            output.push_str(&format!("s{newline}text{newline}  "));
+            builder.add_source_mapping(Span::new(0, 5), output.as_bytes(), &mut true);
+            output.push_str(&format!("first{newline}"));
+            builder.add_unmapped_source_mapping(output.as_bytes(), &mut true);
+            output.push_str(&format!("x{newline}y{newline}"));
+            builder.add_source_mapping(Span::new(6, 12), output.as_bytes(), &mut true);
+            let chunk = builder.generate_chunk(output.as_bytes(), &mut false);
+            let json = chunk.finalize("input.js".into()).to_json_string(None);
+            let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+
+            assert!(map.lookup_token(0, 0).is_none());
+            let covered = map.lookup_token(2, 0).unwrap();
+            assert_eq!(covered.get_dst(), (2, 0));
+            assert_eq!(covered.get_src(), (1, 0));
+            assert_eq!(covered.get_name(), None);
+            assert!(!map.tokens().any(|t| t.get_dst() == (3, 0)));
+            assert_eq!(map.lookup_token(3, 2).unwrap().get_src(), (0, 0));
+            assert!(!map.tokens().any(|t| t.get_dst_line() == 5));
+            assert_eq!(map.lookup_token(6, 0).unwrap().get_src(), (1, 0));
+        }
     }
 
     #[test]
