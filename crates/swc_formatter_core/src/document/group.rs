@@ -122,9 +122,9 @@ pub(super) trait Group<'a>: Copy {
     fn layout_flags(self) -> u16 {
         let layouts = self.layouts();
         // The raw codec retains the first state even when it cannot execute.
-        let stored_labels = self.stored_states()[0].summary.0 & FragmentSummary::HAS_LABELS;
+        let stored = self.stored_states()[0].summary.0 & FragmentSummary::STRUCTURAL;
         layouts.alternatives.iter().fold(
-            layouts.primary.summary.0 | layouts.fallback.summary.0 | stored_labels,
+            layouts.primary.summary.0 | layouts.fallback.summary.0 | stored,
             |flags, state| flags | state.summary.0,
         )
     }

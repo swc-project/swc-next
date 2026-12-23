@@ -30,7 +30,7 @@ impl Facts {
         | FragmentSummary::NEEDS_GROUP_ANALYSIS
         | FragmentSummary::RICH_INDENT
         | FragmentSummary::EXTENDED_PRINT
-        | FragmentSummary::HAS_LABELS;
+        | FragmentSummary::STRUCTURAL;
     const STATE: u16 = Self::LAYOUT | FragmentSummary::CONDITIONAL_LINES;
     const FRAGMENT: u16 =
         Self::STATE | FragmentSummary::REQUIRED | FragmentSummary::INTRINSIC_LINES;
@@ -40,6 +40,7 @@ impl Facts {
     pub(super) fn nonempty_text(&mut self, text: Text<'_>) {
         debug_assert!(!text.source().is_empty());
         if !text.is_single_line() {
+            self.scope.0 |= FragmentSummary::MULTILINE_TEXT;
             self.include_intrinsic_lines(true);
         }
     }
