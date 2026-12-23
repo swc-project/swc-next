@@ -1,12 +1,9 @@
 use crate::document::{Block, BlockKind};
-use swc_next_formatter_core::{LabelId, LineEnding, PrintOptions, Writer};
-use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
+use swc_next_formatter_core::{LabelId, Writer};
+use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind, write_fenced_body};
 use swc_next_markdown_parser::{FrontMatter, front_matter_opener, is_front_matter_closing_line};
 
-use crate::{
-    EmbeddedBlock, Formatter,
-    blocks::{write_borrowed_lines, write_source_lines},
-};
+use crate::{EmbeddedBlock, Formatter, blocks::write_borrowed_lines};
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn preserve_prose_start(
@@ -97,31 +94,25 @@ impl<'a> Formatter<'a, '_, '_> {
             .embed_text_with(language, InputKind::Document, |arena| {
                 arena.alloc_str(&body())
             })?;
-        let formatted = match outcome {
-            // Front matter starts at the document root. Keep line endings
-            // inside the body, including those belonging to a final scalar.
-            DispatchOutcome::Formatted(doc) => Some(doc.print(PrintOptions {
-                line_ending: LineEnding::Lf,
-                ..self.context.print_options()
-            })),
-            DispatchOutcome::Fallback(_) => None,
-        };
-        let Some(formatted) = formatted.filter(|body| {
-            !body
-                .split(['\r', '\n'])
-                .any(|line| is_front_matter_closing_line(line, delimiter, explicit))
-        }) else {
+        let DispatchOutcome::Formatted(doc) = outcome else {
             write_borrowed_lines(writer, raw);
             return Ok(());
         };
+        // A layout break could put a closing delimiter at the start of a
+        // line. Check every alternative without selecting a layout here.
+        if doc.any_text(|part| {
+            part.len() >= delimiter.len()
+                && part
+                    .split(['\r', '\n'])
+                    .any(|line| is_front_matter_closing_line(line, delimiter, explicit))
+        }) {
+            write_borrowed_lines(writer, raw);
+            return Ok(());
+        }
         writer.mark_as_root(|writer| {
             writer.text(delimiter);
             writer.text(explicit);
-            writer.hard_line();
-            write_source_lines(writer, &formatted);
-            if !formatted.is_empty() {
-                writer.literal_line();
-            }
+            write_fenced_body(writer, doc);
             writer.text(closing);
         });
         Ok(())

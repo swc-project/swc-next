@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use swc_next_formatter_core::Doc;
+use swc_next_formatter_core::{Doc, Writer};
 
 use crate::FormatContext;
 
@@ -92,6 +92,16 @@ pub enum DispatchOutcome<T> {
 /// A dispatch decision, or an operational failure from the host or provider.
 pub type DispatchResult<T> = Result<DispatchOutcome<T>, EmbeddedError>;
 
+/// Separate a guest from its opening and closing lines. The host supplies
+/// both delimiters. The last line of the body can end in significant spaces.
+pub fn write_fenced_body<'a>(writer: &mut Writer<'a>, body: Doc<'a>) {
+    writer.hard_line();
+    if !body.is_empty() {
+        writer.write_doc(&body.replace_end_of_line());
+        writer.literal_line_with_indent();
+    }
+}
+
 impl<T> fmt::Debug for DispatchOutcome<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -166,6 +176,8 @@ pub struct TemplateDocument<'a> {
 /// [`Writer::import_doc`](swc_next_formatter_core::Writer::import_doc) or
 /// [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc) to remap their
 /// independent named-group scopes. No Rust Doc crosses a runtime-binding boundary.
+/// Use [`Writer::literal_text`] for verbatim source so its line endings become
+/// structural lines before the parent adds its own delimiters.
 ///
 /// Language recognition, alias resolution, parser selection, syntax options and
 /// expected source failures belong to this application/language boundary. Return

@@ -2,7 +2,7 @@
 //! unsupported forms and keep them out of the CSS selector grammar.
 
 use swc_next_formatter_core::{Doc, Writer};
-use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind};
+use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind, write_fenced_body};
 
 use crate::Error;
 
@@ -72,10 +72,13 @@ impl<'a> FrontMatter<'a> {
         };
         // A break before a delimiter could expose it at column zero. Check
         // all alternatives without choosing a layout for the guest.
-        let doc = doc.replace_end_of_line();
         Ok((!doc.any_text(|part| {
-            part.lines()
-                .any(|line| matches!(line.trim(), "---" | "..."))
+            let bytes = part.as_bytes();
+            bytes.len() >= 3
+                && (bytes.contains(&b'-') || bytes.contains(&b'.'))
+                && part
+                    .lines()
+                    .any(|line| matches!(line.trim(), "---" | "..."))
         }))
         .then_some(doc))
     }
@@ -83,21 +86,10 @@ impl<'a> FrontMatter<'a> {
     pub fn write(self, w: &mut Writer<'a>, context: FormatContext<'a, '_>) -> Result<(), Error> {
         if let Some(formatted) = self.embedded(context)? {
             w.text(self.opening.trim_end());
-            w.hard_line();
-            if !formatted.is_empty() {
-                w.write_doc(&formatted);
-                // Trailing spaces can be part of the final YAML block scalar.
-                w.literal_line_with_indent();
-            }
+            write_fenced_body(w, formatted);
             w.text(self.closing);
         } else {
             w.literal_text(self.raw);
-        }
-        if !context.is_embedded() {
-            w.hard_line();
-            if !self.rest.trim().is_empty() {
-                w.hard_line();
-            }
         }
         Ok(())
     }

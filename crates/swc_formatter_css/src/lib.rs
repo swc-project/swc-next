@@ -99,7 +99,13 @@ fn format_standalone(
     if let Some(header) = header {
         header.write(&mut writer, context)?;
     }
-    write_stylesheet(&mut writer, source, body, options.syntax, Boundary::File)?;
+    write_stylesheet(
+        &mut writer,
+        source,
+        body,
+        options.syntax,
+        Document::stylesheet(context, header.is_some()),
+    )?;
     // Minified stylesheets grow as indentation and separators are inserted.
     let extra = source.len() / 4;
     let capacity = source.len().saturating_add(extra + 1);
@@ -120,17 +126,14 @@ pub struct CssDocumentProducer;
 enum Boundary {
     File,
     Embedded,
-    AfterFrontMatter,
 }
 
 impl Boundary {
-    fn for_input(context: FormatContext<'_, '_>, header: Option<FrontMatter<'_>>) -> Self {
-        if !context.is_embedded() {
-            Self::File
-        } else if header.is_some() {
-            Self::AfterFrontMatter
-        } else {
+    fn for_input(context: FormatContext<'_, '_>) -> Self {
+        if context.is_embedded() {
             Self::Embedded
+        } else {
+            Self::File
         }
     }
 }
@@ -138,13 +141,23 @@ impl Boundary {
 struct Document {
     root: syntax::Root,
     boundary: Boundary,
+    has_front_matter: bool,
 }
 
 impl Document {
+    fn stylesheet(context: FormatContext<'_, '_>, has_front_matter: bool) -> Self {
+        Self {
+            root: syntax::Root::Stylesheet,
+            boundary: Boundary::for_input(context),
+            has_front_matter,
+        }
+    }
+
     fn style_block(context: FormatContext<'_, '_>) -> Self {
         Self {
             root: syntax::Root::StyleBlock,
-            boundary: Boundary::for_input(context, None),
+            boundary: Boundary::for_input(context),
+            has_front_matter: false,
         }
     }
 
@@ -215,7 +228,7 @@ impl CssDocumentProducer {
             source,
             body,
             options,
-            Boundary::for_input(context, header),
+            Document::stylesheet(context, header.is_some()),
         )?;
         Ok(writer)
     }
@@ -226,12 +239,8 @@ fn write_stylesheet<'a>(
     source: &'a str,
     body: &'a str,
     options: SyntaxOptions,
-    boundary: Boundary,
+    document: Document,
 ) -> Result<(), Error> {
-    let document = Document {
-        root: syntax::Root::Stylesheet,
-        boundary,
-    };
     document.write(w, body, options).map_err(|mut error| {
         let offset = (source.len() - body.len()) as u32;
         error.span.start += offset;

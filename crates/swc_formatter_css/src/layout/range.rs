@@ -11,7 +11,7 @@ use super::{
     module_selector, siblings, syntax,
 };
 use crate::{
-    Boundary, CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions,
+    CssDocumentProducer, Dialect, Document, Error, FormatRangeError, SyntaxOptions,
     front_matter::FrontMatter,
 };
 
@@ -45,7 +45,7 @@ impl RangeDocumentProducer for CssDocumentProducer {
                 source,
                 body,
                 *options,
-                Boundary::for_input(context, header),
+                Document::stylesheet(context, header.is_some()),
             )?;
             return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
         }

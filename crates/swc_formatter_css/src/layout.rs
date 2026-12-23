@@ -193,21 +193,21 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
 
     pub fn document(&self, w: &mut Writer<'a>, document: Document) -> Result<(), Error> {
         let mut items = Items::default();
-        w.reserve_instructions(self.source.len() / if EXTENDED { 2 } else { 3 });
+        let body_instructions = self.source.len() / if EXTENDED { 2 } else { 3 };
+        // The separator after front matter is deferred until the first CSS item.
+        let header_breaks = if document.has_front_matter { 2 } else { 0 };
+        w.reserve_instructions(body_instructions + header_breaks);
         syntax::parse(self.source, self.options.dialect, document.root, |node| {
-            // A header is followed by a separator only if a CSS item is emitted.
-            if document.boundary == Boundary::AfterFrontMatter
-                && items.end.is_none()
-                && node.kind != Token(K::Semicolon)
-            {
-                w.hard_line();
-                w.hard_line();
-            }
-            // Only byte zero has BOM or encoding declaration semantics.
-            if items.end.is_none() && node.span.start > 0 && !self.source.starts_with('\u{feff}') {
-                let first = self.text(node.span);
-                if first.starts_with('\u{feff}') || starts_charset(first) {
-                    w.literal_text(span_text(self.source, 0..node.span.start));
+            if items.end.is_none() && node.kind != Token(K::Semicolon) {
+                if document.has_front_matter {
+                    w.hard_line();
+                    w.hard_line();
+                } else if node.span.start > 0 && !self.source.starts_with('\u{feff}') {
+                    // Only byte zero has BOM or encoding declaration semantics.
+                    let first = self.text(node.span);
+                    if first.starts_with('\u{feff}') || starts_charset(first) {
+                        w.literal_text(span_text(self.source, 0..node.span.start));
+                    }
                 }
             }
             items.trim_final_lines =
@@ -215,7 +215,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             self.item(w, &mut items, node);
         })?;
         if document.boundary == Boundary::File {
-            items.finish_document(w, self.source);
+            if document.has_front_matter && items.end.is_none() {
+                w.hard_line();
+            } else {
+                items.finish_document(w, self.source);
+            }
         }
         Ok(())
     }
