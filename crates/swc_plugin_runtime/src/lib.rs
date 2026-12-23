@@ -19,7 +19,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use sha2::{Digest as _, Sha256};
 use swc_next_ecma_ast::{AstCtx, Diagnostic, NodeKind};
 pub use swc_next_ecma_ast_provider::abi::ABI_VERSION;
 use swc_next_ecma_ast_provider::abi::{
@@ -132,8 +131,7 @@ mod provider {
 
     #[inline]
     pub(super) fn get() -> &'static [u8] {
-        #[cfg(debug_assertions)]
-        {
+        if cfg!(debug_assertions) {
             use sha2::Digest as _;
 
             static PROVIDER_HASH_CHECK: std::sync::Once = std::sync::Once::new();
@@ -181,8 +179,10 @@ impl<R: Runtime> WasmPluginRuntime<R> {
         provider_bytes: &'static [u8],
         runtime: R,
     ) -> anyhow::Result<Self> {
-        let provider =
-            Arc::new(compose::prepare(provider_bytes).context("preparing the AST provider")?);
+        let provider = Arc::new(
+            compose::prepare_with_hash(provider_bytes, hash_bytes(provider_bytes))
+                .context("preparing the AST provider")?,
+        );
         Ok(Self {
             runtime: Arc::new(runtime),
             provider,
@@ -722,6 +722,9 @@ fn read_input_header<R: Runtime>(
     Ok(InputHeader::from_bytes(&bytes))
 }
 
+#[cfg(test)]
 fn hash_bytes(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+
     Sha256::digest(bytes).into()
 }

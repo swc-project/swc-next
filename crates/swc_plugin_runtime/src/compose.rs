@@ -45,6 +45,10 @@ struct HeapExports {
 }
 
 pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
+    prepare_with_hash(bytes, super::provider::HASH)
+}
+
+pub(super) fn prepare_with_hash(bytes: &'static [u8], provider_hash: [u8; 32]) -> Result<Prepared> {
     let info = ModuleInfo::read(bytes, None)?;
     ensure!(
         info.imports.len() == HOST_FUNCTIONS as usize,
@@ -79,7 +83,7 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
         bytes,
         stack_pointer,
         heap,
-        provider_hash: crate::hash_bytes(bytes),
+        provider_hash,
     })
 }
 
