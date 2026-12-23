@@ -31,15 +31,6 @@ pub mod minifier;
 pub mod parser;
 #[cfg(feature = "js_transformer")]
 pub mod transformer;
-#[cfg(feature = "wasm_plugin")]
-cfg_select! {
-    all(not(target_family = "wasm"), target_endian = "little") => {
-        pub mod wasm_plugin;
-    }
-    _ => {
-        compile_error!("`wasm_plugin` requires a non-wasm little-endian target");
-    }
-}
 
 /// Options for transforming JavaScript and TypeScript source.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]

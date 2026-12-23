@@ -3898,8 +3898,6 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
- "swc_next_plugin_backend_wasmtime",
- "swc_next_plugin_runtime",
 ]
 
 [[package]]

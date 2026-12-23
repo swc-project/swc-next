@@ -5,7 +5,7 @@
 //! # ABI Overview
 //!
 //! Three parties interact across this boundary:
-//! - **Host** (`swc_next::js::wasm_plugin`): Wasmtime runtime that transfers AST tables
+//! - **Host** (`swc_next_plugin_backend_wasmtime`): Wasmtime runtime that transfers AST tables
 //!   in/out of linear memory and invokes the plugin chain.
 //! - **Provider** (this crate, compiled to `provider.wasm`): owns the shared heap,
 //!   per-transform arena, and live `Input` tables.
