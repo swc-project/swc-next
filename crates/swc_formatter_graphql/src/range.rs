@@ -7,7 +7,7 @@ use swc_next_formatter_host::{
 use swc_next_graphql_parser::{SyntaxKind as K, span_text};
 
 use crate::{
-    Error, FormatOptions, Formatter, GraphqlDocumentProducer, SyntaxOptions, has_pragma,
+    Error, FormatOptions, Formatter, GraphqlDocumentProducer, SyntaxOptions,
     syntax::{self, items},
 };
 
@@ -24,8 +24,7 @@ pub fn format_range(
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     let requested = requested.into();
-    selected_text::<Error>(source, requested)?;
-    if requested.start == requested.end || options.require_pragma && !has_pragma(source) {
+    if selected_text::<Error>(source, requested)?.is_empty() {
         return Ok(None);
     }
     let session = FormatSession::new(options.layout);

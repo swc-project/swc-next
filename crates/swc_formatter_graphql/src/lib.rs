@@ -37,10 +37,6 @@ impl Default for SyntaxOptions {
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,
-    /// Only format files with a leading `# @format` or `# @prettier` pragma.
-    pub require_pragma: bool,
-    /// Add a leading `# @format` pragma if the file has none.
-    pub insert_pragma: bool,
 }
 
 /// The first parser diagnostic in the original UTF-8 input.
@@ -58,36 +54,18 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn has_pragma(source: &str) -> bool {
-    source
-        .trim_start_matches('\u{feff}')
-        .trim_start()
-        .split(['\r', '\n'])
-        .next()
-        .and_then(|line| line.strip_prefix('#'))
-        .is_some_and(|pragma| matches!(pragma.trim(), "@format" | "@prettier"))
-}
-
 /// Format an executable document or schema. Preserve the original file-leading BOM.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
-    if options.require_pragma && !has_pragma(source) {
-        return Ok(source.to_owned());
-    }
     let session = FormatSession::new(options.layout);
     let mut writer = Writer::new(session.allocator());
     if source.starts_with('\u{feff}') {
         writer.text("\u{feff}");
     }
-    if options.insert_pragma && !has_pragma(source) && !source.trim().is_empty() {
-        writer.text("# @format");
-        writer.hard_line();
-        writer.hard_line();
-    }
     write_document(&mut writer, source, options.syntax)?;
     Ok(writer.with_doc(|doc| doc.print_with_capacity(options.layout, source.len())))
 }
 
-/// Produce a GraphQL layout document without the file-leading BOM or pragma insertion.
+/// Produce a GraphQL layout document without the file-leading BOM.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GraphqlDocumentProducer;
 

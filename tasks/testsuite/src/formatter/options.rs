@@ -8,6 +8,13 @@ use swc_next_formatter_js::FormatOptions;
 
 use super::OptionSet;
 
+/// Prettier applies file pragmas before calling SWC. Disabled options have no effect.
+pub(super) fn take_file_pragma(options: &mut OptionSet) -> Option<&'static str> {
+    ["requirePragma", "insertPragma", "checkIgnorePragma"]
+        .into_iter()
+        .find(|&name| options.remove(name).is_some_and(|value| value == true))
+}
+
 /// Prettier fixture options supported by the SWC formatter.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]

@@ -7,7 +7,7 @@ use swc_next_formatter_host::{
 use swc_next_yaml_parser::{CollectionKind, CollectionStyle, EventKind as Kind, Span, span_text};
 
 use crate::{
-    Error, FormatOptions, Formatter, Node, SyntaxOptions, YamlDocumentProducer, has_pragma,
+    Error, FormatOptions, Formatter, Node, SyntaxOptions, YamlDocumentProducer,
     mapping::PairContext,
 };
 
@@ -17,7 +17,7 @@ pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<Error>;
 /// Format complete mapping pairs or sequence items covering a half-open UTF-8
 /// byte selection. Flow collections and multiline scalars stay with their entry.
 /// Empty, ignored and unchanged selections yield no edit. Selecting the whole
-/// stream also applies pragma insertion and the final line ending as in [crate::format].
+/// stream also applies the final line ending as in [crate::format].
 pub fn format_range(
     source: &str,
     requested: impl Into<Span>,
@@ -25,7 +25,7 @@ pub fn format_range(
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     let requested = requested.into();
     let text = selected_text::<Error>(source, requested)?;
-    if text.is_empty() || options.require_pragma && !has_pragma(source) {
+    if text.is_empty() {
         return Ok(None);
     }
     let (source_range, replacement) = if text.len() == source.len() {
