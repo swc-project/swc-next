@@ -15,7 +15,7 @@ use std::{
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 
@@ -66,7 +66,7 @@ fn minify(source: &str) -> Result<String, String> {
     Minifier::minify(&mut ast, MinifierOptions::default());
     let options = GeneratorOptions {
         minify: true,
-        comments: false,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     };
     Ok(generate(&ast, options).code)

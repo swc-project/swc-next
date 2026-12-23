@@ -6,7 +6,7 @@ use swc_next::js::{
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Diagnostic, Lang, Severity};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 
 use crate::{cases::TransformCase, runner::Runner, suite::TestResult, util::workspace_root};
@@ -186,7 +186,7 @@ fn normalize_output(options: &JsTransformApiOptions, source: &str) -> Option<Str
     let ast = parse_program(&allocator, options, source, false)?;
     let mut generator = generator_options(options);
     generator.minify = true;
-    generator.comments = true;
+    generator.comments = Comments::all();
     Some(generate(&ast, generator).code)
 }
 
@@ -195,6 +195,11 @@ fn generator_options(options: &JsTransformApiOptions) -> GeneratorOptions {
     let comments = options.comments.unwrap_or(CommentsOption::All);
     let parser_comments = parser.comments.unwrap_or(CommentsOption::All);
     let mut generator = GeneratorOptions::from(options.generator.unwrap_or_default());
-    generator.comments = comments == CommentsOption::All && parser_comments == CommentsOption::All;
+    let keep_comments = comments == CommentsOption::All && parser_comments == CommentsOption::All;
+    generator.comments = if keep_comments {
+        Comments::all()
+    } else {
+        Comments::none()
+    };
     generator
 }

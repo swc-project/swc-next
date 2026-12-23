@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
     Stmt, StmtData, StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{
-    NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
+    Comments, NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
     generate_with_raw_source_map,
 };
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
@@ -114,7 +114,7 @@ fn test_pure_calls() {
     assert_eq!(output, "const f = () => /* #__PURE__ */ ({})();\n");
 
     let no_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::none(),
         ..minify.clone()
     };
     let output = pure_calls("pure().props.f();", &no_comments);
@@ -134,6 +134,59 @@ fn test_pure_calls() {
 
     let output = pure_calls("new pure().props.f();", &no_comments);
     assert_eq!(output, "new pure().props.f();");
+
+    let no_annotations = GeneratorOptions {
+        comments: Comments {
+            annotations: false,
+            ..Comments::all()
+        },
+        ..minify.clone()
+    };
+    let output = pure_calls("pure().props.f();", &no_annotations);
+    assert_eq!(output, "pure().props.f();");
+
+    let output = pure_calls("new pure().props.f();", &no_annotations);
+    assert_eq!(output, "new pure().props.f();");
+
+    let annotations_only = GeneratorOptions {
+        comments: Comments::annotations(),
+        ..minify.clone()
+    };
+    let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
+    assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
+        "/* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
+        annotations_only,
+    );
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ foo();",
+        "/* normal *//*! lic */foo();",
+        no_annotations,
+    );
+
+    let legal_only = GeneratorOptions {
+        comments: Comments::legal(),
+        ..minify.clone()
+    };
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* @copyright 2026 */ /* #__PURE__ */ foo();",
+        "/*! lic *//* @copyright 2026 */foo();",
+        legal_only,
+    );
+
+    let normal_only = GeneratorOptions {
+        comments: Comments {
+            normal: true,
+            ..Comments::none()
+        },
+        ..minify
+    };
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
+        "/* normal */foo();",
+        normal_only,
+    );
 }
 
 #[track_caller]
@@ -294,7 +347,6 @@ fn test_raw_source_map_matches_vlq() {
 struct ExpressionOutput {
     code: String,
     map: Option<SourceMap>,
-    legal_comments: usize,
 }
 
 /// Prints the right-hand side of the assignment in the first statement.
@@ -313,7 +365,6 @@ fn generate_right_side(source: &str, options: &GeneratorOptions) -> ExpressionOu
         ExpressionOutput {
             code: generated.code,
             map: generated.map.map(SourceMap::into_owned),
-            legal_comments: generated.legal_comments.len(),
         }
     })
 }
@@ -346,22 +397,18 @@ fn test_generate_expression() {
 
     let output = generate_right_side("/*!a*/ x = /*#__PURE__*/ f(/*!b*/ 1); /*!c*/", &minified);
     assert_eq!(output.code, "/* #__PURE__ */ f(/*!b*/1)");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*#__PURE__*/ (0, f)(a);", &minified);
     assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
 
     let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*!a*/ (//! b\nf());", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = a /*!b*/ .c;", &minified);
     assert_eq!(output.code, "a.c/*!b*/");
@@ -2043,7 +2090,7 @@ fn test_jsx_container_comments() {
 #[test]
 fn test_container_comments() {
     let without_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     };
     expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
@@ -2584,7 +2631,7 @@ fn test_object_property_comments() {
     );
 
     let no_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     };
     expect_generated_with_options(

@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, Options as ParserOptions};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
@@ -103,7 +103,7 @@ fn parser_options(source_type: SourceType) -> ParserOptions {
 fn generator_options() -> GeneratorOptions {
     GeneratorOptions {
         minify: true,
-        comments: false,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     }
 }

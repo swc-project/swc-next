@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
     TsTypeAnnotation, Visit, VisitMut, VisitMutWith, VisitWith,
 };
-use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, NumberFormat, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
@@ -317,7 +317,7 @@ fn setup_generate(source: &'static str, filename: &str) -> (AstCtx<'static>, Gen
         inline_script: true,
         minify: true,
         source_map_path: Some(filename.into()),
-        comments: true,
+        comments: Comments::all(),
         number_format: NumberFormat::Preserve,
     };
     (ast, options)

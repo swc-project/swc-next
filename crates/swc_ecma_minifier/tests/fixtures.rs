@@ -7,7 +7,7 @@ use serde_json::Value;
 use swc_next::js::minifier::JsMinifierConfig;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate, generate_expression};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate, generate_expression};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
@@ -122,7 +122,7 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
         &ast,
         GeneratorOptions {
             minify: true,
-            comments: false,
+            comments: Comments::none(),
             ..GeneratorOptions::default()
         },
     )

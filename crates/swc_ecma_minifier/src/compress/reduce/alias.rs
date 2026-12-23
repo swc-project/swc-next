@@ -1261,7 +1261,7 @@ fn is_banned_target_name(name: &str) -> bool {
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{Lang, SourceType};
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, MangleOptions, Minifier, MinifierOptions};
@@ -1288,7 +1288,7 @@ mod tests {
                 &ast,
                 GeneratorOptions {
                     minify: true,
-                    comments: false,
+                    comments: Comments::none(),
                     ..GeneratorOptions::default()
                 },
             )

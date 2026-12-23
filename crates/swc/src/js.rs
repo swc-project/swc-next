@@ -169,8 +169,6 @@ pub struct JsOutput {
     pub code: String,
     /// Source map data. `None` when source maps are disabled.
     pub map: Option<SourceMap>,
-    /// Legal comments when `comments.legal` is `"external"`.
-    pub legal_comments: Option<Vec<String>>,
     /// Diagnostics.
     pub diagnostics: Vec<swc_next_ecma_ast::Diagnostic>,
 }

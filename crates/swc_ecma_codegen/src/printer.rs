@@ -31,19 +31,91 @@ pub enum NumberFormat {
     },
 }
 
+/// Which comments to emit.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Comments {
+    /// Print ordinary source comments. Defaults to `true`.
+    pub normal: bool,
+    /// Print legal comments (see [`Comment::is_legal`]). Defaults to `true`.
+    pub legal: bool,
+    /// Print optimizer annotations (see [`Comment::is_annotation`]), including
+    /// `pure` flags stored on `CallExpression` and `NewExpression` nodes.
+    /// Defaults to `true`.
+    pub annotations: bool,
+}
+
+impl Comments {
+    /// Strip all comments, including legal notices and optimizer annotations.
+    pub const fn none() -> Self {
+        Self {
+            normal: false,
+            legal: false,
+            annotations: false,
+        }
+    }
+
+    /// Print all comments, including ordinary comments, legal notices, and
+    /// optimizer annotations.
+    pub const fn all() -> Self {
+        Self {
+            normal: true,
+            legal: true,
+            annotations: true,
+        }
+    }
+
+    /// Print legal comments only (see [`Comment::is_legal`]).
+    pub const fn legal() -> Self {
+        Self {
+            normal: false,
+            legal: true,
+            annotations: false,
+        }
+    }
+
+    /// Print optimizer annotations only (see [`Comment::is_annotation`]).
+    pub const fn annotations() -> Self {
+        Self {
+            normal: false,
+            legal: false,
+            annotations: true,
+        }
+    }
+
+    /// Returns `true` when no comment category is enabled.
+    pub const fn is_none(self) -> bool {
+        !self.normal && !self.legal && !self.annotations
+    }
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self::all()
+    }
+}
+
+/// Code generation options.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Options {
+    /// Escape non-ASCII characters in strings, templates, identifiers, and
+    /// regular expressions. Defaults to `false`.
     pub ascii_only: bool,
     /// Escape closing script tags in strings, JSX text, untagged templates,
     /// template literal types, comments, and hashbangs. Also prevent them from
-    /// forming across token boundaries. Defaults to false.
+    /// forming across token boundaries. Defaults to `false`.
     /// Tagged template raw text and regular expression bodies are preserved.
     /// Arbitrary output may still need processing before being embedded in HTML.
     pub inline_script: bool,
+    /// Print compact output without unnecessary whitespace or newlines.
+    /// Defaults to `false`.
     pub minify: bool,
+    /// Numeric literal formatting strategy. Defaults to [`NumberFormat::Preserve`].
     pub number_format: NumberFormat,
+    /// Source file path used when generating a source map. When `None`, no
+    /// source map is generated. Defaults to `None`.
     pub source_map_path: Option<String>,
-    pub comments: bool,
+    /// Which comments to print. Defaults to [`Comments::all`].
+    pub comments: Comments,
 }
 
 impl Default for Options {
@@ -54,14 +126,13 @@ impl Default for Options {
             minify: false,
             number_format: NumberFormat::Preserve,
             source_map_path: None,
-            comments: true,
+            comments: Comments::all(),
         }
     }
 }
 
 pub struct GenerateResult<M = SourceMap> {
     pub code: String,
-    pub legal_comments: Vec<Comment>,
     pub map: Option<M>,
 }
 
@@ -209,7 +280,7 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<So
     let comments = ast.comments();
     let mut printer = Printer::init(ast, comments, ast.source().len(), options, false);
     printer.print_program(ast.root_program());
-    printer.finish(comments)
+    printer.finish()
 }
 
 /// Prints an AST and returns structured source map mappings without VLQ encoding.
@@ -224,7 +295,7 @@ pub fn generate_with_raw_source_map<'a>(
     let comments = ast.comments();
     let mut printer = Printer::init(ast, comments, ast.source().len(), options, true);
     printer.print_program(ast.root_program());
-    printer.finish_raw(comments)
+    printer.finish_raw()
 }
 
 /// Prints one expression of an AST.
@@ -237,12 +308,11 @@ pub fn generate_with_raw_source_map<'a>(
 /// source of `ast`, as [`generate`] does.
 ///
 /// Only the comments inside `expr` and the leading comments attached to it are
-/// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
-/// Comments after `expr` are left out, also inside removed parentheses. The
-/// comments are selected by the span of `expr`, so a synthesized `expr` with a
-/// dummy span gets no source comments. Annotations stored on nodes, such as the
-/// pure flag of a call, are still printed. To find the leading comments, each
-/// call scans the comments before `expr`.
+/// printed. Comments after `expr` are left out, also inside removed
+/// parentheses. The comments are selected by the span of `expr`, so a
+/// synthesized `expr` with a dummy span gets no source comments. Annotations
+/// stored on nodes, such as the pure flag of a call, are still printed. To find
+/// the leading comments, each call scans the comments before `expr`.
 ///
 /// Get `ast` and `expr` from the same branded scope, for example from
 /// [`AstCtx::with`]:
@@ -314,7 +384,7 @@ pub fn generate_expression<'a, 'id>(
         printer.js.pop();
         printer.needs_column_scan = true;
     }
-    printer.finish(&comments)
+    printer.finish()
 }
 
 /// Returns the comments inside `span` and the leading comments before it that
@@ -342,25 +412,15 @@ fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
         .collect()
 }
 
-fn finish_result<M>(
-    ast: &Ast<'_>,
-    comments: &[Comment],
-    js: Vec<u8>,
-    map: Option<M>,
-) -> GenerateResult<M> {
+fn finish_result<M>(js: Vec<u8>, map: Option<M>) -> GenerateResult<M> {
     debug_assert!(std::str::from_utf8(&js).is_ok());
     // SAFETY: Every write to `js` appends valid UTF-8 (`&str`, ASCII bytes,
     // `quote_into` which escapes lone UTF-16 surrogates from WTF-8, or UTF-8
     // slices split only at ASCII or U+2028/U+2029 boundaries), and every
     // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
     let code = unsafe { String::from_utf8_unchecked(js) };
-    let legal_comments = collect_legal_comments(ast, comments);
 
-    GenerateResult {
-        code,
-        legal_comments,
-        map,
-    }
+    GenerateResult { code, map }
 }
 
 impl<'ast, 'a> Printer<'ast, 'a> {
@@ -390,7 +450,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         } else {
             output_len.saturating_add(output_len >> 3)
         };
-        let comments = if options.comments { comments } else { &[] };
+        let comments = if options.comments.is_none() {
+            &[]
+        } else {
+            comments
+        };
         debug_assert!(
             comments
                 .windows(2)
@@ -429,11 +493,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
-    /// Returns the printed code and source map, and collects the legal
-    /// comments among `comments`.
-    fn finish(self, comments: &[Comment]) -> GenerateResult<SourceMap<&'a str>> {
+    /// Returns the printed code and source map.
+    fn finish(self) -> GenerateResult<SourceMap<&'a str>> {
         let Self {
-            ast,
             options,
             js,
             builder,
@@ -447,12 +509,11 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             None
         };
 
-        finish_result(ast, comments, js, map)
+        finish_result(js, map)
     }
 
-    fn finish_raw(self, comments: &[Comment]) -> GenerateResult<RawSourceMap<&'a str>> {
+    fn finish_raw(self) -> GenerateResult<RawSourceMap<&'a str>> {
         let Self {
-            ast,
             options,
             js,
             builder,
@@ -465,7 +526,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             None
         };
 
-        finish_result(ast, comments, js, map)
+        finish_result(js, map)
     }
 
     #[inline]
@@ -576,7 +637,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     .map(|id| self.ast.get_node_in_sub_range(id).span(self.ast).end)
             })
             .unwrap_or(0);
-        if self.options.comments {
+        if !self.options.comments.is_none() {
             while let Some(comment) = self.comments.get(self.next_comment).copied() {
                 // Interior comments belong to their node's printer. Keep legal
                 // notices even when a node has not consumed them.
@@ -631,37 +692,31 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         while self.next_comment_end <= offset {
             let comment = self.comments[self.next_comment];
             self.advance_comment();
-            if !self.options.comments || (!preserve_all && !is_legal_comment(self.ast, comment)) {
-                continue;
-            }
             let value = self
                 .ast
                 .get_utf8(comment.value(self.ast.source().as_bytes()))
                 .as_bytes();
-            let mut trim_start = 0;
-            while value[trim_start..]
-                .first()
-                .is_some_and(|c| c.is_ascii_whitespace())
-            {
-                trim_start += 1;
-            }
-            let mut trim_end = value.len();
-            while trim_end > trim_start && value[trim_end - 1].is_ascii_whitespace() {
-                trim_end -= 1;
-            }
-            let trimmed = &value[trim_start..trim_end];
-            if comment.kind == CommentKind::Block
-                && matches!(
-                    trimmed,
-                    b"@__PURE__" | b"#__PURE__" | b"@__NO_SIDE_EFFECTS__" | b"#__NO_SIDE_EFFECTS__"
-                )
-            {
-                if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
-                    self.print(" ");
+            let trimmed = value.trim_ascii();
+            if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
+                if preserve_all && self.options.comments.annotations {
+                    if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
+                        self.print(" ");
+                    }
+                    self.print("/* ");
+                    self.print_ascii_bytes(trimmed);
+                    self.print(" */ ");
                 }
-                self.print("/* ");
-                self.print_ascii_bytes(trimmed);
-                self.print(" */ ");
+                continue;
+            }
+            let keep_normal = preserve_all && self.options.comments.normal;
+            let keep = if self.options.comments.legal == keep_normal {
+                keep_normal
+            } else if comment.is_legal(self.ast.source()) {
+                self.options.comments.legal
+            } else {
+                keep_normal
+            };
+            if !keep {
                 continue;
             }
             let comment_at_stmt_start = !statement && self.js.len() == self.stmt_start;
@@ -821,9 +876,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             if comment.position != CommentPosition::Trailing || comment.attached_to != attached_to {
                 break;
             }
+            let len_before = self.js.len();
             self.print_comments_before_slow(comment.span.end, false, true);
-            trim_trailing_space =
-                comment.kind == CommentKind::Block && !self.comment_has_line_terminator(comment);
+            if self.js.len() > len_before {
+                trim_trailing_space = comment.kind == CommentKind::Block
+                    && !self.comment_has_line_terminator(comment);
+            }
         }
         if trim_trailing_space && self.js.last() == Some(&b' ') {
             self.js.pop();
@@ -834,7 +892,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
         while self.next_comment_end <= close_offset {
             let comment = self.comments[self.next_comment];
-            if is_legal_comment(self.ast, comment) {
+            if self.options.comments.legal && comment.is_legal(self.ast.source()) {
                 break;
             }
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
@@ -844,22 +902,38 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    #[inline]
+    fn should_print_comment(&self, comment: Comment) -> bool {
+        if comment.is_annotation(self.ast.source()) {
+            return self.options.comments.annotations;
+        }
+        if self.options.comments.normal == self.options.comments.legal {
+            return self.options.comments.normal;
+        }
+        if comment.is_legal(self.ast.source()) {
+            self.options.comments.legal
+        } else {
+            self.options.comments.normal
+        }
+    }
+
     fn has_direct_argument_comments(
         &self,
         args: impl Iterator<Item = Argument> + Clone,
         close_offset: u32,
     ) -> bool {
-        if self.next_comment_end > close_offset {
+        if self.options.comments.is_none() || self.next_comment_end > close_offset {
             return false;
         }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                !args.clone().any(|arg| {
-                    let span = arg.span(self.ast);
-                    span.start <= comment.span.start && comment.span.end <= span.end
-                })
+                self.should_print_comment(*comment)
+                    && !args.clone().any(|arg| {
+                        let span = arg.span(self.ast);
+                        span.start <= comment.span.start && comment.span.end <= span.end
+                    })
             })
     }
 
@@ -2227,10 +2301,15 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[cold]
     fn has_leading_line_terminator_before_slow(&self, offset: u32) -> bool {
+        if self.options.comments.is_none() {
+            return false;
+        }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= offset)
-            .any(|comment| self.comment_has_line_terminator(*comment))
+            .any(|comment| {
+                self.should_print_comment(*comment) && self.comment_has_line_terminator(*comment)
+            })
     }
 
     fn simple_assignment_target_expression(&self, target: SimpleAssignmentTarget) -> Expr {
@@ -2996,10 +3075,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             .iter()
             .take_while(|comment| comment.span.end <= start)
             .find(|comment| {
-                self.ast
-                    .source()
-                    .get(comment.span.end as usize..start as usize)
-                    .is_some_and(|text| text.trim_start().starts_with('>'))
+                self.should_print_comment(**comment)
+                    && self
+                        .ast
+                        .source()
+                        .get(comment.span.end as usize..start as usize)
+                        .is_some_and(|text| text.trim_start().starts_with('>'))
             });
         if let Some(comment) = before_gt {
             self.print_comments_before(comment.span.end, false, true);
@@ -3010,6 +3091,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn finish_binary(&mut self, frame: BinaryFrame) {
         if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+            && !self.options.comments.is_none()
             && self.next_comment_end != u32::MAX
             && self.ast.is_ts()
             && self.next_comment_end <= frame.right.span(self.ast).start
@@ -3193,7 +3275,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_call(&mut self, e: CallExpression, level: Precedence, in_new_callee: bool) {
-        let print_pure = self.options.comments && e.pure(self.ast);
+        let print_pure = self.options.comments.annotations && e.pure(self.ast);
         let wrap = level > Precedence::Call
             || in_new_callee
             || (print_pure && level >= Precedence::Postfix);
@@ -3245,7 +3327,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
-        let print_pure = self.options.comments && e.pure(self.ast);
+        let print_pure = self.options.comments.annotations && e.pure(self.ast);
         let wrap = level > Precedence::New || (print_pure && level >= Precedence::Postfix);
         if wrap {
             self.add_source_mapping(e.span(self.ast));
@@ -6273,65 +6355,6 @@ impl Printer<'_, '_> {
             ModuleExportNameData::StringLiteral(s) => ast.get_wtf8(s.value(ast)),
         }
     }
-}
-
-fn collect_legal_comments(ast: &Ast, comments: &[Comment]) -> Vec<Comment> {
-    if comments.is_empty() {
-        return Vec::new();
-    }
-    let source = ast.source().as_bytes();
-    comments
-        .iter()
-        .filter(|comment| is_legal_comment_in_source(source, **comment))
-        .copied()
-        .collect()
-}
-
-#[inline]
-fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
-    is_legal_comment_in_source(ast.source().as_bytes(), comment)
-}
-
-#[inline]
-fn is_legal_comment_in_source(source: &[u8], comment: Comment) -> bool {
-    let start = comment.span.start as usize;
-    let end = comment.span.end as usize;
-    let Some(raw) = source.get(start..end) else {
-        return false;
-    };
-    if raw.len() >= 3 && (&raw[..3] == b"/*!" || &raw[..3] == b"//!") {
-        return true;
-    }
-
-    let head = match raw.first() {
-        Some(&b'<') => 4,
-        Some(&b'-') => 3,
-        _ => 2,
-    };
-    let tail = if comment.kind == CommentKind::Block {
-        2
-    } else {
-        0
-    };
-    let Some(value) = raw.get(head..raw.len().saturating_sub(tail)) else {
-        return false;
-    };
-    if value.len() < 8 {
-        return false;
-    }
-    let mut offset = 0;
-    let limit = value.len() - 7;
-    while offset < limit {
-        let Some(pos) = memchr(b'@', &value[offset..limit]) else {
-            break;
-        };
-        let rest = &value[offset + pos + 1..];
-        if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
-            return true;
-        }
-        offset += pos + 1;
-    }
-    false
 }
 
 #[cfg(test)]

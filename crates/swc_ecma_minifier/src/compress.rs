@@ -5123,7 +5123,7 @@ mod tests {
         Ast, AstNode, CallExpression, DUMMY_SP, Expr, ExprData, GetSpan, NodeId, NodeKindData,
         Program, SetSpan, StmtData, UnaryOperator,
     };
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
@@ -5205,7 +5205,7 @@ mod tests {
         Minifier::minify(&mut ast, MinifierOptions::default());
         let options = GeneratorOptions {
             minify: true,
-            comments: true,
+            comments: Comments::all(),
             ..GeneratorOptions::default()
         };
         generate(&ast, options).code
@@ -5405,7 +5405,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: false,
+                comments: Comments::none(),
                 ..GeneratorOptions::default()
             },
         )
@@ -5454,32 +5454,32 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n?.()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n?.()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */(g())}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments(
@@ -5487,35 +5487,35 @@ mod tests {
         );
         assert_eq!(
             output,
-            "function f(){function n(){return 1}return/* #__NOINLINE__ */n()}"
+            "function f(){function n(){return 1}return /* #__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}let a=g;/*@__NOINLINE__*/a()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=()=>h();return/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=()=>h();return/*@__NOINLINE__*/n()}"
+            "function f(){let n=()=>h();return /* @__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=function(){h()};/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=function(){h()};/*@__NOINLINE__*/n()}"
+            "function f(){let n=function(){h()}; /* @__NOINLINE__ */ n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */h()}");
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
-        assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
+        assert_eq!(output, "function f(){return /* @__NOINLINE__ */ (()=>1)()}");
     }
 
     #[test]
@@ -5785,7 +5785,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: false,
+                comments: Comments::none(),
                 ..GeneratorOptions::default()
             },
         )
@@ -5858,7 +5858,7 @@ mod tests {
         Minifier::minify(&mut ast, options.clone());
         let generator_options = GeneratorOptions {
             minify: true,
-            comments: false,
+            comments: Comments::none(),
             ..GeneratorOptions::default()
         };
         generate(&ast, generator_options).code
