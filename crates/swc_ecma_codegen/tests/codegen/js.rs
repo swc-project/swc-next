@@ -1053,6 +1053,118 @@ fn test_source_map_identifier_names() {
     }
 }
 
+#[test]
+fn test_source_map_quoted_property_names() {
+    struct RewriteString<'visit, 'ast> {
+        ast: &'visit mut Ast<'ast>,
+        replacement: &'static str,
+        clear_raw: bool,
+    }
+
+    impl<'ast> VisitMut<'ast> for RewriteString<'_, 'ast> {
+        fn ast(&mut self) -> &mut Ast<'ast> {
+            self.ast
+        }
+
+        fn visit_mut_string_literal(&mut self, literal: StringLiteral) -> Option<StringLiteral> {
+            let value = self.ast.add_wtf8(Wtf8::from_str(self.replacement));
+            literal.set_value(self.ast, value);
+            if self.clear_raw {
+                literal.set_raw(self.ast, AstUtf8::EMPTY);
+            }
+            Some(literal)
+        }
+    }
+
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        // Each input has one string. Rewrite its value while retaining its source span.
+        let check_with =
+            |source: &str, replacement: &'static str, clear_raw: bool, name: Option<&str>| {
+                let (code, map, decoded) = edited_source_map(source, &options, |ast| {
+                    ast.root_program().visit_mut_with(&mut RewriteString {
+                        ast,
+                        replacement,
+                        clear_raw,
+                    });
+                });
+                let needle = format!(r#""{replacement}""#);
+                let token = source_map_token_at(&code, &decoded, &needle);
+                let (prefix, _) = source.split_once(['\'', '"']).unwrap();
+                assert_eq!(token.get_src(), (0, prefix.encode_utf16().count() as u32));
+                assert_eq!(token.get_name(), name, "{source}");
+                assert_eq!(map.names, name.as_slice());
+            };
+        let check = |source: &str, name: Option<&str>| check_with(source, "x", true, name);
+
+        check("用户['display-name']", Some("display-name"));
+        check_with("用户['display-name']", "x", false, Some("display-name"));
+        check_with("用户['display-name']", "", true, Some("display-name"));
+        check(r#"const obj = { "title": 1 }"#, Some("title"));
+        check("const { 'title': value } = obj", Some("title"));
+        check("class C { 'field' = 1 }", Some("field"));
+        check("'field' in obj", Some("field"));
+        check("obj[flag ? 'field' : key]", Some("field"));
+        check("obj[(log(), 'field')]", Some("field"));
+
+        check("obj['x']", None);
+        check("obj['']", None);
+        check("obj[lookup('field')]", None);
+        check("const message = 'hello'", None);
+
+        // Quoted properties shortened to dot/unquoted identifiers retain their original name.
+        let (code, map, decoded) = edited_source_map("obj['display-name'];", &options, |ast| {
+            let member = ast
+                .root_program()
+                .body(ast)
+                .get_node(ast, 0)
+                .unwrap()
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_member_expression(ast)
+                .unwrap();
+            let span = member.property(ast).span(ast);
+            let name = ast.add_utf8("x");
+            let property = PropertyKey::IdentifierName(ast.identifier_name(span, name));
+            member.set_computed(ast, false);
+            member.set_property(ast, property);
+        });
+        assert_eq!(map.names, ["display-name"]);
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "x").get_name(),
+            Some("display-name")
+        );
+
+        let (code, map, decoded) = edited_source_map("obj['title'];", &options, |ast| {
+            let member = ast
+                .root_program()
+                .body(ast)
+                .get_node(ast, 0)
+                .unwrap()
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_member_expression(ast)
+                .unwrap();
+            let span = member.property(ast).span(ast);
+            let name = ast.add_utf8("title");
+            let property = PropertyKey::IdentifierName(ast.identifier_name(span, name));
+            member.set_computed(ast, false);
+            member.set_property(ast, property);
+        });
+        assert!(map.names.is_empty());
+        assert_eq!(
+            source_map_token_at(&code, &decoded, "title").get_name(),
+            None
+        );
+    }
+}
+
 #[track_caller]
 fn expect_empty_statement(source: &str, expected_minified: &str) {
     let allocator = Allocator::new();

@@ -731,16 +731,45 @@ impl Eq for NameKey<'_> {}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NameKind {
     Identifier,
+    Property,
     Private,
     Jsx,
+    QuotedProperty,
+}
+
+fn unquote_property(raw: &str) -> Option<&str> {
+    // Keep the mapping on the opening quote, but store just the property name.
+    // Recover only a single, non-empty, unescaped string from the original span.
+    let quote = match raw.as_bytes().first()? {
+        b'\'' => '\'',
+        b'"' => '"',
+        _ => return None,
+    };
+    let key = raw.strip_prefix(quote)?.strip_suffix(quote)?;
+    (!key.is_empty() && !key.contains([quote, '\\', '\r', '\n'])).then_some(key)
 }
 
 impl NameKind {
+    fn source_name(self, raw: &str) -> Option<(&str, Self)> {
+        match self {
+            Self::Property => {
+                if matches!(raw.as_bytes().first(), Some(b'\'' | b'"')) {
+                    unquote_property(raw).map(|key| (key, Self::QuotedProperty))
+                } else {
+                    Some((raw, Self::Identifier))
+                }
+            }
+            Self::QuotedProperty => unquote_property(raw).map(|key| (key, Self::QuotedProperty)),
+            _ => Some((raw, self)),
+        }
+    }
+
     fn accepts(self, original: &str) -> bool {
         match self {
-            Self::Identifier => is_source_identifier(original),
+            Self::Identifier | Self::Property => is_source_identifier(original),
             Self::Private => original.strip_prefix('#').is_some_and(is_source_identifier),
             Self::Jsx => is_jsx_identifier(original),
+            Self::QuotedProperty => !original.is_empty(),
         }
     }
 }
@@ -862,6 +891,19 @@ impl<'a> ChunkBuilder<'a> {
                 || name.is_ascii())
     }
 
+    // An untouched unescaped string literal borrows its inner slice directly from `source`.
+    #[inline]
+    pub(crate) fn is_original_quoted(&self, span: Span, value: &[u8]) -> bool {
+        let start = span.start as usize;
+        let end = span.end as usize;
+        end >= start + 2
+            && self
+                .source
+                .as_bytes()
+                .get(start + 1..end - 1)
+                .is_some_and(|raw| std::ptr::eq(raw, value))
+    }
+
     pub(crate) fn add_source_mapping_for_name(
         &mut self,
         span: Span,
@@ -873,10 +915,11 @@ impl<'a> ChunkBuilder<'a> {
         if self.skip_mapping(span, span.start, output, needs_column_scan) {
             return;
         }
-        if !printed.is_empty()
-            && let Some(original) = self.source.get(span.start as usize..span.end as usize)
+        if (kind == NameKind::QuotedProperty || !printed.is_empty())
+            && let Some(raw) = self.source.get(span.start as usize..span.end as usize)
+            && let Some((original, cache_kind)) = kind.source_name(raw)
             && original.as_bytes() != printed
-            && let Some(index) = self.intern_name(original, kind)
+            && let Some(index) = self.intern_name(original, cache_kind)
         {
             if self.is_raw {
                 self.emit_mapping_raw::<true>(span.start, index, output, needs_column_scan);
