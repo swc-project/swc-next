@@ -1850,15 +1850,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 .last()
                 .is_some_and(|previous| previous.span.end > self.state.prev_token_end);
             let annotation = kind == CommentKind::Block
-                && matches!(
-                    self.source[start as usize + 2..end as usize - 2].trim_ascii(),
-                    b"#__PURE__"
-                        | b"@__PURE__"
-                        | b"#__NOINLINE__"
-                        | b"@__NOINLINE__"
-                        | b"#__NO_SIDE_EFFECTS__"
-                        | b"@__NO_SIDE_EFFECTS__"
-                );
+                && Comment::is_annotation_body(&self.source[start as usize + 2..end as usize - 2]);
             if !annotation && !follows_annotation {
                 return;
             }

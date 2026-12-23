@@ -65,9 +65,9 @@ pub struct Options {
     pub source_map_path: Option<String>,
     /// Which attached source comments to print. Defaults to [`Comments::All`].
     pub comments: Comments,
-    /// Print optimizer annotations (`/* #__PURE__ */`, `/* #__NO_SIDE_EFFECTS__ */`),
-    /// including `pure` flags stored on `CallExpression` and `NewExpression`
-    /// nodes. Independent of [`comments`](Self::comments). Defaults to `true`.
+    /// Print optimizer annotations (see [`Comment::is_annotation`]), including
+    /// `pure` flags stored on `CallExpression` and `NewExpression` nodes.
+    /// Independent of [`comments`](Self::comments). Defaults to `true`.
     pub annotations: bool,
 }
 
@@ -650,24 +650,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 .ast
                 .get_utf8(comment.value(self.ast.source().as_bytes()))
                 .as_bytes();
-            let mut trim_start = 0;
-            while value[trim_start..]
-                .first()
-                .is_some_and(|c| c.is_ascii_whitespace())
-            {
-                trim_start += 1;
-            }
-            let mut trim_end = value.len();
-            while trim_end > trim_start && value[trim_end - 1].is_ascii_whitespace() {
-                trim_end -= 1;
-            }
-            let trimmed = &value[trim_start..trim_end];
-            if comment.kind == CommentKind::Block
-                && matches!(
-                    trimmed,
-                    b"@__PURE__" | b"#__PURE__" | b"@__NO_SIDE_EFFECTS__" | b"#__NO_SIDE_EFFECTS__"
-                )
-            {
+            let trimmed = value.trim_ascii();
+            if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
                 if preserve_all && self.options.annotations {
                     if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
                         self.print(" ");

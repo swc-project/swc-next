@@ -5455,32 +5455,32 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n?.()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n?.()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */(g())}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments(
@@ -5488,35 +5488,35 @@ mod tests {
         );
         assert_eq!(
             output,
-            "function f(){function n(){return 1}return/* #__NOINLINE__ */n()}"
+            "function f(){function n(){return 1}return /* #__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}let a=g;/*@__NOINLINE__*/a()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+            "function f(){function n(){h()} /* @__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=()=>h();return/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=()=>h();return/*@__NOINLINE__*/n()}"
+            "function f(){let n=()=>h();return /* @__NOINLINE__ */ n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=function(){h()};/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=function(){h()};/*@__NOINLINE__*/n()}"
+            "function f(){let n=function(){h()}; /* @__NOINLINE__ */ n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */h()}");
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
-        assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
+        assert_eq!(output, "function f(){return /* @__NOINLINE__ */ (()=>1)()}");
     }
 
     #[test]

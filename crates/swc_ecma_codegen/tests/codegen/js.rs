@@ -154,12 +154,12 @@ fn test_pure_calls() {
     let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
     assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
     expect_generated_with_options(
-        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
-        "/* #__PURE__ */ foo();",
+        "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
+        "/* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
         annotations_only,
     );
     expect_generated_with_options(
-        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
+        "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ foo();",
         "/* normal *//*! lic */foo();",
         no_annotations,
     );
