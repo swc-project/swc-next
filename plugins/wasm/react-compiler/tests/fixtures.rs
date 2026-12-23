@@ -64,6 +64,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
             &ast,
             PrintOptions {
                 comments,
+                annotations: comments,
                 ..Default::default()
             },
         )

@@ -115,6 +115,7 @@ fn test_pure_calls() {
 
     let no_comments = GeneratorOptions {
         comments: false,
+        annotations: false,
         ..minify.clone()
     };
     let output = pure_calls("pure().props.f();", &no_comments);
@@ -134,6 +135,34 @@ fn test_pure_calls() {
 
     let output = pure_calls("new pure().props.f();", &no_comments);
     assert_eq!(output, "new pure().props.f();");
+
+    let no_annotations = GeneratorOptions {
+        annotations: false,
+        ..minify.clone()
+    };
+    let output = pure_calls("pure().props.f();", &no_annotations);
+    assert_eq!(output, "pure().props.f();");
+
+    let output = pure_calls("new pure().props.f();", &no_annotations);
+    assert_eq!(output, "new pure().props.f();");
+
+    let annotations_only = GeneratorOptions {
+        comments: false,
+        annotations: true,
+        ..minify
+    };
+    let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
+    assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
+        "/* #__PURE__ */ foo();",
+        annotations_only,
+    );
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
+        "/* normal *//*! lic */foo();",
+        no_annotations,
+    );
 }
 
 #[track_caller]
@@ -293,7 +322,6 @@ fn test_raw_source_map_matches_vlq() {
 struct ExpressionOutput {
     code: String,
     map: Option<SourceMap>,
-    legal_comments: usize,
 }
 
 /// Prints the right-hand side of the assignment in the first statement.
@@ -312,7 +340,6 @@ fn generate_right_side(source: &str, options: &GeneratorOptions) -> ExpressionOu
         ExpressionOutput {
             code: generated.code,
             map: generated.map.map(SourceMap::into_owned),
-            legal_comments: generated.legal_comments.len(),
         }
     })
 }
@@ -345,22 +372,18 @@ fn test_generate_expression() {
 
     let output = generate_right_side("/*!a*/ x = /*#__PURE__*/ f(/*!b*/ 1); /*!c*/", &minified);
     assert_eq!(output.code, "/* #__PURE__ */ f(/*!b*/1)");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*#__PURE__*/ (0, f)(a);", &minified);
     assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
 
     let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*!a*/ (//! b\nf());", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
-    assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = a /*!b*/ .c;", &minified);
     assert_eq!(output.code, "a.c/*!b*/");

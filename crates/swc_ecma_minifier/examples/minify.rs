@@ -67,6 +67,7 @@ fn minify(source: &str) -> Result<String, String> {
     let options = GeneratorOptions {
         minify: true,
         comments: false,
+        annotations: false,
         ..GeneratorOptions::default()
     };
     Ok(generate(&ast, options).code)

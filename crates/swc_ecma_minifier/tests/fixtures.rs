@@ -123,6 +123,7 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
         GeneratorOptions {
             minify: true,
             comments: false,
+            annotations: false,
             ..GeneratorOptions::default()
         },
     )

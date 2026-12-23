@@ -104,6 +104,7 @@ fn generator_options() -> GeneratorOptions {
     GeneratorOptions {
         minify: true,
         comments: false,
+        annotations: false,
         ..GeneratorOptions::default()
     }
 }

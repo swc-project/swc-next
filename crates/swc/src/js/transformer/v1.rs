@@ -615,7 +615,9 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
         let source_map = options.source_map.unwrap_or(false);
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
-        generator.comments = output_comments == CommentsOption::All;
+        let keep_comments = output_comments == CommentsOption::All;
+        generator.comments = keep_comments;
+        generator.annotations = keep_comments;
         let generated = generate(&ast, generator);
         output.code = generated.code;
         output.map = generated.map.map(SourceMap::into_owned);

@@ -318,6 +318,7 @@ fn setup_generate(source: &'static str, filename: &str) -> (AstCtx<'static>, Gen
         minify: true,
         source_map_path: Some(filename.into()),
         comments: true,
+        annotations: true,
         number_format: NumberFormat::Preserve,
     };
     (ast, options)

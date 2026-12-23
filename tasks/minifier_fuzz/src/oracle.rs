@@ -396,6 +396,7 @@ fn minify_source(
             GeneratorOptions {
                 minify: true,
                 comments: false,
+                annotations: false,
                 ..GeneratorOptions::default()
             },
         )

@@ -43,6 +43,7 @@ impl From<JsGeneratorConfig> for Options {
             inline_script: options.inline_script.unwrap_or(defaults.inline_script),
             minify: options.minify.unwrap_or(defaults.minify),
             comments: false,
+            annotations: false,
             ..defaults
         }
     }

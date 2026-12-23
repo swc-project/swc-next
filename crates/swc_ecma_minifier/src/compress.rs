@@ -5406,6 +5406,7 @@ mod tests {
             GeneratorOptions {
                 minify: true,
                 comments: false,
+                annotations: false,
                 ..GeneratorOptions::default()
             },
         )
@@ -5786,6 +5787,7 @@ mod tests {
             GeneratorOptions {
                 minify: true,
                 comments: false,
+                annotations: false,
                 ..GeneratorOptions::default()
             },
         )
@@ -5859,6 +5861,7 @@ mod tests {
         let generator_options = GeneratorOptions {
             minify: true,
             comments: false,
+            annotations: false,
             ..GeneratorOptions::default()
         };
         generate(&ast, generator_options).code

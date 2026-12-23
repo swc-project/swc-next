@@ -158,6 +158,7 @@ fn benchmark(
                 &ast,
                 GeneratorOptions {
                     comments: false,
+                    annotations: false,
                     ..GeneratorOptions::default()
                 },
             )
