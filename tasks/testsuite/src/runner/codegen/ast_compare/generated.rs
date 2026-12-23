@@ -1202,6 +1202,10 @@ impl Compare for NewExpression {
         let right = other.arguments(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "NewExpression.arguments"))?;
+        let left = self.pure(asts.left);
+        let right = other.pure(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "NewExpression.pure"))?;
         Ok(())
     }
 }

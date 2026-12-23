@@ -313,7 +313,9 @@ fn write_struct_encoder(
         let source = if !dispatch.is_ts && name == "PropertyDefinition" && field.name == "accessor"
         {
             "n.type === \"AccessorProperty\"".into()
-        } else if name == "CallExpression" && field.name == "pure" {
+        } else if matches!(name.as_str(), "CallExpression" | "NewExpression")
+            && field.name == "pure"
+        {
             "pureCallSet !== undefined && pureCallSet.has(n)".into()
         } else if field.attrs.estree_skip {
             "0".into()

@@ -420,6 +420,8 @@ unsafe extern "C" {
     fn swc_provider_ast_new_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_new_expression_get_arguments(ctx: u32, node: u32) -> u64;
     fn swc_provider_ast_new_expression_set_arguments(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_new_expression_get_pure(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_new_expression_set_pure(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_await_expression_get_argument(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_await_expression_set_argument(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_yield_expression_get_argument(ctx: u32, node: u32) -> u32;
@@ -4432,6 +4434,22 @@ impl<B> NewExpression<B> {
                 let range = arguments;
                 pack(range.start.raw(), range.end.raw())
             })
+        };
+    }
+    #[inline]
+    pub fn pure(self, ast: &Ast<'_, B>) -> bool {
+        let raw =
+            unsafe { swc_provider_ast_new_expression_get_pure(ast.handle, self.node_id().raw()) };
+        (raw) != 0
+    }
+    #[inline]
+    pub fn set_pure(self, ast: &mut Ast<'_, B>, pure: bool) {
+        unsafe {
+            swc_provider_ast_new_expression_set_pure(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(pure),
+            )
         };
     }
 }

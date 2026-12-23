@@ -363,11 +363,18 @@ impl Context<'_, '_> {
     fn write_new_expression(&mut self, v: &b::NewExpression) -> Result<n::NewExpression> {
         let callee = self.write_expr(&v.callee)?;
         let args = self.write_argument_list(&v.arguments)?;
-        let types = match self.typed_node(&v.base, n::NodeKind::NewExpression) {
-            Some(n::NodeKindData::NewExpression(new)) => new.type_arguments(self.ast),
-            _ => self.write_call_types(&v.type_parameters, &v.type_arguments)?,
+        let (types, pure) = match self.typed_node(&v.base, n::NodeKind::NewExpression) {
+            Some(n::NodeKindData::NewExpression(new)) => {
+                (new.type_arguments(self.ast), new.pure(self.ast))
+            }
+            _ => (
+                self.write_call_types(&v.type_parameters, &v.type_arguments)?,
+                false,
+            ),
         };
-        Ok(self.ast.new_expression(span(&v.base), callee, types, args))
+        Ok(self
+            .ast
+            .new_expression(span(&v.base), callee, types, args, pure))
     }
 
     fn write_call_types(

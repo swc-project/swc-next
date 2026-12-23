@@ -203,12 +203,20 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
     }
 }
 
+fn is_pure_expr(ast: &Ast<'_>, expr: Expr) -> bool {
+    let node_pure = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) => call.pure(ast),
+        ExprData::NewExpression(new) => new.pure(ast),
+        _ => false,
+    };
+    node_pure || pure_annotation(ast, ast.span(expr.node_id()))
+}
+
 /// Whether both calls or both `new` expressions have a `/* #__PURE__ */`
 /// annotation, or neither has one. One copy can replace the other only then:
 /// an unused annotated call can be dropped.
 fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
-    pure_annotation(ast, ast.span(left.node_id()))
-        == pure_annotation(ast, ast.span(right.node_id()))
+    is_pure_expr(ast, left) == is_pure_expr(ast, right)
 }
 
 fn stmt_eq_budget(ast: &Ast<'_>, left: Stmt, right: Stmt, budget: &mut u32) -> bool {

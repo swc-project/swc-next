@@ -1221,12 +1221,14 @@ function encNewExpression(n) {
   const v_0 = encExpr(n.callee);
   const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
   const v_2 = encArray(n.arguments, encArgument, false);
+  const v_3 = pureCallSet !== undefined && pureCallSet.has(n) ? 1 : 0;
   const extraId = allocExtra(3);
   const index = allocNode(72, n.start, n.end);
   setPayloadU32(index, 4, extraId);
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   writeArrayRange(v_2, n.arguments, extra, (extraId + 1) * 4);
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 

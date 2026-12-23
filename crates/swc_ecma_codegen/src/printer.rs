@@ -3245,10 +3245,20 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
-        let wrap = level > Precedence::New;
+        let print_pure = self.options.comments && e.pure(self.ast);
+        let wrap = level > Precedence::New || (print_pure && level >= Precedence::Postfix);
         if wrap {
             self.add_source_mapping(e.span(self.ast));
             self.print("(");
+        }
+        if print_pure {
+            if self.js.last() == Some(&b'/') {
+                self.print(" ");
+            }
+            let start = self.js.len();
+            self.add_source_mapping(e.span(self.ast));
+            self.print("/* #__PURE__ */ ");
+            self.advance_expr_start(start);
         }
         self.print_space_before_identifier();
         self.add_source_mapping(e.span(self.ast));

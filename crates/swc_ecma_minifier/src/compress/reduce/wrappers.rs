@@ -371,6 +371,7 @@ impl Reduction {
                         break;
                     }
                     if call.optional(ast)
+                        || call.pure(ast)
                         || has_comments && pure_annotation(ast, ast.span(call_node))
                     {
                         all_ok = false;
