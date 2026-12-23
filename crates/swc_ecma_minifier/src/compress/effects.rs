@@ -201,7 +201,7 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argum
         ExprData::NewExpression(new) => (new.arguments(ast), new.pure(ast)),
         _ => return None,
     };
-    if !is_pure && !pure_annotation(ast, ast.span(expr.node_id())) {
+    if !is_pure && (ast.comments().is_empty() || !pure_annotation(ast, ast.span(expr.node_id()))) {
         return None;
     }
     arguments

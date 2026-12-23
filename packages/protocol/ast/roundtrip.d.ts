@@ -8,7 +8,7 @@ export interface AstRoundtripMetadata {
 export interface RoundtripMetadataOptions {
   /** Preserve `FormalParameters` spans across round-trips. */
   parameterSpans?: boolean;
-  /** Preserve `CallExpression.pure` flags across round-trips. */
+  /** Preserve `CallExpression.pure` and `NewExpression.pure` flags across round-trips. */
   pureCalls?: boolean;
 }
 

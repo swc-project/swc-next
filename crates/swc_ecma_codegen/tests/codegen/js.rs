@@ -126,6 +126,9 @@ fn test_pure_calls() {
     let output = pure_calls("new pure().props.f();", &minify);
     assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
 
+    let output = pure_calls("new pure()();", &minify);
+    assert_eq!(output, "(/* #__PURE__ */ new pure())();");
+
     let output = pure_calls("function f() { return new pure(); }", &minify);
     assert_eq!(output, "function f(){return/* #__PURE__ */ new pure}");
 

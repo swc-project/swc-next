@@ -1304,7 +1304,8 @@ impl Compressor {
                         | ExprData::Super(_)
                         | ExprData::ImportExpression(_) => true,
                         ExprData::CallExpression(call) => {
-                            ast.comments().is_empty()
+                            !call.pure(ast)
+                                && ast.comments().is_empty()
                                 && self.options.pure_funcs.is_empty()
                                 && !matches!(
                                     ast.expr_data(call.callee(ast)),
@@ -1312,7 +1313,9 @@ impl Compressor {
                                 )
                         }
                         ExprData::NewExpression(new) => {
-                            ast.comments().is_empty() && !self.creates_empty_collection(ast, new)
+                            !new.pure(ast)
+                                && ast.comments().is_empty()
+                                && !self.creates_empty_collection(ast, new)
                         }
                         _ => false,
                     }
@@ -5363,6 +5366,51 @@ mod tests {
         let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
         let output = minify_parsed_with_comments(&output, options);
         assert!(output.contains(".h(1)"));
+
+        let allocator = Allocator::new();
+        let parsed = Parser::init(
+            &allocator,
+            "new C();g();",
+            Options {
+                comments: swc_next_ecma_parser::CommentMode::None,
+                ..script_options()
+            },
+            NoTokenParserConfig,
+        )
+        .parse();
+        let mut ast = parsed.ast;
+        ast.with_mut(|ast| {
+            let stmts = ast.root_program().body(ast);
+            let new_expr = stmts
+                .get_node(ast, 0)
+                .unwrap()
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_new_expression(ast)
+                .unwrap();
+            new_expr.set_pure(ast, true);
+            let call = stmts
+                .get_node(ast, 1)
+                .unwrap()
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_call_expression(ast)
+                .unwrap();
+            call.set_pure(ast, true);
+        });
+        Minifier::minify(&mut ast, MinifierOptions::default());
+        let output = generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                comments: false,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code;
+        assert_eq!(output, "");
     }
 
     #[test]

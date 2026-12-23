@@ -1221,7 +1221,7 @@ function encNewExpression(n) {
   const v_0 = encExpr(n.callee);
   const v_1 = n.typeArguments == null ? NULL : encTsTypeParameterInstantiation(n.typeArguments);
   const v_2 = encArray(n.arguments, encArgument, false);
-  const v_3 = 0 ? 1 : 0;
+  const v_3 = pureCallSet !== undefined && pureCallSet.has(n) ? 1 : 0;
   const extraId = allocExtra(3);
   const index = allocNode(72, n.start, n.end);
   setPayloadU32(index, 4, extraId);
