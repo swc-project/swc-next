@@ -1,3 +1,5 @@
+#![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
+
 use std::{fs, path::Path};
 
 use swc_next_allocator::Allocator;

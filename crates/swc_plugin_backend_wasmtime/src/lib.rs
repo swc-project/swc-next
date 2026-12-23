@@ -1,3 +1,5 @@
+#![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
+
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     num::NonZeroUsize,
