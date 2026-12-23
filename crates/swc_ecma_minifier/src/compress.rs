@@ -5205,7 +5205,7 @@ mod tests {
         Minifier::minify(&mut ast, MinifierOptions::default());
         let options = GeneratorOptions {
             minify: true,
-            comments: Comments::All,
+            comments: Comments::all(),
             ..GeneratorOptions::default()
         };
         generate(&ast, options).code
@@ -5405,8 +5405,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: Comments::None,
-                annotations: false,
+                comments: Comments::none(),
                 ..GeneratorOptions::default()
             },
         )
@@ -5786,8 +5785,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: Comments::None,
-                annotations: false,
+                comments: Comments::none(),
                 ..GeneratorOptions::default()
             },
         )
@@ -5860,8 +5858,7 @@ mod tests {
         Minifier::minify(&mut ast, options.clone());
         let generator_options = GeneratorOptions {
             minify: true,
-            comments: Comments::None,
-            annotations: false,
+            comments: Comments::none(),
             ..GeneratorOptions::default()
         };
         generate(&ast, generator_options).code

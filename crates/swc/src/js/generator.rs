@@ -42,8 +42,7 @@ impl From<JsGeneratorConfig> for Options {
             ascii_only: options.ascii_only.unwrap_or(defaults.ascii_only),
             inline_script: options.inline_script.unwrap_or(defaults.inline_script),
             minify: options.minify.unwrap_or(defaults.minify),
-            comments: Comments::None,
-            annotations: false,
+            comments: Comments::none(),
             ..defaults
         }
     }

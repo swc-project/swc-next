@@ -114,8 +114,7 @@ fn test_pure_calls() {
     assert_eq!(output, "const f = () => /* #__PURE__ */ ({})();\n");
 
     let no_comments = GeneratorOptions {
-        comments: Comments::None,
-        annotations: false,
+        comments: Comments::none(),
         ..minify.clone()
     };
     let output = pure_calls("pure().props.f();", &no_comments);
@@ -137,7 +136,10 @@ fn test_pure_calls() {
     assert_eq!(output, "new pure().props.f();");
 
     let no_annotations = GeneratorOptions {
-        annotations: false,
+        comments: Comments {
+            annotations: false,
+            ..Comments::all()
+        },
         ..minify.clone()
     };
     let output = pure_calls("pure().props.f();", &no_annotations);
@@ -147,8 +149,7 @@ fn test_pure_calls() {
     assert_eq!(output, "new pure().props.f();");
 
     let annotations_only = GeneratorOptions {
-        comments: Comments::None,
-        annotations: true,
+        comments: Comments::annotations(),
         ..minify.clone()
     };
     let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
@@ -165,14 +166,26 @@ fn test_pure_calls() {
     );
 
     let legal_only = GeneratorOptions {
-        comments: Comments::Legal,
-        annotations: false,
-        ..minify
+        comments: Comments::legal(),
+        ..minify.clone()
     };
     expect_generated_with_options(
         "/* normal */ /*! lic */ /* @copyright 2026 */ /* #__PURE__ */ foo();",
         "/*! lic *//* @copyright 2026 */foo();",
         legal_only,
+    );
+
+    let normal_only = GeneratorOptions {
+        comments: Comments {
+            normal: true,
+            ..Comments::none()
+        },
+        ..minify
+    };
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
+        "/* normal */foo();",
+        normal_only,
     );
 }
 
@@ -2056,7 +2069,7 @@ fn test_jsx_container_comments() {
 #[test]
 fn test_container_comments() {
     let without_comments = GeneratorOptions {
-        comments: Comments::None,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     };
     expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
@@ -2597,7 +2610,7 @@ fn test_object_property_comments() {
     );
 
     let no_comments = GeneratorOptions {
-        comments: Comments::None,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     };
     expect_generated_with_options(

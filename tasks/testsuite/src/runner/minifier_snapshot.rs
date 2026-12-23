@@ -103,8 +103,7 @@ fn parser_options(source_type: SourceType) -> ParserOptions {
 fn generator_options() -> GeneratorOptions {
     GeneratorOptions {
         minify: true,
-        comments: Comments::None,
-        annotations: false,
+        comments: Comments::none(),
         ..GeneratorOptions::default()
     }
 }

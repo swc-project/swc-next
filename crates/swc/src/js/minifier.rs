@@ -520,13 +520,12 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
         let source_map = options.source_map.unwrap_or(false);
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
-        let keep_comments = options.comments.unwrap_or(CommentsOption::None) == CommentsOption::All;
-        generator.comments = if keep_comments {
-            Comments::All
-        } else {
-            Comments::None
-        };
-        generator.annotations = keep_comments;
+        generator.comments =
+            if options.comments.unwrap_or(CommentsOption::None) == CommentsOption::All {
+                Comments::all()
+            } else {
+                Comments::none()
+            };
         let generated = generate(&ast, generator);
         output.code = generated.code;
         output.map = generated.map.map(SourceMap::into_owned);

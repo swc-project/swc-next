@@ -64,11 +64,10 @@ fn run_snapshots(subdir: &str, comments: bool) {
             &ast,
             PrintOptions {
                 comments: if comments {
-                    Comments::All
+                    Comments::all()
                 } else {
-                    Comments::None
+                    Comments::none()
                 },
-                annotations: comments,
                 ..Default::default()
             },
         )

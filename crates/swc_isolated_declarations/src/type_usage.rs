@@ -877,8 +877,7 @@ mod tests {
         let code = generate(
             &ast,
             GeneratorOptions {
-                comments: Comments::None,
-                annotations: false,
+                comments: Comments::none(),
                 ..GeneratorOptions::default()
             },
         )

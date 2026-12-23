@@ -31,16 +31,67 @@ pub enum NumberFormat {
     },
 }
 
-/// Which attached source comments to emit.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum Comments {
-    /// Strip all source comments.
-    None,
+/// Which comments to emit.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Comments {
+    /// Print ordinary source comments. Defaults to `true`.
+    pub normal: bool,
+    /// Print legal comments (see [`Comment::is_legal`]). Defaults to `true`.
+    pub legal: bool,
+    /// Print optimizer annotations (see [`Comment::is_annotation`]), including
+    /// `pure` flags stored on `CallExpression` and `NewExpression` nodes.
+    /// Defaults to `true`.
+    pub annotations: bool,
+}
+
+impl Comments {
+    /// Strip all comments, including legal notices and optimizer annotations.
+    pub const fn none() -> Self {
+        Self {
+            normal: false,
+            legal: false,
+            annotations: false,
+        }
+    }
+
+    /// Print all comments, including ordinary comments, legal notices, and
+    /// optimizer annotations.
+    pub const fn all() -> Self {
+        Self {
+            normal: true,
+            legal: true,
+            annotations: true,
+        }
+    }
+
     /// Print legal comments only (see [`Comment::is_legal`]).
-    Legal,
-    /// Print all attached source comments.
-    #[default]
-    All,
+    pub const fn legal() -> Self {
+        Self {
+            normal: false,
+            legal: true,
+            annotations: false,
+        }
+    }
+
+    /// Print optimizer annotations only (see [`Comment::is_annotation`]).
+    pub const fn annotations() -> Self {
+        Self {
+            normal: false,
+            legal: false,
+            annotations: true,
+        }
+    }
+
+    /// Returns `true` when no comment category is enabled.
+    pub const fn is_none(self) -> bool {
+        !self.normal && !self.legal && !self.annotations
+    }
+}
+
+impl Default for Comments {
+    fn default() -> Self {
+        Self::all()
+    }
 }
 
 /// Code generation options.
@@ -63,12 +114,8 @@ pub struct Options {
     /// Source file path used when generating a source map. When `None`, no
     /// source map is generated. Defaults to `None`.
     pub source_map_path: Option<String>,
-    /// Which attached source comments to print. Defaults to [`Comments::All`].
+    /// Which comments to print. Defaults to [`Comments::all`].
     pub comments: Comments,
-    /// Print optimizer annotations (see [`Comment::is_annotation`]), including
-    /// `pure` flags stored on `CallExpression` and `NewExpression` nodes.
-    /// Independent of [`comments`](Self::comments). Defaults to `true`.
-    pub annotations: bool,
 }
 
 impl Default for Options {
@@ -79,8 +126,7 @@ impl Default for Options {
             minify: false,
             number_format: NumberFormat::Preserve,
             source_map_path: None,
-            comments: Comments::All,
-            annotations: true,
+            comments: Comments::all(),
         }
     }
 }
@@ -404,10 +450,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         } else {
             output_len.saturating_add(output_len >> 3)
         };
-        let comments = if options.comments != Comments::None || options.annotations {
-            comments
-        } else {
+        let comments = if options.comments.is_none() {
             &[]
+        } else {
+            comments
         };
         debug_assert!(
             comments
@@ -591,7 +637,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     .map(|id| self.ast.get_node_in_sub_range(id).span(self.ast).end)
             })
             .unwrap_or(0);
-        if self.options.comments != Comments::None {
+        if !self.options.comments.is_none() {
             while let Some(comment) = self.comments.get(self.next_comment).copied() {
                 // Interior comments belong to their node's printer. Keep legal
                 // notices even when a node has not consumed them.
@@ -652,7 +698,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 .as_bytes();
             let trimmed = value.trim_ascii();
             if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
-                if preserve_all && self.options.annotations {
+                if preserve_all && self.options.comments.annotations {
                     if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
                         self.print(" ");
                     }
@@ -662,18 +708,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
                 continue;
             }
-            match self.options.comments {
-                Comments::None => continue,
-                Comments::Legal => {
-                    if !comment.is_legal(self.ast.source()) {
-                        continue;
-                    }
-                }
-                Comments::All => {
-                    if !preserve_all && !comment.is_legal(self.ast.source()) {
-                        continue;
-                    }
-                }
+            let keep_normal = preserve_all && self.options.comments.normal;
+            let keep = if self.options.comments.legal == keep_normal {
+                keep_normal
+            } else if comment.is_legal(self.ast.source()) {
+                self.options.comments.legal
+            } else {
+                keep_normal
+            };
+            if !keep {
+                continue;
             }
             let comment_at_stmt_start = !statement && self.js.len() == self.stmt_start;
             if statement {
@@ -848,7 +892,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
         while self.next_comment_end <= close_offset {
             let comment = self.comments[self.next_comment];
-            if self.options.comments != Comments::None && comment.is_legal(self.ast.source()) {
+            if self.options.comments.legal && comment.is_legal(self.ast.source()) {
                 break;
             }
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
@@ -860,10 +904,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[inline]
     fn should_print_comment(&self, comment: Comment) -> bool {
-        match self.options.comments {
-            Comments::None => false,
-            Comments::Legal => comment.is_legal(self.ast.source()),
-            Comments::All => true,
+        if comment.is_annotation(self.ast.source()) {
+            return self.options.comments.annotations;
+        }
+        if self.options.comments.normal == self.options.comments.legal {
+            return self.options.comments.normal;
+        }
+        if comment.is_legal(self.ast.source()) {
+            self.options.comments.legal
+        } else {
+            self.options.comments.normal
         }
     }
 
@@ -872,7 +922,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         args: impl Iterator<Item = Argument> + Clone,
         close_offset: u32,
     ) -> bool {
-        if self.options.comments == Comments::None || self.next_comment_end > close_offset {
+        if self.options.comments.is_none() || self.next_comment_end > close_offset {
             return false;
         }
         self.comments[self.next_comment..]
@@ -2251,7 +2301,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[cold]
     fn has_leading_line_terminator_before_slow(&self, offset: u32) -> bool {
-        if self.options.comments == Comments::None {
+        if self.options.comments.is_none() {
             return false;
         }
         self.comments[self.next_comment..]
@@ -3041,7 +3091,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn finish_binary(&mut self, frame: BinaryFrame) {
         if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
-            && self.options.comments != Comments::None
+            && !self.options.comments.is_none()
             && self.next_comment_end != u32::MAX
             && self.ast.is_ts()
             && self.next_comment_end <= frame.right.span(self.ast).start
@@ -3225,7 +3275,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_call(&mut self, e: CallExpression, level: Precedence, in_new_callee: bool) {
-        let print_pure = self.options.annotations && e.pure(self.ast);
+        let print_pure = self.options.comments.annotations && e.pure(self.ast);
         let wrap = level > Precedence::Call
             || in_new_callee
             || (print_pure && level >= Precedence::Postfix);
@@ -3277,7 +3327,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
-        let print_pure = self.options.annotations && e.pure(self.ast);
+        let print_pure = self.options.comments.annotations && e.pure(self.ast);
         let wrap = level > Precedence::New || (print_pure && level >= Precedence::Postfix);
         if wrap {
             self.add_source_mapping(e.span(self.ast));

@@ -317,8 +317,7 @@ fn setup_generate(source: &'static str, filename: &str) -> (AstCtx<'static>, Gen
         inline_script: true,
         minify: true,
         source_map_path: Some(filename.into()),
-        comments: Comments::All,
-        annotations: true,
+        comments: Comments::all(),
         number_format: NumberFormat::Preserve,
     };
     (ast, options)

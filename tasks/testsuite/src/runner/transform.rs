@@ -186,8 +186,7 @@ fn normalize_output(options: &JsTransformApiOptions, source: &str) -> Option<Str
     let ast = parse_program(&allocator, options, source, false)?;
     let mut generator = generator_options(options);
     generator.minify = true;
-    generator.comments = Comments::All;
-    generator.annotations = true;
+    generator.comments = Comments::all();
     Some(generate(&ast, generator).code)
 }
 
@@ -198,10 +197,9 @@ fn generator_options(options: &JsTransformApiOptions) -> GeneratorOptions {
     let mut generator = GeneratorOptions::from(options.generator.unwrap_or_default());
     let keep_comments = comments == CommentsOption::All && parser_comments == CommentsOption::All;
     generator.comments = if keep_comments {
-        Comments::All
+        Comments::all()
     } else {
-        Comments::None
+        Comments::none()
     };
-    generator.annotations = keep_comments;
     generator
 }

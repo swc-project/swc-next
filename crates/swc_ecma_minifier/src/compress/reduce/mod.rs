@@ -1271,8 +1271,7 @@ mod tests {
                 &ast,
                 GeneratorOptions {
                     minify: true,
-                    comments: Comments::None,
-                    annotations: false,
+                    comments: Comments::none(),
                     ..GeneratorOptions::default()
                 },
             )
