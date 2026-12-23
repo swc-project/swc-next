@@ -5123,7 +5123,7 @@ mod tests {
         Ast, AstNode, CallExpression, DUMMY_SP, Expr, ExprData, GetSpan, NodeId, NodeKindData,
         Program, SetSpan, StmtData, UnaryOperator,
     };
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
@@ -5205,7 +5205,7 @@ mod tests {
         Minifier::minify(&mut ast, MinifierOptions::default());
         let options = GeneratorOptions {
             minify: true,
-            comments: true,
+            comments: Comments::All,
             ..GeneratorOptions::default()
         };
         generate(&ast, options).code
@@ -5405,7 +5405,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: false,
+                comments: Comments::None,
                 annotations: false,
                 ..GeneratorOptions::default()
             },
@@ -5786,7 +5786,7 @@ mod tests {
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: false,
+                comments: Comments::None,
                 annotations: false,
                 ..GeneratorOptions::default()
             },
@@ -5860,7 +5860,7 @@ mod tests {
         Minifier::minify(&mut ast, options.clone());
         let generator_options = GeneratorOptions {
             minify: true,
-            comments: false,
+            comments: Comments::None,
             annotations: false,
             ..GeneratorOptions::default()
         };

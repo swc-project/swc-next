@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
@@ -395,7 +395,7 @@ fn minify_source(
             &ast,
             GeneratorOptions {
                 minify: true,
-                comments: false,
+                comments: Comments::None,
                 annotations: false,
                 ..GeneratorOptions::default()
             },

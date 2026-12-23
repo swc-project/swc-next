@@ -10,7 +10,7 @@ use swc_next_bridge::bridge;
 #[cfg(all(feature = "bridge", not(target_family = "wasm")))]
 use swc_next_bridge::napi;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
     CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
 };
@@ -521,7 +521,11 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
         let keep_comments = options.comments.unwrap_or(CommentsOption::None) == CommentsOption::All;
-        generator.comments = keep_comments;
+        generator.comments = if keep_comments {
+            Comments::All
+        } else {
+            Comments::None
+        };
         generator.annotations = keep_comments;
         let generated = generate(&ast, generator);
         output.code = generated.code;

@@ -9,7 +9,7 @@ use std::{
 use swc_next::js::wasm_plugin::{WasmPluginModule, WasmPluginRuntime};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_codegen::{Options as PrintOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as PrintOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 
 fn plugin_module() -> Option<&'static WasmPluginModule> {
@@ -63,7 +63,11 @@ fn run_snapshots(subdir: &str, comments: bool) {
         let code = generate(
             &ast,
             PrintOptions {
-                comments,
+                comments: if comments {
+                    Comments::All
+                } else {
+                    Comments::None
+                },
                 annotations: comments,
                 ..Default::default()
             },

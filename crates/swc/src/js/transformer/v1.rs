@@ -6,7 +6,7 @@ use swc_next_ecma_semantic::{AnalyzeOptions, Semantic, analyze};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
@@ -616,7 +616,11 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
         let keep_comments = output_comments == CommentsOption::All;
-        generator.comments = keep_comments;
+        generator.comments = if keep_comments {
+            Comments::All
+        } else {
+            Comments::None
+        };
         generator.annotations = keep_comments;
         let generated = generate(&ast, generator);
         output.code = generated.code;

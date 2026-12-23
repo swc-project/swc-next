@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use swc_next::js::wasm_plugin::WasmPluginRuntime;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
 #[global_allocator]
@@ -157,7 +157,7 @@ fn benchmark(
             let code = generate(
                 &ast,
                 GeneratorOptions {
-                    comments: false,
+                    comments: Comments::None,
                     annotations: false,
                     ..GeneratorOptions::default()
                 },

@@ -1238,7 +1238,7 @@ pub(super) fn cost(value: Value<'_>, booleans: bool) -> Option<usize> {
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{Lang, SourceType};
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
@@ -1271,7 +1271,7 @@ mod tests {
                 &ast,
                 GeneratorOptions {
                     minify: true,
-                    comments: false,
+                    comments: Comments::None,
                     annotations: false,
                     ..GeneratorOptions::default()
                 },

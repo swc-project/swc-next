@@ -1,6 +1,6 @@
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
@@ -164,7 +164,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
         let keep_comments = output_comments == CommentsOption::All;
-        generator.comments = keep_comments;
+        generator.comments = if keep_comments {
+            Comments::All
+        } else {
+            Comments::None
+        };
         generator.annotations = keep_comments;
         let generated = generate(&ast, generator);
         output.code = generated.code;

@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
     Stmt, StmtData, StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{
-    NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
+    Comments, NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
     generate_with_raw_source_map,
 };
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
@@ -114,7 +114,7 @@ fn test_pure_calls() {
     assert_eq!(output, "const f = () => /* #__PURE__ */ ({})();\n");
 
     let no_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::None,
         annotations: false,
         ..minify.clone()
     };
@@ -147,9 +147,9 @@ fn test_pure_calls() {
     assert_eq!(output, "new pure().props.f();");
 
     let annotations_only = GeneratorOptions {
-        comments: false,
+        comments: Comments::None,
         annotations: true,
-        ..minify
+        ..minify.clone()
     };
     let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
     assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
@@ -162,6 +162,17 @@ fn test_pure_calls() {
         "/* normal */ /*! lic */ /* #__PURE__ */ foo();",
         "/* normal *//*! lic */foo();",
         no_annotations,
+    );
+
+    let legal_only = GeneratorOptions {
+        comments: Comments::Legal,
+        annotations: false,
+        ..minify
+    };
+    expect_generated_with_options(
+        "/* normal */ /*! lic */ /* @copyright 2026 */ /* #__PURE__ */ foo();",
+        "/*! lic *//* @copyright 2026 */foo();",
+        legal_only,
     );
 }
 
@@ -2045,7 +2056,7 @@ fn test_jsx_container_comments() {
 #[test]
 fn test_container_comments() {
     let without_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::None,
         ..GeneratorOptions::default()
     };
     expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
@@ -2586,7 +2597,7 @@ fn test_object_property_comments() {
     );
 
     let no_comments = GeneratorOptions {
-        comments: false,
+        comments: Comments::None,
         ..GeneratorOptions::default()
     };
     expect_generated_with_options(

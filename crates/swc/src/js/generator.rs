@@ -1,6 +1,6 @@
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::ffi::ast;
-use swc_next_ecma_codegen::{Options, generate};
+use swc_next_ecma_codegen::{Comments, Options, generate};
 
 #[cfg(feature = "bridge")]
 use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
@@ -42,7 +42,7 @@ impl From<JsGeneratorConfig> for Options {
             ascii_only: options.ascii_only.unwrap_or(defaults.ascii_only),
             inline_script: options.inline_script.unwrap_or(defaults.inline_script),
             minify: options.minify.unwrap_or(defaults.minify),
-            comments: false,
+            comments: Comments::None,
             annotations: false,
             ..defaults
         }

@@ -1131,7 +1131,7 @@ fn visit_scope_node<'a>(ast: &Ast<'a>, scope_node: NodeId, visitor: &mut RecordU
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{Lang, SourceType};
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
 
     use crate::{CompressOptions, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions};
@@ -1158,7 +1158,7 @@ mod tests {
                 &ast,
                 GeneratorOptions {
                     minify: true,
-                    comments: false,
+                    comments: Comments::None,
                     annotations: false,
                     ..GeneratorOptions::default()
                 },

@@ -31,6 +31,18 @@ pub enum NumberFormat {
     },
 }
 
+/// Which attached source comments to emit.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum Comments {
+    /// Strip all source comments.
+    None,
+    /// Print legal comments only (see [`Comment::is_legal`]).
+    Legal,
+    /// Print all attached source comments.
+    #[default]
+    All,
+}
+
 /// Code generation options.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Options {
@@ -51,8 +63,8 @@ pub struct Options {
     /// Source file path used when generating a source map. When `None`, no
     /// source map is generated. Defaults to `None`.
     pub source_map_path: Option<String>,
-    /// Print attached source comments. Defaults to `true`.
-    pub comments: bool,
+    /// Which attached source comments to print. Defaults to [`Comments::All`].
+    pub comments: Comments,
     /// Print optimizer annotations (`/* #__PURE__ */`, `/* #__NO_SIDE_EFFECTS__ */`),
     /// including `pure` flags stored on `CallExpression` and `NewExpression`
     /// nodes. Independent of [`comments`](Self::comments). Defaults to `true`.
@@ -67,7 +79,7 @@ impl Default for Options {
             minify: false,
             number_format: NumberFormat::Preserve,
             source_map_path: None,
-            comments: true,
+            comments: Comments::All,
             annotations: true,
         }
     }
@@ -392,7 +404,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         } else {
             output_len.saturating_add(output_len >> 3)
         };
-        let comments = if options.comments || options.annotations {
+        let comments = if options.comments != Comments::None || options.annotations {
             comments
         } else {
             &[]
@@ -579,7 +591,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     .map(|id| self.ast.get_node_in_sub_range(id).span(self.ast).end)
             })
             .unwrap_or(0);
-        if self.options.comments {
+        if self.options.comments != Comments::None {
             while let Some(comment) = self.comments.get(self.next_comment).copied() {
                 // Interior comments belong to their node's printer. Keep legal
                 // notices even when a node has not consumed them.
@@ -666,8 +678,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 }
                 continue;
             }
-            if !self.options.comments || (!preserve_all && !is_legal_comment(self.ast, comment)) {
-                continue;
+            match self.options.comments {
+                Comments::None => continue,
+                Comments::Legal => {
+                    if !comment.is_legal(self.ast.source()) {
+                        continue;
+                    }
+                }
+                Comments::All => {
+                    if !preserve_all && !comment.is_legal(self.ast.source()) {
+                        continue;
+                    }
+                }
             }
             let comment_at_stmt_start = !statement && self.js.len() == self.stmt_start;
             if statement {
@@ -842,7 +864,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
         while self.next_comment_end <= close_offset {
             let comment = self.comments[self.next_comment];
-            if self.options.comments && is_legal_comment(self.ast, comment) {
+            if self.options.comments != Comments::None && comment.is_legal(self.ast.source()) {
                 break;
             }
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
@@ -857,17 +879,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         args: impl Iterator<Item = Argument> + Clone,
         close_offset: u32,
     ) -> bool {
-        if !self.options.comments || self.next_comment_end > close_offset {
+        if self.options.comments == Comments::None || self.next_comment_end > close_offset {
             return false;
         }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                !args.clone().any(|arg| {
-                    let span = arg.span(self.ast);
-                    span.start <= comment.span.start && comment.span.end <= span.end
-                })
+                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
+                    && !args.clone().any(|arg| {
+                        let span = arg.span(self.ast);
+                        span.start <= comment.span.start && comment.span.end <= span.end
+                    })
             })
     }
 
@@ -2235,13 +2258,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     #[cold]
     fn has_leading_line_terminator_before_slow(&self, offset: u32) -> bool {
-        if !self.options.comments {
+        if self.options.comments == Comments::None {
             return false;
         }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= offset)
-            .any(|comment| self.comment_has_line_terminator(*comment))
+            .any(|comment| {
+                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
+                    && self.comment_has_line_terminator(*comment)
+            })
     }
 
     fn simple_assignment_target_expression(&self, target: SimpleAssignmentTarget) -> Expr {
@@ -3007,10 +3033,12 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             .iter()
             .take_while(|comment| comment.span.end <= start)
             .find(|comment| {
-                self.ast
-                    .source()
-                    .get(comment.span.end as usize..start as usize)
-                    .is_some_and(|text| text.trim_start().starts_with('>'))
+                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
+                    && self
+                        .ast
+                        .source()
+                        .get(comment.span.end as usize..start as usize)
+                        .is_some_and(|text| text.trim_start().starts_with('>'))
             });
         if let Some(comment) = before_gt {
             self.print_comments_before(comment.span.end, false, true);
@@ -3021,7 +3049,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
 
     fn finish_binary(&mut self, frame: BinaryFrame) {
         if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
-            && self.options.comments
+            && self.options.comments != Comments::None
             && self.next_comment_end != u32::MAX
             && self.ast.is_ts()
             && self.next_comment_end <= frame.right.span(self.ast).start
@@ -6285,53 +6313,6 @@ impl Printer<'_, '_> {
             ModuleExportNameData::StringLiteral(s) => ast.get_wtf8(s.value(ast)),
         }
     }
-}
-
-#[inline]
-fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
-    is_legal_comment_in_source(ast.source().as_bytes(), comment)
-}
-
-#[inline]
-fn is_legal_comment_in_source(source: &[u8], comment: Comment) -> bool {
-    let start = comment.span.start as usize;
-    let end = comment.span.end as usize;
-    let Some(raw) = source.get(start..end) else {
-        return false;
-    };
-    if raw.len() >= 3 && (&raw[..3] == b"/*!" || &raw[..3] == b"//!") {
-        return true;
-    }
-
-    let head = match raw.first() {
-        Some(&b'<') => 4,
-        Some(&b'-') => 3,
-        _ => 2,
-    };
-    let tail = if comment.kind == CommentKind::Block {
-        2
-    } else {
-        0
-    };
-    let Some(value) = raw.get(head..raw.len().saturating_sub(tail)) else {
-        return false;
-    };
-    if value.len() < 8 {
-        return false;
-    }
-    let mut offset = 0;
-    let limit = value.len() - 7;
-    while offset < limit {
-        let Some(pos) = memchr(b'@', &value[offset..limit]) else {
-            break;
-        };
-        let rest = &value[offset + pos + 1..];
-        if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
-            return true;
-        }
-        offset += pos + 1;
-    }
-    false
 }
 
 #[cfg(test)]
