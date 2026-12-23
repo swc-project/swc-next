@@ -35,6 +35,16 @@ enum ModuleCallee {
     Terminal,
 }
 
+impl ModuleCallee {
+    fn from_identifier(name: &str) -> Option<Self> {
+        match name {
+            "require" => Some(Self::Require),
+            "define" => Some(Self::Define),
+            _ => None,
+        }
+    }
+}
+
 struct CompactCallee {
     head: Expr,
     enclosed_optional_chain: bool,
@@ -294,12 +304,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             AccessKind::Ordinary
         };
-        let mode = ContentMode::Formatted;
-        let curried_call = self.curried_call_callee(expression, call.arguments(ast), mode);
+        let arguments = call.arguments(ast);
+        let curried_call = if arguments.is_empty() {
+            None
+        } else {
+            self.curried_call_callee(self.expression_data(expression), arguments)
+        };
         CallCallee {
             expression,
             access,
-            mode,
+            mode: ContentMode::Formatted,
             curried_call,
         }
     }
@@ -369,17 +383,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let mut callee_context = arguments.callee_context(context);
+        // Member access binds directly to a call. Source pairs with their own
+        // comments still go through the expression printer below.
         let member_callee = arguments.callee_mode == ContentMode::Formatted
             && !arguments.has_fixed_argument_frame()
             && matches!(
                 self.expression_data(arguments.callee),
                 ExprData::MemberExpression(_)
             )
-            && self.expression_needs_parentheses(
-                self.ast.expr_data(arguments.callee),
-                callee_context.position,
-                arguments.callee_mode,
-            ) != Some(true)
             && !arguments.has_outside_prefix();
         if matches!(
             callee_context.emitted_head_binding,
@@ -499,24 +510,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source.ok_or_else(|| self.unsupported("call opening boundary", call))?;
         arguments.call = Some(call);
         arguments.allow_composition = !matches!(context.position, ExpressionPosition::Decorator);
-        // Keep Boolean coercion operands aligned with ! and !!.
-        // https://github.com/prettier/prettier/commit/c93e014c288aa94c22aa5641a71bf8d8be76d4ce
-        if !call.optional(ast)
-            && call_arguments.len() == 1
-            && matches!(self.expression_data(callee), ExprData::IdentifierReference(identifier)
-                if ast.get_utf8(identifier.name(ast)) == "Boolean")
-        {
-            arguments.binary_indent = OperandIndent::Parent;
-        }
-        if let Some(frame) = self.test_call_frame(call, &arguments) {
-            arguments.frame = frame;
-        } else if matches!(context.call_argument_owner,
-            CallArgumentOwner::AngularTestWrapper(owner) if owner == call)
-            && !call.optional(ast)
-            && let Some(frame) = self.angular_wrapper_frame(&arguments)
-        {
-            arguments.frame = frame;
-        }
         arguments.jsx_call = match context.jsx_callback {
             JsxCallbackContext::ContainerCall(owner) if owner == call => Some(call),
             _ => None,
@@ -528,8 +521,36 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             ArgumentGroup::Local
         };
+        if call_arguments.is_empty() {
+            return Ok(arguments);
+        }
+        let callee = self.expression_data(callee);
+        if arguments.callee_mode == ContentMode::Formatted {
+            arguments.curried_callee = self.curried_call_callee(callee, call_arguments);
+        }
+        if access == AccessKind::Optional {
+            return Ok(arguments);
+        }
+        // Keep Boolean coercion operands aligned with ! and !!.
+        // https://github.com/prettier/prettier/commit/c93e014c288aa94c22aa5641a71bf8d8be76d4ce
+        if call_arguments.len() == 1
+            && matches!(callee, ExprData::IdentifierReference(identifier)
+                if ast.get_utf8(identifier.name(ast)) == "Boolean")
+        {
+            arguments.binary_indent = OperandIndent::Parent;
+        }
+        if self.is_test_call(callee, call_arguments.len())
+            && let Some(frame) = self.test_call_frame(&arguments)
+        {
+            arguments.frame = frame;
+        } else if matches!(context.call_argument_owner,
+            CallArgumentOwner::AngularTestWrapper(owner) if owner == call)
+            && let Some(frame) = self.angular_wrapper_frame(&arguments)
+        {
+            arguments.frame = frame;
+        }
         if !arguments.has_fixed_argument_frame()
-            && let Some(frame) = self.module_call_frame(call, context, &arguments)
+            && let Some(frame) = self.module_call_frame(callee, context, &arguments)
         {
             arguments.frame = frame;
         }
@@ -541,23 +562,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             arguments.frame = CallArgumentFrame::DecoratedFunction(callback);
         }
-        arguments.curried_callee =
-            self.curried_call_callee(callee, call_arguments, arguments.callee_mode);
         Ok(arguments)
     }
-    pub(super) fn is_test_setup_callee(&self, expression: Expr) -> bool {
-        let ast = self.ast;
-        matches!(self.expression_data(expression), ExprData::IdentifierReference(identifier)
-            if matches!(ast.get_utf8(identifier.name(ast)), "beforeEach" | "beforeAll" | "afterEach" | "afterAll"))
+
+    fn is_test_call(&self, callee: ExprData, arity: usize) -> bool {
+        match (arity, callee) {
+            (1, ExprData::IdentifierReference(identifier)) => matches!(
+                self.ast.get_utf8(identifier.name(self.ast)),
+                "beforeEach" | "beforeAll" | "afterEach" | "afterAll"
+            ),
+            (2 | 3, _) => self.test_callee(callee).is_some(),
+            _ => false,
+        }
     }
 
-    pub(super) fn is_test_callee(&self, expression: Expr) -> bool {
-        self.test_callee(expression).is_some()
-    }
-
-    fn test_callee(&self, expression: Expr) -> Option<TestCallee> {
+    fn test_callee(&self, callee: ExprData) -> Option<TestCallee> {
         let ast = self.ast;
-        match self.expression_data(expression) {
+        match callee {
             ExprData::IdentifierReference(identifier) => match ast.get_utf8(identifier.name(ast)) {
                 "it" => Some(TestCallee::It),
                 "describe" => Some(TestCallee::Describe),
@@ -575,7 +596,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 else {
                     return None;
                 };
-                let receiver = self.test_callee(member.object(ast))?;
+                let receiver = self.test_callee(self.expression_data(member.object(ast)))?;
                 match (receiver, ast.get_utf8(property.name(ast))) {
                     (
                         TestCallee::It
@@ -600,15 +621,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn module_call_frame(
         &self,
-        call: CallExpression,
+        callee: ExprData,
         context: &ExpressionContext<'ast>,
         list: &SourceArguments<'ast>,
     ) -> Option<CallArgumentFrame> {
         let ast = self.ast;
-        if call.optional(ast) || list.callee_mode != ContentMode::Formatted {
+        if list.callee_mode != ContentMode::Formatted {
             return None;
         }
-        let module = self.module_callee(list.callee)?;
+        let module = self.module_callee(callee)?;
         if matches!(module, ModuleCallee::ImportMeta)
             || matches!(module, ModuleCallee::Define)
                 && !matches!(context.position, ExpressionPosition::Statement(_))
@@ -645,17 +666,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(in crate::formatter) fn is_require_callee(&self, expression: Expr) -> bool {
-        matches!(self.module_callee(expression), Some(ModuleCallee::Require))
+        let ast = self.ast;
+        let ExprData::IdentifierReference(identifier) = self.expression_data(expression) else {
+            return false;
+        };
+        matches!(
+            ModuleCallee::from_identifier(ast.get_utf8(identifier.name(ast))),
+            Some(ModuleCallee::Require)
+        )
     }
 
-    fn module_callee(&self, expression: Expr) -> Option<ModuleCallee> {
+    fn module_callee(&self, callee: ExprData) -> Option<ModuleCallee> {
         let ast = self.ast;
-        match self.expression_data(expression) {
-            ExprData::IdentifierReference(identifier) => match ast.get_utf8(identifier.name(ast)) {
-                "require" => Some(ModuleCallee::Require),
-                "define" => Some(ModuleCallee::Define),
-                _ => None,
-            },
+        match callee {
+            ExprData::IdentifierReference(identifier) => {
+                ModuleCallee::from_identifier(ast.get_utf8(identifier.name(ast)))
+            }
             ExprData::MetaProperty(meta)
                 if ast.get_utf8(meta.meta(ast).name(ast)) == "import"
                     && ast.get_utf8(meta.property(ast).name(ast)) == "meta" =>
@@ -674,7 +700,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if !matches!(property, "resolve" | "paths") {
                     return None;
                 }
-                match (self.module_callee(member.object(ast))?, property) {
+                let receiver = self.module_callee(self.expression_data(member.object(ast)))?;
+                match (receiver, property) {
                     (ModuleCallee::Require, "resolve") => Some(ModuleCallee::Resolve),
                     (ModuleCallee::ImportMeta, "resolve") | (ModuleCallee::Resolve, "paths") => {
                         Some(ModuleCallee::Terminal)
@@ -751,14 +778,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn curried_call_callee(
         &self,
-        callee: Expr,
+        callee: ExprData,
         arguments: SubRange<Argument>,
-        mode: ContentMode,
     ) -> Option<CallExpression> {
-        if arguments.is_empty() || mode != ContentMode::Formatted {
-            return None;
-        }
-        match self.expression_data(callee) {
+        match callee {
             ExprData::CallExpression(child)
                 if child.arguments(self.ast).len() > arguments.len() =>
             {

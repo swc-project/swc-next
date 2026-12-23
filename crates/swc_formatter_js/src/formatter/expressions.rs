@@ -172,6 +172,26 @@ pub(super) enum ExpressionPosition {
 }
 
 impl ExpressionPosition {
+    fn initial_head(self) -> (ExpressionStart, ExpressionHead) {
+        match self {
+            // The statement boundary enables a guard for the emitted head when needed.
+            Self::Statement(_) => (ExpressionStart::StatementGuarded, ExpressionHead::Statement),
+            Self::ExportDefault => (ExpressionStart::ExportDefault, ExpressionHead::None),
+            Self::ArrowBody => (ExpressionStart::ArrowBody, ExpressionHead::None),
+            Self::ForInitializer {
+                grammar: ForInitializerGrammar::Expression,
+                ..
+            } => (
+                ExpressionStart::ForInitializer,
+                ExpressionHead::ForInitializer,
+            ),
+            Self::ForInitializer { .. } | Self::ForInInitializer => {
+                (ExpressionStart::ForInitializer, ExpressionHead::None)
+            }
+            _ => (ExpressionStart::None, ExpressionHead::None),
+        }
+    }
+
     fn is_operation_head_operand(self) -> bool {
         matches!(
             self,
@@ -563,7 +583,9 @@ impl<'ast> ExpressionContext<'ast> {
         context
     }
 
+    #[inline]
     pub(super) fn at(position: ExpressionPosition) -> Self {
+        let (expression_start, expression_head) = position.initial_head();
         Self {
             position,
             arrow_layout: match position {
@@ -578,15 +600,7 @@ impl<'ast> ExpressionContext<'ast> {
                 ExpressionPosition::BinaryOperand { .. } => arrows::ArrowLayout::Argument,
                 _ => arrows::ArrowLayout::Ordinary,
             },
-            expression_start: match position {
-                // The statement boundary enables a guard for the emitted head when needed.
-                ExpressionPosition::Statement(_) => ExpressionStart::StatementGuarded,
-                ExpressionPosition::ExportDefault => ExpressionStart::ExportDefault,
-                ExpressionPosition::ArrowBody => ExpressionStart::ArrowBody,
-                ExpressionPosition::ForInitializer { .. }
-                | ExpressionPosition::ForInInitializer => ExpressionStart::ForInitializer,
-                _ => ExpressionStart::None,
-            },
+            expression_start,
             content_mode: ContentMode::Formatted,
             parentheses_owner: ParenthesesOwner::Expression,
             head_comments: HeadComments::Pending,
@@ -597,14 +611,7 @@ impl<'ast> ExpressionContext<'ast> {
             protected_head_start: None,
             ignored_parentheses_closing: None,
             emitted_head_binding: EmittedHeadBinding::Pending,
-            expression_head: match position {
-                ExpressionPosition::Statement(_) => ExpressionHead::Statement,
-                ExpressionPosition::ForInitializer {
-                    grammar: ForInitializerGrammar::Expression,
-                    ..
-                } => ExpressionHead::ForInitializer,
-                _ => ExpressionHead::None,
-            },
+            expression_head,
             computed_receiver: None,
             member_suffix: MemberReceiverSuffix::None,
             member_layout: if matches!(position, ExpressionPosition::AssignmentRight(_)) {
@@ -1554,8 +1561,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && !self.decorator_expression_is_unparenthesized(data),
             );
         }
-        // Atomic operands have no child operator whose precedence or right edge
-        // can require a pair. Lexical head protection is handled by their caller.
+        // Resolve primary expressions before inspecting child operators or
+        // right edges. Lexical head protection is handled by the caller.
         match data {
             ExprData::IdentifierReference(_)
             | ExprData::ThisExpression(_)
@@ -1565,25 +1572,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             | ExprData::BooleanLiteral(_)
             | ExprData::NullLiteral(_)
             | ExprData::BigIntLiteral(_)
-            | ExprData::RegExpLiteral(_) => return Some(false),
-            ExprData::NumericLiteral(_) => {
-                return Some(matches!(
+            | ExprData::ArrayExpression(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::RegExpLiteral(_) => Some(false),
+            // Only these two positions need to inspect the head of a call or lookup.
+            ExprData::MemberExpression(_)
+            | ExprData::CallExpression(_)
+            | ExprData::ImportExpression(_)
+                if !matches!(
                     position,
-                    ExpressionPosition::MemberObject(_)
-                        | ExpressionPosition::MemberAssignmentObject
-                ));
+                    ExpressionPosition::NewCallee | ExpressionPosition::ExportDefault
+                ) =>
+            {
+                Some(false)
             }
-            ExprData::StringLiteral(_) => {
-                return Some(
-                    mode == ContentMode::Formatted
-                        && matches!(
-                            position,
-                            ExpressionPosition::Statement(StringStatement::Parenthesized)
-                        ),
-                );
-            }
-            _ => {}
+            ExprData::NumericLiteral(_) => Some(matches!(
+                position,
+                ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject
+            )),
+            ExprData::StringLiteral(_) => Some(
+                mode == ContentMode::Formatted
+                    && matches!(
+                        position,
+                        ExpressionPosition::Statement(StringStatement::Parenthesized)
+                    ),
+            ),
+            _ => self.compound_expression_needs_parentheses(data, position, mode),
         }
+    }
+
+    fn compound_expression_needs_parentheses(
+        &self,
+        data: ExprData,
+        position: ExpressionPosition,
+        mode: ContentMode,
+    ) -> Option<bool> {
         if let ExpressionPosition::BinaryOperand { operator, side } = position
             && self.ts_binary_operand_needs_parentheses(data, operator, side, mode)
         {
