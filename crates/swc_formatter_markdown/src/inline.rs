@@ -72,6 +72,11 @@ enum LinePrefix {
     JoinOrIndent,
 }
 
+enum LineJoin {
+    BlockOpener,
+    ListMarker,
+}
+
 impl Word {
     fn is_empty(self) -> bool {
         self.start == self.end
@@ -503,13 +508,14 @@ impl<'a> Prose<'a> {
             return false;
         };
         let multiline = block.lines.len() > 1;
-        if self.wrap == ProseWrap::Preserve || self.wrap == ProseWrap::Never && !multiline {
+        if self.wrap != ProseWrap::Always && !multiline {
             return false;
         }
         let suffix = self.source.document.text(node.span.end..block.span().end);
         match suffix.as_bytes().first() {
             Some(b':') => {
-                self.buffer.is_empty()
+                self.words.is_empty()
+                    && self.current.is_empty()
                     && kind == ReferenceKind::Shortcut
                     && matches!(node.kind, InlineKind::Link(_))
             }
@@ -724,8 +730,7 @@ impl<'a> Prose<'a> {
             writer.text("    ");
             return;
         }
-        let marker = line.split([' ', '\t']).next().unwrap_or_default();
-        if !blank || list_marker_can_interrupt(marker).is_some() {
+        if !blank || starts_with_list_marker(line) {
             return;
         }
         writer.hard_line();
@@ -744,7 +749,7 @@ impl<'a> Prose<'a> {
         let words = if self.words.is_empty() && !self.current.is_empty() {
             std::slice::from_ref(&self.current)
         } else {
-            self.finish(InlinePlacement::Body);
+            self.finish(InlinePlacement::Body, false);
             self.words.as_slice()
         };
         if let [word] = words
@@ -770,7 +775,22 @@ impl<'a> Prose<'a> {
         result
     }
 
-    fn finish(&mut self, placement: InlinePlacement<'_>) {
+    #[inline]
+    fn line_join(&self, word: Word, text: &str, join_markers: bool) -> Option<LineJoin> {
+        if word.before != Separation::SourceLine {
+            return None;
+        }
+        // Preserve groups a whole line, including the text after its first word.
+        if join_markers && starts_with_list_marker(text) {
+            return Some(LineJoin::ListMarker);
+        }
+        (word.prefix == LinePrefix::JoinOrIndent
+            || self.wrap != ProseWrap::Preserve && word.prefix == LinePrefix::Indent
+            || text.starts_with('>'))
+        .then_some(LineJoin::BlockOpener)
+    }
+
+    fn finish(&mut self, placement: InlinePlacement<'_>, join_markers: bool) {
         let wrap = self.wrap;
         if !self.current.is_empty() {
             self.words.push(self.current);
@@ -779,7 +799,7 @@ impl<'a> Prose<'a> {
         if self.words.len() < 2 {
             return;
         }
-        if wrap == ProseWrap::Preserve && self.finish_preserved_lines() {
+        if wrap == ProseWrap::Preserve && self.finish_preserved_lines(join_markers) {
             return;
         }
         for suffix in &self.reference_suffixes {
@@ -818,14 +838,26 @@ impl<'a> Prose<'a> {
                     .words
                     .get(index + 1)
                     .is_none_or(|next| next.before >= Separation::SourceLine);
-            let join = may_join_source_line(word, value, wrap) && !setext;
+            let previous_group = self.words[count - 1];
+            let left = previous_group.text(&self.buffer);
+            let cjk = || has_ambiguous_cjk_boundary(left, value);
+            let join = !setext
+                && match self.line_join(word, value, join_markers) {
+                    None => false,
+                    Some(LineJoin::BlockOpener) => true,
+                    Some(LineJoin::ListMarker) => !ends_in_cjk(left),
+                }
+                && (wrap != ProseWrap::Preserve
+                    || can_reflow_before_next_line(
+                        left,
+                        value,
+                        &mut self.words[index + 1..],
+                        &self.buffer,
+                    ));
             if join {
                 word.before = Separation::Space;
                 word.prefix = LinePrefix::None;
             }
-            let previous_group = self.words[count - 1];
-            let left = previous_group.text(&self.buffer);
-            let cjk = || has_ambiguous_cjk_boundary(left, value);
             let adjacent_html = previous_group.html_only && word.html_only;
             word.before = match word.before {
                 Separation::SourceLine if wrap == ProseWrap::Preserve || adjacent_html || cjk() => {
@@ -841,6 +873,10 @@ impl<'a> Prose<'a> {
                     // The indentation protects a block opener such as "1. item".
                     // Breaking after the marker can make it redundant on reparse.
                     join_through = index + 1;
+                    if wrap == ProseWrap::Preserve {
+                        // Appending text can also make a protected line (e.g. ***) ordinary prose.
+                        keep_source_break(&mut self.words[index + 1..]);
+                    }
                 } else if word.prefix == LinePrefix::None {
                     if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
@@ -909,7 +945,12 @@ impl<'a> Prose<'a> {
         let remaining = rest.iter().copied().chain([self.current]);
         let lines = remaining.map(move |mut word| {
             let line = word.text(text);
-            if may_join_source_line(word, line, ProseWrap::Preserve) {
+            // Leave possible joins to finish, which knows the paragraph context.
+            if word.before == Separation::SourceLine
+                && (word.prefix == LinePrefix::JoinOrIndent
+                    || line.starts_with('>')
+                    || starts_with_list_marker(line))
+            {
                 return None;
             }
             word.preserve_break(previous, line);
@@ -928,16 +969,15 @@ impl<'a> Prose<'a> {
         )
     }
 
-    fn finish_preserved_lines(&mut self) -> bool {
+    fn finish_preserved_lines(&mut self, join_markers: bool) -> bool {
         let mut previous = self.words[0];
-        let lines = &mut self.words[1..];
-        if lines
-            .iter()
-            .any(|&word| may_join_source_line(word, word.text(&self.buffer), ProseWrap::Preserve))
-        {
+        if self.words[1..].iter().any(|&word| {
+            self.line_join(word, word.text(&self.buffer), join_markers)
+                .is_some()
+        }) {
             return false;
         }
-        for next in lines {
+        for next in &mut self.words[1..] {
             next.preserve_break(previous.text(&self.buffer), next.text(&self.buffer));
             previous = *next;
         }
@@ -1023,7 +1063,12 @@ impl<'a> Formatter<'a, '_, '_> {
         let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
             .is_none()
             .then(|| self.context.allocator().alloc_str(&prose.buffer));
-        prose.finish(placement);
+        // Only paragraph layout sees both sides of every line. Link labels
+        // and the wiki-link fallback must retain their own source breaks.
+        let join_markers = wrap == ProseWrap::Preserve
+            && self.options.prose_wrap == ProseWrap::Preserve
+            && matches!(block.kind, BlockKind::Paragraph(_));
+        prose.finish(placement, join_markers);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
         } else if at_document_start
@@ -1222,6 +1267,9 @@ impl<'a> Formatter<'a, '_, '_> {
                     let protect = prose.reference_suffix_can_reflow(block, node, link);
                     self.link(block, node, link, soft_break, context, prose);
                     if protect {
+                        if prose.remaining.is_some() {
+                            prose.materialize();
+                        }
                         prose.reference_suffixes.push(ReferenceSuffix {
                             word: prose.words.len(),
                             marker: prose.buffer.len(),
@@ -1775,7 +1823,9 @@ fn protect_thematic_break(
 ) -> usize {
     for (offset, next) in following.iter_mut().enumerate() {
         let part = next.text(buffer).trim_end_matches([' ', '\t']);
-        let same_marker = part.bytes().all(|byte| byte == marker);
+        let same_marker = part.bytes().all(|byte| {
+            byte == marker || next.before == Separation::SourceLine && matches!(byte, b' ' | b'\t')
+        });
         match (next.before, same_marker) {
             (Separation::Space, true) => {
                 width += part.len();
@@ -1801,11 +1851,42 @@ fn setext_marker(word: &str) -> bool {
     matches!(first, Some(b'-' | b'=')) && word.bytes().all(|byte| Some(byte) == first)
 }
 
-fn may_join_source_line(word: Word, text: &str, wrap: ProseWrap) -> bool {
-    word.before == Separation::SourceLine
-        && (word.prefix == LinePrefix::JoinOrIndent
-            || wrap != ProseWrap::Preserve && word.prefix == LinePrefix::Indent
-            || text.starts_with('>'))
+fn keep_source_break(following: &mut [Word]) {
+    if let Some(next) = following.first_mut()
+        && next.before == Separation::SourceLine
+    {
+        next.before = Separation::HardLine;
+    }
+}
+
+fn can_reflow_before_next_line(
+    previous: &str,
+    line: &str,
+    following: &mut [Word],
+    buffer: &str,
+) -> bool {
+    let Some((next, rest)) = following.split_first_mut() else {
+        return true;
+    };
+    let text = next.text(buffer);
+    if setext_marker(text) || next.prefix == LinePrefix::Escape {
+        return true;
+    }
+    // A bare marker that could start a list keeps an indented block opener
+    // on its own line. Otherwise the opener will join this line as well.
+    if next.before == Separation::SourceLine && next.prefix == LinePrefix::JoinOrIndent {
+        return list_marker_can_interrupt(line) != Some(true);
+    }
+    // Joining can change the column count of a potential table header. Keep
+    // both boundaries of the delimiter stable across formatting passes.
+    if is_table_delimiter_start(text.as_bytes().first())
+        && is_table_delimiter_row(text)
+        && (next.prefix == LinePrefix::JoinOrIndent || previous.contains('|'))
+    {
+        keep_source_break(rest);
+        return false;
+    }
+    true
 }
 
 fn protect_trailing_backslash(word: &mut Word, previous: &str) {
@@ -1819,6 +1900,33 @@ fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
+const MAX_ORDERED_MARKER_DIGITS: usize = 9;
+
+#[inline]
+pub(super) fn starts_with_list_marker(line: &str) -> bool {
+    match line.as_bytes() {
+        [b'+' | b'*' | b'-'] | [b'+' | b'*' | b'-', b' ' | b'\t', ..] => true,
+        [b'0'..=b'9', ..] => starts_with_ordered_marker(line),
+        _ => false,
+    }
+}
+
+#[cold]
+fn starts_with_ordered_marker(line: &str) -> bool {
+    // The first byte is a digit. Stop at the punctuation so ordinary
+    // numbers do not require scanning the rest of the word.
+    let bytes = line.as_bytes();
+    let mut i = 1;
+    while i <= MAX_ORDERED_MARKER_DIGITS {
+        match bytes.get(i) {
+            Some(b'0'..=b'9') => i += 1,
+            Some(b'.' | b')') => return matches!(bytes.get(i + 1), None | Some(b' ' | b'\t')),
+            _ => return false,
+        }
+    }
+    false
+}
+
 // Only an unordered marker or the number one can interrupt when it gains item text.
 fn list_marker_can_interrupt(word: &str) -> Option<bool> {
     if matches!(word, "+" | "-" | "*") {
@@ -1829,8 +1937,18 @@ fn list_marker_can_interrupt(word: &str) -> Option<bool> {
 
 fn ordered_marker(word: &str) -> Option<&str> {
     word.strip_suffix(['.', ')']).filter(|digits| {
-        !digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
+        !digits.is_empty()
+            && digits.len() <= MAX_ORDERED_MARKER_DIGITS
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
     })
+}
+
+fn ends_in_cjk(text: &str) -> bool {
+    !text.as_bytes().last().is_some_and(u8::is_ascii)
+        && text
+            .chars()
+            .next_back()
+            .is_some_and(|ch| is_cj(ch) || is_hangul(ch))
 }
 
 fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
@@ -1842,16 +1960,18 @@ fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
     let (Some(previous), Some(next)) = (previous.chars().next_back(), next.chars().next()) else {
         return false;
     };
-    let cj = |character| {
-        matches!(character,
+    (is_cj(previous) && (!is_hangul(next) || is_markdown_punctuation(previous)))
+        || (is_cj(next) && (!is_hangul(previous) || is_markdown_punctuation(next)))
+}
+
+fn is_cj(character: char) -> bool {
+    matches!(character,
         '\u{2e80}'..='\u{303f}' | '\u{3040}'..='\u{30ff}' | '\u{31c0}'..='\u{31ef}'
         | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{323af}')
-    };
-    let hangul = |character| {
-        matches!(character,
+}
+
+fn is_hangul(character: char) -> bool {
+    matches!(character,
         '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7ff}')
-    };
-    (cj(previous) && (!hangul(next) || is_markdown_punctuation(previous)))
-        || (cj(next) && (!hangul(previous) || is_markdown_punctuation(next)))
 }

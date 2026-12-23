@@ -1,14 +1,15 @@
-use std::{borrow::Cow, range::Range};
+use std::{borrow::Cow, num::NonZeroU32, range::Range};
 
 use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
     CodeSource, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
-    html_interrupts_paragraph, span_text,
+    html_interrupts_paragraph, interrupts_paragraph, span_text,
 };
 
 use self::list::{ItemLayout, ListLayout};
+use crate::inline::starts_with_list_marker;
 use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, Prefix, ProseWrap};
 
 mod list;
@@ -67,6 +68,21 @@ impl<'a> InlinePlacement<'a> {
 struct BlockLayout {
     list: ListLayout,
     quote_end: QuoteEnd,
+    // The opening of an enclosing list may depend on this source line.
+    inherited_delimiter: Option<NonZeroU32>,
+}
+
+impl BlockLayout {
+    // A delimiter can be a lazy continuation in a deeper list or quote,
+    // or the first line of a sibling after an empty item.
+    fn delimiter_index(&self, block: &Block) -> Option<usize> {
+        let offset = self.inherited_delimiter?.get();
+        block
+            .lines
+            .iter()
+            .take(2)
+            .position(|line| line.raw.start == offset)
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -194,7 +210,11 @@ impl<'a> Formatter<'a, '_, '_> {
             },
         };
         let list = self.list_layout(blocks, window, previous, container, alternate, ignored);
-        BlockLayout { list, quote_end }
+        BlockLayout {
+            list,
+            quote_end,
+            inherited_delimiter: None,
+        }
     }
 
     pub(super) fn blocks(
@@ -203,7 +223,24 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container<'_>,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
-        self.write_blocks(blocks, (0..blocks.len()).into(), None, container, writer)
+        self.nested_blocks(blocks, container, None, writer)
+    }
+
+    fn nested_blocks(
+        &mut self,
+        blocks: &[Block],
+        container: Container<'_>,
+        delimiter: Option<NonZeroU32>,
+        writer: &mut Writer<'a>,
+    ) -> Result<bool, EmbeddedError> {
+        self.write_blocks(
+            blocks,
+            (0..blocks.len()).into(),
+            None,
+            container,
+            delimiter,
+            writer,
+        )
     }
 
     pub(super) fn block_window(
@@ -260,6 +297,7 @@ impl<'a> Formatter<'a, '_, '_> {
             (index + 1..window.end).into(),
             Some((first, layout.list.alternate_marker)),
             container,
+            None,
             writer,
         )?;
         Ok(())
@@ -271,6 +309,7 @@ impl<'a> Formatter<'a, '_, '_> {
         window: Range<usize>,
         preceding: Option<(&'b Block, bool)>,
         mut container: Container<'_>,
+        delimiter: Option<NonZeroU32>,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
         let mut index = window.start;
@@ -282,7 +321,10 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut quote_prefix = "";
         let mut ignore_next = false;
         let mut can_close_ignore = matches!(container, Container::Document { .. });
-        let plain_layout = BlockLayout::default();
+        let mut plain_layout = BlockLayout {
+            inherited_delimiter: delimiter,
+            ..BlockLayout::default()
+        };
 
         while let Some(block) = selected.get(index) {
             if matches!(block.kind, BlockKind::Blank) {
@@ -290,15 +332,24 @@ impl<'a> Formatter<'a, '_, '_> {
                 continue;
             }
 
+            let mut nested;
             let layout = if needs_block_layout(block) {
-                &self.block_layout(
+                nested = self.block_layout(
                     blocks,
                     (index..window.end).into(),
                     previous,
                     container,
                     alternate_list,
                     ignore_next,
-                )
+                );
+                nested.inherited_delimiter = plain_layout.inherited_delimiter;
+                if let Some(offset) = nested.list.delimiter
+                    && block.lines.len() == 1
+                {
+                    // An empty item leaves its delimiter to the next sibling.
+                    plain_layout.inherited_delimiter = Some(offset);
+                }
+                &nested
             } else {
                 &plain_layout
             };
@@ -320,13 +371,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             }
             if let Some(before) = previous {
-                let blank = self.needs_blank_line(
-                    &selected[..index],
-                    before,
-                    block,
-                    container,
-                    ignore_next,
-                );
+                let delimiter = layout.delimiter_index(block) == Some(0);
+                let blank = !delimiter
+                    && self.needs_blank_line(
+                        &selected[..index],
+                        before,
+                        block,
+                        container,
+                        ignore_next,
+                    );
                 if blank && let Container::Item(item) = &mut container {
                     item.needs_loose_separator = false;
                 }
@@ -340,7 +393,11 @@ impl<'a> Formatter<'a, '_, '_> {
                     index += 1;
                     continue;
                 }
-                writer.literal_line_with_indent();
+                if delimiter && block.lines[0].lazy {
+                    writer.dedent_to_root(Writer::literal_line_with_indent);
+                } else {
+                    writer.literal_line_with_indent();
+                }
                 if blank {
                     if let Some(marker) = quote_prefix.strip_suffix(' ') {
                         writer.text(marker);
@@ -447,6 +504,10 @@ impl<'a> Formatter<'a, '_, '_> {
         let first = previous.is_none();
         match &block.kind {
             BlockKind::Paragraph(inlines) => {
+                if let Some(row) = layout.delimiter_index(block) {
+                    self.list_opening(block, row, alignment, writer);
+                    return Ok(());
+                }
                 let nodes = self.document.inlines(*inlines);
                 let placement = if let Some(before) = previous
                     && matches!(before.kind, BlockKind::Definition(_))
@@ -474,6 +535,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 block,
                 heading,
                 first && matches!(container, Container::Document { .. }),
+                previous,
                 alignment,
                 writer,
             ),
@@ -515,7 +577,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     };
                     writer.text(prefix);
                     self.aligned(Prefix::Quote(prefix), writer, |formatter, writer| {
-                        formatter.blocks(children, quote, writer)
+                        formatter.nested_blocks(children, quote, layout.inherited_delimiter, writer)
                     })?;
                     if needs_quote_marker(children, layout.quote_end) {
                         writer.hard_line();
@@ -540,7 +602,10 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Definition(definition) => {
                 self.definition(block, definition, alignment, writer)
             }
-            BlockKind::Table(table) => self.table(block, table, writer),
+            BlockKind::Table(table) => {
+                let omit_header_pipe = layout.delimiter_index(block) == Some(1);
+                self.table(block, table, omit_header_pipe, writer);
+            }
             BlockKind::Extension(BlockExtension::Liquid { opening, .. })
                 if matches!(container, Container::Item(_)) =>
             {
@@ -595,12 +660,24 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         heading: &Heading,
         at_document_start: bool,
+        previous: Option<&Block>,
         alignment: &str,
         writer: &mut Writer<'a>,
     ) {
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
-            let placement = InlinePlacement::for_prose(at_document_start, alignment);
+            let placement = if self.options.prose_wrap == ProseWrap::Preserve
+                && let Some(before) = previous
+                && matches!(before.kind, BlockKind::Definition(_))
+                && !has_blank_line(self.text(before.span().end..block.span().start))
+            {
+                InlinePlacement::AfterDefinition {
+                    indent: alignment,
+                    blank: false,
+                }
+            } else {
+                InlinePlacement::for_prose(at_document_start, alignment)
+            };
             self.inlines(block, children, self.options.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
                 writer.hard_line();
@@ -638,6 +715,49 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
+    // A lazy delimiter is prose inside the item, but at the parent margin
+    // the same lines can be table rows or start a new list. Keep this one
+    // paragraph's line boundaries and visit all later blocks normally.
+    #[cold]
+    fn list_opening(&self, block: &Block, row: usize, alignment: &str, writer: &mut Writer<'a>) {
+        for (index, line) in block.lines.iter().enumerate() {
+            let delimiter = index == row;
+            if index != 0 {
+                if delimiter && line.lazy {
+                    writer.dedent_to_root(Writer::literal_line_with_indent);
+                } else if !alignment.is_empty() {
+                    // A task's hanging indent is already in the source line.
+                    writer.dedent(Writer::literal_line_with_indent);
+                } else {
+                    writer.literal_line_with_indent();
+                }
+            }
+            let text = self.text(line.content);
+            if index == 0 && delimiter {
+                // The row starts a sibling after an empty marker or definition.
+                writer.text(text.trim_start_matches([' ', '\t']));
+            } else {
+                writer.text(text);
+            }
+        }
+    }
+
+    // Separating a Setext heading from a definition can expose a block opener.
+    #[cold]
+    fn setext_needs_definition(&self, block: &Block, heading: &Heading) -> bool {
+        let Some(line) = block.lines.first() else {
+            return false;
+        };
+        let text = self.text(line.content).trim_matches([' ', '\t']);
+        starts_with_list_marker(text)
+            || interrupts_paragraph(text)
+            || self
+                .document
+                .inlines(heading.children)
+                .first()
+                .is_some_and(|first| matches!(first.kind, InlineKind::Html))
+    }
+
     fn needs_blank_line(
         &self,
         siblings: &[Block],
@@ -659,6 +779,11 @@ impl<'a> Formatter<'a, '_, '_> {
                     return source_blank();
                 }
                 BlockKind::Heading(heading) if heading.opening().is_none() => {
+                    if self.options.prose_wrap == ProseWrap::Preserve
+                        && self.setext_needs_definition(next, heading)
+                    {
+                        return source_blank();
+                    }
                     // Adjacent definitions at the start of a Setext paragraph share
                     // its original source range. Keep a single-line definition separate.
                     let previous_definition = siblings
