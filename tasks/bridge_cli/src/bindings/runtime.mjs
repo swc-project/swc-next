@@ -194,17 +194,20 @@ function isBufferSource(value) {
   return value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 }
 
-export function js_runtime_instantiate(wasmPtr, wasmLen, resultPtr) {
+export function js_runtime_instantiate(wasmPtr, wasmLen, optionsPtr, optionsLen, resultPtr) {
   try {
     const wasmBytes = readMainMemory(wasmPtr, wasmLen);
+    const options = parsePluginOptions(readMainString(optionsPtr, optionsLen));
     const instanceId = reservePluginInstanceId();
     try {
-      const importObject = createPluginImportObject(instanceId);
+      const holder = { instance: undefined };
+      const importObject = createPluginImportObject(holder, options);
       const module = new WebAssembly.Module(wasmBytes);
       const instance = new WebAssembly.Instance(module, importObject);
       if (!(instance.exports.memory instanceof WebAssembly.Memory)) {
         throw new WebAssembly.LinkError("Missing WebAssembly export: memory");
       }
+      holder.instance = instance;
       pluginInstances[instanceId] = instance;
       writeResult(resultPtr, 1, instanceId);
     } catch (error) {
@@ -407,25 +410,48 @@ function writeCallResult(resultPtr, value) {
   throw new TypeError("unsupported Wasm ABI result value");
 }
 
-function createPluginImportObject(instanceId) {
+function createPluginImportObject(holder, options) {
   const env = Object.create(null);
   env.swc_plugin_get_options = (index) => {
-    const api = initialized();
-    const dispatch = api.__swc_plugin_js_host_call;
-    if (typeof dispatch !== "function") {
-      throw new Error("WebAssembly bridge does not export __swc_plugin_js_host_call");
+    const pluginIndex = index >>> 0;
+    const option = options[pluginIndex];
+    if (option === undefined) {
+      throw new RangeError(`unknown Wasm plugin index ${pluginIndex}`);
     }
-    const resultPointer = dispatch(instanceId, index >>> 0) >>> 0;
-    const payload = takeFallibleResult(resultPointer);
-    if (payload.byteLength !== 8) {
-      throw new RangeError("plugin options import returned an invalid result");
+    const instance = holder.instance;
+    if (instance === undefined) {
+      throw new Error("plugin instance is not initialized");
     }
-    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-    return view.getBigInt64(0, true);
+    const bytes = textEncoder.encode(option);
+    const alloc = instance.exports.swc_provider_heap_alloc;
+    if (typeof alloc !== "function") {
+      throw new ReferenceError("missing export `swc_provider_heap_alloc`");
+    }
+    const length = bytes.byteLength;
+    const pointer = alloc(length === 0 ? 1 : length, 1) >>> 0;
+    if (pointer === 0) {
+      throw new RangeError("invalid plugin options allocation");
+    }
+    if (length !== 0) {
+      const buffer = pluginMemory(instance).buffer;
+      if (pointer > buffer.byteLength || length > buffer.byteLength - pointer) {
+        throw new RangeError("memory write out of bounds");
+      }
+      new Uint8Array(buffer, pointer, length).set(bytes);
+    }
+    return BigInt(pointer) | (BigInt(length) << 32n);
   };
   const importObject = Object.create(null);
   importObject.env = env;
   return importObject;
+}
+
+function parsePluginOptions(source) {
+  const options = JSON.parse(source);
+  if (!Array.isArray(options) || options.some((option) => typeof option !== "string")) {
+    throw new TypeError("invalid plugin options");
+  }
+  return options;
 }
 
 function readMainMemory(pointer, length) {

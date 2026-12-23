@@ -61,8 +61,8 @@ unsafe impl Runtime for JsRuntime {
             "expected one data string per Wasm plugin"
         );
         let wasm = provider.relink(plugins)?;
-        let id = abi::instantiate(&wasm)?;
-        let state = JsState::register(id, datas, provider);
+        let id = abi::instantiate(&wasm, &datas)?;
+        let state = JsState::register(id, provider);
         Ok(JsInstance { state })
     }
 

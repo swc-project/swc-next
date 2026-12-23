@@ -3,7 +3,13 @@ use swc_next_plugin_runtime::Value;
 
 #[link(wasm_import_module = "swc_wasm_plugin_js_backend")]
 unsafe extern "C" {
-    fn js_runtime_instantiate(wasm_ptr: u32, wasm_len: u32, result_ptr: u32);
+    fn js_runtime_instantiate(
+        wasm_ptr: u32,
+        wasm_len: u32,
+        options_ptr: u32,
+        options_len: u32,
+        result_ptr: u32,
+    );
     fn js_runtime_has_export(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
     fn js_runtime_call0(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
     fn js_runtime_call1(id: u32, name_ptr: u32, name_len: u32, a0: u32, result_ptr: u32);
@@ -48,11 +54,23 @@ impl JsResult {
     }
 }
 
-pub(crate) fn instantiate(wasm: &[u8]) -> Result<u32> {
+pub(crate) fn instantiate(wasm: &[u8], datas: &[String]) -> Result<u32> {
     let wasm_len = u32::try_from(wasm.len()).context("Wasm module exceeds u32")?;
+    ensure!(
+        datas.iter().all(|data| data.len() <= i32::MAX as usize),
+        "Wasm plugin options exceed ABI limits"
+    );
+    let options = serde_json::to_vec(datas).context("encoding plugin options")?;
+    let options_len = u32::try_from(options.len()).context("plugin options exceed u32")?;
     let mut result = JsResult::new();
     unsafe {
-        js_runtime_instantiate(wasm.as_ptr() as u32, wasm_len, result_ptr(&mut result));
+        js_runtime_instantiate(
+            wasm.as_ptr() as u32,
+            wasm_len,
+            options.as_ptr() as u32,
+            options_len,
+            result_ptr(&mut result),
+        );
     }
     expect_i32(result)
 }

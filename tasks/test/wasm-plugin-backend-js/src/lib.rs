@@ -436,7 +436,13 @@ fn call_export_limits() -> Result<()> {
 
 #[link(wasm_import_module = "swc_wasm_plugin_js_backend")]
 unsafe extern "C" {
-    fn js_runtime_instantiate(wasm_ptr: u32, wasm_len: u32, result_ptr: u32);
+    fn js_runtime_instantiate(
+        wasm_ptr: u32,
+        wasm_len: u32,
+        options_ptr: u32,
+        options_len: u32,
+        result_ptr: u32,
+    );
     fn js_runtime_drop(id: u32);
 }
 
@@ -457,9 +463,16 @@ fn instance_id_recycling() -> Result<()> {
 
 fn instantiate_raw(wasm: &[u8]) -> Result<u32> {
     let wasm_len = u32::try_from(wasm.len()).context("Wasm module exceeds u32")?;
+    let options = b"[]";
     let mut result = [u32::MAX; 4];
     unsafe {
-        js_runtime_instantiate(wasm.as_ptr() as u32, wasm_len, result.as_mut_ptr() as u32);
+        js_runtime_instantiate(
+            wasm.as_ptr() as u32,
+            wasm_len,
+            options.as_ptr() as u32,
+            options.len() as u32,
+            result.as_mut_ptr() as u32,
+        );
     }
     ensure!(
         result[0] == 1,
