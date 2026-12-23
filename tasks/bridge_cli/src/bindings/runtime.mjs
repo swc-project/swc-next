@@ -326,6 +326,7 @@ export function js_runtime_now_ms() {
 
 export const jsRuntimeImports = Object.freeze(
   Object.assign(Object.create(null), {
+    invoke_js_plugin,
     js_runtime_instantiate,
     js_runtime_has_export,
     js_runtime_call0,
