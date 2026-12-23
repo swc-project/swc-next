@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use wasm_encoder::{CustomSection, Encode, Section};
 use wasmparser::{Parser, Payload};
 
-use super::super::{HostImport, Runtime, Value, WasmPlugin, WasmPluginRuntime};
+use super::super::{Runtime, Value, WasmPlugin, WasmPluginRuntime};
 use super::*;
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
@@ -80,17 +82,12 @@ unsafe impl Runtime for TestRuntime {
     type Instance = ();
     type Function = ();
 
-    fn load_plugins<F, D: 'static>(
+    fn load_plugins(
         &self,
+        _provider: Arc<Prepared>,
         _plugins: &[WasmPlugin],
-        _provider_hash: &[u8; 32],
-        _store_data: D,
-        _imports: Vec<HostImport>,
-        _relink: F,
-    ) -> anyhow::Result<()>
-    where
-        F: FnOnce(&[WasmPlugin]) -> anyhow::Result<Box<[u8]>>,
-    {
+        _datas: Vec<String>,
+    ) -> anyhow::Result<()> {
         unreachable!()
     }
 

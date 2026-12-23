@@ -1,17 +1,10 @@
-use std::{
-    fs,
-    sync::{
-        Barrier,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+use std::fs;
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
     AstCtx, DUMMY_SP, Diagnostic, Label, Lang, Severity, SourceType, Span, SubRange,
 };
-use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
-use swc_next_plugin_runtime::Runtime as _;
+use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime};
 use wasm_encoder::{CustomSection, Encode, Section};
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
@@ -610,98 +603,6 @@ fn cache_keys_distinguish_guests() {
     run_plugin(&runtime, &first, &mut ast);
     run_plugin(&runtime, &second, &mut ast);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
-}
-
-fn minimal_linked_module() -> Box<[u8]> {
-    wat::parse_str(r#"(module (memory (export "memory") 1))"#)
-        .unwrap()
-        .into_boxed_slice()
-}
-
-#[test]
-fn cache_skips_relink() {
-    let dir = tempfile::tempdir().unwrap();
-    let compiler = WasmPluginRuntime::new(Some(dir.path())).unwrap();
-    let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
-    // SAFETY: The fixture only changes valid program metadata.
-    let plugin = unsafe { compiler.compile(&guest) }.unwrap();
-    let runtime = WasmtimeRuntime::new(Some(dir.path())).unwrap();
-    let provider_hash = [7u8; 32];
-    let wasm = minimal_linked_module();
-    let calls = AtomicUsize::new(0);
-    runtime
-        .load_plugins(
-            std::slice::from_ref(&plugin),
-            &provider_hash,
-            (),
-            Vec::new(),
-            |_| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(wasm.clone())
-            },
-        )
-        .unwrap();
-    runtime
-        .load_plugins(
-            std::slice::from_ref(&plugin),
-            &provider_hash,
-            (),
-            Vec::new(),
-            |_| panic!("relink called on in-memory cache hit"),
-        )
-        .unwrap();
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-    let runtime = WasmtimeRuntime::new(Some(dir.path())).unwrap();
-    runtime
-        .load_plugins(
-            std::slice::from_ref(&plugin),
-            &provider_hash,
-            (),
-            Vec::new(),
-            |_| panic!("relink called on disk cache hit"),
-        )
-        .unwrap();
-}
-
-#[test]
-fn concurrent_same_key_compiles_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let compiler = WasmPluginRuntime::new(Some(dir.path())).unwrap();
-    let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
-    // SAFETY: The fixture only changes valid program metadata.
-    let plugin = unsafe { compiler.compile(&guest) }.unwrap();
-    let runtime = WasmtimeRuntime::new(Some(dir.path())).unwrap();
-    let provider_hash = [9u8; 32];
-    let wasm = minimal_linked_module();
-    let calls = AtomicUsize::new(0);
-    let barrier = Barrier::new(4);
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            let runtime = &runtime;
-            let plugin = &plugin;
-            let wasm = &wasm;
-            let calls = &calls;
-            let barrier = &barrier;
-            scope.spawn(move || {
-                barrier.wait();
-                runtime
-                    .load_plugins(
-                        std::slice::from_ref(plugin),
-                        &provider_hash,
-                        (),
-                        Vec::new(),
-                        |_| {
-                            calls.fetch_add(1, Ordering::SeqCst);
-                            std::thread::sleep(std::time::Duration::from_millis(50));
-                            Ok((*wasm).clone())
-                        },
-                    )
-                    .unwrap();
-            });
-        }
-    });
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]

@@ -1,5 +1,4 @@
 use std::{
-    any::Any,
     collections::HashMap,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
@@ -7,7 +6,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
-use swc_next_plugin_runtime::{ABI_VERSION, HostContext, HostImport, Runtime, Value, ValueType};
+use swc_next_plugin_runtime::{
+    ABI_VERSION, PLUGIN_OPTIONS_IMPORT_MODULE, PLUGIN_OPTIONS_IMPORT_NAME, Runtime, Value,
+    compose::Prepared,
+};
 use wasmtime::{
     AsContextMut, Config, Engine, Extern, ExternType, Func, Inlining, Instance,
     Memory as WasmMemory, Module, Store, Val, ValType,
@@ -47,16 +49,8 @@ impl WasmtimeRuntime {
         })
     }
 
-    fn resolve_module<F>(
-        &self,
-        plugins: &[WasmPlugin],
-        provider_hash: &[u8; 32],
-        relink: F,
-    ) -> Result<Module>
-    where
-        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
-    {
-        let key = cache_key(provider_hash, plugins);
+    fn resolve_module(&self, provider: &Arc<Prepared>, plugins: &[WasmPlugin]) -> Result<Module> {
+        let key = cache_key(provider.provider_hash(), plugins);
         let disk_key = self.cache.key(&key);
         let (slot, cached) = {
             let mut compiling = self
@@ -126,7 +120,9 @@ impl WasmtimeRuntime {
         };
         let result = slot
             .get_or_init(|| {
-                let wasm = relink(plugins).map_err(|error| format!("{error:#}"))?;
+                let wasm = provider
+                    .relink(plugins)
+                    .map_err(|error| format!("{error:#}"))?;
                 let module =
                     Module::from_binary(&self.engine, &wasm).map_err(|error| error.to_string())?;
                 self.cache.store(&disk_key, &module);
@@ -170,65 +166,43 @@ unsafe impl Runtime for WasmtimeRuntime {
     type Instance = WasmtimeInstance;
     type Function = WasmtimeFunction;
 
-    fn load_plugins<F, D: 'static>(
+    fn load_plugins(
         &self,
+        provider: Arc<Prepared>,
         plugins: &[WasmPlugin],
-        provider_hash: &[u8; 32],
-        store_data: D,
-        imports: Vec<HostImport>,
-        relink: F,
-    ) -> Result<WasmtimeInstance>
-    where
-        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
-    {
-        let plugin = self.resolve_module(plugins, provider_hash, relink)?;
-
+        datas: Vec<String>,
+    ) -> Result<WasmtimeInstance> {
+        ensure!(
+            datas.len() == plugins.len(),
+            "expected one data string per Wasm plugin"
+        );
         let mut store = Store::new(
             &self.engine,
             StoreData {
-                store_data: Box::new(store_data),
+                provider,
+                datas,
                 memory: None,
             },
         );
-        let mut provided = imports
-            .into_iter()
-            .map(|import| ((import.module.clone(), import.name.clone()), import))
-            .collect::<HashMap<_, _>>();
+        let plugin = self.resolve_module(&store.data().provider, plugins)?;
         let mut externs = Vec::new();
         for import in plugin.imports() {
             let module = import.module();
             let name = import.name();
-            let host = provided
-                .remove(&(module.to_owned(), name.to_owned()))
-                .with_context(|| format!("missing host import `{module}.{name}`"))?;
             let ExternType::Func(ty) = import.ty() else {
                 bail!("unsupported import type for `{module}.{name}`");
             };
-            let HostImport {
-                params,
-                results,
-                function,
-                ..
-            } = host;
             ensure!(
-                types_match(ty.params(), &params),
-                "host import `{module}.{name}` parameter mismatch"
+                module == PLUGIN_OPTIONS_IMPORT_MODULE && name == PLUGIN_OPTIONS_IMPORT_NAME,
+                "unsupported host import `{module}.{name}`"
             );
             ensure!(
-                types_match(ty.results(), &results),
-                "host import `{module}.{name}` result mismatch"
+                matches!(ty.params().collect::<Vec<_>>().as_slice(), [ValType::I32])
+                    && matches!(ty.results().collect::<Vec<_>>().as_slice(), [ValType::I64]),
+                "host import `{module}.{name}` signature mismatch"
             );
-            let result_types = results;
-            let func = Func::new(&mut store, ty, move |mut caller, args, out| {
-                let values = val_args_to_values(args).map_err(wasmtime::Error::from_anyhow)?;
-                let outcome = {
-                    let mut context = WasmtimeHostContext {
-                        caller: &mut caller,
-                    };
-                    function(&mut context, &values)
-                }
-                .map_err(wasmtime::Error::from_anyhow)?;
-                write_results(out, &result_types, outcome).map_err(wasmtime::Error::from_anyhow)
+            let func = Func::new(&mut store, ty, |mut caller, args, out| {
+                call_plugin_options(&mut caller, args, out).map_err(wasmtime::Error::from_anyhow)
             });
             externs.push(func.into());
         }
@@ -309,65 +283,66 @@ unsafe impl Runtime for WasmtimeRuntime {
 }
 
 struct StoreData {
-    store_data: Box<dyn Any>,
+    provider: Arc<Prepared>,
+    datas: Vec<String>,
     memory: Option<WasmMemory>,
 }
 
-struct WasmtimeHostContext<'a, 'b> {
-    caller: &'a mut wasmtime::Caller<'b, StoreData>,
+fn call_plugin_options(
+    caller: &mut wasmtime::Caller<'_, StoreData>,
+    args: &[Val],
+    out: &mut [Val],
+) -> Result<()> {
+    let [Val::I32(index)] = args else {
+        bail!("expected plugin options index");
+    };
+    let value = plugin_options(caller, *index as u32)?;
+    ensure!(out.len() == 1, "host function result count mismatch");
+    out[0] = Val::I64(value as i64);
+    Ok(())
 }
 
-impl HostContext for WasmtimeHostContext<'_, '_> {
-    fn store_data(&self) -> &dyn Any {
-        &*self.caller.data().store_data
+fn plugin_options(caller: &mut wasmtime::Caller<'_, StoreData>, index: u32) -> Result<u64> {
+    let option = caller
+        .data()
+        .datas
+        .get(index as usize)
+        .cloned()
+        .with_context(|| format!("unknown Wasm plugin index {index}"))?;
+    let len = u32::try_from(option.len())
+        .ok()
+        .filter(|len| *len <= i32::MAX as u32)
+        .context("Wasm plugin options exceed ABI limits")?;
+    let Some(Extern::Func(alloc)) = caller.get_export("swc_provider_heap_alloc") else {
+        bail!("missing export `swc_provider_heap_alloc`");
+    };
+    let mut results = [Val::I32(0)];
+    alloc.call(
+        &mut *caller,
+        &[Val::I32(len.max(1) as i32), Val::I32(1)],
+        &mut results,
+    )?;
+    let Val::I32(pointer) = results[0] else {
+        bail!("expected i32 result from Wasm function");
+    };
+    let pointer = pointer as u32;
+    if pointer == 0 {
+        bail!("invalid plugin options allocation");
     }
-
-    fn store_data_mut(&mut self) -> &mut dyn Any {
-        &mut *self.caller.data_mut().store_data
-    }
-
-    fn read_memory(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
-        let memory = self
-            .caller
+    if len != 0 {
+        let memory = caller
             .data()
             .memory
             .context("Wasm plugin memory is not initialized")?;
-        let end = offset
-            .checked_add(u32::try_from(buf.len()).context("memory read overflow")?)
-            .context("memory read overflow")?;
-        let range = offset as usize..end as usize;
-        let bytes = memory
-            .data(&*self.caller)
-            .get(range)
-            .context("memory read out of bounds")?;
-        buf.copy_from_slice(bytes);
-        Ok(())
-    }
-
-    fn write_memory(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
-        let memory = self
-            .caller
-            .data()
-            .memory
-            .context("Wasm plugin memory is not initialized")?;
-        let end = offset
-            .checked_add(u32::try_from(bytes.len()).context("memory write overflow")?)
-            .context("memory write overflow")?;
-        let range = offset as usize..end as usize;
+        let end = pointer.checked_add(len).context("memory write overflow")?;
+        let range = pointer as usize..end as usize;
         let dest = memory
-            .data_mut(&mut *self.caller)
+            .data_mut(&mut *caller)
             .get_mut(range)
             .context("memory write out of bounds")?;
-        dest.copy_from_slice(bytes);
-        Ok(())
+        dest.copy_from_slice(option.as_bytes());
     }
-
-    fn call_export(&mut self, name: &str, args: &[Value]) -> Result<Option<Value>> {
-        let Some(Extern::Func(function)) = self.caller.get_export(name) else {
-            bail!("missing export `{name}`");
-        };
-        call_func(&mut *self.caller, &function, args)
-    }
+    Ok(u64::from(pointer) | (u64::from(len) << 32))
 }
 
 fn cache_key(provider_hash: &[u8; 32], plugins: &[WasmPlugin]) -> [u8; 32] {
@@ -411,54 +386,10 @@ fn call_func(
     }
 }
 
-fn types_match(types: impl ExactSizeIterator<Item = ValType>, expected: &[ValueType]) -> bool {
-    if types.len() != expected.len() {
-        return false;
-    }
-    types
-        .zip(expected.iter().copied())
-        .all(|(ty, expected)| match ty {
-            ValType::I32 => expected == ValueType::I32,
-            ValType::I64 => expected == ValueType::I64,
-            _ => false,
-        })
-}
-
 fn value_to_val(value: Value) -> Result<Val> {
     match value {
         Value::I32(value) => Ok(Val::I32(value as i32)),
         Value::I64(value) => Ok(Val::I64(value as i64)),
-    }
-}
-
-fn val_to_value(value: &Val) -> Result<Value> {
-    match *value {
-        Val::I32(value) => Ok(Value::I32(value as u32)),
-        Val::I64(value) => Ok(Value::I64(value as u64)),
-        _ => bail!("unsupported Wasm ABI value type"),
-    }
-}
-
-fn val_args_to_values(args: &[Val]) -> Result<Vec<Value>> {
-    args.iter().map(val_to_value).collect()
-}
-
-fn write_results(out: &mut [Val], result_types: &[ValueType], result: Option<Value>) -> Result<()> {
-    ensure!(
-        out.len() == result_types.len(),
-        "host function result count mismatch"
-    );
-    match (result_types, result) {
-        ([], None) => Ok(()),
-        ([ValueType::I32], Some(Value::I32(value))) => {
-            out[0] = Val::I32(value as i32);
-            Ok(())
-        }
-        ([ValueType::I64], Some(Value::I64(value))) => {
-            out[0] = Val::I64(value as i64);
-            Ok(())
-        }
-        _ => bail!("host function result does not match signature"),
     }
 }
 
@@ -479,6 +410,11 @@ impl WasmPluginRuntime {
     /// The plugin must be trusted and built against the matching SDK.
     pub unsafe fn compile(&self, wasm: &[u8]) -> Result<WasmPlugin> {
         unsafe { self.inner.compile(wasm) }
+    }
+
+    /// Return the prepared AST provider shared by this runtime.
+    pub fn provider(&self) -> Arc<Prepared> {
+        self.inner.provider()
     }
 
     pub fn instantiation(

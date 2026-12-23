@@ -194,23 +194,12 @@ function isBufferSource(value) {
   return value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 }
 
-export function js_runtime_instantiate(wasmPtr, wasmLen, importsPtr, importsLen, resultPtr) {
+export function js_runtime_instantiate(wasmPtr, wasmLen, resultPtr) {
   try {
     const wasmBytes = readMainMemory(wasmPtr, wasmLen);
-    const descriptorBytes = readMainMemory(importsPtr, importsLen);
-    const imports = parseImportDescriptors(descriptorBytes);
     const instanceId = reservePluginInstanceId();
     try {
-      const importObject = Object.create(null);
-      for (let index = 0; index < imports.length; index++) {
-        const descriptor = imports[index];
-        let moduleObject = importObject[descriptor.module];
-        if (moduleObject === undefined) {
-          moduleObject = Object.create(null);
-          importObject[descriptor.module] = moduleObject;
-        }
-        moduleObject[descriptor.name] = createHostImportWrapper(instanceId, index, descriptor);
-      }
+      const importObject = createPluginImportObject(instanceId);
       const module = new WebAssembly.Module(wasmBytes);
       const instance = new WebAssembly.Instance(module, importObject);
       if (!(instance.exports.memory instanceof WebAssembly.Memory)) {
@@ -256,26 +245,6 @@ export function js_runtime_call1(id, namePtr, nameLen, a0, resultPtr) {
 
 export function js_runtime_call2(id, namePtr, nameLen, a0, a1, resultPtr) {
   callPluginExport(id, namePtr, nameLen, [a0, a1], resultPtr);
-}
-
-export function js_runtime_call3(id, namePtr, nameLen, a0, a1, a2, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2], resultPtr);
-}
-
-export function js_runtime_call4(id, namePtr, nameLen, a0, a1, a2, a3, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2, a3], resultPtr);
-}
-
-export function js_runtime_call5(id, namePtr, nameLen, a0, a1, a2, a3, a4, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2, a3, a4], resultPtr);
-}
-
-export function js_runtime_call6(id, namePtr, nameLen, a0, a1, a2, a3, a4, a5, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2, a3, a4, a5], resultPtr);
-}
-
-export function js_runtime_call7(id, namePtr, nameLen, a0, a1, a2, a3, a4, a5, a6, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2, a3, a4, a5, a6], resultPtr);
 }
 
 export function js_runtime_call8(id, namePtr, nameLen, a0, a1, a2, a3, a4, a5, a6, a7, resultPtr) {
@@ -359,11 +328,6 @@ export const jsRuntimeImports = Object.freeze(
     js_runtime_call0,
     js_runtime_call1,
     js_runtime_call2,
-    js_runtime_call3,
-    js_runtime_call4,
-    js_runtime_call5,
-    js_runtime_call6,
-    js_runtime_call7,
     js_runtime_call8,
     js_runtime_read_memory,
     js_runtime_write_memory,
@@ -443,126 +407,25 @@ function writeCallResult(resultPtr, value) {
   throw new TypeError("unsupported Wasm ABI result value");
 }
 
-function createHostImportWrapper(instanceId, importId, descriptor) {
-  const { params, results } = descriptor;
-  return (...args) => {
-    if (args.length !== params.length) {
-      throw new TypeError("host function argument count mismatch");
-    }
-    let size = 0;
-    for (const param of params) size += param === 0 ? 4 : 8;
-    const encoded = new Uint8Array(size);
-    const view = new DataView(encoded.buffer);
-    let offset = 0;
-    for (let index = 0; index < params.length; index++) {
-      const param = params[index];
-      const value = args[index];
-      if (param === 0) {
-        if (
-          typeof value !== "number" ||
-          !Number.isInteger(value) ||
-          value < -0x80000000 ||
-          value > 0x7fffffff
-        ) {
-          throw new TypeError("invalid i32 host function argument");
-        }
-        view.setInt32(offset, value, true);
-        offset += 4;
-      } else {
-        if (
-          typeof value !== "bigint" ||
-          value < -(1n << 63n) ||
-          value >= 1n << 63n
-        ) {
-          throw new TypeError("invalid i64 host function argument");
-        }
-        view.setBigInt64(offset, value, true);
-        offset += 8;
-      }
-    }
+function createPluginImportObject(instanceId) {
+  const env = Object.create(null);
+  env.swc_plugin_get_options = (index) => {
     const api = initialized();
     const dispatch = api.__swc_plugin_js_host_call;
     if (typeof dispatch !== "function") {
       throw new Error("WebAssembly bridge does not export __swc_plugin_js_host_call");
     }
-    const resultPointer = withEncodedBytes(encoded, (argsPointer) =>
-      dispatch(instanceId, importId, argsPointer) >>> 0,
-    );
+    const resultPointer = dispatch(instanceId, index >>> 0) >>> 0;
     const payload = takeFallibleResult(resultPointer);
-    return decodeHostResult(payload, results);
+    if (payload.byteLength !== 8) {
+      throw new RangeError("plugin options import returned an invalid result");
+    }
+    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    return view.getBigInt64(0, true);
   };
-}
-
-function decodeHostResult(payload, results) {
-  if (results.length === 0) {
-    if (payload.byteLength !== 0) {
-      throw new RangeError("host function returned an invalid void result");
-    }
-    return undefined;
-  }
-  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-  if (results[0] === 0) {
-    if (payload.byteLength !== 4) {
-      throw new RangeError("host function returned an invalid i32 result");
-    }
-    return view.getInt32(0, true);
-  }
-  if (payload.byteLength !== 8) {
-    throw new RangeError("host function returned an invalid i64 result");
-  }
-  return view.getBigInt64(0, true);
-}
-
-function parseImportDescriptors(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 0;
-  const u32 = () => {
-    if (offset > bytes.byteLength - 4) {
-      throw new RangeError("invalid host import descriptor");
-    }
-    const value = view.getUint32(offset, true);
-    offset += 4;
-    return value;
-  };
-  const utf8 = (length) => {
-    if (length > bytes.byteLength - offset) {
-      throw new RangeError("invalid host import descriptor");
-    }
-    const value = strictTextDecoder.decode(bytes.subarray(offset, offset + length));
-    offset += length;
-    return value;
-  };
-  const types = (count) => {
-    if (count > bytes.byteLength - offset) {
-      throw new RangeError("invalid host import descriptor");
-    }
-    const result = new Uint8Array(count);
-    for (let index = 0; index < count; index++) {
-      const value = bytes[offset++];
-      if (value !== 0 && value !== 1) {
-        throw new RangeError("invalid host import descriptor type");
-      }
-      result[index] = value;
-    }
-    return result;
-  };
-  const count = u32();
-  const descriptors = [];
-  for (let index = 0; index < count; index++) {
-    const module = utf8(u32());
-    const name = utf8(u32());
-    const params = types(u32());
-    const resultCount = u32();
-    if (resultCount > 1) {
-      throw new RangeError("host functions support at most one result");
-    }
-    const results = types(resultCount);
-    descriptors.push({ module, name, params, results });
-  }
-  if (offset !== bytes.byteLength) {
-    throw new RangeError("invalid host import descriptor");
-  }
-  return descriptors;
+  const importObject = Object.create(null);
+  importObject.env = env;
+  return importObject;
 }
 
 function readMainMemory(pointer, length) {

@@ -1,74 +1,13 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use swc_next_plugin_runtime::{HostImport, Value, ValueType};
+use swc_next_plugin_runtime::Value;
 
 #[link(wasm_import_module = "swc_wasm_plugin_js_backend")]
 unsafe extern "C" {
-    fn js_runtime_instantiate(
-        wasm_ptr: u32,
-        wasm_len: u32,
-        imports_ptr: u32,
-        imports_len: u32,
-        result_ptr: u32,
-    );
+    fn js_runtime_instantiate(wasm_ptr: u32, wasm_len: u32, result_ptr: u32);
     fn js_runtime_has_export(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
     fn js_runtime_call0(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
     fn js_runtime_call1(id: u32, name_ptr: u32, name_len: u32, a0: u32, result_ptr: u32);
     fn js_runtime_call2(id: u32, name_ptr: u32, name_len: u32, a0: u32, a1: u32, result_ptr: u32);
-    fn js_runtime_call3(
-        id: u32,
-        name_ptr: u32,
-        name_len: u32,
-        a0: u32,
-        a1: u32,
-        a2: u32,
-        result_ptr: u32,
-    );
-    fn js_runtime_call4(
-        id: u32,
-        name_ptr: u32,
-        name_len: u32,
-        a0: u32,
-        a1: u32,
-        a2: u32,
-        a3: u32,
-        result_ptr: u32,
-    );
-    fn js_runtime_call5(
-        id: u32,
-        name_ptr: u32,
-        name_len: u32,
-        a0: u32,
-        a1: u32,
-        a2: u32,
-        a3: u32,
-        a4: u32,
-        result_ptr: u32,
-    );
-    fn js_runtime_call6(
-        id: u32,
-        name_ptr: u32,
-        name_len: u32,
-        a0: u32,
-        a1: u32,
-        a2: u32,
-        a3: u32,
-        a4: u32,
-        a5: u32,
-        result_ptr: u32,
-    );
-    fn js_runtime_call7(
-        id: u32,
-        name_ptr: u32,
-        name_len: u32,
-        a0: u32,
-        a1: u32,
-        a2: u32,
-        a3: u32,
-        a4: u32,
-        a5: u32,
-        a6: u32,
-        result_ptr: u32,
-    );
     fn js_runtime_call8(
         id: u32,
         name_ptr: u32,
@@ -109,19 +48,11 @@ impl JsResult {
     }
 }
 
-pub(crate) fn instantiate(wasm: &[u8], descriptor: &[u8]) -> Result<u32> {
+pub(crate) fn instantiate(wasm: &[u8]) -> Result<u32> {
     let wasm_len = u32::try_from(wasm.len()).context("Wasm module exceeds u32")?;
-    let descriptor_len =
-        u32::try_from(descriptor.len()).context("host import descriptor exceeds u32")?;
     let mut result = JsResult::new();
     unsafe {
-        js_runtime_instantiate(
-            wasm.as_ptr() as u32,
-            wasm_len,
-            descriptor.as_ptr() as u32,
-            descriptor_len,
-            result_ptr(&mut result),
-        );
+        js_runtime_instantiate(wasm.as_ptr() as u32, wasm_len, result_ptr(&mut result));
     }
     expect_i32(result)
 }
@@ -137,8 +68,8 @@ pub(crate) fn has_export(id: u32, name: &str) -> Result<bool> {
 
 pub(crate) fn call_export(id: u32, name: &str, args: &[Value]) -> Result<Option<Value>> {
     ensure!(
-        args.len() <= 8,
-        "exported Wasm function arity {} exceeds supported maximum of 8",
+        matches!(args.len(), 0 | 1 | 2 | 8),
+        "exported Wasm function arity {} is not supported",
         args.len()
     );
     let mut raw = [0u32; 8];
@@ -159,20 +90,6 @@ pub(crate) fn call_export(id: u32, name: &str, args: &[Value]) -> Result<Option<
             0 => js_runtime_call0(id, name_ptr, name_len, result_ptr),
             1 => js_runtime_call1(id, name_ptr, name_len, raw[0], result_ptr),
             2 => js_runtime_call2(id, name_ptr, name_len, raw[0], raw[1], result_ptr),
-            3 => js_runtime_call3(id, name_ptr, name_len, raw[0], raw[1], raw[2], result_ptr),
-            4 => js_runtime_call4(
-                id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], result_ptr,
-            ),
-            5 => js_runtime_call5(
-                id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], raw[4], result_ptr,
-            ),
-            6 => js_runtime_call6(
-                id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], result_ptr,
-            ),
-            7 => js_runtime_call7(
-                id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6],
-                result_ptr,
-            ),
             8 => js_runtime_call8(
                 id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6],
                 raw[7], result_ptr,
@@ -217,52 +134,6 @@ pub(crate) fn drop_instance(id: u32) {
 
 pub(crate) fn now_ms() -> f64 {
     unsafe { js_runtime_now_ms() }
-}
-
-pub(crate) fn encode_imports(imports: &[HostImport]) -> Result<Vec<u8>> {
-    let mut output = Vec::new();
-    push_u32(
-        &mut output,
-        u32::try_from(imports.len()).context("too many host imports")?,
-    );
-    for import in imports {
-        ensure!(
-            import.results.len() <= 1,
-            "host functions support at most one result"
-        );
-        push_bytes(&mut output, import.module.as_bytes())?;
-        push_bytes(&mut output, import.name.as_bytes())?;
-        push_types(&mut output, &import.params)?;
-        push_types(&mut output, &import.results)?;
-    }
-    Ok(output)
-}
-
-fn push_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
-    push_u32(
-        output,
-        u32::try_from(bytes.len()).context("host import descriptor exceeds u32")?,
-    );
-    output.extend_from_slice(bytes);
-    Ok(())
-}
-
-fn push_types(output: &mut Vec<u8>, types: &[ValueType]) -> Result<()> {
-    push_u32(
-        output,
-        u32::try_from(types.len()).context("host import signature exceeds u32")?,
-    );
-    for ty in types {
-        output.push(match ty {
-            ValueType::I32 => 0,
-            ValueType::I64 => 1,
-        });
-    }
-    Ok(())
-}
-
-fn push_u32(output: &mut Vec<u8>, value: u32) {
-    output.extend_from_slice(&value.to_le_bytes());
 }
 
 fn expect_i32(result: JsResult) -> Result<u32> {

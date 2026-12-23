@@ -1,13 +1,13 @@
 use std::{
-    any::Any,
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::{Rc, Weak},
+    sync::Arc,
 };
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use swc_next_bridge::wasm::{FromWasmAbi, IntoWasmResult, error_result};
-use swc_next_plugin_runtime::{HostContext, HostImport, Value, ValueType};
+use anyhow::{Context, Result, bail, ensure};
+use swc_next_bridge::wasm::{IntoWasmResult, error_result};
+use swc_next_plugin_runtime::{Value, compose::Prepared};
 
 use crate::abi;
 
@@ -17,21 +17,17 @@ thread_local! {
 
 pub(crate) struct JsState {
     pub id: u32,
-    pub store_data: RefCell<Box<dyn Any>>,
-    pub imports: Vec<HostImport>,
+    _provider: Arc<Prepared>,
+    pub datas: Vec<String>,
     pub busy: Cell<bool>,
 }
 
 impl JsState {
-    pub(crate) fn register(
-        id: u32,
-        store_data: Box<dyn Any>,
-        imports: Vec<HostImport>,
-    ) -> Rc<Self> {
+    pub(crate) fn register(id: u32, datas: Vec<String>, provider: Arc<Prepared>) -> Rc<Self> {
         let state = Rc::new(Self {
             id,
-            store_data: RefCell::new(store_data),
-            imports,
+            _provider: provider,
+            datas,
             busy: Cell::new(false),
         });
         REGISTRY.with(|registry| {
@@ -64,116 +60,48 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
-struct JsHostContext<'a> {
-    store_data: &'a mut Box<dyn Any>,
-    id: u32,
-}
-
-impl HostContext for JsHostContext<'_> {
-    fn store_data(&self) -> &dyn Any {
-        &**self.store_data
-    }
-
-    fn store_data_mut(&mut self) -> &mut dyn Any {
-        &mut **self.store_data
-    }
-
-    fn read_memory(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
-        abi::read_memory(self.id, offset, buf)
-    }
-
-    fn write_memory(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
-        abi::write_memory(self.id, offset, bytes)
-    }
-
-    fn call_export(&mut self, name: &str, args: &[Value]) -> Result<Option<Value>> {
-        abi::call_export(self.id, name, args)
-    }
-}
-
 #[unsafe(export_name = "__swc_plugin_js_host_call")]
-pub extern "C" fn host_call(instance_id: u32, import_id: u32, args_pointer: u32) -> u32 {
-    match dispatch_host_call(instance_id, import_id, args_pointer) {
-        Ok(pointer) => pointer,
+pub extern "C" fn host_call(instance_id: u32, index: u32) -> u32 {
+    match dispatch_host_call(instance_id, index) {
+        Ok(value) => value.to_le_bytes().to_vec().into_wasm_result(),
         Err(error) => error_result(&format!("{error:#}")),
     }
 }
 
-fn dispatch_host_call(instance_id: u32, import_id: u32, args_pointer: u32) -> Result<u32> {
+fn dispatch_host_call(instance_id: u32, index: u32) -> Result<u64> {
     let state = lookup(instance_id)?;
     ensure!(
         !state.busy.get(),
         "nested host import is not supported for Wasm plugin instance"
     );
-    let import = state
-        .imports
-        .get(import_id as usize)
-        .with_context(|| format!("unknown host import {import_id}"))?;
-    let bytes = unsafe { Vec::<u8>::from_wasm_abi(args_pointer) }
-        .context("invalid host import argument buffer")?;
-    let values = decode_args(&bytes, &import.params)?;
     state.busy.set(true);
-    let outcome = {
-        let _guard = BusyGuard(&state.busy);
-        let mut store = state
-            .store_data
-            .try_borrow_mut()
-            .map_err(|_| anyhow!("host import is already running"))?;
-        let mut context = JsHostContext {
-            store_data: &mut store,
-            id: instance_id,
-        };
-        (import.function)(&mut context, &values)
+    let _guard = BusyGuard(&state.busy);
+    plugin_options(&state, index)
+}
+
+fn plugin_options(state: &JsState, index: u32) -> Result<u64> {
+    let option = state
+        .datas
+        .get(index as usize)
+        .with_context(|| format!("unknown Wasm plugin index {index}"))?;
+    let len = u32::try_from(option.len())
+        .ok()
+        .filter(|len| *len <= i32::MAX as u32)
+        .context("Wasm plugin options exceed ABI limits")?;
+    let pointer = abi::call_export(
+        state.id,
+        "swc_provider_heap_alloc",
+        &[Value::I32(len.max(1)), Value::I32(1)],
+    )?
+    .context("Wasm plugin heap allocation returned no value")?;
+    let Value::I32(pointer) = pointer else {
+        bail!("expected i32 result from Wasm function");
     };
-    let value = outcome?;
-    encode_result(&import.results, value)
-}
-
-fn decode_args(bytes: &[u8], params: &[ValueType]) -> Result<Vec<Value>> {
-    let mut values = Vec::with_capacity(params.len());
-    let mut offset = 0usize;
-    for param in params {
-        match param {
-            ValueType::I32 => {
-                let end = offset
-                    .checked_add(4)
-                    .context("host import arguments overflow")?;
-                let chunk = bytes
-                    .get(offset..end)
-                    .context("host import arguments are truncated")?;
-                let mut raw = [0u8; 4];
-                raw.copy_from_slice(chunk);
-                values.push(Value::I32(u32::from_le_bytes(raw)));
-                offset = end;
-            }
-            ValueType::I64 => {
-                let end = offset
-                    .checked_add(8)
-                    .context("host import arguments overflow")?;
-                let chunk = bytes
-                    .get(offset..end)
-                    .context("host import arguments are truncated")?;
-                let mut raw = [0u8; 8];
-                raw.copy_from_slice(chunk);
-                values.push(Value::I64(u64::from_le_bytes(raw)));
-                offset = end;
-            }
-        }
+    if pointer == 0 {
+        bail!("invalid plugin options allocation");
     }
-    ensure!(
-        offset == bytes.len(),
-        "host import arguments have trailing bytes"
-    );
-    Ok(values)
-}
-
-fn encode_result(results: &[ValueType], outcome: Option<Value>) -> Result<u32> {
-    match (results, outcome) {
-        ([], None) => Ok(().into_wasm_result()),
-        ([ValueType::I32], Some(Value::I32(value))) => Ok(value.into_wasm_result()),
-        ([ValueType::I64], Some(Value::I64(value))) => {
-            Ok(value.to_le_bytes().to_vec().into_wasm_result())
-        }
-        _ => bail!("host function result does not match signature"),
+    if len != 0 {
+        abi::write_memory(state.id, pointer, option.as_bytes())?;
     }
+    Ok(u64::from(pointer) | (u64::from(len) << 32))
 }

@@ -13,7 +13,6 @@
 #![cfg(target_endian = "little")]
 
 use std::{
-    any::Any,
     cell::{Cell, RefCell},
     ops::Range,
     sync::Arc,
@@ -28,7 +27,12 @@ use swc_next_ecma_ast_provider::abi::{
     Sections,
 };
 
-mod compose;
+pub mod compose;
+
+/// Wasm import module of the fixed plugin options host import.
+pub const PLUGIN_OPTIONS_IMPORT_MODULE: &str = "env";
+/// Wasm import name of the fixed plugin options host import.
+pub const PLUGIN_OPTIONS_IMPORT_NAME: &str = "swc_plugin_get_options";
 
 /// A Wasm value exchanged with a runtime implementation.
 #[derive(Clone, Copy, Debug)]
@@ -37,54 +41,22 @@ pub enum Value {
     I64(u64),
 }
 
-/// A Wasm value type used by host imports.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ValueType {
-    I32,
-    I64,
-}
-
-/// Host function signature for imported Wasm functions.
-pub type HostCallback = fn(&mut dyn HostContext, &[Value]) -> Result<Option<Value>>;
-
-/// Per-instance context passed to host import callbacks.
-pub trait HostContext {
-    /// Store data attached to the instance during instantiation.
-    fn store_data(&self) -> &dyn Any;
-    /// Mutable access to the store data attached during instantiation.
-    fn store_data_mut(&mut self) -> &mut dyn Any;
-    /// Read bytes from the instance's linear memory.
-    fn read_memory(&self, offset: u32, buf: &mut [u8]) -> anyhow::Result<()>;
-    /// Write bytes into the instance's linear memory.
-    fn write_memory(&mut self, offset: u32, bytes: &[u8]) -> anyhow::Result<()>;
-    /// Call an exported Wasm function by name.
-    fn call_export(&mut self, name: &str, args: &[Value]) -> anyhow::Result<Option<Value>>;
-}
-
-/// A host function supplied to a plugin instance.
-pub struct HostImport {
-    pub module: String,
-    pub name: String,
-    pub params: Vec<ValueType>,
-    pub results: Vec<ValueType>,
-    pub function: HostCallback,
-}
-
 /// Runtime abstraction used by [`WasmPluginRuntime`].
 ///
 /// # Safety
 ///
 /// Implementations are trusted by the generic runtime:
-/// - `load_plugins` must instantiate the module produced by `relink` (or an
-///   equivalent cached module for the same inputs), wire the instance's memory
-///   and exports before returning, and reject functions used with the wrong
-///   instance.
+/// - `load_plugins` must instantiate the module produced by
+///   `provider.relink(plugins)` (or an equivalent cached module for the same
+///   inputs), provide the fixed `env.swc_plugin_get_options` host import using
+///   the per-plugin `datas`, wire the instance's memory and exports before
+///   returning, and reject functions used with the wrong instance.
 /// - `function` and `call_function` must preserve Wasm ABI values and only
 ///   invoke functions belonging to the given instance.
 /// - `read_memory_buffer` and `write_memory_buffer` must faithfully access the
 ///   instance's linear memory with bounds checks.
-/// - Host imports must expose only valid memory and exported functions of the
-///   current instance.
+/// - The fixed host import must expose only valid memory and exported functions
+///   of the current instance.
 ///
 /// Incorrect implementations can cause the generic runtime to trust invalid
 /// native AST tables or corrupt host state.
@@ -94,22 +66,17 @@ pub unsafe trait Runtime: Send + Sync + 'static {
     /// Handle to an exported Wasm function.
     type Function: Clone + 'static;
 
-    /// Load the linked plugin module for `plugins` and instantiate it with
-    /// store data and host imports.
+    /// Load the linked plugin module for `plugins` and instantiate it with the
+    /// fixed plugin options host import.
     ///
-    /// `provider_hash` identifies the AST provider used for relinking.
-    /// `relink` lazily produces the linked module bytes; implementations may
-    /// skip calling it when a cached module for the plugin chain exists.
-    fn load_plugins<F, D: 'static>(
+    /// `datas` holds one data string per plugin in `plugins`.
+    /// Implementations may cache the module produced by `provider.relink(plugins)`.
+    fn load_plugins(
         &self,
+        provider: Arc<compose::Prepared>,
         plugins: &[WasmPlugin],
-        provider_hash: &[u8; 32],
-        store_data: D,
-        imports: Vec<HostImport>,
-        relink: F,
-    ) -> anyhow::Result<Self::Instance>
-    where
-        F: FnOnce(&[WasmPlugin]) -> anyhow::Result<Box<[u8]>>;
+        datas: Vec<String>,
+    ) -> anyhow::Result<Self::Instance>;
 
     /// Resolve an exported function by name.
     fn function(&self, instance: &mut Self::Instance, name: &str)
@@ -187,21 +154,19 @@ mod provider {
 /// Validates plugins with the bundled AST provider and creates temporary instances.
 pub struct WasmPluginRuntime<R: Runtime> {
     runtime: Arc<R>,
-    provider: compose::Prepared,
-    provider_hash: [u8; 32],
+    provider: Arc<compose::Prepared>,
 }
 
 impl<R: Runtime> WasmPluginRuntime<R> {
     /// Prepare the bundled AST provider with `runtime`.
     pub fn new(runtime: R) -> anyhow::Result<Self> {
         let provider_bytes = provider::get();
-        let provider_hash = hash_bytes(provider_bytes);
-        let provider =
-            compose::prepare(provider_bytes).context("preparing the bundled AST provider")?;
+        let provider = Arc::new(
+            compose::prepare(provider_bytes).context("preparing the bundled AST provider")?,
+        );
         Ok(Self {
             runtime: Arc::new(runtime),
             provider,
-            provider_hash,
         })
     }
 
@@ -216,12 +181,11 @@ impl<R: Runtime> WasmPluginRuntime<R> {
         provider_bytes: &'static [u8],
         runtime: R,
     ) -> anyhow::Result<Self> {
-        let provider_hash = hash_bytes(provider_bytes);
-        let provider = compose::prepare(provider_bytes).context("preparing the AST provider")?;
+        let provider =
+            Arc::new(compose::prepare(provider_bytes).context("preparing the AST provider")?);
         Ok(Self {
             runtime: Arc::new(runtime),
             provider,
-            provider_hash,
         })
     }
 
@@ -243,6 +207,11 @@ impl<R: Runtime> WasmPluginRuntime<R> {
         Ok(WasmPlugin { wasm: wasm.into() })
     }
 
+    /// Return the prepared AST provider shared by this runtime.
+    pub fn provider(&self) -> Arc<compose::Prepared> {
+        Arc::clone(&self.provider)
+    }
+
     /// Create a temporary instance with a fresh store and the relinked plugin chain.
     ///
     /// `options` holds one options string per plugin in `plugins`.
@@ -260,21 +229,9 @@ impl<R: Runtime> WasmPluginRuntime<R> {
             "expected one options string per Wasm plugin"
         );
 
-        let mut instance = self.runtime.load_plugins(
-            plugins,
-            &self.provider_hash,
-            options,
-            plugin_imports(),
-            |plugins| {
-                let bytes = plugins
-                    .iter()
-                    .map(|plugin| &*plugin.wasm)
-                    .collect::<Vec<_>>();
-                compose::link(&self.provider, &bytes)
-                    .map(Vec::into_boxed_slice)
-                    .context("relinking Wasm plugins")
-            },
-        )?;
+        let mut instance =
+            self.runtime
+                .load_plugins(Arc::clone(&self.provider), plugins, options)?;
         let init_fn = self
             .runtime
             .function(&mut instance, "swc_provider_host_init")?;
@@ -342,6 +299,19 @@ impl WasmPlugin {
     /// Return the validated plugin Wasm bytes.
     pub fn bytes(&self) -> &[u8] {
         &self.wasm
+    }
+}
+
+impl compose::Prepared {
+    /// Relink the provider and plugin chain into one self-contained module.
+    pub fn relink(&self, plugins: &[WasmPlugin]) -> Result<Box<[u8]>> {
+        let bytes = plugins
+            .iter()
+            .map(|plugin| &*plugin.wasm)
+            .collect::<Vec<_>>();
+        compose::link(self, &bytes)
+            .map(Vec::into_boxed_slice)
+            .context("relinking Wasm plugins")
     }
 }
 
@@ -740,52 +710,6 @@ fn call_unit<R: Runtime>(
         None => Ok(()),
         Some(_) => bail!("expected no result from Wasm function"),
     }
-}
-
-fn plugin_imports() -> Vec<HostImport> {
-    vec![HostImport {
-        module: compose::HOST_IMPORT_MODULE.to_owned(),
-        name: compose::HOST_GET_OPTIONS.to_owned(),
-        params: vec![ValueType::I32],
-        results: vec![ValueType::I64],
-        function: plugin_options,
-    }]
-}
-
-fn plugin_options(ctx: &mut dyn HostContext, args: &[Value]) -> Result<Option<Value>> {
-    let [Value::I32(index)] = args else {
-        bail!("expected plugin options index");
-    };
-    let options = ctx
-        .store_data()
-        .downcast_ref::<Vec<String>>()
-        .context("missing plugin options store data")?;
-    let option = options
-        .get(*index as usize)
-        .cloned()
-        .with_context(|| format!("unknown Wasm plugin index {index}"))?;
-    let len = u32::try_from(option.len())
-        .ok()
-        .filter(|len| *len <= i32::MAX as u32)
-        .context("Wasm plugin options exceed ABI limits")?;
-    let pointer = ctx
-        .call_export(
-            "swc_provider_heap_alloc",
-            &[Value::I32(len.max(1)), Value::I32(1)],
-        )?
-        .context("Wasm plugin heap allocation returned no value")?;
-    let Value::I32(pointer) = pointer else {
-        bail!("expected i32 result from Wasm function");
-    };
-    if pointer == 0 {
-        bail!("invalid plugin options allocation");
-    }
-    if len != 0 {
-        ctx.write_memory(pointer, option.as_bytes())?;
-    }
-    Ok(Some(Value::I64(
-        u64::from(pointer) | (u64::from(len) << 32),
-    )))
 }
 
 fn read_input_header<R: Runtime>(

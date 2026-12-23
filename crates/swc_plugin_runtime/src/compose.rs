@@ -13,22 +13,29 @@ use wasmparser::{
 };
 
 use self::layout::{Allocation, Binding, SideModule};
+use super::{PLUGIN_OPTIONS_IMPORT_MODULE, PLUGIN_OPTIONS_IMPORT_NAME};
 
 mod layout;
 
 const HOST_FUNCTIONS: u32 = 1;
-pub(super) const HOST_IMPORT_MODULE: &str = "env";
-pub(super) const HOST_GET_OPTIONS: &str = "swc_plugin_get_options";
 
 pub(super) fn transform_export(index: usize) -> String {
     format!("swc_guest_transform_{index}")
 }
 
-pub(super) struct Prepared {
+pub struct Prepared {
     bytes: &'static [u8],
     info: ModuleInfo,
     stack_pointer: u32,
     heap: HeapExports,
+    provider_hash: [u8; 32],
+}
+
+impl Prepared {
+    /// Return the hash of the provider module bytes.
+    pub fn provider_hash(&self) -> &[u8; 32] {
+        &self.provider_hash
+    }
 }
 
 struct HeapExports {
@@ -45,7 +52,8 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     );
     let import = &info.imports[0];
     ensure!(
-        import.module.as_ref() == HOST_IMPORT_MODULE && import.name.as_ref() == HOST_GET_OPTIONS,
+        import.module.as_ref() == PLUGIN_OPTIONS_IMPORT_MODULE
+            && import.name.as_ref() == PLUGIN_OPTIONS_IMPORT_NAME,
         "unexpected provider import {}.{}",
         import.module,
         import.name
@@ -71,6 +79,7 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
         bytes,
         stack_pointer,
         heap,
+        provider_hash: crate::hash_bytes(bytes),
     })
 }
 
@@ -239,8 +248,8 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         .export("swc_provider_host_init", ExportKind::Func, init_index);
     let options_type = provider.info.imports[0].ty;
     sections.imports.import(
-        HOST_IMPORT_MODULE,
-        HOST_GET_OPTIONS,
+        PLUGIN_OPTIONS_IMPORT_MODULE,
+        PLUGIN_OPTIONS_IMPORT_NAME,
         EntityType::Function(options_type),
     );
     let mut names = NameSection::new();
@@ -485,9 +494,9 @@ fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
         .imports
         .iter()
         .map(|import| {
-            if import.module.as_ref() == HOST_IMPORT_MODULE {
+            if import.module.as_ref() == PLUGIN_OPTIONS_IMPORT_MODULE {
                 ensure!(
-                    import.name.as_ref() == HOST_GET_OPTIONS,
+                    import.name.as_ref() == PLUGIN_OPTIONS_IMPORT_NAME,
                     "unresolved import {}.{}",
                     import.module,
                     import.name

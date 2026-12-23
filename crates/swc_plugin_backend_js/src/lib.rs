@@ -7,10 +7,10 @@
 
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use anyhow::{Result, ensure};
-use swc_next_plugin_runtime::{HostImport, Runtime, Value};
+use swc_next_plugin_runtime::{Runtime, Value, compose::Prepared};
 
 mod abi;
 mod js;
@@ -50,21 +50,19 @@ unsafe impl Runtime for JsRuntime {
     type Instance = JsInstance;
     type Function = JsFunction;
 
-    fn load_plugins<F, D: 'static>(
+    fn load_plugins(
         &self,
+        provider: Arc<Prepared>,
         plugins: &[WasmPlugin],
-        _provider_hash: &[u8; 32],
-        store_data: D,
-        imports: Vec<HostImport>,
-        relink: F,
-    ) -> Result<JsInstance>
-    where
-        F: FnOnce(&[WasmPlugin]) -> Result<Box<[u8]>>,
-    {
-        let wasm = relink(plugins)?;
-        let descriptor = abi::encode_imports(&imports)?;
-        let id = abi::instantiate(&wasm, &descriptor)?;
-        let state = JsState::register(id, Box::new(store_data), imports);
+        datas: Vec<String>,
+    ) -> Result<JsInstance> {
+        ensure!(
+            datas.len() == plugins.len(),
+            "expected one data string per Wasm plugin"
+        );
+        let wasm = provider.relink(plugins)?;
+        let id = abi::instantiate(&wasm)?;
+        let state = JsState::register(id, datas, provider);
         Ok(JsInstance { state })
     }
 
@@ -123,6 +121,11 @@ impl WasmPluginRuntime {
     /// The plugin must be trusted and built against the matching SDK.
     pub unsafe fn compile(&self, wasm: &[u8]) -> Result<WasmPlugin> {
         unsafe { self.inner.compile(wasm) }
+    }
+
+    /// Return the prepared AST provider shared by this runtime.
+    pub fn provider(&self) -> Arc<Prepared> {
+        self.inner.provider()
     }
 
     pub fn instantiation(
