@@ -68,48 +68,69 @@ impl Comment {
     /// case-insensitively).
     #[inline]
     pub fn is_legal(&self, source: &str) -> bool {
-        let Some(text) = self.text(source) else {
+        let Some(raw) = source
+            .as_bytes()
+            .get(self.span.start as usize..self.span.end as usize)
+        else {
             return false;
         };
-        let bytes = text.as_bytes();
-        match self.kind {
+        let body = match self.kind {
             CommentKind::Block => {
-                // Match `/*!`, `/**!`, etc. (`^\**!`).
-                let mut i = 0;
-                while i < bytes.len() && bytes[i] == b'*' {
-                    i += 1;
-                }
-                if bytes.get(i) == Some(&b'!') {
-                    return true;
+                let Some(body) = raw.strip_prefix(b"/*").and_then(|s| s.strip_suffix(b"*/")) else {
+                    return false;
+                };
+                match body.first() {
+                    Some(&b'!') => return true,
+                    Some(&b'*') if body.iter().find(|&&b| b != b'*') == Some(&b'!') => {
+                        return true;
+                    }
+                    _ => body,
                 }
             }
             CommentKind::Line => {
-                // Match `//!` (only `//`, not `<!--`, `-->`, or `#!`).
-                if source
-                    .as_bytes()
-                    .get(self.span.start as usize..self.span.start as usize + 3)
-                    == Some(b"//!")
-                {
-                    return true;
+                if let Some(body) = raw.strip_prefix(b"//") {
+                    if body.first() == Some(&b'!') {
+                        return true;
+                    }
+                    body
+                } else {
+                    let head = match raw.first() {
+                        Some(&b'<') => 4,
+                        Some(&b'-') => 3,
+                        Some(&b'#') => 2,
+                        _ => return false,
+                    };
+                    let Some(body) = raw.get(head..) else {
+                        return false;
+                    };
+                    body
                 }
             }
-        }
+        };
+
         // Shortest tag is `@lic` (4 bytes).
-        if bytes.len() < 4 {
+        if body.len() < 4 {
             return false;
         }
         let mut offset = 0;
-        let limit = bytes.len() - 3;
-        while offset < limit {
-            let Some(pos) = bytes[offset..limit].iter().position(|&b| b == b'@') else {
-                break;
+        let limit = body.len() - 3;
+        while let Some(pos) = memchr::memchr(b'@', &body[offset..limit]) {
+            let rest = &body[offset + pos + 1..];
+            // `offset + pos < body.len() - 3` guarantees `rest.len() >= 3`.
+            let matched = match rest[0] | 0x20 {
+                b'l' => eq_ascii_letters_2([rest[1], rest[2]], b"ic"),
+                b'p' => rest
+                    .get(..8)
+                    .is_some_and(|s| eq_ascii_letters_8(s, b"preserve")),
+                b'c' => {
+                    rest.get(1..5).is_some_and(is_cc_on_tail)
+                        || rest
+                            .get(1..9)
+                            .is_some_and(|s| eq_ascii_letters_8(s, b"opyright"))
+                }
+                _ => false,
             };
-            let rest = &bytes[offset + pos + 1..];
-            if starts_with_ignore_ascii_case(rest, b"lic")
-                || starts_with_ignore_ascii_case(rest, b"preserve")
-                || starts_with_ignore_ascii_case(rest, b"copyright")
-                || starts_with_ignore_ascii_case(rest, b"cc_on")
-            {
+            if matched {
                 return true;
             }
             offset += pos + 1;
@@ -118,11 +139,27 @@ impl Comment {
     }
 }
 
-#[inline]
-fn starts_with_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .get(..needle.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(needle))
+#[inline(always)]
+fn eq_ascii_letters_2(bytes: [u8; 2], lower: &[u8; 2]) -> bool {
+    (u16::from_ne_bytes(bytes) | u16::from_ne_bytes([0x20; 2])) == u16::from_ne_bytes(*lower)
+}
+
+#[inline(always)]
+fn eq_ascii_letters_8(bytes: &[u8], lower: &[u8; 8]) -> bool {
+    let Ok(chunk) = <[u8; 8]>::try_from(bytes) else {
+        return false;
+    };
+    (u64::from_ne_bytes(chunk) | u64::from_ne_bytes([0x20; 8])) == u64::from_ne_bytes(*lower)
+}
+
+#[inline(always)]
+fn is_cc_on_tail(bytes: &[u8]) -> bool {
+    let Ok(chunk) = <[u8; 4]>::try_from(bytes) else {
+        return false;
+    };
+    const MASK: u32 = u32::from_ne_bytes([0x20, 0x00, 0x20, 0x20]);
+    const EXPECTED: u32 = u32::from_ne_bytes(*b"c_on");
+    (u32::from_ne_bytes(chunk) | MASK) == EXPECTED
 }
 
 #[cfg(test)]
@@ -138,15 +175,23 @@ mod tests {
     fn legal_comments() {
         assert!(is_legal("/*! license */", CommentKind::Block));
         assert!(is_legal("/**! license */", CommentKind::Block));
+        assert!(is_legal("/***! license */", CommentKind::Block));
         assert!(is_legal("//! license", CommentKind::Line));
         assert!(is_legal("/* @license MIT */", CommentKind::Block));
         assert!(is_legal("/* @LICENCE MIT */", CommentKind::Block));
+        assert!(is_legal("/* @lic */", CommentKind::Block));
         assert!(is_legal("/* @preserve */", CommentKind::Block));
+        assert!(is_legal("/* @PrEsErVe */", CommentKind::Block));
         assert!(is_legal("// @Copyright 2026", CommentKind::Line));
         assert!(is_legal("/* @cc_on */", CommentKind::Block));
+        assert!(is_legal("/* @CC_ON */", CommentKind::Block));
+        assert!(is_legal("/* @param x @license MIT */", CommentKind::Block));
 
         assert!(!is_legal("/* normal */", CommentKind::Block));
         assert!(!is_legal("/* #__PURE__ */", CommentKind::Block));
+        assert!(!is_legal("/* @param x */", CommentKind::Block));
+        assert!(!is_legal("/* @cc\x7fon */", CommentKind::Block));
+        assert!(!is_legal("/* @copy */", CommentKind::Block));
         assert!(!is_legal("// normal", CommentKind::Line));
         assert!(!is_legal("<!--! html -->", CommentKind::Line));
     }

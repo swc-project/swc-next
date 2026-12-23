@@ -874,6 +874,15 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    #[inline]
+    fn should_print_comment(&self, comment: Comment) -> bool {
+        match self.options.comments {
+            Comments::None => false,
+            Comments::Legal => comment.is_legal(self.ast.source()),
+            Comments::All => true,
+        }
+    }
+
     fn has_direct_argument_comments(
         &self,
         args: impl Iterator<Item = Argument> + Clone,
@@ -886,7 +895,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
+                self.should_print_comment(*comment)
                     && !args.clone().any(|arg| {
                         let span = arg.span(self.ast);
                         span.start <= comment.span.start && comment.span.end <= span.end
@@ -2265,8 +2274,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             .iter()
             .take_while(|comment| comment.span.end <= offset)
             .any(|comment| {
-                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
-                    && self.comment_has_line_terminator(*comment)
+                self.should_print_comment(*comment) && self.comment_has_line_terminator(*comment)
             })
     }
 
@@ -3033,7 +3041,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             .iter()
             .take_while(|comment| comment.span.end <= start)
             .find(|comment| {
-                (self.options.comments == Comments::All || comment.is_legal(self.ast.source()))
+                self.should_print_comment(**comment)
                     && self
                         .ast
                         .source()

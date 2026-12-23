@@ -9,14 +9,14 @@ repository.workspace  = true
 version               = "0.12.0"
 
 [features]
-internal_ffi2           = ["dep:memchr"]
+internal_ffi2           = []
 internal_repr           = []
 shared_string_allocator = []
 wasm_plugin             = ["swc_next_allocator/wasm_plugin"]
 
 [dependencies]
 cow-utils        = { workspace = true }
-memchr           = { workspace = true, optional = true }
+memchr           = { workspace = true }
 num-bigint       = { workspace = true }
 unicode-id-start = { workspace = true }
 
