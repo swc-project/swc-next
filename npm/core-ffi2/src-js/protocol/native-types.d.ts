@@ -521,6 +521,7 @@ export interface NewExpression extends BaseNode {
   callee: Expr;
   typeArguments: TsTypeParameterInstantiation | null;
   arguments: Array<Argument>;
+  pure: boolean;
 }
 
 export interface AwaitExpression extends BaseNode {

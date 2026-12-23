@@ -4613,6 +4613,10 @@ impl<B> TaggedTemplateExpression<B> {
 }
 impl<B> NewExpression<B> {
     #[inline]
+    pub fn pure<'a>(self, ast: &Ast<'a, B>) -> bool {
+        (unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } & 1u8) != 0
+    }
+    #[inline]
     pub fn callee<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
         Expr(NodeId::new(
             (unsafe {
@@ -4657,6 +4661,11 @@ impl<B> NewExpression<B> {
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+    }
+    #[inline]
+    pub fn set_pure<'a>(self, ast: &mut Ast<'a, B>, pure: bool) {
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
+        *slot = (*slot & 254u8) | pure as u8;
     }
     #[inline]
     pub fn set_callee<'a>(self, ast: &mut Ast<'a, B>, callee: Expr<B>) {

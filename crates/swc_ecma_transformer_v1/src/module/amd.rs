@@ -105,7 +105,7 @@ pub(super) fn amd_dynamic_import(
     let executor = util::into_lazy_auto(cx, [resolve, reject], value);
     let promise = cx.global("Promise");
     let args = cx.ast.add_sub_range([Argument::Expr(executor)]);
-    cx.ast.expr_new_expression(span, promise, None, args)
+    cx.ast.expr_new_expression(span, promise, None, args, false)
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/amd.rs#L261>.
@@ -140,7 +140,7 @@ fn amd_import_meta_url(cx: &mut ModuleCtx<'_, '_>, module: Expr) -> Expr {
     let args = cx
         .ast
         .add_sub_range([Argument::Expr(uri), Argument::Expr(base)]);
-    let url = cx.ast.expr_new_expression(DUMMY_SP, url, None, args);
+    let url = cx.ast.expr_new_expression(DUMMY_SP, url, None, args, false);
     build::member(cx.ast, url, "href")
 }
 

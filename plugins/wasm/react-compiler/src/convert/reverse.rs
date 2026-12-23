@@ -367,7 +367,9 @@ impl Context<'_, '_> {
             Some(n::NodeKindData::NewExpression(new)) => new.type_arguments(self.ast),
             _ => self.write_call_types(&v.type_parameters, &v.type_arguments)?,
         };
-        Ok(self.ast.new_expression(span(&v.base), callee, types, args))
+        Ok(self
+            .ast
+            .new_expression(span(&v.base), callee, types, args, false))
     }
 
     fn write_call_types(

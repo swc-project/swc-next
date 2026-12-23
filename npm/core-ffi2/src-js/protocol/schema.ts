@@ -398,6 +398,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.callee, 11],
     [Field.typeArguments, 24],
     [Field.arguments, 48],
+    [Field.pure, 9],
   ] },
   { name: "AwaitExpression", extra: null, fields: [
     [Field.argument, 11],

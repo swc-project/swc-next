@@ -1511,7 +1511,8 @@ impl<'a, B> CloneIn<'a, B> for NewExpression<B> {
         let callee = self.callee(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         let arguments = self.arguments(ast).clone_in(ast);
-        ast.new_expression(span, callee, type_arguments, arguments)
+        let pure = self.pure(ast).clone_in(ast);
+        ast.new_expression(span, callee, type_arguments, arguments, pure)
     }
 }
 impl<'a, B> CloneIn<'a, B> for AwaitExpression<B> {

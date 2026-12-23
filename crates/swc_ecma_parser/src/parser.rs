@@ -13063,10 +13063,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .state
             .prev_token_end
             .max(callee.span(&self.ast).end);
-        Some(
-            self.ast
-                .expr_new_expression(Span::new(start, end), callee, type_arguments, arguments),
-        )
+        Some(self.ast.expr_new_expression(
+            Span::new(start, end),
+            callee,
+            type_arguments,
+            arguments,
+            false,
+        ))
     }
 
     fn parse_import_expression(&mut self) -> Option<Expr> {
