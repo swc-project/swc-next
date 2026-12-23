@@ -1,15 +1,17 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, num::NonZeroU32};
 
 use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{Dialect, Ignore, Task};
+use swc_next_markdown_parser::{
+    Dialect, Ignore, Task, interrupts_paragraph, is_table_delimiter_row,
+};
 
 use super::{
     BlockLayout, Container, QuoteEnd, has_blank_line, indentation_before_code, inline_math_width,
     lazy_html_opening,
 };
-use crate::{Formatter, Prefix};
+use crate::{Formatter, Prefix, ProseWrap};
 
 pub(super) fn source_marker_len(item: &ListItem) -> usize {
     (item.marker.end - item.marker.start) as usize
@@ -18,6 +20,7 @@ pub(super) fn source_marker_len(item: &ListItem) -> usize {
 #[derive(Clone, Copy, Default)]
 pub(super) struct ListLayout {
     pub(super) alternate_marker: bool,
+    pub(super) delimiter: Option<NonZeroU32>,
     pub(super) minimum_indent: usize,
     empty_item_minimum_indent: usize,
     opening_bullets: BulletRun,
@@ -144,10 +147,22 @@ impl<'a> Formatter<'a, '_, '_> {
             3
         };
         let opening_bullets = opening_bullets.unwrap_or_default();
+        let delimiter = if matches!(container, Container::Item(_))
+            && self.options.prose_wrap == ProseWrap::Preserve
+            && let Some(before) = previous
+            && matches!(before.kind, BlockKind::Paragraph(_))
+        {
+            self.list_delimiter(&blocks[index..], before)
+        } else {
+            None
+        };
         let alternate_marker = if ignored {
             list.items
                 .first()
                 .is_some_and(|item| self.text(item.marker).ends_with(['*', ')']))
+        } else if delimiter.is_some() && !list.ordered {
+            // A bare dash would underline the preceding paragraph.
+            true
         } else {
             let alternate = !previous_alternate
                 && previous.is_some_and(|before| {
@@ -170,10 +185,31 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         ListLayout {
             alternate_marker,
+            delimiter,
             minimum_indent,
             empty_item_minimum_indent,
             first_leading_limit,
             opening_bullets,
+        }
+    }
+
+    // A marker that cannot interrupt a paragraph may still start a nested
+    // list when a table delimiter makes the parser end that paragraph.
+    #[cold]
+    fn list_delimiter(&self, blocks: &[Block], previous: &Block) -> Option<NonZeroU32> {
+        let block = &blocks[0];
+        let row = block
+            .lines
+            .get(1)
+            .or_else(|| blocks.get(1)?.lines.first())?;
+        if is_table_delimiter_row(self.text(row.content))
+            && !has_blank_line(self.text(previous.span().end..block.span().start))
+            && !interrupts_paragraph(self.text(block.lines.first()?.content))
+        {
+            // The delimiter follows the opening line, so its offset cannot be zero.
+            NonZeroU32::new(row.raw.start)
+        } else {
+            None
         }
     }
 
@@ -205,12 +241,20 @@ impl<'a> Formatter<'a, '_, '_> {
         self.lists_aligned = parent_aligned
             && block.list.minimum_indent == 0
             && self.is_aligned_list(list, number_at);
-        let result = self.list_items(list, block, before_marker, number_at, writer);
+        // Only a list whose opening depends on a delimiter needs a root
+        // boundary. Keep its first-item rules out of the ordinary item loop.
+        let result = if block.list.delimiter.is_some() {
+            writer.mark_as_root(|writer| {
+                self.list_items::<true>(list, block, before_marker, number_at, writer)
+            })
+        } else {
+            self.list_items::<false>(list, block, before_marker, number_at, writer)
+        };
         self.lists_aligned = parent_aligned;
         result
     }
 
-    fn list_items(
+    fn list_items<const PRESERVE_OPENING: bool>(
         &mut self,
         list: &List,
         block: BlockLayout,
@@ -225,20 +269,30 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut max_leading = layout.first_leading_limit.min(leading_limit);
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
+            let needs_delimiter = index == 0 && PRESERVE_OPENING;
             let marker_len = source_marker_len(item);
             let mut children = blocks
                 .iter()
                 .filter(|block| !matches!(block.kind, BlockKind::Blank));
             let first = children.next();
             let next = list.items.get(index + 1);
-            let mut loose =
+            let blank_after =
                 next.is_some_and(|next| has_blank_line(self.text(item.span.end..next.span.start)));
+            let mut loose = blank_after;
             let mut adjacent_lists = false;
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
             } else {
                 layout.empty_item_minimum_indent
             };
+            if needs_delimiter
+                && let Some(row) = first.and_then(|block| block.lines.get(1))
+                && row.lazy
+            {
+                // Keep a lazy delimiter outside the item even if numbering
+                // shortens the marker. Its spaces can be part of a code span.
+                minimum_indent = minimum_indent.max(row.indent(self.document.source) + 1);
+            }
             let mut definition_indent = 0;
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {
@@ -273,6 +327,9 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             let (max_padding, starts_on_next_line) = match first {
                 None => (1, false),
+                Some(_) if needs_delimiter && matches!(blocks[0].kind, BlockKind::Blank) => {
+                    (1, true)
+                }
                 Some(_) if needs_separate_marker(blocks, self.document.source) => (1, true),
                 Some(block)
                     if block
@@ -328,7 +385,12 @@ impl<'a> Formatter<'a, '_, '_> {
                 // Only the final nonempty item can absorb a following code block.
                 // Keep enough digits when the available leading spaces, delimiter,
                 // and the permitted separator still fall short.
-                let digits = if index + 1 == list.items.len() && first.is_some() {
+                let digits = if needs_delimiter {
+                    // Extra padding would signal an aligned list on the next pass.
+                    minimum_indent
+                        .saturating_sub(2)
+                        .min(marker_len.saturating_sub(1))
+                } else if index + 1 == list.items.len() && first.is_some() {
                     minimum_indent
                         .saturating_sub(max_leading + 1 + max_padding)
                         .min(marker_len.saturating_sub(1))
@@ -425,7 +487,12 @@ impl<'a> Formatter<'a, '_, '_> {
                     if starts_on_next_line {
                         writer.hard_line();
                     }
-                    formatter.blocks(blocks, container, writer)
+                    let delimiter = if index == 0 {
+                        layout.delimiter.or(block.inherited_delimiter)
+                    } else {
+                        None
+                    };
+                    formatter.nested_blocks(blocks, container, delimiter, writer)
                 });
                 if changed_width {
                     self.original_item_widths = true;
@@ -434,7 +501,9 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             if next.is_some() {
                 writer.literal_line_with_indent();
-                if loose {
+                // At the parent margin a blank after the opening item can
+                // turn a paragraph continuation into a second list.
+                if loose && (!needs_delimiter || blank_after) {
                     separated = true;
                     self.blank_line(writer);
                 }

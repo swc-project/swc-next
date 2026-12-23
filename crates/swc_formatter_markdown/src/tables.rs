@@ -12,7 +12,13 @@ struct Cell<'a> {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
-    pub(super) fn table(&self, block: &Block, table: &Table, writer: &mut Writer<'a>) {
+    pub(super) fn table(
+        &self,
+        block: &Block,
+        table: &Table,
+        omit_header_pipe: bool,
+        writer: &mut Writer<'a>,
+    ) {
         let header = table.header();
         let mut widths = vec![3; header.len()];
         let mut measure = |row: &[TableCell]| {
@@ -42,9 +48,11 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let padding = " ".repeat(1 + max_padding);
         let mut buffer = String::new();
-        let mut write_row = |writer: &mut Writer<'a>, row: &[Cell<'_>]| {
+        let mut write_row = |writer: &mut Writer<'a>, row: &[Cell<'_>], omit_pipe: bool| {
             buffer.clear();
-            buffer.push('|');
+            if !omit_pipe {
+                buffer.push('|');
+            }
             for (column, cell) in row.iter().enumerate() {
                 let extra = if compact {
                     0
@@ -56,14 +64,23 @@ impl<'a> Formatter<'a, '_, '_> {
                     Alignment::Center => extra / 2,
                     _ => 0,
                 };
-                buffer.push_str(&padding[..1 + before]);
-                buffer.push_str(&cell.text);
-                buffer.push_str(&padding[..1 + extra - before]);
+                // The parent counts the list marker as part of the first cell.
+                // An opening pipe would turn it into an extra column. Leading
+                // spaces would instead increase the item's continuation indent.
+                if omit_pipe && column == 0 {
+                    buffer.push_str(&cell.text);
+                    buffer.push_str("  ");
+                    buffer.push_str(&padding[..1 + extra]);
+                } else {
+                    buffer.push_str(&padding[..1 + before]);
+                    buffer.push_str(&cell.text);
+                    buffer.push_str(&padding[..1 + extra - before]);
+                }
                 buffer.push('|');
             }
             writer.text_copied(&buffer);
         };
-        write_row(writer, &header);
+        write_row(writer, &header, omit_header_pipe);
         writer.hard_line();
         writer.text("|");
         for (alignment, &width) in table.alignments().zip(&widths) {
@@ -78,7 +95,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         for row in rows {
             writer.hard_line();
-            write_row(writer, &row);
+            write_row(writer, &row, false);
         }
     }
 }
