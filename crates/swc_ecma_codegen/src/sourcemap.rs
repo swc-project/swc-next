@@ -971,6 +971,9 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        self.update_generated_line_and_column(output, needs_column_scan);
+        self.prev_original_loc = original_loc;
+
         let original_loc_i32 = original_loc as i32;
         let original_line =
             if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
@@ -1001,9 +1004,6 @@ impl<'a> ChunkBuilder<'a> {
                 .non_ascii_column(original_line, original_column);
         }
 
-        self.update_generated_line_and_column(output, needs_column_scan);
-
-        self.prev_original_loc = original_loc;
         self.prev_state.original_line = original_line as i32;
         self.prev_state.original_column = original_column;
         self.has_prev_state = true;
@@ -1039,6 +1039,16 @@ impl<'a> ChunkBuilder<'a> {
         output: &[u8],
         needs_column_scan: &mut bool,
     ) {
+        self.update_generated_line_and_column(output, needs_column_scan);
+        self.prev_original_loc = original_loc;
+
+        // At most 1 comma + 1 byte ('A' for source_delta=0) + 4 VLQ-encoded i32 values
+        // (up to 7 bytes each) = 30 bytes; keep 36 bytes of spare capacity so every
+        // `encode_vlq_ptr` call has at least 7 writable bytes available.
+        if self.source_map.capacity() - self.source_map.len() < 36 {
+            reserve_mapping_capacity(&mut self.source_map);
+        }
+
         let original_loc_i32 = original_loc as i32;
         let (original_line, original_line_delta) =
             if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
@@ -1069,13 +1079,10 @@ impl<'a> ChunkBuilder<'a> {
                 .non_ascii_column(original_line, original_column);
         }
 
-        self.update_generated_line_and_column(output, needs_column_scan);
-
         let gen_col = self.generated_column;
         let gen_col_delta = gen_col - self.prev_state.generated_column;
         let orig_col_delta = original_column - self.prev_state.original_column;
 
-        self.prev_original_loc = original_loc;
         self.prev_state.generated_column = gen_col;
         self.prev_state.original_line = original_line as i32;
         self.prev_state.original_column = original_column;
@@ -1096,13 +1103,6 @@ impl<'a> ChunkBuilder<'a> {
             self.has_mapping_on_line,
             matches!(self.source_map.last(), Some(&b) if b != b';')
         );
-
-        // At most 1 comma + 1 byte ('A' for source_delta=0) + 4 VLQ-encoded i32 values
-        // (up to 7 bytes each) = 30 bytes; keep 36 bytes of spare capacity so every
-        // `encode_vlq_ptr` call has at least 7 writable bytes available.
-        if self.source_map.capacity() - self.source_map.len() < 36 {
-            reserve_mapping_capacity(&mut self.source_map);
-        }
 
         let orig_len = self.source_map.len();
         // SAFETY: The capacity check above guarantees at least 36 writable bytes at `orig_len`.
@@ -1195,27 +1195,35 @@ impl<'a> ChunkBuilder<'a> {
         }
     }
 
+    #[inline]
     fn cover_generated_line(&mut self) {
         // Never extend a mapping into explicitly unmapped output or before
         // the first source position. A line with its own segment needs no fallback.
         if !self.has_mapping_on_line && self.prev_original_loc != u32::MAX {
-            if self.is_raw {
-                self.raw_mappings.push(SourceMapMapping::mapped(
-                    0,
-                    self.prev_state.original_line as u32,
-                    self.prev_state.original_column as u32,
-                    None,
-                ));
-            } else {
-                // Four zero VLQ deltas: column zero, same source, line and column.
-                // Omit the name without changing the base for the next name delta.
-                self.source_map.extend_from_slice(b"AAAA");
-                self.prev_state.has_original_name = false;
-            }
-            self.has_mapping_on_line = true;
+            self.emit_line_coverage();
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn emit_line_coverage(&mut self) {
+        if self.is_raw {
+            self.raw_mappings.push(SourceMapMapping::mapped(
+                0,
+                self.prev_state.original_line as u32,
+                self.prev_state.original_column as u32,
+                None,
+            ));
+        } else {
+            // Four zero VLQ deltas: column zero, same source, line and column.
+            // Omit the name without changing the base for the next name delta.
+            self.source_map.extend_from_slice(b"AAAA");
+            self.prev_state.has_original_name = false;
+        }
+        self.has_mapping_on_line = true;
+    }
+
+    #[inline(always)]
     fn advance_generated_line(&mut self) {
         self.cover_generated_line();
         if self.is_raw {
