@@ -928,42 +928,6 @@ fn prose() {
         let source = "\\ [[hello\nworld]]\n\n[hello world]: target\n";
         assert_eq!(format(source, wide, syntax), source);
     }
-
-    for syntax in [preserve, always, never] {
-        let source = "created in\n1991.\n";
-        assert_eq!(format(source, wide, syntax), "created in 1991.\n");
-
-        let source = "released Dec 6,\n2018) for details.\n";
-        let result = format(source, wide, syntax);
-        assert_eq!(result, "released Dec 6, 2018) for details.\n");
-
-        let source = "word\n2. more\n";
-        assert_eq!(format(source, wide, syntax), "word 2. more\n");
-
-        let source = "word\n  2. more\n";
-        assert_eq!(format(source, wide, syntax), "word 2. more\n");
-
-        let source = "word\n+\n";
-        assert_eq!(format(source, wide, syntax), "word +\n");
-
-        let source = "word\n*\n";
-        assert_eq!(format(source, wide, syntax), "word *\n");
-
-        let source = "> a\n> 2018) foo\n";
-        assert_eq!(format(source, wide, syntax), "> a 2018) foo\n");
-
-        let source = "中文\n2. more\n";
-        assert_eq!(format(source, wide, syntax), source);
-    }
-
-    let source = "- a\n  word\n  2. more\n";
-    assert_eq!(format(source, wide, preserve), "- a\n  word 2. more\n");
-
-    let source = "(see\n) here\n";
-    assert_eq!(format(source, wide, preserve), source);
-
-    let source = "In\n1999\\. it\n";
-    assert_eq!(format(source, wide, preserve), source);
 }
 
 fn preserve(source: &str) -> String {
@@ -990,6 +954,84 @@ fn preserve(source: &str) -> String {
     let result = format(source, PrintOptions::default(), SyntaxOptions::default());
     assert_eq!(contents(&result), contents(source));
     result
+}
+
+#[test]
+fn paragraph_continuations() {
+    let source = "created in\n1991.\n";
+    assert_eq!(preserve(source), "created in 1991.\n");
+
+    let source = "released Dec 6,\n2018) for details.\n";
+    assert_eq!(preserve(source), "released Dec 6, 2018) for details.\n");
+
+    let source = "word\n2. more\n";
+    assert_eq!(preserve(source), "word 2. more\n");
+
+    let source = "word\n+\n";
+    assert_eq!(preserve(source), "word +\n");
+
+    let source = "word\n*\n";
+    assert_eq!(preserve(source), "word *\n");
+
+    let source = "word\n1.\n";
+    assert_eq!(preserve(source), "word 1.\n");
+
+    let source = "word\n12)\n";
+    assert_eq!(preserve(source), "word 12)\n");
+
+    let source = "See\n    2.\t**more**\n";
+    assert_eq!(preserve(source), "See 2. **more**\n");
+
+    let source = "- created in\n  1991.\n";
+    assert_eq!(preserve(source), "- created in 1991.\n");
+
+    let source = "> see\n> 2) more\n";
+    assert_eq!(preserve(source), "> see 2) more\n");
+
+    let source = "first\nsecond\n1.\n2. more\nlast\n";
+    assert_eq!(preserve(source), "first\nsecond 1. 2. more\nlast\n");
+
+    let source = "version\n2.0\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "(see\n) here\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "In\n1999\\. it\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "identifier\n123456789. more\n";
+    assert_eq!(preserve(source), "identifier 123456789. more\n");
+
+    let source = "identifier\n1234567890. more\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "word\n1. item\n";
+    assert_eq!(preserve(source), "word\n\n1. item\n");
+
+    let source = "word\n+ item\n";
+    assert_eq!(preserve(source), "word\n\n- item\n");
+
+    let source = "word\n-\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "word\n2. more\n    -\n";
+    assert_eq!(preserve(source), "word 2. more\n\\-\n");
+
+    let source = "word  \n2. more\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "word\\\n+\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "创建于\n1991.\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "かな\n+\n";
+    assert_eq!(preserve(source), source);
+
+    let source = "한글\n2. more\n";
+    assert_eq!(preserve(source), source);
 }
 
 #[test]
@@ -1202,6 +1244,14 @@ fn prose_wrap_boundaries() {
 
     let source = "Intro\n1.\n    > note\n";
     assert_eq!(format(source, layout, SyntaxOptions::default()), source);
+
+    let never = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..syntax
+    };
+    let source = "word\n2. more\nrest\n";
+    assert_eq!(wrap(source), "word 2.\nmore\nrest\n");
+    assert_eq!(format(source, layout, never), "word 2. more rest\n");
 
     let source = "看看 `npm` 说明\n";
     assert_eq!(wrap(source), "看看\n`npm`\n说明\n");

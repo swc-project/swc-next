@@ -781,7 +781,7 @@ impl<'a> Prose<'a> {
             return None;
         }
         // Preserve groups a whole line, including the text after its first word.
-        if join_markers && marker_like(text) {
+        if join_markers && starts_with_list_marker(text) {
             return Some(LineJoin::ListMarker);
         }
         (word.prefix == LinePrefix::JoinOrIndent
@@ -845,7 +845,7 @@ impl<'a> Prose<'a> {
                 && match self.line_join(word, value, join_markers) {
                     None => false,
                     Some(LineJoin::BlockOpener) => true,
-                    Some(LineJoin::ListMarker) => !cjk(),
+                    Some(LineJoin::ListMarker) => !ends_in_cjk(left),
                 }
                 && (wrap != ProseWrap::Preserve
                     || can_reflow_before_next_line(
@@ -949,7 +949,7 @@ impl<'a> Prose<'a> {
             if word.before == Separation::SourceLine
                 && (word.prefix == LinePrefix::JoinOrIndent
                     || line.starts_with('>')
-                    || marker_like(line))
+                    || starts_with_list_marker(line))
             {
                 return None;
             }
@@ -1900,17 +1900,31 @@ fn ends_with_unescaped_backslash(text: &str) -> bool {
     text.ends_with('\\') && text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn marker_like(line: &str) -> bool {
-    let first = line.split([' ', '\t']).next().unwrap_or_default();
-    matches!(first, "*" | "+")
-        || first.strip_suffix(['.', ')']).is_some_and(|digits| {
-            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-        })
+const MAX_ORDERED_MARKER_DIGITS: usize = 9;
+
+#[inline]
+pub(super) fn starts_with_list_marker(line: &str) -> bool {
+    match line.as_bytes() {
+        [b'+' | b'*' | b'-'] | [b'+' | b'*' | b'-', b' ' | b'\t', ..] => true,
+        [b'0'..=b'9', ..] => starts_with_ordered_marker(line),
+        _ => false,
+    }
 }
 
-pub(super) fn starts_with_list_marker(line: &str) -> bool {
-    let marker = line.split([' ', '\t']).next().unwrap_or_default();
-    list_marker_can_interrupt(marker).is_some()
+#[cold]
+fn starts_with_ordered_marker(line: &str) -> bool {
+    // The first byte is a digit. Stop at the punctuation so ordinary
+    // numbers do not require scanning the rest of the word.
+    let bytes = line.as_bytes();
+    let mut i = 1;
+    while i <= MAX_ORDERED_MARKER_DIGITS {
+        match bytes.get(i) {
+            Some(b'0'..=b'9') => i += 1,
+            Some(b'.' | b')') => return matches!(bytes.get(i + 1), None | Some(b' ' | b'\t')),
+            _ => return false,
+        }
+    }
+    false
 }
 
 // Only an unordered marker or the number one can interrupt when it gains item text.
@@ -1923,8 +1937,18 @@ fn list_marker_can_interrupt(word: &str) -> Option<bool> {
 
 fn ordered_marker(word: &str) -> Option<&str> {
     word.strip_suffix(['.', ')']).filter(|digits| {
-        !digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
+        !digits.is_empty()
+            && digits.len() <= MAX_ORDERED_MARKER_DIGITS
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
     })
+}
+
+fn ends_in_cjk(text: &str) -> bool {
+    !text.as_bytes().last().is_some_and(u8::is_ascii)
+        && text
+            .chars()
+            .next_back()
+            .is_some_and(|ch| is_cj(ch) || is_hangul(ch))
 }
 
 fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
@@ -1936,16 +1960,18 @@ fn has_ambiguous_cjk_boundary(previous: &str, next: &str) -> bool {
     let (Some(previous), Some(next)) = (previous.chars().next_back(), next.chars().next()) else {
         return false;
     };
-    let cj = |character| {
-        matches!(character,
+    (is_cj(previous) && (!is_hangul(next) || is_markdown_punctuation(previous)))
+        || (is_cj(next) && (!is_hangul(previous) || is_markdown_punctuation(next)))
+}
+
+fn is_cj(character: char) -> bool {
+    matches!(character,
         '\u{2e80}'..='\u{303f}' | '\u{3040}'..='\u{30ff}' | '\u{31c0}'..='\u{31ef}'
         | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{323af}')
-    };
-    let hangul = |character| {
-        matches!(character,
+}
+
+fn is_hangul(character: char) -> bool {
+    matches!(character,
         '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7ff}')
-    };
-    (cj(previous) && (!hangul(next) || is_markdown_punctuation(previous)))
-        || (cj(next) && (!hangul(previous) || is_markdown_punctuation(next)))
 }
