@@ -48,11 +48,9 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
     let start = now_ns();
     // SAFETY: The benchmark runner passes its locally built Rust fixture.
     let plugin = unsafe { runtime.compile(plugin_wasm) }?;
-    let compile_ns = now_ns().saturating_sub(start);
-    let start = now_ns();
     let (instance, plugins) =
         runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
-    let instantiate_ns = now_ns().saturating_sub(start);
+    let load_ns = now_ns().saturating_sub(start);
 
     let wasm = benchmark_loop(&files, warmup, samples, |ast| {
         let handle = instance.import_ast(ast, "")?;
@@ -61,8 +59,7 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
     })?;
     Ok(serde_json::to_string(&json!({
         "wasm": wasm,
-        "compileNs": compile_ns,
-        "instantiateNs": instantiate_ns,
+        "loadNs": load_ns,
     }))?)
 }
 

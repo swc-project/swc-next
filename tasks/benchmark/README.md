@@ -121,9 +121,10 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench
 
 The comparison runs the same fixture selection through both JS plugin APIs,
 a Rust Wasm plugin and the same Rust visitor compiled natively.
-It reports parse, plugin, print and total times, plus Wasmtime module loading
-and instantiation. The Wasm plugin time includes the AST transfers between
-the native host and the Wasm AST provider.
+It reports parse, plugin, print and total times, plus Wasmtime plugin load
+time. Plugin load includes validation, relinking, module compilation or cache
+loading, and instance creation. The Wasm plugin time includes the AST transfers
+between the native host and the Wasm AST provider.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -179,9 +180,9 @@ node tasks/benchmark/wasm-plugin-js/run.mjs \
 ```
 
 The JS runtime benchmark uses the same fixture selection and reports the same
-parse, plugin, print and total phases. Its host parser and code generator run
-inside the `bridge_cli`-built Wasm module, while the plugin itself still uses
-the relinked single-module runtime.
+parse, plugin, print and total phases, plus plugin load time. Its host parser
+and code generator run inside the `bridge_cli`-built Wasm module, while the
+plugin itself still uses the relinked single-module runtime.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The parser benchmark consumes each event without storing it.

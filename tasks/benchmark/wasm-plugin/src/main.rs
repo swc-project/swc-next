@@ -44,11 +44,9 @@ fn main() -> Result<()> {
     let start = Instant::now();
     // SAFETY: The comparison runner passes its locally built Rust fixture.
     let plugin = unsafe { runtime.compile(&wasm) }?;
-    let compile_ns = start.elapsed().as_nanos();
-    let start = Instant::now();
     let (instance, plugins) =
         runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
-    let instantiate_ns = start.elapsed().as_nanos();
+    let load_ns = start.elapsed().as_nanos();
 
     let wasm = benchmark(&files, warmup, samples, |ast| {
         let handle = instance.import_ast(ast, "")?;
@@ -72,7 +70,7 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        json!({ "wasm": wasm, "native": native, "compileNs": compile_ns, "instantiateNs": instantiate_ns })
+        json!({ "wasm": wasm, "native": native, "loadNs": load_ns })
     );
     Ok(())
 }

@@ -80,7 +80,6 @@ console.log(
     `[cold plugin ${(Number(report.coldPluginNs) / 1e6).toFixed(3)} ms]`,
 );
 console.log(
-  `JS runtime compile ${(result.compileNs / 1e6).toFixed(3)} ms, ` +
-    `instantiation ${(result.instantiateNs / 1e6).toFixed(3)} ms, ` +
+  `JS runtime plugin load ${(result.loadNs / 1e6).toFixed(3)} ms, ` +
     `raw output hash ${report.rawOutputHash}`,
 );
