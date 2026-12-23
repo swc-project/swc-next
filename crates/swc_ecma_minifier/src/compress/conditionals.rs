@@ -1317,6 +1317,7 @@ fn factor_new(
 ) -> Option<Expr> {
     if left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
+        || left.pure(ast) != right.pure(ast)
         || annotated_test(ast, span)
     {
         return None;

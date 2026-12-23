@@ -21,7 +21,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, CommentKind, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
 };
 
 /// The annotations that mark a call as pure, as the code generator
@@ -40,16 +40,15 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
     annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
-/// Moves the `/* #__PURE__ */` annotations of calls to the call nodes, and
-/// removes the annotations that no longer come right before a call or a
-/// `new` expression, because compression removed the expression that they
-/// annotated. The code generator prints a comment before the first node
-/// that starts after it, so a comment would mark other code as pure when
-/// compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()` to
-/// `a ? g() : f()`, or removed the parentheses around it, as in
+/// Moves the `/* #__PURE__ */` annotations of calls and `new` expressions to
+/// their AST nodes, and removes the annotations that no longer come right
+/// before a call or a `new` expression, because compression removed the
+/// expression that they annotated. The code generator prints a comment before
+/// the first node that starts after it, so a comment would mark other code as
+/// pure when compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()`
+/// to `a ? g() : f()`, or removed the parentheses around it, as in
 /// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
-/// a call node before the call, in parentheses when needed. A `new`
-/// expression has no such mark, so its annotation is removed too.
+/// a marked call or `new` node before it, in parentheses when needed.
 pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     let source = ast.source().as_bytes();
     let is_pure = |comment: &swc_next_ecma_ast::Comment| {
@@ -62,13 +61,13 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     if !ast.comments().iter().any(is_pure) {
         return;
     }
-    let mut calls = Calls {
+    let mut calls = PureCandidates {
         ast,
-        calls: FxHashMap::default(),
+        candidates: FxHashMap::default(),
         chained: FxHashSet::default(),
     };
     calls.visit_program(ast.root_program());
-    let calls = calls.calls;
+    let candidates = calls.candidates;
     let mut marked = Vec::new();
     // An annotation applies to the first code after it, past white space
     // and the comments that follow it.
@@ -93,7 +92,7 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
             continue;
         }
         // An annotation before parentheses, as in `/* #__PURE__ */ (f())`,
-        // applies to the call in them.
+        // applies to the call or `new` expression in them.
         let rest = &source[applies_to as usize..];
         let parenthesized = applies_to
             + rest
@@ -101,11 +100,11 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
         kept[index] = false;
-        if let Some(call) = [applies_to, parenthesized]
+        if let Some(candidate) = [applies_to, parenthesized]
             .into_iter()
-            .find_map(|start| calls.get(&start))
+            .find_map(|start| candidates.get(&start))
         {
-            marked.push(*call);
+            marked.push(*candidate);
         }
     }
     let mut retained = ArenaVec::new_in(ast.allocator());
@@ -115,22 +114,32 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         }
     }
     ast.set_attached_comments(retained);
-    for call in marked {
-        call.set_pure(ast, true);
+    for candidate in marked {
+        match candidate {
+            PureCandidate::Call(call) => call.set_pure(ast, true),
+            PureCandidate::New(new_expr) => new_expr.set_pure(ast, true),
+        }
     }
 }
 
-/// Collects the outermost call that starts at each position in a tree.
-struct Calls<'a, 'b> {
+#[derive(Clone, Copy)]
+enum PureCandidate {
+    Call(CallExpression),
+    New(NewExpression),
+}
+
+/// Collects the outermost call or `new` expression that starts at each position
+/// in a tree.
+struct PureCandidates<'a, 'b> {
     ast: &'b Ast<'a>,
-    calls: FxHashMap<u32, CallExpression>,
+    candidates: FxHashMap<u32, PureCandidate>,
     /// Calls in the middle of an optional chain, as `a?.b()` in
     /// `a?.b().c`, found before they are entered. The parentheses that the
     /// code generator prints around a marked call would end the chain.
     chained: FxHashSet<NodeId>,
 }
 
-impl<'a> Visit<'a> for Calls<'a, '_> {
+impl<'a> Visit<'a> for PureCandidates<'a, '_> {
     const VISIT_TS_TYPES: bool = false;
 
     fn ast(&self) -> &Ast<'a> {
@@ -155,9 +164,14 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
             }
             // A call is entered before the calls in its callee.
             NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
-                self.calls
+                self.candidates
                     .entry(ast.span(call.node_id()).start)
-                    .or_insert(call);
+                    .or_insert(PureCandidate::Call(call));
+            }
+            NodeKindData::NewExpression(new_expr) => {
+                self.candidates
+                    .entry(ast.span(new_expr.node_id()).start)
+                    .or_insert(PureCandidate::New(new_expr));
             }
             _ => {}
         }

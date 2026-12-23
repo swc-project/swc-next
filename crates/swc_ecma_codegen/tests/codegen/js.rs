@@ -5,8 +5,8 @@ use swc_next_allocator::{
 };
 use swc_next_ecma_ast::{
     Ast, AstUtf8, BinaryOperator, CallExpression, DUMMY_SP, ExprData, GetSpan, IdentifierReference,
-    Lang, ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Span, Stmt, StmtData,
-    StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
+    Lang, NewExpression, ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Span,
+    Stmt, StmtData, StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{
     NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
@@ -40,6 +40,19 @@ fn pure_calls(source: &str, options: &GeneratorOptions) -> String {
                 call.set_pure(self.0, true);
             }
             call.visit_mut_children_with(self)
+        }
+
+        fn visit_mut_new_expression(&mut self, new_expr: NewExpression) -> Option<NewExpression> {
+            let pure = match self.0.expr_data(new_expr.callee(self.0)) {
+                ExprData::IdentifierReference(callee) => {
+                    self.0.get_utf8(callee.name(self.0)) == "pure"
+                }
+                _ => false,
+            };
+            if pure {
+                new_expr.set_pure(self.0, true);
+            }
+            new_expr.visit_mut_children_with(self)
         }
     }
 
@@ -102,13 +115,22 @@ fn test_pure_calls() {
 
     let no_comments = GeneratorOptions {
         comments: false,
-        ..minify
+        ..minify.clone()
     };
     let output = pure_calls("pure().props.f();", &no_comments);
     assert_eq!(output, "pure().props.f();");
 
     let output = pure_calls("(function() {})();", &no_comments);
     assert_eq!(output, "(function(){})();");
+
+    let output = pure_calls("new pure().props.f();", &minify);
+    assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
+
+    let output = pure_calls("function f() { return new pure(); }", &minify);
+    assert_eq!(output, "function f(){return/* #__PURE__ */ new pure}");
+
+    let output = pure_calls("new pure().props.f();", &no_comments);
+    assert_eq!(output, "new pure().props.f();");
 }
 
 #[track_caller]

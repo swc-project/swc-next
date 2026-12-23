@@ -5330,7 +5330,7 @@ mod tests {
 
         let output =
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
-        assert!(!output.contains("PURE"));
+        assert!(output.contains(":/* #__PURE__ */ new "));
 
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */ h()?"));

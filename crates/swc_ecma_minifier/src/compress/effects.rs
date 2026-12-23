@@ -194,15 +194,14 @@ fn may_have_side_effects_impl<
 /// iterator protocol.
 #[inline]
 pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argument>> {
-    if ast.comments().is_empty() {
-        return None;
-    }
-    let arguments = match ast.expr_data(expr) {
-        ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
-        ExprData::NewExpression(new) => new.arguments(ast),
+    let (arguments, is_pure) = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) if !call.optional(ast) => {
+            (call.arguments(ast), call.pure(ast))
+        }
+        ExprData::NewExpression(new) => (new.arguments(ast), new.pure(ast)),
         _ => return None,
     };
-    if !pure_annotation(ast, ast.span(expr.node_id())) {
+    if !is_pure && !pure_annotation(ast, ast.span(expr.node_id())) {
         return None;
     }
     arguments
