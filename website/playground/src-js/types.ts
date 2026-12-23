@@ -1,3 +1,4 @@
+import type { SourceMap } from "@swc-next/protocol/output";
 import type { Diagnostic } from "@swc-next/protocol/ast/decode";
 import type { Lang, Program, SourceType } from "@swc-next/types";
 import type { BindingKind, ScopeKind } from "@swc-next/types/semantic";
@@ -74,6 +75,7 @@ export interface PlaygroundState {
   options: Options;
 }
 export interface CompileRequest extends PlaygroundState {
+  sourceMap: boolean;
   id: number;
 }
 export interface SemanticScope {
@@ -146,6 +148,7 @@ export type CompileResponse =
   | {
       id: number;
       code: string;
+      map?: SourceMap;
       ast: Program;
       semantic: SemanticSnapshot;
       diagnostics: Diagnostic[];

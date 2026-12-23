@@ -73,11 +73,8 @@ function Group({
   children: ReactNode;
 }) {
   return (
-    <details
-      className="group/options px-5 open:pb-5 max-[720px]:open:pb-3"
-      open
-    >
-      <summary className="flex h-11 items-center gap-2 text-sm/[21px] font-semibold text-heading [&>svg:first-child]:text-muted">
+    <details className="group/options px-5" open>
+      <summary className="flex h-13 items-center gap-2 text-sm/[21px] font-semibold text-heading [&>svg:first-child]:text-muted">
         {icon}
         <span>{title}</span>
         <ChevronDown
@@ -85,8 +82,10 @@ function Group({
           className="ml-auto text-subtle -rotate-90 transition-transform group-open/options:rotate-0 motion-reduce:transition-none"
         />
       </summary>
-      <div className="flex flex-col gap-1 max-[720px]:grid max-[720px]:grid-cols-2 max-[720px]:gap-x-5">
-        {children}
+      <div className="min-h-0 overflow-clip">
+        <div className="flex flex-col gap-1 pb-4 max-[720px]:grid max-[720px]:grid-cols-2 max-[720px]:gap-x-5">
+          {children}
+        </div>
       </div>
     </details>
   );
@@ -124,9 +123,9 @@ export default function OptionsPanel() {
           <RotateCcw size={13} />
         </button>
       </div>
-      <div className="flex-1 overflow-auto pt-3 pb-7 max-[720px]:overflow-visible max-[720px]:py-2">
+      <div className="options-panel flex-1 divide-y divide-border overflow-auto pb-7 max-[720px]:overflow-visible max-[720px]:pb-0">
         <Group title="Parser" icon={<Braces size={14} />}>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-muted">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
             Language
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -145,7 +144,7 @@ export default function OptionsPanel() {
               <option value="dts">TypeScript declarations</option>
             </select>
           </label>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-muted">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
             Source type
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -177,7 +176,7 @@ export default function OptionsPanel() {
           />
         </Group>
         <Group title="Transformer" icon={<WandSparkles size={14} />}>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-muted">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
             Target
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -198,7 +197,7 @@ export default function OptionsPanel() {
               <option value="es2015">ES2015</option>
             </select>
           </label>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-muted">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
             Module
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -247,7 +246,7 @@ export default function OptionsPanel() {
           />
           {isJsx && jsx.enabled && (
             <div className="mb-1 ml-1.25 flex flex-col gap-1 border-l border-border pl-3.5 max-[720px]:pl-3">
-              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-muted">
+              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-foreground">
                 JSX runtime
                 <select
                   className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -294,7 +293,7 @@ export default function OptionsPanel() {
           />
           {decorators.enabled && (
             <div className="mb-1 ml-1.25 flex flex-col gap-1 border-l border-border pl-3.5 max-[720px]:pl-3">
-              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-muted">
+              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-foreground">
                 Decorator version
                 <select
                   className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -325,10 +324,10 @@ export default function OptionsPanel() {
             </div>
           )}
           <details className="group/assumptions mt-2 max-[720px]:mt-0">
-            <summary className="flex h-8.5 items-center gap-1.5 text-sm/[21px] text-muted">
+            <summary className="flex h-8.5 items-center gap-1.5 text-sm/[21px] text-foreground">
               <ChevronDown
                 size={12}
-                className="-rotate-90 group-open/assumptions:rotate-0"
+                className="-rotate-90 text-subtle transition-transform group-open/assumptions:rotate-0 motion-reduce:transition-none"
               />
               <span>Assumptions</span>
               {activeAssumptions > 0 && (
@@ -337,19 +336,21 @@ export default function OptionsPanel() {
                 </span>
               )}
             </summary>
-            <div className="mt-0.75 ml-1.25 border-l border-border pl-3.5 max-[720px]:pl-3 max-[720px]:[&>label]:items-start">
-              {ASSUMPTION_ITEMS.map(({ key, label }) => (
-                <Toggle
-                  key={key}
-                  label={label}
-                  checked={assumptions[key]}
-                  onChange={(value) =>
-                    transformer({
-                      assumptions: { ...assumptions, [key]: value },
-                    })
-                  }
-                />
-              ))}
+            <div className="min-h-0 overflow-clip">
+              <div className="mt-0.75 ml-1.25 border-l border-border pl-3.5 max-[720px]:pl-3 max-[720px]:[&>label]:items-start">
+                {ASSUMPTION_ITEMS.map(({ key, label }) => (
+                  <Toggle
+                    key={key}
+                    label={label}
+                    checked={assumptions[key]}
+                    onChange={(value) =>
+                      transformer({
+                        assumptions: { ...assumptions, [key]: value },
+                      })
+                    }
+                  />
+                ))}
+              </div>
             </div>
           </details>
         </Group>
