@@ -1,6 +1,7 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
+import { parserPragmas, pragmaInserter } from "../pragma.js";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { withLocation } from "../result.js";
 import { formatCssDoc } from "./format.js";
@@ -34,8 +35,9 @@ export const options = {
   trailingComma: common.trailingComma,
 };
 
-// Prettier checks pragmas before producing a Doc. Keep the header ahead of
-// any inserted comment and leave unclosed front matter to the parser.
+const insertCssPragma = pragmaInserter("postcss");
+
+// A stylesheet may begin with @charset after its host removes front matter.
 function bodyStart(source) {
   if (!source.startsWith("---")) return 0;
   const end = source.indexOf("\n");
@@ -45,23 +47,13 @@ function bodyStart(source) {
   return closer.test(source) ? closer.lastIndex : 0;
 }
 
-function pragma(source) {
-  return /^\s*\/\*[\s*]*@(no)?(?:format|prettier)[\s*]*\*\//u.exec(
-    source.slice(bodyStart(source)),
-  );
-}
-
 function parser(dialect) {
   return {
     astFormat,
     locStart: () => 0,
     locEnd: (node) => node.source.length,
     parse: (source) => ({ type: astFormat, source, dialect }),
-    hasPragma: (source) => {
-      const match = pragma(source);
-      return !!match && !match[1];
-    },
-    hasIgnorePragma: (source) => !!pragma(source)?.[1],
+    ...parserPragmas("postcss", dialect ?? "css"),
   };
 }
 
@@ -106,10 +98,9 @@ export const printers = {
     getVisitorKeys: () => [],
     massageAstNode: () => true,
     insertPragma(source) {
-      const start = bodyStart(source);
-      const body = source.slice(start);
-      if (!body.trim() || /^\s*@charset/iu.test(body)) return source;
-      return source.slice(0, start) + "/* @format */\n\n" + body;
+      const body = source.slice(bodyStart(source));
+      if (/^\s*@charset\s+["']/iu.test(body)) return source;
+      return insertCssPragma(source);
     },
     print({ node }, options) {
       const range = options[requestedRange];

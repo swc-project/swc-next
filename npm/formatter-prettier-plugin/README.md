@@ -10,17 +10,22 @@ For the Prettier host, install `@swc-next/formatter-prettier-plugin` alongside P
 
 ### File pragmas
 
-The JavaScript, TypeScript, CSS, SCSS, Less, GraphQL and YAML plugins provide
-the `hasPragma`, `hasIgnorePragma` and `insertPragma` hooks. Prettier applies
-these options before calling the native formatter.
+Each plugin uses the corresponding built-in Prettier parser's `hasPragma` and
+`hasIgnorePragma` hooks and its printer's `insertPragma` hook where available.
+Prettier applies these options before calling the native formatter.
 
 - `requirePragma: true` formats only files marked with `@format` or `@prettier`.
 - `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
 - `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`.
 
-The CSS plugin checks for a marker after any front matter and keeps a leading
-`@charset` declaration first by skipping insertion. The JSON and Markdown
-plugins reject pragma options.
+JSON always satisfies `requirePragma` and ignores the other two options.
+JSONC uses JavaScript docblocks. JSON.stringify checks for markers but has no
+insertion hook, so `insertPragma` never adds a comment to a package manifest.
+
+Markdown and MDX recognize HTML and JSX comment markers. Insertion adds
+`<!-- @format -->` after any front matter. CSS, SCSS and Less use Prettier's
+stylesheet docblock rules after front matter. SWC skips insertion before a
+leading `@charset` to keep the encoding declaration first.
 
 ### JavaScript and TypeScript
 
