@@ -64,22 +64,19 @@ function stringify(value: unknown) {
 }
 
 export default function App() {
-  const [mapOpen, setMapOpen] = useState(false);
-  const mapButton = useRef<HTMLButtonElement>(null);
-  function closeMap() {
-    setMapOpen(false);
-    mapButton.current?.focus();
-  }
-  useCompiler(mapOpen);
+  useCompiler();
   const input = useRef<Editor | null>(null);
   const output = useRef<Editor | null>(null);
   const [source, setSource] = useAtom(sourceAtom);
   const options = useAtomValue(optionsAtom);
   const [theme, setTheme] = useAtom(themeAtom);
-  const [tab, changeTab] = useAtom(tabAtom);
-  function setTab(next: typeof tab) {
-    if (next !== "code") setMapOpen(false);
-    changeTab(next);
+  const [tab, setTab] = useAtom(tabAtom);
+  const canPreviewMap = tab === "code" && options.generator.sourceMap;
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  function closeMap() {
+    setMapOpen(false);
+    mapButton.current?.focus();
   }
   const result = useAtomValue(resultAtom);
   const compiling = useAtomValue(compilingAtom);
@@ -95,6 +92,10 @@ export default function App() {
   const [diagnosticsOpen, setDiagnosticsOpen] = useAtom(diagnosticsOpenAtom);
   const resetPlayground = useSetAtom(resetPlaygroundAtom);
   const editors = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!canPreviewMap) setMapOpen(false);
+  }, [canPreviewMap]);
 
   useEffect(() => {
     if (!notification) return;
@@ -504,7 +505,7 @@ export default function App() {
                   readOnly
                 />
               )}
-              {mapOpen && !hasErrors && !error && (
+              {canPreviewMap && mapOpen && !hasErrors && !error && (
                 <div
                   id="source-map"
                   className="flex h-[40%] max-h-80 min-h-0 flex-col border-t border-border"
@@ -551,7 +552,7 @@ export default function App() {
                       ? `${new TextEncoder().encode(result.code).length.toLocaleString()} bytes`
                       : ""}
               </span>
-              {tab === "code" && (
+              {canPreviewMap && (
                 <button
                   className="flex h-6 shrink-0 items-center gap-1.5 rounded px-2 hover:bg-hover hover:text-heading aria-expanded:bg-ring/10 aria-expanded:text-heading"
                   disabled={!mapOpen && !outputAvailable}

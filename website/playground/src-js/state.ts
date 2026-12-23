@@ -63,6 +63,7 @@ export const defaultState: PlaygroundState = {
       },
     },
     generator: {
+      sourceMap: false,
       minify: false,
       asciiOnly: false,
       inlineScript: false,
@@ -115,6 +116,9 @@ export function loadState(): PlaygroundState {
           JSX_RUNTIMES.includes(transformer.jsx.runtime) &&
           DECORATOR_VERSIONS.includes(transformer.decorators.version)
         ) {
+          // Keep options saved before the source map toggle was added.
+          if (typeof generator.sourceMap !== "boolean")
+            generator.sourceMap = defaultState.options.generator.sourceMap;
           return saved;
         }
       }

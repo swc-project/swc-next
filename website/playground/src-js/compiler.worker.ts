@@ -167,6 +167,7 @@ function toApiOptions(options: Options) {
   );
   return {
     filename,
+    sourceMap: options.generator.sourceMap,
     comments: options.generator.comments ? "all" : "none",
     parser: {
       lang,
@@ -225,10 +226,7 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
         transformSync(
           sourceBytes,
           data.source.length,
-          encodeTransformApiOptions({
-            ...apiOptions,
-            sourceMap: data.sourceMap,
-          }),
+          encodeTransformApiOptions(apiOptions),
         ),
         data.source,
         apiOptions.filename,

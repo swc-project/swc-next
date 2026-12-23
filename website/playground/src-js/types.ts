@@ -63,6 +63,7 @@ export interface Options {
     assumptions: AssumptionsOptions;
   };
   generator: {
+    sourceMap: boolean;
     minify: boolean;
     asciiOnly: boolean;
     inlineScript: boolean;
@@ -75,7 +76,6 @@ export interface PlaygroundState {
   options: Options;
 }
 export interface CompileRequest extends PlaygroundState {
-  sourceMap: boolean;
   id: number;
 }
 export interface SemanticScope {

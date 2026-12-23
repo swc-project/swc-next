@@ -362,6 +362,12 @@ export default function OptionsPanel() {
             hint="Preserve comments in generated code."
           />
           <Toggle
+            label="Source Map"
+            checked={options.generator.sourceMap}
+            onChange={(sourceMap) => generator({ sourceMap })}
+            hint="Generate a source map for the Code view."
+          />
+          <Toggle
             label="Minify"
             checked={options.generator.minify}
             onChange={(minify) => generator({ minify })}
