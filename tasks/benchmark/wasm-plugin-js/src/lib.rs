@@ -10,7 +10,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_js::{WasmPluginRuntime, js_runtime_now_ms};
+use swc_next_plugin_backend_js::{JsRuntime, WasmPluginRuntime, js_runtime_now_ms};
 
 #[swc_next_bridge::bridge]
 pub fn benchmark(
@@ -44,7 +44,7 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
         })
         .collect::<Vec<_>>();
 
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let start = now_ns();
     // SAFETY: The benchmark runner passes its locally built Rust fixture.
     let plugin = unsafe { runtime.compile(plugin_wasm) }?;

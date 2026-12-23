@@ -1,6 +1,5 @@
 use std::{
     fs,
-    hash::{DefaultHasher, Hash, Hasher},
     io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -12,25 +11,11 @@ use wasmtime::{Engine, Module};
 /// On-disk cache of compiled Wasmtime modules.
 pub(super) struct Cache {
     dir: PathBuf,
-    key_prefix: Sha256,
 }
 
 impl Cache {
-    pub(super) fn new(dir: PathBuf, engine: &Engine) -> Self {
-        let mut compatibility = DefaultHasher::new();
-        engine
-            .precompile_compatibility_hash()
-            .hash(&mut compatibility);
-        let mut key_prefix = Sha256::new();
-        key_prefix.update(compatibility.finish().to_le_bytes());
-
-        Self { dir, key_prefix }
-    }
-
-    pub(super) fn key(&self, plugin_key: &[u8; 32]) -> [u8; 32] {
-        let mut hasher = self.key_prefix.clone();
-        hasher.update(plugin_key);
-        hasher.finalize().into()
+    pub(super) fn new(dir: PathBuf) -> Self {
+        Self { dir }
     }
 
     /// # Safety

@@ -105,38 +105,7 @@ unsafe impl Runtime for JsRuntime {
 }
 
 /// JavaScript-backed plugin runtime.
-pub struct WasmPluginRuntime {
-    inner: swc_next_plugin_runtime::WasmPluginRuntime<JsRuntime>,
-}
-
-impl WasmPluginRuntime {
-    pub fn new() -> Result<Self> {
-        Ok(Self {
-            inner: swc_next_plugin_runtime::WasmPluginRuntime::new(JsRuntime::new())?,
-        })
-    }
-
-    /// # Safety
-    ///
-    /// The plugin must be trusted and built against the matching SDK.
-    pub unsafe fn compile(&self, wasm: &[u8]) -> Result<WasmPlugin> {
-        unsafe { self.inner.compile(wasm) }
-    }
-
-    /// Return the prepared AST provider shared by this runtime.
-    pub fn provider(&self) -> Arc<Prepared> {
-        self.inner.provider()
-    }
-
-    pub fn instantiation(
-        &self,
-        plugins: &[WasmPlugin],
-        options: Vec<String>,
-    ) -> Result<(WasmPluginInstance, Vec<InstantiatedWasmPlugin>)> {
-        self.inner.instantiation(plugins, options)
-    }
-}
-
+pub type WasmPluginRuntime = swc_next_plugin_runtime::WasmPluginRuntime<JsRuntime>;
 pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<JsRuntime>;
 pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<JsRuntime>;
 pub type AstHandle<'inst, 'ast> = swc_next_plugin_runtime::AstHandle<'inst, 'ast, JsRuntime>;

@@ -148,19 +148,14 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         let (entry, roots) = validate_guest(provider, &guest, &side)?;
         let layout = side.allocation();
 
-        if let Some(guest_maximum) = guest.memory.maximum {
-            match memory.maximum {
-                Some(maximum) if maximum <= guest_maximum => {}
-                Some(_) => bail!("plugin memory maximum is incompatible with provider memory"),
-                None => bail!("plugin memory maximum requires a bounded provider memory"),
-            }
-        }
         memory.minimum = memory.minimum.max(guest.memory.initial);
+        memory.maximum = match (memory.maximum, guest.memory.maximum) {
+            (Some(current), Some(guest)) => Some(current.min(guest)),
+            (current, None) => current,
+            (None, Some(guest)) => Some(guest),
+        };
         if let Some(maximum) = memory.maximum {
-            ensure!(
-                memory.minimum <= maximum,
-                "plugin memory exceeds provider memory maximum"
-            );
+            ensure!(memory.minimum <= maximum, "incompatible Wasm memory bounds");
         }
 
         let table_base = table_min

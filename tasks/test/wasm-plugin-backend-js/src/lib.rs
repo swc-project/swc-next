@@ -137,7 +137,7 @@ fn options_constructor_guest(expected: u8) -> Vec<u8> {
 }
 
 fn transform_plugins() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let first = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     let second = metadata_guest(Lang::Ts, SourceType::Script, Lang::Jsx);
     // SAFETY: The fixtures only change valid program metadata.
@@ -159,7 +159,7 @@ fn transform_plugins() -> Result<()> {
 }
 
 fn plugin_options() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let first = options_guest(b'A', SourceType::Script, Lang::Ts);
     let second = options_guest(b'B', SourceType::Module, Lang::Jsx);
     // SAFETY: The fixtures only change valid program metadata.
@@ -195,7 +195,7 @@ fn plugin_options() -> Result<()> {
 }
 
 fn multiple_asts() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { runtime.compile(&guest) }?;
@@ -254,7 +254,7 @@ fn instance_recovery() -> Result<()> {
             global.get $called if unreachable end
             i32.const 1 global.set $called)"#,
     );
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     // SAFETY: The fixtures only change valid program metadata.
     let change = unsafe { runtime.compile(&change_wasm) }?;
     let fail_once_reused = unsafe { runtime.compile(&fail_once_wasm) }?;
@@ -287,7 +287,7 @@ fn instance_recovery() -> Result<()> {
 }
 
 fn grows_shared_memory() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let wat = "(func (export \"swc_guest_transform\") (param i32))";
     let large = pic_pages(wat, 32, (0, 0), (0, 0));
     // SAFETY: The fixture is trusted.
@@ -323,7 +323,7 @@ fn relocation_guest(value: u8) -> Vec<u8> {
 }
 
 fn relocation() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let two = relocation_guest(2);
     let three = relocation_guest(3);
     // SAFETY: The test uses its own plugins.
@@ -336,7 +336,7 @@ fn relocation() -> Result<()> {
 }
 
 fn shared_allocator() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let wat = r#"
         (import "swc_ast" "swc_provider_heap_alloc" (func $alloc (param i32 i32) (result i32)))
         (import "swc_ast" "swc_provider_heap_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
@@ -356,8 +356,8 @@ fn shared_allocator() -> Result<()> {
 }
 
 fn plugin_reuse_across_runtimes() -> Result<()> {
-    let original = WasmPluginRuntime::new()?;
-    let other = WasmPluginRuntime::new()?;
+    let original = WasmPluginRuntime::new(JsRuntime::new())?;
+    let other = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { original.compile(&guest) }?;
@@ -373,7 +373,7 @@ fn plugin_reuse_across_runtimes() -> Result<()> {
 }
 
 fn constructor_reads_options() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = options_constructor_guest(b'A');
     // SAFETY: The fixture only reads its configured options in a constructor.
     let plugin = unsafe { runtime.compile(&guest) }?;
@@ -388,7 +388,7 @@ fn constructor_reads_options() -> Result<()> {
 }
 
 fn grows_memory_before_options() -> Result<()> {
-    let runtime = WasmPluginRuntime::new()?;
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = pic(
         r#"(import "env" "swc_plugin_get_options" (func $options (param i32) (result i64)))
         (func (export "swc_guest_transform") (param i32)
@@ -411,7 +411,7 @@ fn grows_memory_before_options() -> Result<()> {
 
 fn call_export_limits() -> Result<()> {
     let runtime = JsRuntime::new();
-    let compiler = WasmPluginRuntime::new()?;
+    let compiler = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { compiler.compile(&guest) }?;
@@ -491,7 +491,7 @@ fn function_handle_lifetime() -> Result<()> {
     let sentinel = instantiate_raw(&wasm)?;
     unsafe { js_runtime_drop(sentinel) };
     let runtime = JsRuntime::new();
-    let compiler = WasmPluginRuntime::new()?;
+    let compiler = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { compiler.compile(&guest) }?;
@@ -522,7 +522,7 @@ fn function_handle_lifetime() -> Result<()> {
 
 fn missing_export() -> Result<()> {
     let runtime = JsRuntime::new();
-    let compiler = WasmPluginRuntime::new()?;
+    let compiler = WasmPluginRuntime::new(JsRuntime::new())?;
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { compiler.compile(&guest) }?;

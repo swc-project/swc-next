@@ -10,7 +10,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_codegen::{Options as PrintOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
-use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime};
+use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
 
 struct Fixture {
     runtime: WasmPluginRuntime,
@@ -35,8 +35,7 @@ fn plugin_fixture() -> Option<&'static Fixture> {
                 fs::read(&default)
                     .unwrap_or_else(|e| panic!("failed to read {}: {e}", default.display()))
             };
-            let cache = tempfile::tempdir().unwrap();
-            let runtime = WasmPluginRuntime::new(Some(cache.path())).unwrap();
+            let runtime = WasmPluginRuntime::new(WasmtimeRuntime::new().unwrap()).unwrap();
             // SAFETY: the test runs the trusted guest built from the same checkout.
             let plugin = unsafe { runtime.compile(&wasm) }.unwrap();
             Some(Fixture { runtime, plugin })

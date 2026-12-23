@@ -166,6 +166,7 @@ corpus and sample counts. Custom corpora can report differences in raw output,
 such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
 to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
+When it is unset, compiled modules are cached only in memory.
 
 To run the same relinked Wasm plugin through the JavaScript WebAssembly runtime
 in Node.js, build the benchmark component with `bridge_cli`:

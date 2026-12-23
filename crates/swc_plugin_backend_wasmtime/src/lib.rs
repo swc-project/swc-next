@@ -1,10 +1,12 @@
 use std::{
-    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    num::NonZeroUsize,
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use lru::LruCache;
 use sha2::{Digest, Sha256};
 use swc_next_plugin_runtime::{
     ABI_VERSION, PLUGIN_OPTIONS_IMPORT_MODULE, PLUGIN_OPTIONS_IMPORT_NAME, Runtime, Value,
@@ -19,133 +21,89 @@ mod cache;
 
 pub use swc_next_plugin_runtime::WasmPlugin;
 
-type CompileSlot = Arc<OnceLock<Result<Module, String>>>;
-type CompileCache = Mutex<HashMap<[u8; 32], CompileSlot>>;
+const MODULE_CACHE_CAPACITY: usize = 16;
+
+fn new_module_cache() -> LruCache<[u8; 32], Module> {
+    LruCache::new(NonZeroUsize::new(MODULE_CACHE_CAPACITY).unwrap())
+}
 
 /// Wasmtime-backed runtime for SWC Next Wasm plugins.
 pub struct WasmtimeRuntime {
     engine: Engine,
-    cache: cache::Cache,
-    compiling: CompileCache,
+    compatibility: u64,
+    cache: Option<cache::Cache>,
+    modules: Mutex<LruCache<[u8; 32], Module>>,
 }
 
 impl WasmtimeRuntime {
-    pub fn new(cache_dir: Option<&Path>) -> Result<Self> {
-        let directory = match cache_dir {
-            Some(dir) => dir.to_path_buf(),
-            None => directories::ProjectDirs::from("rs", "SWC", "SWC Next")
-                .context("could not determine the SWC Next cache directory")?
-                .cache_dir()
-                .join("wasm-plugins"),
-        };
-        let mut config = Config::new();
-        config.compiler_inlining(Inlining::Yes);
-        let engine = Engine::new(&config)?;
-        let cache = cache::Cache::new(directory, &engine);
+    pub fn new() -> Result<Self> {
+        Self::new_inner(None)
+    }
+
+    /// Create a runtime that persists compiled modules in `cache_dir`.
+    ///
+    /// # Safety
+    ///
+    /// `cache_dir` must be trusted: files in it may contain serialized Wasmtime
+    /// modules that are loaded and executed.
+    pub unsafe fn with_cache(cache_dir: &Path) -> Result<Self> {
+        Self::new_inner(Some(cache::Cache::new(cache_dir.to_path_buf())))
+    }
+
+    fn new_inner(cache: Option<cache::Cache>) -> Result<Self> {
+        let engine = create_engine()?;
+        let mut compatibility = DefaultHasher::new();
+        engine
+            .precompile_compatibility_hash()
+            .hash(&mut compatibility);
         Ok(Self {
             engine,
+            compatibility: compatibility.finish(),
             cache,
-            compiling: Mutex::new(HashMap::new()),
+            modules: Mutex::new(new_module_cache()),
         })
     }
 
     fn resolve_module(&self, provider: &Arc<Prepared>, plugins: &[WasmPlugin]) -> Result<Module> {
-        let key = cache_key(provider.provider_hash(), plugins);
-        let disk_key = self.cache.key(&key);
-        let (slot, cached) = {
-            let mut compiling = self
-                .compiling
+        let key = cache_key(self.compatibility, provider.provider_hash(), plugins);
+        if let Some(module) = self
+            .modules
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&key)
+            .cloned()
+        {
+            return Ok(module);
+        }
+        if let Some(cache) = &self.cache
+            && let Some(module) = unsafe {
+                // SAFETY: `with_cache` requires the caller to trust the cache directory.
+                cache.load(&key, &self.engine)
+            }
+        {
+            self.modules
                 .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            match compiling.get(&key) {
-                Some(slot) => match slot.get() {
-                    Some(Ok(module)) => (None, Some(module.clone())),
-                    Some(Err(_)) => {
-                        compiling.remove(&key);
-                        (None, None)
-                    }
-                    None => (Some(slot.clone()), None),
-                },
-                None => (None, None),
-            }
-        };
-        if let Some(module) = cached {
+                .unwrap_or_else(|error| error.into_inner())
+                .put(key, module.clone());
             return Ok(module);
         }
-
-        // Cache file reads happen without holding the module cache lock, so
-        // multiple threads can deserialize the same entry concurrently.
-        if let Some(module) = unsafe {
-            // SAFETY: The caller guarantees the cache directory is trusted.
-            self.cache.load(&disk_key, &self.engine)
-        } {
-            let slot = slot.unwrap_or_else(|| {
-                let mut compiling = self
-                    .compiling
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                compiling
-                    .entry(key)
-                    .or_insert_with(|| Arc::new(OnceLock::new()))
-                    .clone()
-            });
-            let _ = slot.set(Ok(module.clone()));
-            return Ok(module);
+        let wasm = provider.relink(plugins)?;
+        let module = Module::from_binary(&self.engine, &wasm)?;
+        if let Some(cache) = &self.cache {
+            cache.store(&key, &module);
         }
-
-        let slot = match slot {
-            Some(slot) => slot,
-            None => {
-                let mut compiling = self
-                    .compiling
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                match compiling.get(&key) {
-                    Some(existing) => match existing.get() {
-                        Some(Ok(module)) => return Ok(module.clone()),
-                        Some(Err(_)) => {
-                            let slot = Arc::new(OnceLock::new());
-                            compiling.insert(key, slot.clone());
-                            slot
-                        }
-                        None => existing.clone(),
-                    },
-                    None => {
-                        let slot = Arc::new(OnceLock::new());
-                        compiling.insert(key, slot.clone());
-                        slot
-                    }
-                }
-            }
-        };
-        let result = slot
-            .get_or_init(|| {
-                let wasm = provider
-                    .relink(plugins)
-                    .map_err(|error| format!("{error:#}"))?;
-                let module =
-                    Module::from_binary(&self.engine, &wasm).map_err(|error| error.to_string())?;
-                self.cache.store(&disk_key, &module);
-                Ok(module)
-            })
-            .clone();
-        match result {
-            Ok(module) => Ok(module),
-            Err(error) => {
-                let mut compiling = self
-                    .compiling
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                if compiling
-                    .get(&key)
-                    .is_some_and(|current| Arc::ptr_eq(current, &slot))
-                {
-                    compiling.remove(&key);
-                }
-                bail!("{error}")
-            }
-        }
+        self.modules
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .put(key, module.clone());
+        Ok(module)
     }
+}
+
+fn create_engine() -> Result<Engine> {
+    let mut config = Config::new();
+    config.compiler_inlining(Inlining::Yes);
+    Ok(Engine::new(&config)?)
 }
 
 pub struct WasmtimeInstance {
@@ -345,16 +303,20 @@ fn plugin_options(caller: &mut wasmtime::Caller<'_, StoreData>, index: u32) -> R
     Ok(u64::from(pointer) | (u64::from(len) << 32))
 }
 
-fn cache_key(provider_hash: &[u8; 32], plugins: &[WasmPlugin]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(ABI_VERSION.to_le_bytes());
-    hasher.update(provider_hash);
-    hasher.update((plugins.len() as u64).to_le_bytes());
+fn cache_key(compatibility: u64, provider_hash: &[u8; 32], plugins: &[WasmPlugin]) -> [u8; 32] {
+    let mut plugin_hasher = Sha256::new();
+    plugin_hasher.update(ABI_VERSION.to_le_bytes());
+    plugin_hasher.update(provider_hash);
+    plugin_hasher.update((plugins.len() as u64).to_le_bytes());
     for plugin in plugins {
         let bytes = plugin.bytes();
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(bytes);
+        plugin_hasher.update((bytes.len() as u64).to_le_bytes());
+        plugin_hasher.update(bytes);
     }
+    let plugin_key: [u8; 32] = plugin_hasher.finalize().into();
+    let mut hasher = Sha256::new();
+    hasher.update(compatibility.to_le_bytes());
+    hasher.update(plugin_key);
     hasher.finalize().into()
 }
 
@@ -393,39 +355,7 @@ fn value_to_val(value: Value) -> Result<Val> {
     }
 }
 
-pub struct WasmPluginRuntime {
-    inner: swc_next_plugin_runtime::WasmPluginRuntime<WasmtimeRuntime>,
-}
-
-impl WasmPluginRuntime {
-    pub fn new(cache_dir: Option<&Path>) -> Result<Self> {
-        let runtime = WasmtimeRuntime::new(cache_dir)?;
-        Ok(Self {
-            inner: swc_next_plugin_runtime::WasmPluginRuntime::new(runtime)?,
-        })
-    }
-
-    /// # Safety
-    ///
-    /// The plugin must be trusted and built against the matching SDK.
-    pub unsafe fn compile(&self, wasm: &[u8]) -> Result<WasmPlugin> {
-        unsafe { self.inner.compile(wasm) }
-    }
-
-    /// Return the prepared AST provider shared by this runtime.
-    pub fn provider(&self) -> Arc<Prepared> {
-        self.inner.provider()
-    }
-
-    pub fn instantiation(
-        &self,
-        plugins: &[WasmPlugin],
-        options: Vec<String>,
-    ) -> Result<(WasmPluginInstance, Vec<InstantiatedWasmPlugin>)> {
-        self.inner.instantiation(plugins, options)
-    }
-}
-
+pub type WasmPluginRuntime = swc_next_plugin_runtime::WasmPluginRuntime<WasmtimeRuntime>;
 pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<WasmtimeRuntime>;
 pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<WasmtimeRuntime>;
 pub type AstHandle<'inst, 'ast> = swc_next_plugin_runtime::AstHandle<'inst, 'ast, WasmtimeRuntime>;

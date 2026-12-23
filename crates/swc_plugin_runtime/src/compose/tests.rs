@@ -43,9 +43,8 @@ fn layout() {
     assert!(ModuleInfo::read(&bytes, Some(&mut layout)).is_err());
 }
 
-fn provider_bytes() -> Vec<u8> {
-    // A small main module with a normal heap, stack, and an existing function pointer.
-    wat::parse_str(r#"(module
+fn provider_bytes_with_memory(memory: &str) -> Vec<u8> {
+    let wat = r#"(module
         (import "env" "swc_plugin_get_options" (func (param i32) (result i64)))
         (memory 16) (global i32 (i32.const 0))
         (global $sp (export "__stack_pointer") (mut i32) (i32.const 64))
@@ -73,7 +72,13 @@ fn provider_bytes() -> Vec<u8> {
         (func (export "swc_provider_heap_dealloc") (param i32 i32 i32)
             local.get 0 i32.const 0 local.get 1 memory.fill)
         (func (export "swc_provider_heap_realloc") (param i32 i32 i32 i32) (result i32) (local $p i32)
-            local.get 3 local.get 2 call $alloc local.tee $p local.get 0 local.get 1 memory.copy local.get $p))"#).unwrap()
+            local.get 3 local.get 2 call $alloc local.tee $p local.get 0 local.get 1 memory.copy local.get $p))"#;
+    wat::parse_str(wat.replace("(memory 16)", memory)).unwrap()
+}
+
+fn provider_bytes() -> Vec<u8> {
+    // A small main module with a normal heap, stack, and an existing function pointer.
+    provider_bytes_with_memory("(memory 16)")
 }
 
 struct TestRuntime;
@@ -232,4 +237,44 @@ fn metadata_guest_is_valid() {
     let runtime = runtime(&provider_bytes());
     // SAFETY: The fixture is trusted.
     let _: WasmPlugin = unsafe { runtime.compile(&guest) }.unwrap();
+}
+
+fn guest_with_memory(memory: &str) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module (@custom "dylink.0" (before first) "\01\04\00\00\00\00")
+        (import "env" "memory" (memory {memory}))
+        (func (export "swc_guest_transform") (param i32)))"#
+    ))
+    .unwrap()
+}
+
+fn linked_memory(bytes: &[u8]) -> (u64, Option<u64>) {
+    for payload in Parser::new(0).parse_all(bytes) {
+        if let Payload::MemorySection(section) = payload.unwrap() {
+            let memory = section.into_iter().next().unwrap().unwrap();
+            return (memory.initial, memory.maximum);
+        }
+    }
+    panic!("missing memory section");
+}
+
+#[test]
+fn memory_bounds() {
+    let unbounded = runtime(&provider_bytes());
+    let guest = guest_with_memory("1 256");
+    let artifact = link_plugins(&unbounded, &[&guest]).unwrap();
+    assert_eq!(linked_memory(&artifact), (16, Some(256)));
+
+    let bounded_provider = provider_bytes_with_memory("(memory 16 32)");
+    let bounded = runtime(&bounded_provider);
+    let artifact = link_plugins(&bounded, &[&guest]).unwrap();
+    assert_eq!(linked_memory(&artifact), (16, Some(32)));
+
+    let first = guest_with_memory("20 256");
+    let second = guest_with_memory("24 128");
+    let artifact = link_plugins(&unbounded, &[&first, &second]).unwrap();
+    assert_eq!(linked_memory(&artifact), (24, Some(128)));
+
+    let too_small = guest_with_memory("1 8");
+    assert!(link_plugins(&bounded, &[&too_small]).is_err());
 }

@@ -14,7 +14,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_wasmtime::WasmPluginRuntime;
+use swc_next_plugin_backend_wasmtime::{WasmPluginRuntime, WasmtimeRuntime};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -33,7 +33,14 @@ fn main() -> Result<()> {
     let files = load_fixtures()?;
     let warmup = iterations("JS_PLUGIN_WARMUP", 3)?;
     let samples = iterations("JS_PLUGIN_SAMPLES", 20)?;
-    let runtime = WasmPluginRuntime::new(cache_dir.as_deref())?;
+    let runtime = match cache_dir {
+        Some(dir) => {
+            // SAFETY: The cache directory is explicitly selected by the benchmark user.
+            unsafe { WasmtimeRuntime::with_cache(&dir)? }
+        }
+        None => WasmtimeRuntime::new()?,
+    };
+    let runtime = WasmPluginRuntime::new(runtime)?;
     let start = Instant::now();
     // SAFETY: The comparison runner passes its locally built Rust fixture.
     let plugin = unsafe { runtime.compile(&wasm) }?;

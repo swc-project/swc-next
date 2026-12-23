@@ -1,10 +1,10 @@
-use std::fs;
+use std::{fs, path::Path};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
     AstCtx, DUMMY_SP, Diagnostic, Label, Lang, Severity, SourceType, Span, SubRange,
 };
-use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime};
+use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
 use wasm_encoder::{CustomSection, Encode, Section};
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
@@ -45,6 +45,15 @@ fn empty_ast<'a>(arena: &'a Allocator) -> AstCtx<'a> {
         ast.set_root_program(program);
     });
     ast
+}
+
+fn new_runtime() -> WasmPluginRuntime {
+    WasmPluginRuntime::new(WasmtimeRuntime::new().unwrap()).unwrap()
+}
+
+fn cached_runtime(dir: &Path) -> WasmPluginRuntime {
+    // SAFETY: The test uses a private temporary cache directory.
+    WasmPluginRuntime::new(unsafe { WasmtimeRuntime::with_cache(dir).unwrap() }).unwrap()
 }
 
 fn run_plugin(runtime: &WasmPluginRuntime, plugin: &WasmPlugin, ast: &mut AstCtx<'_>) {
@@ -113,8 +122,7 @@ fn options_constructor_guest(expected: u8) -> Vec<u8> {
 
 #[test]
 fn transform_plugins() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let first = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     let second = metadata_guest(Lang::Ts, SourceType::Script, Lang::Jsx);
     // SAFETY: The fixtures only change valid program metadata and use a private cache.
@@ -135,8 +143,7 @@ fn transform_plugins() {
 
 #[test]
 fn plugin_options() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let first = options_guest(b'A', SourceType::Script, Lang::Ts);
     let second = options_guest(b'B', SourceType::Module, Lang::Jsx);
     // SAFETY: The fixtures and temporary cache are trusted.
@@ -168,8 +175,7 @@ fn plugin_options() {
 
 #[test]
 fn multiple_asts() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata and uses a private cache.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
@@ -200,8 +206,7 @@ fn multiple_asts() {
 
 #[test]
 fn export_ast_checks_host_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata and uses a private cache.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
@@ -265,8 +270,7 @@ fn replacement_guest(same_source: bool) -> Vec<u8> {
 
 #[test]
 fn replacement_source_address() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let same = replacement_guest(true);
     let different = replacement_guest(false);
     // SAFETY: The fixtures only replace the AST with a valid program and use a private cache.
@@ -323,8 +327,7 @@ fn metadata_diagnostics_guest() -> Vec<u8> {
 
 #[test]
 fn metadata_and_diagnostics() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let guest = metadata_diagnostics_guest();
     // SAFETY: The fixture reads metadata and emits one diagnostic using a private cache.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
@@ -361,8 +364,7 @@ fn parallel_transform() {
     assert_send_sync::<WasmPluginRuntime>();
     assert_send_sync::<WasmPlugin>();
 
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata and uses a private cache.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
@@ -412,8 +414,7 @@ fn worker_recovery() {
             global.get $called if unreachable end
             i32.const 1 global.set $called)"#,
     );
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     // SAFETY: The fixtures only change valid program metadata and use a private cache.
     let change = unsafe { runtime.compile(&change_wasm) }.unwrap();
     let fail_once_reused = unsafe { runtime.compile(&fail_once_wasm) }.unwrap();
@@ -448,8 +449,7 @@ fn worker_recovery() {
 
 #[test]
 fn grows_shared_memory() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let wat = "(func (export \"swc_guest_transform\") (param i32))";
     let large = pic_pages(wat, 32, (0, 0), (0, 0));
     // SAFETY: The fixture and temporary cache are trusted.
@@ -486,8 +486,7 @@ fn relocation_guest(value: u8) -> Vec<u8> {
 
 #[test]
 fn relocation() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let two = relocation_guest(2);
     let three = relocation_guest(3);
     // SAFETY: The test uses its own plugins and private cache.
@@ -501,8 +500,7 @@ fn relocation() {
 
 #[test]
 fn shared_allocator() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let wat = r#"
         (import "swc_ast" "swc_provider_heap_alloc" (func $alloc (param i32 i32) (result i32)))
         (import "swc_ast" "swc_provider_heap_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
@@ -523,9 +521,8 @@ fn shared_allocator() {
 
 #[test]
 fn plugin_reuse_across_runtimes() {
-    let dir = tempfile::tempdir().unwrap();
-    let original = WasmPluginRuntime::new(Some(dir.path())).unwrap();
-    let other = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let original = new_runtime();
+    let other = new_runtime();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     // SAFETY: The fixture only changes valid program metadata.
     let plugin = unsafe { original.compile(&guest) }.unwrap();
@@ -545,7 +542,7 @@ fn compiled_cache_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
 
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = cached_runtime(dir.path());
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     let arena = Allocator::new();
@@ -554,7 +551,7 @@ fn compiled_cache_roundtrip() {
     drop(runtime);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = cached_runtime(dir.path());
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     let arena = Allocator::new();
@@ -567,7 +564,7 @@ fn compiled_cache_roundtrip() {
 fn damaged_compiled_cache_is_rebuilt() {
     let dir = tempfile::tempdir().unwrap();
     let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = cached_runtime(dir.path());
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     let arena = Allocator::new();
@@ -580,7 +577,7 @@ fn damaged_compiled_cache_is_rebuilt() {
     *bytes.last_mut().unwrap() ^= 1;
     fs::write(entry.path(), bytes).unwrap();
 
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = cached_runtime(dir.path());
     // SAFETY: The fixture and temporary cache are trusted.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
     let arena = Allocator::new();
@@ -593,7 +590,7 @@ fn cache_keys_distinguish_guests() {
     let dir = tempfile::tempdir().unwrap();
     let first = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
     let second = metadata_guest(Lang::Ts, SourceType::Script, Lang::Jsx);
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = cached_runtime(dir.path());
     let arena = Allocator::new();
     let mut ast = empty_ast(&arena);
     // SAFETY: The fixtures and temporary cache are trusted.
@@ -607,8 +604,7 @@ fn cache_keys_distinguish_guests() {
 
 #[test]
 fn constructor_reads_options() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = WasmPluginRuntime::new(Some(dir.path())).unwrap();
+    let runtime = new_runtime();
     let guest = options_constructor_guest(b'A');
     // SAFETY: The fixture only reads its configured options in a constructor.
     let plugin = unsafe { runtime.compile(&guest) }.unwrap();
