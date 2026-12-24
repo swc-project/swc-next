@@ -8,6 +8,25 @@ JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, an
 
 For the Prettier host, install `@swc-next/formatter-prettier-plugin` alongside Prettier and import the plugin for the language you want to format.
 
+### File pragmas
+
+Each plugin uses the corresponding built-in Prettier parser's `hasPragma` and
+`hasIgnorePragma` hooks and its printer's `insertPragma` hook where available.
+Prettier applies these options before calling the native formatter.
+
+- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
+- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
+- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`.
+
+JSON always satisfies `requirePragma` and ignores the other two options.
+JSONC uses JavaScript docblocks. JSON.stringify checks for markers but has no
+insertion hook, so `insertPragma` never adds a comment to a package manifest.
+
+Markdown and MDX recognize HTML and JSX comment markers. Insertion adds
+`<!-- @format -->` after any front matter. CSS, SCSS and Less use Prettier's
+stylesheet docblock rules after front matter. SWC skips insertion before a
+leading `@charset` to keep the encoding declaration first.
+
 ### JavaScript and TypeScript
 
 ```js
@@ -22,11 +41,9 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
-Prettier checks the leading block comment after an optional shebang. Skipped files keep their original text and cursor position.
-
-- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
-- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
-- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
+Prettier checks the leading block comment after an optional shebang. With
+`checkIgnorePragma`, an ignore tag takes precedence over a formatting tag in
+the same comment. Skipped files keep their original text and cursor position.
 
 Prettier selects a guest for each embedded language. Load the CSS plugin to
 use `swc-scss` for CSS templates. Without it the JavaScript plugin requests
@@ -236,8 +253,6 @@ For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-pr
 Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
 Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
-
-The JSON and Markdown plugins reject pragma options.
 
 ## Testing
 

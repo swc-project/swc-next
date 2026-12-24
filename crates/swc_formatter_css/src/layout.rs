@@ -96,6 +96,13 @@ impl Items {
     }
 }
 
+fn starts_charset(source: &str) -> bool {
+    source
+        .as_bytes()
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"@charset"))
+}
+
 fn module_selector(head: &str) -> bool {
     let Some(pseudo) = head.strip_prefix(':') else {
         return false;
@@ -243,7 +250,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             // Only byte zero has BOM or encoding declaration semantics.
             if items.end.is_none() && node.span.start > 0 && !self.source.starts_with('\u{feff}') {
                 let first = self.text(node.span);
-                if first.starts_with('\u{feff}') || super::starts_charset(first) {
+                if first.starts_with('\u{feff}') || starts_charset(first) {
                     w.literal_text(span_text(self.source, 0..node.span.start));
                 }
             }

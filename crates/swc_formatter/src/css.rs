@@ -28,8 +28,8 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
 
 /// Format the innermost complete stylesheet items intersecting a UTF-8 byte
 /// selection. Empty selections, gaps, ignored items and identical output
-/// yield no edit. Only an explicit whole-file selection formats front matter
-/// or inserts a pragma. An edit covering the whole file includes a final newline.
+/// yield no edit. Only an explicit whole-file selection formats front matter.
+/// An edit covering the whole file includes a final newline.
 pub fn format_range(
     source: &str,
     requested: impl Into<Range<u32>>,
@@ -45,9 +45,6 @@ pub fn format_range(
             source_range: requested,
             replacement,
         }));
-    }
-    if options.require_pragma && !swc_next_formatter_css::has_pragma(source) {
-        return Ok(None);
     }
     let session = FormatSession::new(options.layout);
     let selection =

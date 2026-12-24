@@ -116,3 +116,16 @@ outputs, or reference versions.
 Do not sacrifice stable compatible layouts to fix another case's fixed point. Check
 adjacent controls, source/AST parity, and first/second-pass output separately. Keep
 unresolved results visible; AST checks do not prove runtime or consumer equivalence.
+
+### File pragmas
+
+File selection belongs to the caller across all languages. Only the caller has
+the complete file before selecting a range or dispatching embedded code. Native
+formatters treat `@format`, `@prettier`, `@noformat` and `@noprettier` as ordinary
+comment text. They never insert a marker or use one to skip formatting. Local
+`prettier-ignore` directives still protect their targets.
+
+Verify file selection and marker insertion through the [Prettier plugin](PrettierPlugin.md).
+Exclude cases that require these host options from native pass rates and report
+the reason. Compare native and plugin output on the same input after the host
+has applied its file policy.

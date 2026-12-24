@@ -48,6 +48,12 @@ that supplies an AST to Prettier's AST printer. It is not implemented.
 
 #### Formatting Pipeline
 
+Prettier checks file pragmas before invoking the native formatter. Language
+plugins provide `hasPragma` and `hasIgnorePragma` on the parser and
+`insertPragma` on the printer. Prettier owns option precedence, skipping
+files and limiting insertion to whole files. See [file pragmas](../../npm/formatter-prettier-plugin/README.md#file-pragmas)
+for language support.
+
 The JavaScript and Markdown entries share the plugin's native and Wasm
 bindings. Each parser calls its language's Rust document producer.
 
@@ -169,7 +175,6 @@ to 0–65535 and `tabWidth` to 0–64.
 
 The following options are not supported:
 
-- Partial ranges and pragma options.
 - `objectWrap: "collapse"`.
 - `experimentalTernaries` and `experimentalOperatorPosition: "start"`.
 

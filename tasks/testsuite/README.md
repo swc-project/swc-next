@@ -36,6 +36,11 @@ file after applying the edit. The runner checks source and AST output parity,
 JS/TS parsing and comment retention, and whole-file idempotency. The
 [divergence list](src/formatter/divergences.rs) tracks verified differences.
 
+The native suites exclude cases that depend on `requirePragma`, `insertPragma`
+or `checkIgnorePragma` from the pass rate. Prettier applies these options
+through the [language plugins](../../npm/formatter-prettier-plugin/README.md#file-pragmas).
+An input containing a marker without those options still exercises native formatting.
+
 Append `-- --css`, `-- --scss` or `-- --less` for the
 [CSS](snapshots/formatter_prettier_css.snap),
 [SCSS](snapshots/formatter_prettier_scss.snap) or

@@ -141,10 +141,19 @@ pub(super) struct Results {
     pub rejected: Vec<String>,
     pub mismatched: Vec<String>,
     pub unstable: Vec<String>,
+    excluded: Vec<String>,
     known: BTreeMap<&'static str, Vec<String>>,
 }
 
 impl Results {
+    pub fn exclude(&mut self, id: &str, reason: &str, filtered: bool) {
+        let message = format!("{id} ({reason})");
+        if filtered {
+            println!("Excluded: {message}");
+        }
+        self.excluded.push(message);
+    }
+
     pub fn report(&self, language: &str, scope: &str) -> Result<String, String> {
         let tested = self.tested;
         if tested == 0 {
@@ -178,10 +187,14 @@ impl Results {
             self.idempotence_checks
         )
         .unwrap();
+        if !self.excluded.is_empty() {
+            writeln!(report, "Excluded: {}", self.excluded.len()).unwrap();
+        }
         for (heading, cases) in [
             ("Mismatched", &self.mismatched),
             ("Parse errors", &self.rejected),
             ("Not idempotent", &self.unstable),
+            ("Excluded", &self.excluded),
         ] {
             if cases.is_empty() {
                 continue;
@@ -267,6 +280,10 @@ where
             if case.options.contains_key("cursorOffset")
                 || (range && matches!(scope, Scope::Documents))
             {
+                continue;
+            }
+            if let Some(option) = super::options::take_file_pragma(&mut case.options) {
+                results.exclude(&id, option, filter.is_some());
                 continue;
             }
             let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;

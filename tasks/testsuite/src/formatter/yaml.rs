@@ -10,8 +10,6 @@ use super::{
 
 pub fn run_yaml_conformance() -> Result<Option<String>, String> {
     run_snapshots("yaml", Scope::Documents, |source, options| {
-        let insert_pragma = options.remove("insertPragma").is_some_and(|v| v == true);
-        let require_pragma = options.remove("requirePragma").is_some_and(|v| v == true);
         let common = format_options(options, source)?.js;
         let options = FormatOptions {
             layout: common.into(),
@@ -25,8 +23,6 @@ pub fn run_yaml_conformance() -> Result<Option<String>, String> {
                     _ => ProseWrap::Preserve,
                 },
             },
-            insert_pragma,
-            require_pragma,
         };
         Ok(move |input: &str| yaml::format(input, options))
     })

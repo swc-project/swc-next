@@ -1,6 +1,7 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
+import { parserPragmas, pragmaInserter } from "../pragma.js";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { withLocation } from "../result.js";
 import { formatGraphqlDoc } from "./format.js";
@@ -26,10 +27,7 @@ export const parsers = {
     locStart: () => 0,
     locEnd: (node) => node.source.length,
     parse: (source) => ({ type: astFormat, source }),
-    hasPragma: (source) =>
-      /^\s*#[^\S\n]*@(?:format|prettier)\s*(?:\n|$)/u.test(source),
-    hasIgnorePragma: (source) =>
-      /^\s*#[^\S\n]*@no(?:format|prettier)\s*(?:\n|$)/u.test(source),
+    ...parserPragmas("graphql"),
   },
 };
 
@@ -51,7 +49,7 @@ export const printers = {
     getRangeNodes,
     getVisitorKeys: () => [],
     massageAstNode: () => true,
-    insertPragma: (source) => "# @format\n\n" + source,
+    insertPragma: pragmaInserter("graphql"),
     print({ node }, options) {
       const range = options[requestedRange];
       return range

@@ -12,6 +12,11 @@
 //! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
 //! Apply a returned edit with [`FormatEdit::apply_to`].
 //!
+//! Callers handle file pragmas for every language. Check the original file
+//! before formatting a document or range. Native formatters treat `@format`,
+//! `@prettier`, `@noformat` and `@noprettier` as comment text and never insert
+//! them. Local `prettier-ignore` directives still apply.
+//!
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
 

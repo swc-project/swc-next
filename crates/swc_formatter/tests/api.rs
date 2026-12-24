@@ -3596,17 +3596,12 @@ fn css_documents() {
     options.layout.indent_style = IndentStyle::Tab;
     options.layout.line_ending = LineEnding::CrLf;
     options.syntax.single_quote = true;
-    options.insert_pragma = true;
     let output = format("\u{feff}a{content:\"x\";--y:\"y\"}", options).unwrap();
     assert_eq!(
         output,
-        "\u{feff}/* @format */\r\n\r\na {\r\n\tcontent: 'x';\r\n\t--y:\"y\";\r\n}\r\n"
+        "\u{feff}a {\r\n\tcontent: 'x';\r\n\t--y:\"y\";\r\n}\r\n"
     );
     assert_eq!(format(&output, options).unwrap(), output);
-
-    options.require_pragma = true;
-    let output = format("a{color:red}", options).unwrap();
-    assert_eq!(output, "a{color:red}");
 
     let mut narrow = FormatOptions::default();
     narrow.layout.line_width = 24;
@@ -3861,14 +3856,9 @@ fn graphql_documents() {
 
     let mut options = FormatOptions::default();
     options.layout.line_ending = LineEnding::CrLf;
-    options.insert_pragma = true;
     let output = format("\u{feff}{a}", options).unwrap();
-    assert_eq!(output, "\u{feff}# @format\r\n\r\n{\r\n  a\r\n}\r\n");
+    assert_eq!(output, "\u{feff}{\r\n  a\r\n}\r\n");
     assert_eq!(format(&output, options).unwrap(), output);
-
-    options.require_pragma = true;
-    let output = format("query{a}", options).unwrap();
-    assert_eq!(output, "query{a}");
 
     let output = format("# @prettier\nquery{a}", options).unwrap();
     assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
@@ -4097,21 +4087,20 @@ fn yaml_range_layout() {
     let edit = yaml_edit(source, "b", options).unwrap();
     assert_eq!(apply_edit(source, edit), "a:   1\rb: 2\rc:   3\r");
 
-    options.insert_pragma = true;
     let source = "\u{feff}a:   1\nb:   2";
     let edit = yaml_edit(source, "b", options).unwrap();
     assert_eq!(edit.replacement, "b: 2");
 
     let edit = yaml_edit(source, source, options).unwrap();
     assert_eq!(edit.replacement, format(source, options).unwrap());
-    assert!(edit.replacement.starts_with("\u{feff}# @format\r\n"));
+    assert!(edit.replacement.starts_with("\u{feff}a: 1\r\n"));
 }
 
 #[test]
 fn yaml_range_selection() {
     use swc_next_formatter::yaml::{FormatOptions, FormatRangeError, format_range};
 
-    let mut options = FormatOptions::default();
+    let options = FormatOptions::default();
     let source = "a:   1\n# prettier-ignore\nb:  [2,3]\nc:   4\n";
     assert_eq!(yaml_edit(source, "2,3", options), None);
 
@@ -4143,10 +4132,6 @@ fn yaml_range_selection() {
     assert!(
         matches!(invalid, Err(FormatRangeError::Format(e)) if e.span == text_range(source, "}"))
     );
-
-    options.require_pragma = true;
-    let source = "a:   1\nb:   2\n";
-    assert_eq!(yaml_edit(source, "b", options), None);
 
     let source = "# @format\ra:   1\rb:   2\r";
     let edit = yaml_edit(source, "b", options).unwrap();

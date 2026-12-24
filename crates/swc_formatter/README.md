@@ -4,6 +4,13 @@ Source formatting, configuration, and document transport for SWC Next. Provides 
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
+**File pragmas belong to the caller.** In every language, the native formatter
+treats `@format`, `@prettier`, `@noformat` and `@noprettier` as ordinary comment
+text. It never skips formatting based on a marker or inserts one. Check the
+original file before requesting a document or range. Insert a marker only when
+formatting the whole file. Local `prettier-ignore` directives still protect
+their targets.
+
 Format JavaScript and TypeScript source or an existing program AST through `js::format` and `js::format_ast`:
 
 ```rust

@@ -48,8 +48,6 @@ fn stylesheet_options(
     source: &str,
     options: &mut OptionSet,
 ) -> Result<FormatOptions, String> {
-    let insert_pragma = options.remove("insertPragma").is_some_and(|v| v == true);
-    let require_pragma = options.remove("requirePragma").is_some_and(|v| v == true);
     let common = format_options(options, source)?;
     Ok(FormatOptions {
         layout: common.js.into(),
@@ -62,8 +60,6 @@ fn stylesheet_options(
             single_quote: common.js.quote_style == QuoteStyle::Single,
             trailing_commas: common.js.trailing_commas != TrailingCommas::None,
         },
-        insert_pragma,
-        require_pragma,
     })
 }
 
@@ -82,7 +78,6 @@ mod tests {
             ("endOfLine".into(), "auto".into()),
             ("singleQuote".into(), true.into()),
             ("trailingComma".into(), "none".into()),
-            ("insertPragma".into(), true.into()),
             ("embeddedLanguageFormatting".into(), "off".into()),
         ]);
         let actual = stylesheet_options(Dialect::Scss, "$n: 1;\r\n", &mut options).unwrap();
@@ -93,17 +88,13 @@ mod tests {
         assert_eq!(actual.syntax.dialect, Dialect::Scss);
         assert!(actual.syntax.single_quote);
         assert!(!actual.syntax.trailing_commas);
-        assert!(actual.insert_pragma);
         assert!(!actual.embedded.enabled);
-        assert!(!actual.require_pragma);
 
-        let mut options = OptionSet::from([("requirePragma".into(), true.into())]);
+        let mut options = OptionSet::new();
         let actual = stylesheet_options(Dialect::Less, "@n: 1;", &mut options).unwrap();
         assert_eq!(actual.syntax.dialect, Dialect::Less);
         assert!(!actual.syntax.single_quote);
         assert!(actual.syntax.trailing_commas);
-        assert!(!actual.insert_pragma);
-        assert!(actual.require_pragma);
         assert!(actual.embedded.enabled);
     }
 }
