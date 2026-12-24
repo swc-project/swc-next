@@ -694,13 +694,13 @@ impl Compressor {
         conditional: ConditionalExpression,
         reference_position: bool,
     ) -> Option<Expr> {
-        let test = self.branch_test(ast, node.node_id(), conditional.test(ast))?;
+        let (test, keep_test) = self.kept_test(ast, node.node_id(), conditional.test(ast))?;
         let kept = if test {
             conditional.consequent(ast)
         } else {
             conditional.alternate(ast)
         };
-        if self.candidates.kept_tests.contains(node.node_id()) {
+        if keep_test {
             // The value of the test is unused now.
             let test = self.compress_moved(ast, conditional.test(ast), TRUTHY | UNUSED);
             let effects = if self.options.side_effects {
@@ -730,7 +730,17 @@ impl Compressor {
         {
             keep_left
         } else {
-            reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?
+            let (operator, left) = (logical.operator(ast), logical.left(ast));
+            match Value::of(ast, left) {
+                Some(value) => reduce::keeps_left(operator, value)?,
+                // `b()` never runs in `a() && false && b()`.
+                None if operator != LogicalOperator::NullishCoalescing
+                    && Self::always(ast, left, operator == LogicalOperator::Or) =>
+                {
+                    true
+                }
+                None => return None,
+            }
         };
         let kept = if keep_left {
             logical.left(ast)
@@ -751,6 +761,57 @@ impl Compressor {
         Value::of(ast, test)?.to_boolean()
     }
 
+    /// The truthiness of the test of an `if` statement or a conditional
+    /// expression at `node`, and whether the side effects of the test stay.
+    fn kept_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<(bool, bool)> {
+        if let Some(value) = self.branch_test(ast, node, test) {
+            return Some((value, self.candidates.kept_tests.contains(node)));
+        }
+        [false, true]
+            .into_iter()
+            .find(|&value| Self::always(ast, test, value))
+            .map(|value| (value, true))
+    }
+
+    /// Whether a compressed expression always has the truthiness `value`,
+    /// also when its value is not constant. A constant can reach a test only
+    /// in the traversal, as `debug` in
+    /// `(debug => { if (a() && debug) b() })(false)`; see
+    /// `Reduction::truthiness`.
+    fn always(ast: &Ast<'_>, expr: Expr, value: bool) -> bool {
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::LogicalExpression(logical)
+                if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
+            {
+                // A left operand that decides the result has no right operand
+                // anymore, so only the right operand can decide it. The
+                // operands of a long chain are not visited again for each
+                // operator then.
+                Self::always(ast, logical.right(ast), value)
+                    && (value == (logical.operator(ast) == LogicalOperator::Or)
+                        || Self::always(ast, logical.left(ast), value))
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                Self::always(ast, conditional.consequent(ast), value)
+                    && Self::always(ast, conditional.alternate(ast), value)
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let last = sequence.expressions(ast).last().unwrap();
+                Self::always(ast, ast.get_node_in_sub_range(last), value)
+            }
+            ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::Void => {
+                !value
+            }
+            ExprData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::LogicalNot =>
+            {
+                Self::always(ast, unary.argument(ast), !value)
+            }
+            _ => Value::of(ast, expr).and_then(Value::to_boolean) == Some(value),
+        }
+    }
+
     fn remove_if(
         &mut self,
         ast: &mut Ast<'_>,
@@ -760,7 +821,7 @@ impl Compressor {
         branch_start: usize,
         branch_middle: usize,
     ) -> Option<Stmt> {
-        let test = self.branch_test(ast, statement.node_id(), test_expr)?;
+        let (test, keep_test) = self.kept_test(ast, statement.node_id(), test_expr)?;
         let span = node.span(ast);
         let end = self.hoisted.len();
         let (kept, removed) = if test {
@@ -768,8 +829,16 @@ impl Compressor {
         } else {
             (statement.alternate(ast), branch_start..branch_middle)
         };
+        // The analysis removes the statements that a kept jump skips. Without
+        // it, `if (test) return a; return b` becomes one `return` statement.
+        if keep_test
+            && !self.candidates.kept_tests.contains(statement.node_id())
+            && kept.is_some_and(|kept| statements::always_jumps(ast, kept))
+        {
+            return None;
+        }
         let hoisted = self.hoist(ast, span, removed, None, Vec::new())?;
-        let effects = if self.candidates.kept_tests.contains(statement.node_id()) {
+        let effects = if keep_test {
             // The value of the test is unused now.
             let test = self.compress_moved(ast, test_expr, TRUTHY | UNUSED);
             let test = ast.stmt_expression_statement(test.span(ast), test);

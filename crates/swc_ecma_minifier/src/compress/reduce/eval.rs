@@ -20,10 +20,10 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionBodyData, Ast, BinaryOperator, CallExpression, Expr, ExprData,
-    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionType,
-    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ReturnStatement, ScopeId,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BinaryOperator,
+    CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,
+    FormalParameters, Function, FunctionType, LogicalOperator, MemberExpression, NodeId, NodeKind,
+    NodeKindData, ReturnStatement, ScopeId, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
@@ -81,6 +81,22 @@ pub(super) enum PotentialConstantCall {
     Ident(NodeId),
     /// Direct inlinable IIFE call (`(function(...) { return ... })(...)`).
     Iife(FormalParameters, Option<Expr>),
+}
+
+/// A function that is not async or a generator.
+#[derive(Clone, Copy)]
+pub(super) enum Callee {
+    Function(Function),
+    Arrow(ArrowFunctionExpression),
+}
+
+impl Callee {
+    pub(super) fn node_id(self) -> NodeId {
+        match self {
+            Self::Function(function) => function.node_id(),
+            Self::Arrow(arrow) => arrow.node_id(),
+        }
+    }
 }
 
 /// Result of single-pass constant evaluation.
@@ -992,6 +1008,50 @@ impl Reduction {
             })
         } else {
             Eval::Never
+        }
+    }
+
+    /// The function that `call` always runs, unless a `NOINLINE` annotation
+    /// keeps the call opaque.
+    pub(super) fn called_function(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        call: CallExpression,
+    ) -> Option<Callee> {
+        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
+            return None;
+        }
+        let mut callee = skip_parentheses(ast, call.callee(ast));
+        if let ExprData::IdentifierReference(_) = ast.expr_data(callee) {
+            let semantic = context.semantic;
+            let use_id = semantic.reference_of(callee.node_id())?;
+            let symbol = semantic.reference(use_id).symbol?;
+            if semantic
+                .symbol_flags(symbol)
+                .contains(SymbolFlags::FUNCTION)
+            {
+                if context.not_read_only.contains(symbol) {
+                    return None;
+                }
+                return self
+                    .local_function(ast, context, declarations, symbol)
+                    .map(Callee::Function);
+            }
+            if !self.moved.has_candidate_functions() || !self.moved.may_move(symbol) {
+                return None;
+            }
+            callee = self.moved.candidate_function(use_id)?;
+        }
+        match ast.expr_data(callee) {
+            ExprData::Function(function) if !function.generator(ast) && !function.r#async(ast) => {
+                Some(Callee::Function(function))
+            }
+            ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+                Some(Callee::Arrow(arrow))
+            }
+            _ => None,
         }
     }
 
@@ -2043,15 +2103,16 @@ impl Reduction {
             _ => None,
         }
     }
-    /// Checks the cheap O(1) shape preconditions for `symbol` being an inlinable
-    /// local function declaration.
-    fn check_inlinable_function_shape(
+
+    /// The only declaration of a function that is declared in another function
+    /// and that is not async or a generator.
+    fn local_function(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<()> {
+    ) -> Option<Function> {
         let semantic = context.semantic;
         let flags = semantic.symbol_flags(symbol);
         if !flags.contains(SymbolFlags::FUNCTION)
@@ -2072,9 +2133,19 @@ impl Reduction {
             return None;
         }
         let function = declarations.function(symbol, declaration.node)?;
-        if function.generator(ast) || function.r#async(ast) {
-            return None;
-        }
+        (!function.generator(ast) && !function.r#async(ast)).then_some(function)
+    }
+
+    /// Checks the cheap O(1) shape preconditions for `symbol` being an inlinable
+    /// local function declaration.
+    fn check_inlinable_function_shape(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> Option<()> {
+        let function = self.local_function(ast, context, declarations, symbol)?;
         let (params, value) = self.function_return(ast, function)?;
         if value.is_some_and(|value| !self.may_become_constant_body(ast, context, value)) {
             return None;

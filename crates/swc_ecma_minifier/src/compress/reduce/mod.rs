@@ -304,6 +304,11 @@ pub(super) struct Reduction {
     decided_if_starts: Vec<u32>,
     /// Number of decided `if` branches when statement lists were last checked for jumps.
     unreachable_branches: Option<usize>,
+    /// The `if` statements whose tests never become constant.
+    kept_ifs: IdSet<NodeId>,
+    /// Whether an undecided test calls a function with an undecided `if`
+    /// statement, so deciding that statement can decide the test.
+    awaits_returns: bool,
     /// Branches whose tests are not constant yet, with their pre-order start positions.
     pending_branches: Vec<(NodeId, u32)>,
     /// The branches in `kept_tests`, with their pre-order start positions.

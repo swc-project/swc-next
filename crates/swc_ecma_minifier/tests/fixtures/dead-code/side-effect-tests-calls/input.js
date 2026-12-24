@@ -1,0 +1,78 @@
+export function sequence() {
+  const DEBUG = false;
+  const panel = () => load();
+  if ((check(), DEBUG)) render(panel);
+  return (check(), DEBUG) && render(panel);
+}
+export function undefinedValue() {
+  const panel = () => load();
+  if (void check()) render(panel);
+  else plain();
+}
+export function conditional(value) {
+  const DEBUG = false;
+  const panel = () => load();
+  if (value ? check() && DEBUG : DEBUG) render(panel);
+}
+export function parameter() {
+  (function (debug) {
+    if (check() && debug) log();
+    plain();
+  })(false);
+}
+export function arrow() {
+  const isEnabled = () => false;
+  if (check() && isEnabled()) log();
+}
+export function effects() {
+  const panel = () => load();
+  function isEnabled() {
+    count();
+    return false;
+  }
+  if (isEnabled()) render(panel);
+  if (isEnabled()) render(panel);
+}
+export function noReturn() {
+  const panel = () => load();
+  function log(message) {
+    send(message);
+  }
+  if (log("a")) render(panel);
+  log("b");
+}
+export function branches() {
+  const DEBUG = false;
+  const panel = () => load();
+  function isEnabled() {
+    if (DEBUG) return true;
+    count();
+    return false;
+  }
+  if (isEnabled()) render(panel);
+}
+export function recursion(value) {
+  function a() {
+    return b();
+  }
+  function b() {
+    return value ? a() : count();
+  }
+  if (a()) log();
+  if (b()) log();
+}
+export function unknown(value) {
+  function isEnabled() {
+    if (value) return true;
+    return false;
+  }
+  function late() {
+    try {
+      return false;
+    } finally {
+      return true;
+    }
+  }
+  if (isEnabled()) log();
+  if (late()) log();
+}
