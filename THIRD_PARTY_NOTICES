@@ -325,6 +325,47 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Markup benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/markup` include the following files.
+
+- `vscode-auth.html` comes from
+  [Visual Studio Code](https://github.com/microsoft/vscode/blob/ccacff8dda00c96addad72b350801b29376e3993/extensions/github-authentication/media/index.html).
+- `bootstrap-color-modes.html` comes from
+  [Bootstrap examples](https://github.com/twbs/examples/blob/c10264bea4cd797c051622de7e41f24538e57308/color-modes/index.html).
+- `vscode-policy.html` comes from
+  [Visual Studio Code](https://github.com/microsoft/vscode/blob/ccacff8dda00c96addad72b350801b29376e3993/scripts/mock-policy-server/public/index.html).
+- `powershell-appx.xml` comes from
+  [PowerShell](https://github.com/PowerShell/PowerShell/blob/6460b241f9291c850a0df92000b3544191739748/assets/AppxManifest.xml).
+- `powershell-regions.xml` comes from
+  [PowerShell](https://github.com/PowerShell/PowerShell/blob/6460b241f9291c850a0df92000b3544191739748/tools/performance/PowerShell.Regions.xml).
+- `razor-syntax.xml` comes from
+  [Roslyn](https://github.com/dotnet/roslyn/blob/22ad92751374016a4b3759cf3491cd4d8353165d/src/Razor/src/Compiler/Microsoft.CodeAnalysis.Razor.Compiler/src/Language/Syntax/Syntax.xml).
+- `vue-version-select.vue` comes from
+  [Vue SFC Playground](https://github.com/vuejs/core/blob/132459294e814399d3e9e9f8f0fb8cc5bd30a4e2/packages-private/sfc-playground/src/VersionSelect.vue).
+- `vue-header.vue` comes from
+  [Vue SFC Playground](https://github.com/vuejs/core/blob/132459294e814399d3e9e9f8f0fb8cc5bd30a4e2/packages-private/sfc-playground/src/Header.vue).
+- `vue-timeline.vue` comes from
+  [Vue DevTools](https://github.com/vuejs/devtools/blob/17fe24015907892a14dac4d13756f2f304d7b504/packages/client/src/pages/timeline.vue).
+- `astro-work.astro` comes from
+  [Astro’s portfolio example](https://github.com/withastro/astro/blob/0101b4b7a77f747cfa61b72d4dcbe4b5ec2fd74d/examples/portfolio/src/pages/work/%5B...slug%5D.astro).
+- `starlight-tabs.astro` comes from
+  [Starlight](https://github.com/withastro/starlight/blob/4b250bebc7146f03b176b48d500cef94f449d1e0/packages/starlight/src/user-components/Tabs.astro).
+- `astrowind-home.astro` comes from
+  [AstroWind](https://github.com/arthelokyo/astrowind/blob/14e1a691f80548dcc36370847b1a02c0d0b12821/src/pages/index.astro).
+- `flowbite-alert.svelte` comes from
+  [Flowbite Svelte](https://github.com/themesberg/flowbite-svelte/blob/85f20a048ec51598e2be099bd57b5f555fe7a5b4/src/lib/alert/Alert.svelte).
+- `flowbite-command-palette.svelte` comes from
+  [Flowbite Svelte](https://github.com/themesberg/flowbite-svelte/blob/85f20a048ec51598e2be099bd57b5f555fe7a5b4/src/lib/command-palette/CommandPalette.svelte).
+- `flowbite-split-pane.svelte` comes from
+  [Flowbite Svelte](https://github.com/themesberg/flowbite-svelte/blob/85f20a048ec51598e2be099bd57b5f555fe7a5b4/src/routes/docs-examples/extend/split-pane/%2Bpage.svelte).
+- `angular-search-history.component.html` comes from
+  [Angular’s documentation site](https://github.com/angular/angular/blob/cf127efb76688ca3491503572f1d92bb8de19eda/adev/shared-docs/components/search-history/search-history.component.html).
+- `angular-home.component.html` comes from
+  [Angular’s documentation site](https://github.com/angular/angular/blob/cf127efb76688ca3491503572f1d92bb8de19eda/adev/src/app/features/home/home.component.html).
+- `angular-navigation.component.html` comes from
+  [Angular’s documentation site](https://github.com/angular/angular/blob/cf127efb76688ca3491503572f1d92bb8de19eda/adev/src/app/core/layout/navigation/navigation.component.html).
+
 ## YAML benchmark fixtures
 
 The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
@@ -346,11 +387,11 @@ The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
 `crates/swc_formatter_js` adapts Prettier's
 [JSX whitespace handling for MDX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-js/print/jsx.js).
 
-The following license covers these Prettier rules and all the CSS, SCSS and
-Less fixtures listed above. It also covers the GraphQL fixtures from Apollo
-Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON and YAML
-fixtures from Biome and Visual Studio Code, and the Markdown fixtures from
-Biome, Prettier, and nix.
+The following license covers these Prettier rules and all the CSS, SCSS,
+Less and markup fixtures listed above. It also covers the GraphQL fixtures
+from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
+and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
+from Biome, Prettier, and nix.
 
 ```text
 MIT License
@@ -371,6 +412,15 @@ Copyright (c) 2011-2025 The Bootstrap Authors
 Copyright (c) 2023 Jeremy Thomas
 Copyright (c) 2011-2019 Twitter, Inc.
 Copyright (c) 2015-present Ant UED, https://xtech.antfin.com/
+Copyright (c) 2022 Bootstrap
+Copyright (c) Microsoft Corporation.
+Copyright (c) .NET Foundation and Contributors. All rights reserved.
+Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
+Copyright (c) 2023 webfansplz
+Copyright (c) 2021 Fred K. Schott
+Copyright (c) 2023 onWidget
+Copyright (c) 2022 Flowbite Svelte (created by Shinichi Okada)
+Copyright (c) 2010-2026 Google LLC. https://angular.dev/license
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
