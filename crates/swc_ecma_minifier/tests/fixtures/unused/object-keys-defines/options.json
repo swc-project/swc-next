@@ -1,0 +1,10 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "defines": {
+        "Object.keys": null
+      }
+    }
+  }
+}

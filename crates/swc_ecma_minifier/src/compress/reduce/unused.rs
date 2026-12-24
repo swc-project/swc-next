@@ -850,6 +850,9 @@ impl Reduction {
                 let mut init = init;
                 if context.options.side_effects
                     && let Some(object) = listed_object(ast, init, context.namespaces)
+                    // A define replaces the function.
+                    && !context.options.defines.contains_key("Object")
+                    && !context.options.defines.contains_key("Object.keys")
                 {
                     if reads_object_literal(ast, context, declarations, object.node_id()) {
                         return Some((container, true));
