@@ -291,6 +291,10 @@ pub(super) struct Reduction {
     pub(super) branches: FxHashMap<NodeId, bool>,
     /// Keys of `branches`, tested before hashing in `always_jumps` and rechecks.
     branches_set: IdSet<NodeId>,
+    /// The `if` statements and conditional expressions in `branches` whose
+    /// tests have side effects that the traversal keeps, as in
+    /// `if (a() && false)`.
+    pub(super) kept_tests: IdSet<NodeId>,
     /// Statements that follow a `return`, `throw`, `break`, or `continue`
     /// in their list, which the traversal removes; see
     /// `remove_unreachable`.

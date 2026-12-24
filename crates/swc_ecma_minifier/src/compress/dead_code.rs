@@ -6,11 +6,13 @@
 //! ```js
 //! // Before
 //! if (false) { var x = 1; unused(); }
+//! if (check() && false) unused();
 //! return 1;
 //! unreachable();
 //!
 //! // After
 //! var x;
+//! check();
 //! return 1;
 //! ```
 
@@ -156,17 +158,18 @@ pub(super) fn is_lexical(ast: &Ast<'_>, mut statement: Stmt) -> bool {
 
 /// Joins statements that replace a removed statement into one statement.
 ///
-/// `hoisted` comes first. A kept block is merged into the result unless it
-/// declares block-scoped names, which could conflict with hoisted names. A
+/// `prefix`, the hoisted declarations and the side effects of the test, comes
+/// first. A kept block is merged into the result unless it declares
+/// block-scoped names, which could conflict with hoisted names. A
 /// declaration is wrapped in a block, because a function declaration directly
 /// in an `if` behaves like one in a block.
 pub(super) fn join(
     ast: &mut Ast<'_>,
     span: Span,
-    hoisted: Option<Stmt>,
+    prefix: impl IntoIterator<Item = Stmt>,
     kept: Option<Stmt>,
 ) -> Stmt {
-    let mut statements: Vec<Stmt> = hoisted.into_iter().collect();
+    let mut statements: Vec<Stmt> = prefix.into_iter().collect();
     if let Some(kept) = kept {
         match ast.kind_data(kept.node_id()) {
             NodeKindData::BlockStatement(block)

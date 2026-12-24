@@ -505,6 +505,9 @@ impl Reduction {
             while !self.dead.contains(stmt.node_id()) {
                 match ast.stmt_data(stmt) {
                     StmtData::IfStatement(branch) => {
+                        if self.kept_tests.contains(stmt.node_id()) {
+                            return None;
+                        }
                         stmt = if *self.branches.get(&stmt.node_id())? {
                             branch.consequent(ast)
                         } else if let Some(other) = branch.alternate(ast) {

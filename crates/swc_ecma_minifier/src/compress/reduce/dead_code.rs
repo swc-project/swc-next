@@ -9,21 +9,24 @@
 //! function f() {
 //!   const flag = false;
 //!   if (flag) drop();
+//!   if (check() && flag) drop();
 //!   return 1;
 //!   unreachable();
 //! }
 //!
 //! // After
 //! function f() {
+//!   check();
 //!   return 1;
 //! }
 //! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, DeclData, ExportSpecifier, Expr, ForStatementInitData,
-    IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, Stmt, StmtData, SubRange,
-    SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
+    Ast, BindingIdentifier, DeclData, ExportSpecifier, Expr, ExprData, ForStatementInitData,
+    IdentifierReference, JsxIdentifier, LogicalExpression, LogicalOperator, NodeId, NodeKindData,
+    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclarator, VariableKind, Visit,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
 
@@ -48,10 +51,13 @@ pub(super) enum BranchDecision {
     /// The traversal keeps the branch.
     Never,
     /// The test is constant. `first` tells whether the traversal keeps the
-    /// first branch, and `dead` holds the code that it removes.
+    /// first branch, and `dead` holds the code that it removes. With
+    /// `keep_test`, only the truthiness of the test is constant, and the
+    /// traversal keeps its side effects.
     Decided {
         first: bool,
         dead: [Option<Skipped>; 2],
+        keep_test: bool,
     },
 }
 
@@ -72,6 +78,9 @@ pub(super) struct BranchCache {
     last_never: Option<NodeId>,
     pending: IdSet<NodeId>,
     never: IdSet<NodeId>,
+    /// The logical expressions whose right operand, or a right operand on
+    /// their left spine, decides their truthiness; see `right_decides`.
+    decisive: IdSet<NodeId>,
 }
 
 impl BranchCache {
@@ -159,6 +168,7 @@ impl Reduction {
             } else {
                 IdSet::default()
             },
+            decisive: IdSet::default(),
         };
         if fresh {
             let mut pending = Vec::new();
@@ -168,8 +178,12 @@ impl Reduction {
                         pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {}
-                    BranchDecision::Decided { first, dead } => {
-                        decided.push((node, branch_start, first, dead));
+                    BranchDecision::Decided {
+                        first,
+                        dead,
+                        keep_test,
+                    } => {
+                        decided.push((node, branch_start, first, dead, keep_test));
                     }
                 }
             }
@@ -194,8 +208,12 @@ impl Reduction {
                         pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {}
-                    BranchDecision::Decided { first, dead } => {
-                        decided.push((node, branch_start, first, dead));
+                    BranchDecision::Decided {
+                        first,
+                        dead,
+                        keep_test,
+                    } => {
+                        decided.push((node, branch_start, first, dead, keep_test));
                     }
                 }
             }
@@ -206,8 +224,12 @@ impl Reduction {
                 match self.branch(ast, context, declarations, node, &mut cache) {
                     BranchDecision::Pending => true,
                     BranchDecision::Never => false,
-                    BranchDecision::Decided { first, dead } => {
-                        decided.push((node, branch_start, first, dead));
+                    BranchDecision::Decided {
+                        first,
+                        dead,
+                        keep_test,
+                    } => {
+                        decided.push((node, branch_start, first, dead, keep_test));
                         false
                     }
                 }
@@ -216,7 +238,7 @@ impl Reduction {
         }
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
-        for (node, branch_start, first, dead) in decided {
+        for (node, branch_start, first, dead, keep_test) in decided {
             // The removed statement, and the `if` statement whose kept
             // branch can join the top level.
             let (removed, statement) = match ast.kind_data(node) {
@@ -233,6 +255,9 @@ impl Reduction {
                 _ => {
                     self.branches.insert(node, first);
                     self.branches_set.insert(node);
+                    if keep_test {
+                        self.kept_tests.insert(node);
+                    }
                     for skipped in dead.into_iter().flatten() {
                         self.remove_dead(ast, context, skipped, &mut ready);
                     }
@@ -245,6 +270,9 @@ impl Reduction {
                 continue;
             }
             self.branches.insert(node, first);
+            if keep_test {
+                self.kept_tests.insert(node);
+            }
             if self.branches_set.insert(node) && statement.is_some() {
                 self.decided_if_starts.push(branch_start);
             }
@@ -285,9 +313,17 @@ impl Reduction {
             Eval::Pending => Err(BranchDecision::Pending),
             Eval::Never => Err(BranchDecision::Never),
         };
-        let (first, dead) = match ast.kind_data(node) {
+        // A test that is not constant can still have a constant truthiness, as
+        // `a() && false` does. Its side effects stay.
+        let decide_test = |expr: Expr, cache: &BranchCache| match eval_test(expr, cache) {
+            Ok(test) => Ok((test, false)),
+            Err(_) => self
+                .truthiness(ast, context, declarations, expr, cache)
+                .map(|test| (test, !self.expr_is_pure(ast, context, expr))),
+        };
+        let (first, dead, keep_test) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
-                let test = match eval_test(statement.test(ast), cache) {
+                let (test, keep_test) = match decide_test(statement.test(ast), cache) {
                     Ok(test) => test,
                     Err(decision) => return decision,
                 };
@@ -297,13 +333,18 @@ impl Reduction {
                     Some(statement.consequent(ast))
                 };
                 let dead = dead.map(Skipped::Stmt);
-                (test, [dead, Some(Skipped::Expr(statement.test(ast)))])
+                let test_expr = (!keep_test).then(|| Skipped::Expr(statement.test(ast)));
+                (test, [dead, test_expr], keep_test)
             }
             NodeKindData::WhileStatement(statement) => {
                 match eval_test(statement.test(ast), cache) {
                     Err(decision) => return decision,
                     Ok(true) => return BranchDecision::Never,
-                    Ok(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
+                    Ok(false) => (
+                        false,
+                        [Some(Skipped::Stmt(statement.body(ast))), None],
+                        false,
+                    ),
                 }
             }
             NodeKindData::ForStatement(statement) => {
@@ -325,11 +366,12 @@ impl Reduction {
                             Some(Skipped::Stmt(statement.body(ast))),
                             statement.update(ast).map(Skipped::Expr),
                         ],
+                        false,
                     ),
                 }
             }
             NodeKindData::ConditionalExpression(conditional) => {
-                let test = match eval_test(conditional.test(ast), cache) {
+                let (test, keep_test) = match decide_test(conditional.test(ast), cache) {
                     Ok(test) => test,
                     Err(BranchDecision::Pending) => {
                         cache.record_pending(node);
@@ -346,50 +388,132 @@ impl Reduction {
                 } else {
                     conditional.consequent(ast)
                 };
-                (test, [Some(Skipped::Expr(dead)), None])
+                (test, [Some(Skipped::Expr(dead)), None], keep_test)
             }
             NodeKindData::LogicalExpression(logical) => {
                 // The value of an undecided logical expression is not
                 // constant, so the chain `a || b || c` is not inspected again
-                // for each operator.
+                // for each operator; see `eval_cached`.
                 let left = skip_parentheses(ast, logical.left(ast));
-                let left_id = left.node_id();
-                if matches!(
-                    ast.node_kind(left_id),
-                    NodeKind::LogicalExpression | NodeKind::ConditionalExpression
-                ) {
-                    if cache.contains_never(left_id) {
-                        cache.record_never(node);
-                        return BranchDecision::Never;
-                    }
-                    if cache.contains_pending(left_id) {
-                        cache.record_pending(node);
-                        return BranchDecision::Pending;
-                    }
-                }
-                let keep_left = match self.eval_branch(ast, context, declarations, left, cache) {
+                let decision = match self.eval_branch(ast, context, declarations, left, cache) {
                     Eval::Constant(value) => {
-                        let Some(keep) = keeps_left(logical.operator(ast), value) else {
-                            cache.record_never(node);
-                            return BranchDecision::Never;
-                        };
-                        keep
+                        keeps_left(logical.operator(ast), value).ok_or(BranchDecision::Never)
                     }
-                    Eval::Pending => {
-                        cache.record_pending(node);
-                        return BranchDecision::Pending;
-                    }
-                    Eval::Never => {
-                        cache.record_never(node);
-                        return BranchDecision::Never;
+                    Eval::Pending => Err(BranchDecision::Pending),
+                    Eval::Never => Err(BranchDecision::Never),
+                };
+                let keep_left = match decision {
+                    Ok(keep_left) => keep_left,
+                    Err(undecided) => {
+                        match self.right_decides(ast, context, declarations, logical, left, cache) {
+                            Ok(true) => {
+                                cache.decisive.insert(node);
+                                cache.record_never(node);
+                                true
+                            }
+                            Err(BranchDecision::Pending) => {
+                                cache.record_pending(node);
+                                return BranchDecision::Pending;
+                            }
+                            _ => {
+                                if matches!(undecided, BranchDecision::Pending) {
+                                    cache.record_pending(node);
+                                } else {
+                                    cache.record_never(node);
+                                }
+                                return undecided;
+                            }
+                        }
                     }
                 };
                 let dead = keep_left.then(|| Skipped::Expr(logical.right(ast)));
-                (keep_left, [dead, None])
+                (keep_left, [dead, None], false)
             }
             _ => return BranchDecision::Never,
         };
-        BranchDecision::Decided { first, dead }
+        BranchDecision::Decided {
+            first,
+            dead,
+            keep_test,
+        }
+    }
+
+    /// The truthiness of `expr`, which can be constant when its value is not:
+    /// `a() && false` is falsy, and `a() || true` is truthy.
+    fn truthiness(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+        cache: &BranchCache,
+    ) -> Result<bool, BranchDecision> {
+        let truthiness = |expr: Expr| self.truthiness(ast, context, declarations, expr, cache);
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::LogicalNot =>
+            {
+                truthiness(unary.argument(ast)).map(|value| !value)
+            }
+            ExprData::LogicalExpression(logical)
+                if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
+            {
+                // Either operand decides the result with this truthiness.
+                let decisive = logical.operator(ast) == LogicalOperator::Or;
+                let right = truthiness(logical.right(ast));
+                if matches!(right, Ok(value) if value == decisive) {
+                    return Ok(decisive);
+                }
+                let left = truthiness(logical.left(ast));
+                if matches!(left, Ok(value) if value == decisive) {
+                    return Ok(decisive);
+                }
+                match (left, right) {
+                    (Ok(_), Ok(_)) => Ok(!decisive),
+                    (Err(BranchDecision::Pending), _) | (_, Err(BranchDecision::Pending)) => {
+                        Err(BranchDecision::Pending)
+                    }
+                    _ => Err(BranchDecision::Never),
+                }
+            }
+            _ => match self.eval_branch(ast, context, declarations, expr, cache) {
+                Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
+                Eval::Pending => Err(BranchDecision::Pending),
+                Eval::Never => Err(BranchDecision::Never),
+            },
+        }
+    }
+
+    /// Whether `left`, the left operand of `logical`, never lets the right
+    /// operand run although its value is not constant, as `a() && false` in
+    /// `a() && false && b()`.
+    fn right_decides(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        logical: LogicalExpression,
+        left: Expr,
+        cache: &BranchCache,
+    ) -> Result<bool, BranchDecision> {
+        let operator = logical.operator(ast);
+        let ExprData::LogicalExpression(inner) = ast.expr_data(left) else {
+            return Ok(false);
+        };
+        if operator == LogicalOperator::NullishCoalescing || inner.operator(ast) != operator {
+            return Ok(false);
+        }
+        if cache.decisive.contains(left.node_id()) {
+            return Ok(true);
+        }
+        match self.eval_branch(ast, context, declarations, inner.right(ast), cache) {
+            Eval::Constant(value) => {
+                Ok(value.to_boolean() == Some(operator == LogicalOperator::Or))
+            }
+            Eval::Pending => Err(BranchDecision::Pending),
+            Eval::Never => Ok(false),
+        }
     }
 
     /// Records the statements that follow a `return`, `throw`, `break`, or

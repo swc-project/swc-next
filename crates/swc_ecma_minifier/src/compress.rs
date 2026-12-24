@@ -696,6 +696,20 @@ impl Compressor {
         } else {
             conditional.alternate(ast)
         };
+        if self.candidates.kept_tests.contains(node.node_id()) {
+            let test = conditional.test(ast);
+            let effects = if self.options.side_effects {
+                self.drop_value(ast, test)
+            } else {
+                Some(test)
+            };
+            if let Some(effects) = effects {
+                let mut items = Vec::new();
+                statements::push_expressions(ast, effects, &mut items);
+                statements::push_expressions(ast, kept, &mut items);
+                return Some(statements::sequence(ast, &items));
+            }
+        }
         Some(Self::kept_branch(ast, node, kept, reference_position))
     }
 
@@ -750,7 +764,19 @@ impl Compressor {
             (statement.alternate(ast), branch_start..branch_middle)
         };
         let hoisted = self.hoist(ast, span, removed, None, Vec::new())?;
-        Some(dead_code::join(ast, span, hoisted, kept))
+        let effects = if self.candidates.kept_tests.contains(statement.node_id()) {
+            let test = ast.stmt_expression_statement(test_expr.span(ast), test_expr);
+            let test = self.drop_statement_values(ast, test).unwrap_or(test);
+            (!matches!(
+                ast.kind_data(test.node_id()),
+                NodeKindData::EmptyStatement(_)
+            ))
+            .then_some(test)
+        } else {
+            None
+        };
+        let prefix = hoisted.into_iter().chain(effects);
+        Some(dead_code::join(ast, span, prefix, kept))
     }
 
     fn remove_while(

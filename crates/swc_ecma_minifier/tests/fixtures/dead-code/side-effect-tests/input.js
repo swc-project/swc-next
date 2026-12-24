@@ -1,0 +1,49 @@
+(function () {
+  const hidden = () => load();
+  globalThis.run = function () {
+    if (check() && false) return render(hidden);
+    return fallback();
+  };
+})();
+
+globalThis.branches = function (x, y) {
+  if (check() || true) a();
+  else b();
+  if (!(check() && x && false)) c();
+  else d();
+  if (x && false) e();
+  if (y.dev && false) f();
+  if (check() && false) {
+    var hoisted = 1;
+  }
+  return hoisted;
+};
+
+globalThis.values = function (x) {
+  const result = foo();
+  return [
+    check() && false ? a() : b(),
+    result && false ? c() : d(),
+    (check() && false ? x.a : x.b)(),
+    check() && x ? e() : f(),
+    (check() ?? false) ? g() : h(),
+  ];
+};
+
+globalThis.chains = function (x) {
+  const debug = false;
+  function hidden() {
+    return load();
+  }
+  x && debug && log(hidden());
+  check() && false && x() && log(hidden());
+  return check() || true || log(hidden());
+};
+
+globalThis.calls = function () {
+  function decided() {
+    if (check() && false) return 1;
+    return 2;
+  }
+  return decided() + decided();
+};

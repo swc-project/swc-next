@@ -395,6 +395,9 @@ pub(super) struct Candidates {
     /// removes the other branch even when it cannot fold the test itself,
     /// because the analysis already counts the reads there as removed.
     pub(super) branches: FxHashMap<NodeId, bool>,
+    /// Keys of `branches` whose tests have side effects to keep; see
+    /// `Reduction::kept_tests`.
+    pub(super) kept_tests: IdSet<NodeId>,
     /// Calls of `pure_funcs`, found before their callees are renamed.
     pub(super) pure_calls: IdSet<NodeId>,
     /// Functions whose calls become their values; see `iife`.
@@ -1462,6 +1465,7 @@ impl Candidates {
             }
         }
         candidates.branches = std::mem::take(&mut reduction.branches);
+        candidates.kept_tests = std::mem::take(&mut reduction.kept_tests);
         candidates.unreachable = std::mem::take(&mut reduction.unreachable);
         for node in removed_returns {
             candidates.unreachable.insert(node);
