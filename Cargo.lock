@@ -3938,6 +3938,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_plugin_backend_napi"
+version = "0.13.0"
+dependencies = [
+ "anyhow",
+ "napi",
+ "swc_next_plugin_runtime",
+]
+
+[[package]]
 name = "swc_next_plugin_runtime"
 version = "0.13.0"
 dependencies = [
