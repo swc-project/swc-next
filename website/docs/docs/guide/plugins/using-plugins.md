@@ -19,6 +19,30 @@ const output = transformSync(source, {
 
 Plugins run synchronously and in array order within their stage.
 
+## Loading Wasm plugins
+
+Load a trusted Wasm plugin once with `loadWasmPlugins`, then reuse it in `transformSync`:
+
+```js
+import { readFile } from "node:fs/promises";
+import { loadWasmPlugins, transformSync } from "@swc-next/core";
+
+const [styled] = await loadWasmPlugins([{
+  name: "styled-components",
+  trusted: true,
+  source: await readFile("styled-components.wasm"),
+  options: { namespace: "shop" },
+}]);
+const sourceText = "import styled from 'styled-components'; const Button = styled.button`color: red;`;";
+const { code } = transformSync(sourceText, { filename: "Button.tsx", plugins: [styled] });
+```
+
+Plugins loaded together share one Wasm instance. Use them with the binding that loaded them.
+You can pass them alongside JS visitors in `plugins`, but not to `mergePlugins`.
+
+Set `trusted: true` only for plugins you trust to return a valid AST. If any plugin omits
+this field or sets it to anything other than `true`, none of the plugins are loaded.
+
 ## How plugins are scheduled
 
 Every plugin declares a **stage**—either `"afterParse"` (the default) or `"beforeCodegen"`—and whether it needs **semantic** scope and binding information (`semantic: true`).
@@ -34,7 +58,8 @@ source ─▶ parse ─▶ [afterParse plugins] ─▶ built-in transforms ─�
 
 Because SWC Next's compiler runs in Rust while JavaScript plugins run in JS, moving the AST across the Rust ↔ JS boundary has a cost. SWC Next groups plugins into **passes** automatically:
 
-- **Non-semantic plugins** in the same stage stay in the current pass and share **one** Rust ↔ JS transfer. Each plugin still runs its own AST walk in order, so one plugin's edits are visible to the next without sharing `skip()` or `stop()`.
+- **Each Wasm plugin** runs directly on the Rust side at its position in the stage. It ends the current JS pass and never invokes a JS visitor.
+- **Non-semantic JS plugins** in the same stage stay in the current pass and share **one** Rust ↔ JS transfer. Each plugin still runs its own AST walk in order, so one plugin's edits are visible to the next without sharing `skip()` or `stop()`.
 - **Each `semantic: true` plugin** starts a **new** pass so SWC Next can recompute fresh scope and binding information after earlier edits. Any non-semantic plugins that immediately follow it in the same stage share that pass and reuse the AST already in JavaScript.
 
 This means plugin order affects how many times the AST crosses the Rust ↔ JS boundary. For example, suppose `plainA` and `plainC` are regular plugins and `semanticB` sets `semantic: true` (all in `"afterParse"`):
@@ -85,7 +110,7 @@ Calling `mergePlugins` once outside your transform loop also avoids re-validatin
 
 ### When not to merge
 
-- **Different stages or `semantic: true`**: `mergePlugins` only accepts non-semantic plugins from the same stage; mixing stages or passing a `semantic: true` plugin throws a `TypeError`.
+- **Different stages or `semantic: true`**: `mergePlugins` only accepts non-semantic JavaScript visitors from the same stage; mixing stages or passing a `semantic: true` plugin throws a `TypeError`.
 - **Order-dependent rewrites**: In a merged walk, hooks from all plugins interleave on each node rather than finishing one plugin's full pass before starting the next. Keep plugins separate if the second plugin expects the first plugin's edits to be completely finished.
 - **Traversal controls**: Merged plugins share one walk context, so `ctx.skip()` or `ctx.stop()` in one plugin affects the other merged plugins too.
 

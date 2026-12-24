@@ -8,7 +8,7 @@ export function createApi(binding) {
   function minifySync(source, options) {
     const config = encodeMinifyApiOptions(options);
     const output = __minifySync(encodeSource(source), source.length, config);
-    return decodeJsOutput(output, source, options?.filename);
+    return decodeJsOutput(output, source, options?.filename, false);
   }
 
   return { minifySync };

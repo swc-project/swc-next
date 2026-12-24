@@ -6,7 +6,7 @@ import type {
   Diagnostic,
   TransformApiOptions as BindingTransformApiOptions,
   TransformerConfig,
-  JsOutput,
+  JsOutput as BindingJsOutput,
 } from "./binding.js";
 
 export type {
@@ -18,7 +18,6 @@ export type {
   Diagnostic,
   DiagnosticLabel,
   GeneratorConfig,
-  JsOutput,
   JsxConfig,
   Lang,
   ParserConfig,
@@ -32,6 +31,11 @@ export type {
   TypeScriptConfig,
   UmdModuleConfig,
 } from "./binding.js";
+
+export interface JsOutput extends BindingJsOutput {
+  /** Non-error diagnostics in emission order. Absent when there are none. */
+  diagnostics?: Diagnostic[];
+}
 
 export interface DiagnosticError extends SyntaxError {
   readonly diagnostics: Diagnostic[];
@@ -86,8 +90,34 @@ export interface SemanticJsPlugin {
   visitor: WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
 }
 
-/** Synchronous AST plugin. Each plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
-export type JsPlugin = PlainJsPlugin | SemanticJsPlugin;
+/** A trusted SWC Next PIC guest built against the matching plugin SDK. */
+export interface WasmPlugin {
+  name: string;
+  stage?: "afterParse" | "beforeCodegen";
+  /** Must be explicitly true: the host trusts the plugin's output AST. */
+  trusted: boolean;
+  semantic?: false;
+  source: Uint8Array | ArrayBuffer;
+  /** JSON-serializable guest options. Defaults to an empty object. */
+  options?: unknown;
+}
+
+/** A synchronous transform exported by a loaded Wasm instance. */
+export declare class LoadedWasmPlugin {
+  private constructor();
+  private readonly instance: object;
+  private readonly plugin_index: number;
+  readonly type: "wasm";
+  readonly name: string;
+  readonly stage: "afterParse" | "beforeCodegen";
+  readonly semantic: false;
+}
+
+/** Load the plugins into one shared instance. Reuse the handles across transformSync calls on the same binding. */
+export declare function loadWasmPlugins(plugins: readonly WasmPlugin[]): Promise<LoadedWasmPlugin[]>;
+
+/** Synchronous AST plugin. Each JS plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+export type JsPlugin = PlainJsPlugin | SemanticJsPlugin | LoadedWasmPlugin;
 
 /**
  * Merge non-semantic plugins in the same stage into a single plugin that runs in one walk.

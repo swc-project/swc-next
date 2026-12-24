@@ -9,7 +9,8 @@ import { hasSourceMap } from "../transform.js";
 
 const AFTER_PARSE = 1;
 const BEFORE_CODEGEN = 2;
-const PASS_FLAG_SEMANTIC = 1 << 0;
+const PASS_FLAG_SEMANTIC = 1;
+const PASS_WASM = 2;
 
 /**
  * Merge non-semantic plugins in the same stage into a single plugin that runs
@@ -28,6 +29,7 @@ export function mergePlugins(plugins) {
       throw new TypeError(`${path} must be a plain object`);
     }
     const plugin = plugins[index];
+    if (plugin?.type === "wasm") throw new TypeError("Wasm plugins cannot be merged with JS visitors");
     validatePlugin(plugin, path);
     if (plugin.semantic === true) {
       throw new TypeError(`Cannot merge plugin "${plugin.name}" with semantic: true`);
@@ -60,24 +62,36 @@ export function mergePlugins(plugins) {
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
  */
-export function createJsPluginRunner(plugins) {
+export function createJsPluginRunner(plugins, readWasmPlugin) {
   if (plugins === undefined) return null;
   if (!Array.isArray(plugins)) throw new TypeError("plugins must be an array");
 
   const afterParsePlugins = [];
   const beforeCodegenPlugins = [];
+  let instanceSlots;
   for (let index = 0; index < plugins.length; index++) {
     const path = `plugins[${index}]`;
     if (!(index in plugins)) {
       throw new TypeError(`${path} must be a plain object`);
     }
     const plugin = plugins[index];
-    validatePlugin(plugin, path);
-    const bucket =
-      (plugin.stage ?? "afterParse") === "afterParse"
-        ? afterParsePlugins
-        : beforeCodegenPlugins;
-    bucket.push(plugin);
+    const wasm = plugin?.type === "wasm";
+    if (!wasm) validatePlugin(plugin, path);
+    let entry;
+    if (wasm) {
+      const { instance, index } = readWasmPlugin(plugin);
+      instanceSlots ??= new Map();
+      let slot = instanceSlots.get(instance);
+      if (slot === undefined) {
+        slot = instanceSlots.size;
+        instanceSlots.set(instance, slot);
+      }
+      entry = { type: "wasm", instance: slot, index };
+    } else {
+      entry = { visitor: plugin.visitor, semantic: plugin.semantic };
+    }
+    const bucket = plugin.stage === "beforeCodegen" ? beforeCodegenPlugins : afterParsePlugins;
+    bucket.push(entry);
   }
 
   const afterParsePasses = compileStagePasses(afterParsePlugins, AFTER_PARSE);
@@ -85,17 +99,21 @@ export function createJsPluginRunner(plugins) {
   const passes = afterParsePasses.concat(beforeCodegenPasses);
   if (passes.length === 0) return null;
 
-  const plan = encodePluginPlan(afterParsePasses.length, beforeCodegenPasses.length, passes);
-  return new JsPluginRunner(plan, passes);
+  const wasmCount = passes.reduce((n, pass) => n + (pass.type === "wasm"), 0);
+  const plan = encodePluginPlan(afterParsePasses.length, beforeCodegenPasses.length, passes, wasmCount);
+  return new JsPluginRunner(plan, passes, wasmCount !== passes.length, instanceSlots && Array.from(instanceSlots.keys()));
 }
 
 class JsPluginRunner {
-  constructor(plan, passes) {
+  constructor(plan, passes, hasJsPasses, instances) {
+    this.instances = instances;
+    this.hasJsPasses = hasJsPasses;
     this.plan = plan;
     this.passes = passes;
   }
 
   run(transformSyncBinding, source, encodedSource, config) {
+    if (!this.hasJsPasses) return transformSyncBinding(encodedSource, source.length, config, this.plan, undefined, this.instances);
     const sourceBytes = encodedSource.slice();
     const recordParameterSpans = hasSourceMap(config);
     let pluginFailure;
@@ -106,10 +124,10 @@ class JsPluginRunner {
         if (pass === undefined) {
           throw new RangeError(`invalid JavaScript plugin pass index: ${passIndex}`);
         }
-        const isBeforeCodegen = pass.stage === BEFORE_CODEGEN;
+        const transformed = pass.transformed;
         const metadata = createRoundtripMetadata({
           parameterSpans: recordParameterSpans,
-          pureCalls: isBeforeCodegen,
+          pureCalls: transformed,
         });
 
         let createUserContext;
@@ -127,8 +145,8 @@ class JsPluginRunner {
         }
 
         const { program } = decode(astBuffer, source, {
-          transformed: isBeforeCodegen,
-          sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
+          transformed,
+          sourceBytes: transformed ? sourceBytes : undefined,
           metadata,
         });
         if (pass.semantic) {
@@ -150,7 +168,7 @@ class JsPluginRunner {
     };
 
     try {
-      return transformSyncBinding(sourceBytes, source.length, config, this.plan, onPass);
+      return transformSyncBinding(sourceBytes, source.length, config, this.plan, onPass, this.instances);
     } catch (error) {
       if (pluginFailure !== undefined) throw pluginFailure.error;
       throw new TypeError(error?.message ?? String(error));
@@ -264,12 +282,19 @@ function resolveCurrentScope(semantic, node, ctx) {
 function compileStagePasses(plugins, stage) {
   const passes = [];
   let current = null;
+  let transformed = stage === BEFORE_CODEGEN;
 
   for (let i = 0; i < plugins.length; i++) {
     const plugin = plugins[i];
+    if (plugin.type === "wasm") {
+      current = null;
+      passes.push(plugin);
+      transformed = true;
+      continue;
+    }
     if (plugin.semantic === true) {
       current = {
-        stage,
+        transformed,
         semantic: true,
         semanticWalker: createContextWalker(plugin.visitor),
         walkers: [],
@@ -278,7 +303,7 @@ function compileStagePasses(plugins, stage) {
     } else {
       if (current === null) {
         current = {
-          stage,
+          transformed,
           semantic: false,
           semanticWalker: null,
           walkers: [],
@@ -292,17 +317,26 @@ function compileStagePasses(plugins, stage) {
   return passes;
 }
 
-function encodePluginPlan(afterParseCount, beforeCodegenCount, passes) {
+function encodePluginPlan(afterParseCount, beforeCodegenCount, passes, wasmCount) {
   if (afterParseCount > 0xffff || beforeCodegenCount > 0xffff) {
     throw new RangeError("too many JavaScript plugin passes");
   }
-  const plan = new Uint8Array(4 + passes.length);
+  const plan = new Uint8Array(4 + passes.length + 8 * wasmCount);
+  const view = new DataView(plan.buffer);
   plan[0] = afterParseCount & 0xff;
   plan[1] = (afterParseCount >>> 8) & 0xff;
   plan[2] = beforeCodegenCount & 0xff;
   plan[3] = (beforeCodegenCount >>> 8) & 0xff;
-  for (let i = 0; i < passes.length; i++) {
-    plan[4 + i] = passes[i].semantic ? PASS_FLAG_SEMANTIC : 0;
+  let offset = 4;
+  for (const pass of passes) {
+    if (pass.type === "wasm") {
+      plan[offset++] = PASS_WASM;
+      view.setUint32(offset, pass.instance, true);
+      view.setUint32(offset + 4, pass.index, true);
+      offset += 8;
+    } else {
+      plan[offset++] = pass.semantic ? PASS_FLAG_SEMANTIC : 0;
+    }
   }
   return plan;
 }

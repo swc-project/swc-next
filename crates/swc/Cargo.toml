@@ -22,6 +22,7 @@ js_parser      = ["js", "dep:swc_next_ecma_parser", "dep:swc_next_ecma_semantic"
 js_transformer    = ["js", "js_parser", "js_generator"]
 js_transformer_v1 = ["js_transformer", "dep:swc_next_ecma_transformer_v1"]
 js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer"]
+js_wasm_plugin = ["bridge", "js_transformer_v1", "dep:serde_json", "dep:swc_next_plugin_backend_js", "dep:swc_next_plugin_backend_napi"]
 
 [dependencies]
 serde                        = { workspace = true, optional = true, features = ["derive"] }
@@ -35,6 +36,14 @@ swc_next_ecma_semantic       = { workspace = true, optional = true }
 swc_next_ecma_transformer    = { workspace = true, optional = true }
 swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
 
+[target.'cfg(target_endian = "little")'.dependencies]
+serde_json = { workspace = true, optional = true }
+
+[target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
+swc_next_plugin_backend_napi = { workspace = true, optional = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+swc_next_plugin_backend_js = { workspace = true, optional = true }
 
 [dev-dependencies]
 sourcemap = { workspace = true }

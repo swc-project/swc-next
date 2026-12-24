@@ -27,7 +27,7 @@ use crate::{
 };
 
 #[cfg(feature = "bridge")]
-use super::bridge::js_plugin::{JsPluginRunner, PASS_FLAG_SEMANTIC, PluginPlan};
+use super::bridge::js_plugin::{JsPluginRunner, PluginPass, PluginPlan};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -387,11 +387,21 @@ struct NoJsPlugins;
 impl JsPluginRunner for NoJsPlugins {
     type Error = Infallible;
 
+    fn run_wasm_pass(
+        &mut self,
+        _: u32,
+        _: u32,
+        _: &mut AstCtx,
+        _: &str,
+    ) -> Result<Vec<Diagnostic>, Infallible> {
+        unreachable!("NoJsPlugins does not run plugin passes")
+    }
+
     fn plan(&self) -> &PluginPlan {
         unreachable!("NoJsPlugins does not run plugin passes")
     }
 
-    fn run_pass<'a>(
+    fn run_js_pass<'a>(
         &mut self,
         _pass_index: u32,
         _ast: &AstCtx<'a>,
@@ -411,23 +421,50 @@ impl JsPluginRunner for NoJsPlugins {
 #[cfg(feature = "bridge")]
 fn run_plugin_pass<'a, R: JsPluginRunner>(
     runner: &mut R,
-    pass_index: u32,
-    semantic: Option<&Semantic<'a>>,
-    ast: &AstCtx<'a>,
-    source: &'a str,
+    index: usize,
+    ast: &mut AstCtx<'a>,
+    filename: &str,
     allocator: &'a Allocator,
-) -> Result<AstCtx<'a>, R::Error> {
+    check_syntax: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(), R::Error> {
     use swc_next_allocator::vec::ArenaVec;
-
+    let semantic = match runner.plan().pass(index) {
+        PluginPass::Js { semantic } => semantic,
+        PluginPass::Wasm { instance, index } => {
+            diagnostics.extend(runner.run_wasm_pass(instance, index, ast, filename)?);
+            return Ok(());
+        }
+    };
+    let mut analyzed = semantic.then(|| {
+        analyze(
+            &*ast,
+            AnalyzeOptions {
+                check_syntax: if check_syntax {
+                    SyntaxChecks::all()
+                } else {
+                    SyntaxChecks::empty()
+                },
+            },
+        )
+    });
+    if check_syntax && let Some(model) = &mut analyzed {
+        diagnostics.append(&mut model.diagnostics);
+        if has_errors(diagnostics) {
+            return Ok(());
+        }
+    }
+    let semantic = analyzed.as_ref().map(|model| model.semantic.semantic());
     let saved_comments = ast.comments().to_vec();
-    let mut edited = runner.run_pass(pass_index, ast, semantic, source, allocator)?;
+    let mut edited = runner.run_js_pass(index as u32, ast, semantic, ast.source(), allocator)?;
     if !saved_comments.is_empty() {
         let mut comments = ArenaVec::with_capacity_in(saved_comments.len(), allocator);
         comments.extend_from_slice_copy(&saved_comments);
-        // SAFETY: Comments come from the same original `source`.
+        // SAFETY: JS visitor passes preserve the original source and its comments.
         unsafe { edited.ast_mut() }.set_attached_comments(comments);
     }
-    Ok(edited)
+    *ast = edited;
+    Ok(())
 }
 
 /// Transform a source file using the v1 transformer pipeline.
@@ -474,6 +511,15 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
         transform.jsx.get_or_insert(jsx);
         transform
     };
+    #[cfg(feature = "bridge")]
+    let plugin_filename = plugin_runner
+        .as_ref()
+        .and_then(|_| transform.filename.clone());
+    #[cfg(feature = "bridge")]
+    let plugin_filename = plugin_filename
+        .as_deref()
+        .or(options.filename.as_deref())
+        .unwrap_or_default();
 
     // ======================= Parse =======================
     let allocator = Allocator::default();
@@ -521,8 +567,10 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
     #[cfg(feature = "bridge")]
     let reuse_initial_analysis = {
         let first_pass_has_semantic = plugin_runner.as_deref().is_some_and(|runner| {
-            let first_pass = runner.plan().after_parse().first();
-            first_pass.is_some_and(|&flags| (flags & PASS_FLAG_SEMANTIC) != 0)
+            let plan = runner.plan();
+            plan.after_parse()
+                .next()
+                .is_some_and(|index| matches!(plan.pass(index), PluginPass::Js { semantic: true }))
         });
         semantic_errors && first_pass_has_semantic
     };
@@ -540,41 +588,25 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
 
     #[cfg(feature = "bridge")]
     if let Some(runner) = plugin_runner.as_deref_mut() {
-        let pass_count = runner.plan().after_parse().len();
-        for index in 0..pass_count {
-            let needs_semantic = (runner.plan().after_parse()[index] & PASS_FLAG_SEMANTIC) != 0;
-            let mut analyzed = needs_semantic.then(|| {
-                let check_syntax = if index == 0 && reuse_initial_analysis {
-                    SyntaxChecks::all()
-                } else {
-                    SyntaxChecks::empty()
-                };
-                analyze(&ast, AnalyzeOptions { check_syntax })
-            });
-            if index == 0
-                && reuse_initial_analysis
-                && let Some(analyzed) = &mut analyzed
-            {
-                output.diagnostics.append(&mut analyzed.diagnostics);
-                if RECOVERY && has_errors(&output.diagnostics) {
-                    return Ok(output);
-                }
-            }
-            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
-            ast = run_plugin_pass(
+        for index in runner.plan().after_parse() {
+            run_plugin_pass(
                 runner,
-                index as u32,
-                semantic,
-                &ast,
-                source,
+                index,
+                &mut ast,
+                plugin_filename,
                 &after_parse_allocator,
+                index == 0 && reuse_initial_analysis,
+                &mut output.diagnostics,
             )?;
+            if has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
         }
-        if pass_count > 0 && semantic_errors {
+        if semantic_errors && !runner.plan().after_parse().is_empty() {
             output
                 .diagnostics
                 .extend(check_syntax(&ast, SyntaxChecks::all()));
-            if RECOVERY && has_errors(&output.diagnostics) {
+            if has_errors(&output.diagnostics) {
                 return Ok(output);
             }
         }
@@ -584,7 +616,7 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
         Ok(transform_options) => {
             let transformed = Transformer::transform(&mut ast, transform_options);
             output.diagnostics.extend(transformed.diagnostics);
-            if plugin_runner.is_some() && RECOVERY && has_errors(&output.diagnostics) {
+            if plugin_runner.is_some() && has_errors(&output.diagnostics) {
                 return Ok(output);
             }
         }
@@ -596,20 +628,19 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
 
     #[cfg(feature = "bridge")]
     if let Some(runner) = plugin_runner {
-        let base_index = runner.plan().before_codegen_base_index();
-        let pass_count = runner.plan().before_codegen().len();
-        for offset in 0..pass_count {
-            let needs_semantic = (runner.plan().before_codegen()[offset] & PASS_FLAG_SEMANTIC) != 0;
-            let analyzed = needs_semantic.then(|| analyze(&ast, AnalyzeOptions::default()));
-            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
-            ast = run_plugin_pass(
+        for index in runner.plan().before_codegen() {
+            run_plugin_pass(
                 runner,
-                base_index + offset as u32,
-                semantic,
-                &ast,
-                source,
+                index,
+                &mut ast,
+                plugin_filename,
                 &before_codegen_allocator,
+                false,
+                &mut output.diagnostics,
             )?;
+            if has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
         }
     }
 

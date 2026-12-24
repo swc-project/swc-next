@@ -1,105 +1,105 @@
-//! Internal synchronous JavaScript plugin hook for the v1 transformer pipeline.
+//! Internal synchronous JavaScript and Wasm plugin hooks for the v1 transformer pipeline.
+
+use std::ops::Range;
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::AstCtx;
+use swc_next_ecma_ast::{AstCtx, Diagnostic};
 use swc_next_ecma_semantic::Semantic;
 
-/// Pass flag indicating that Rust should run semantic analysis and pass the
-/// serialized semantic buffer to the JavaScript plugin pass.
-pub const PASS_FLAG_SEMANTIC: u8 = 1 << 0;
-const ALL_PASS_FLAGS: u8 = PASS_FLAG_SEMANTIC;
-const PLAN_HEADER_SIZE: usize = 4;
+/// A JS pass transfers its AST to the JS walker. A Wasm pass instead names
+/// one transform on a loaded instance supplied to this call and never invokes JS visitors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginPass {
+    Js { semantic: bool },
+    Wasm { instance: u32, index: u32 },
+}
 
-/// Decoded pass schedule for synchronous JavaScript plugins.
+/// Decoded pass schedule for synchronous JavaScript and Wasm plugins.
 ///
-/// The JS runner groups consecutive non-semantic plugins in the same stage into
-/// one AST transfer pass (running each plugin's walk separately) and isolates
-/// each `semantic: true` plugin into its own pass, then encodes the resulting
-/// schedule as a flat byte slice:
+/// Within each stage, consecutive plain JS visitors share an AST transfer, but
+/// run their walks separately. A semantic JS visitor starts a new pass with
+/// fresh scope and binding information; following plain visitors can share it.
+/// A Wasm plugin ends the current JS pass and runs directly on the Rust side.
 ///
-/// - bytes `0..2`: `after_parse_count` (`u16` little-endian)
-/// - bytes `2..4`: `before_codegen_count` (`u16` little-endian)
-/// - bytes `4..4 + after_parse_count`: per-pass flags for `afterParse`
-/// - remaining bytes: per-pass flags for `beforeCodegen`
+/// The JS runner encodes the schedule as a flat byte slice:
 ///
-/// Each pass byte is `0x00` (plain AST pass) or [`PASS_FLAG_SEMANTIC`] (`0x01`,
-/// analyze the current AST and attach a serialized semantic buffer). Pass
-/// callbacks receive a flat 0-based `pass_index` covering `afterParse` followed
-/// by `beforeCodegen`.
+/// - Bytes `0..2`: number of `afterParse` passes (`u16`, little-endian).
+/// - Bytes `2..4`: number of `beforeCodegen` passes (`u16`, little-endian).
+/// - Remaining bytes: entries for `afterParse`, then entries for `beforeCodegen`.
+///   `0x00` is a plain JS pass; `0x01` requests a semantic buffer for the JS
+///   callback. `0x02` is a Wasm pass followed by its slot in this call's instance
+///   array and its transform index (two little-endian `u32`s).
 ///
-/// # Example
-///
-/// Given `afterParse` plugins `[p1(false), p2(false), p3(true), p4(false)]` and
-/// `beforeCodegen` plugins `[p5(true), p6(false)]`:
-///
-/// - `afterParse` compiles to 3 passes: `0: [p1, p2]`, `1: [p3]` (semantic), `2: [p4]`.
-/// - `beforeCodegen` compiles to 2 passes: `3: [p5]` (semantic), `4: [p6]`.
+/// Callbacks use the flat zero-based pass index, counting Wasm entries even
+/// though those entries never call back into a JS visitor. For example:
 ///
 /// ```text
-/// [ 0x03, 0x00,   0x02, 0x00,   0x00, 0x01, 0x00,   0x01, 0x00 ]
-///   └── 3 ────┘   └── 2 ────┘   └── afterParse ─┘   └ before ─┘
-///                               pass 0   1    2      pass 3   4
+/// 02 00  01 00                 2 afterParse passes, 1 beforeCodegen pass
+/// 01                           pass 0: semantic JS visitor, then a plain visitor
+/// 02 07 00 00 00 01 00 00 00   pass 1: Wasm instance slot 7, transform 1
+/// 00                           pass 2: plain JS visitor before codegen
 /// ```
 ///
-/// An empty slice or a header with `0` total passes decodes to `Ok(None)` and
-/// takes the zero-transfer Rust fast path.
+/// An empty slice or a header with zero total passes selects the zero-transfer
+/// Rust fast path.
 #[derive(Debug, Clone)]
 pub struct PluginPlan {
     after_parse_count: usize,
-    passes: Vec<u8>,
+    passes: Vec<PluginPass>,
 }
 
 impl PluginPlan {
     pub fn decode(bytes: &[u8]) -> Result<Option<Self>, String> {
+        use crate::js::bridge::reader::Reader;
         if bytes.is_empty() {
             return Ok(None);
         }
-        if bytes.len() < PLAN_HEADER_SIZE {
-            return Err(format!(
-                "invalid JavaScript plugin plan: expected at least {PLAN_HEADER_SIZE} bytes, got {}",
-                bytes.len()
-            ));
+        let mut reader = Reader::new(bytes, 0);
+        let invalid = "invalid JavaScript plugin plan";
+        let after_parse_count = reader.read_u16().ok_or(invalid)? as usize;
+        let before = reader.read_u16().ok_or(invalid)? as usize;
+        let count = after_parse_count + before;
+        if count > bytes.len() - 4 {
+            return Err(invalid.into());
         }
-        let after_parse_count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
-        let before_codegen_count = u16::from_le_bytes([bytes[2], bytes[3]]) as usize;
-        let total = after_parse_count + before_codegen_count;
-        if bytes.len() != PLAN_HEADER_SIZE + total {
-            return Err(format!(
-                "invalid JavaScript plugin plan length: expected {}, got {}",
-                PLAN_HEADER_SIZE + total,
-                bytes.len()
-            ));
+        let mut passes = Vec::with_capacity(count);
+        for _ in 0..count {
+            passes.push(match reader.read_u8() {
+                Some(0) => PluginPass::Js { semantic: false },
+                Some(1) => PluginPass::Js { semantic: true },
+                Some(2) => PluginPass::Wasm {
+                    instance: reader.read_u32().ok_or(invalid)?,
+                    index: reader.read_u32().ok_or(invalid)?,
+                },
+                _ => return Err(invalid.into()),
+            });
         }
-        if total == 0 {
-            return Ok(None);
+        if !reader.is_done() {
+            return Err(invalid.into());
         }
-        let passes = &bytes[PLAN_HEADER_SIZE..];
-        for (index, &flags) in passes.iter().enumerate() {
-            if flags & !ALL_PASS_FLAGS != 0 {
-                return Err(format!(
-                    "invalid JavaScript plugin pass flags at index {index}: {flags}"
-                ));
-            }
-        }
-        Ok(Some(Self {
+        Ok((count != 0).then_some(Self {
             after_parse_count,
-            passes: passes.to_vec(),
+            passes,
         }))
     }
 
-    #[inline]
-    pub fn after_parse(&self) -> &[u8] {
-        &self.passes[..self.after_parse_count]
+    pub fn after_parse(&self) -> Range<usize> {
+        0..self.after_parse_count
     }
 
-    #[inline]
-    pub fn before_codegen(&self) -> &[u8] {
-        &self.passes[self.after_parse_count..]
+    pub fn before_codegen(&self) -> Range<usize> {
+        self.after_parse_count..self.passes.len()
     }
 
-    #[inline]
-    pub fn before_codegen_base_index(&self) -> u32 {
-        self.after_parse_count as u32
+    pub fn pass(&self, index: usize) -> PluginPass {
+        self.passes[index]
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn has_js_passes(&self) -> bool {
+        self.passes
+            .iter()
+            .any(|p| matches!(p, PluginPass::Js { .. }))
     }
 }
 
@@ -108,7 +108,15 @@ pub trait JsPluginRunner {
 
     fn plan(&self) -> &PluginPlan;
 
-    fn run_pass<'a>(
+    fn run_wasm_pass(
+        &mut self,
+        instance: u32,
+        index: u32,
+        ast: &mut AstCtx,
+        filename: &str,
+    ) -> Result<Vec<Diagnostic>, Self::Error>;
+
+    fn run_js_pass<'a>(
         &mut self,
         pass_index: u32,
         ast: &AstCtx<'a>,
@@ -128,47 +136,88 @@ pub mod node {
             bindgen_prelude::{Buffer, FnArgs, Function},
         },
     };
-    use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
+    use swc_next_ecma_ast::{AstCtx, Diagnostic, ffi::ast as ast_ffi};
     use swc_next_ecma_semantic::{Semantic, ffi as semantic_ffi};
 
-    use super::{JsPluginRunner, PluginPlan};
+    use super::{super::wasm_plugins::WasmPlugins, JsPluginRunner, PluginPlan};
 
     /// Node-API callback for synchronous JavaScript plugin passes.
     pub type JsPluginCallback<'env> =
         Function<'env, FnArgs<(u32, Buffer, Option<Buffer>)>, NativeBytes<'env>>;
 
+    enum NapiPasses<'env> {
+        WasmOnly,
+        WithJs {
+            env: &'env napi::Env,
+            source_utf16_len: usize,
+            callback: JsPluginCallback<'env>,
+        },
+    }
+
     pub struct JsPluginRunnerViaNapi<'env> {
-        env: &'env napi::Env,
         plan: PluginPlan,
-        source_utf16_len: usize,
-        callback: JsPluginCallback<'env>,
+        wasm: WasmPlugins,
+        passes: NapiPasses<'env>,
     }
 
     impl<'env> JsPluginRunnerViaNapi<'env> {
-        pub fn new(
+        pub(in super::super) fn new(
             env: &'env napi::Env,
             plan: PluginPlan,
             source_utf16_len: usize,
             callback: JsPluginCallback<'env>,
+            wasm: WasmPlugins,
         ) -> Self {
             Self {
-                env,
                 plan,
-                source_utf16_len,
-                callback,
+                wasm,
+                passes: NapiPasses::WithJs {
+                    env,
+                    source_utf16_len,
+                    callback,
+                },
             }
+        }
+
+        pub(in super::super) fn wasm_only(
+            plan: PluginPlan,
+            wasm: WasmPlugins,
+        ) -> napi::Result<Self> {
+            if plan.has_js_passes() {
+                return Err(napi::Error::new(
+                    napi::Status::InvalidArg,
+                    "pluginCallback is required for JavaScript plugin passes",
+                ));
+            }
+            Ok(Self {
+                plan,
+                wasm,
+                passes: NapiPasses::WasmOnly,
+            })
         }
     }
 
     impl JsPluginRunner for JsPluginRunnerViaNapi<'_> {
         type Error = napi::Error;
 
+        fn run_wasm_pass(
+            &mut self,
+            instance: u32,
+            index: u32,
+            ast: &mut AstCtx,
+            filename: &str,
+        ) -> napi::Result<Vec<Diagnostic>> {
+            self.wasm
+                .run_pass(instance, index, ast, filename)
+                .map_err(napi::Error::from_reason)
+        }
+
         #[inline]
         fn plan(&self) -> &PluginPlan {
             &self.plan
         }
 
-        fn run_pass<'a>(
+        fn run_js_pass<'a>(
             &mut self,
             pass_index: u32,
             ast: &AstCtx<'a>,
@@ -176,30 +225,36 @@ pub mod node {
             source: &'a str,
             allocator: &'a Allocator,
         ) -> Result<AstCtx<'a>, napi::Error> {
+            let NapiPasses::WithJs {
+                env,
+                source_utf16_len,
+                callback,
+            } = &self.passes
+            else {
+                unreachable!("a Wasm-only plan has no JS passes");
+            };
             let size = ast_ffi::buffer_size(ast, &[]);
-            let mut buffer = create_buffer(self.env, size)?;
-            ast_ffi::serialize_into(ast, &[], buffer.as_mut(), self.source_utf16_len);
+            let mut buffer = create_buffer(env, size)?;
+            ast_ffi::serialize_into(ast, &[], buffer.as_mut(), *source_utf16_len);
 
             let semantic_buffer = match semantic {
                 Some(sem) => {
                     let sem_size = semantic_ffi::buffer_size(sem);
-                    let mut sem_buf = create_buffer(self.env, sem_size)?;
+                    let mut sem_buf = create_buffer(env, sem_size)?;
                     semantic_ffi::serialize_into(sem, sem_buf.as_mut());
                     Some(sem_buf)
                 }
                 None => None,
             };
 
-            let edited = self
-                .callback
-                .call(FnArgs::from((pass_index, buffer, semantic_buffer)))?;
+            let edited = callback.call(FnArgs::from((pass_index, buffer, semantic_buffer)))?;
             // SAFETY: The JS plugin runner encodes a matching AST transfer buffer
             // against the same `source` and `source_utf16_len`.
             unsafe {
                 ast_ffi::deserialize_owned_with_source(
                     &edited,
                     source,
-                    self.source_utf16_len,
+                    *source_utf16_len,
                     allocator,
                 )
             }
@@ -211,10 +266,10 @@ pub mod node {
 #[cfg(target_family = "wasm")]
 pub mod wasm {
     use swc_next_allocator::Allocator;
-    use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
+    use swc_next_ecma_ast::{AstCtx, Diagnostic, ffi::ast as ast_ffi};
     use swc_next_ecma_semantic::{Semantic, ffi as semantic_ffi};
 
-    use super::{JsPluginRunner, PluginPlan};
+    use super::{super::wasm_plugins::WasmPlugins, JsPluginRunner, PluginPlan};
 
     #[link(wasm_import_module = "swc_js_plugin")]
     unsafe extern "C" {
@@ -240,13 +295,19 @@ pub mod wasm {
 
     pub struct JsPluginRunnerViaWasmImport {
         plan: PluginPlan,
+        wasm: WasmPlugins,
         source_utf16_len: usize,
     }
 
     impl JsPluginRunnerViaWasmImport {
-        pub fn new(plan: PluginPlan, source_utf16_len: usize) -> Self {
+        pub(in super::super) fn new(
+            plan: PluginPlan,
+            source_utf16_len: usize,
+            wasm: WasmPlugins,
+        ) -> Self {
             Self {
                 plan,
+                wasm,
                 source_utf16_len,
             }
         }
@@ -255,12 +316,22 @@ pub mod wasm {
     impl JsPluginRunner for JsPluginRunnerViaWasmImport {
         type Error = String;
 
+        fn run_wasm_pass(
+            &mut self,
+            instance: u32,
+            index: u32,
+            ast: &mut AstCtx,
+            filename: &str,
+        ) -> Result<Vec<Diagnostic>, String> {
+            self.wasm.run_pass(instance, index, ast, filename)
+        }
+
         #[inline]
         fn plan(&self) -> &PluginPlan {
             &self.plan
         }
 
-        fn run_pass<'a>(
+        fn run_js_pass<'a>(
             &mut self,
             pass_index: u32,
             ast: &AstCtx<'a>,

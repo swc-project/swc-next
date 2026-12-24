@@ -574,7 +574,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { langFromPath, parseSync, generateSync, transformSync, sourceTypeFromPath, CommentMode, Lang, SourceType } = nativeBinding
+const { langFromPath, parseSync, generateSync, transformSync, sourceTypeFromPath, CommentMode, Lang, SourceType, loadWasmPlugins } = nativeBinding
 export { langFromPath }
 export { parseSync }
 export { generateSync }
@@ -583,3 +583,4 @@ export { CommentMode }
 export { Lang }
 export { SourceType }
 export { transformSync }
+export { loadWasmPlugins }

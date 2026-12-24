@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["plugins/wasm/.cargo"]
 members = [
     "crates/*",
     "npm/*",
