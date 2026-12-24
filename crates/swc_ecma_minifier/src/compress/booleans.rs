@@ -26,7 +26,7 @@ use super::{
     Compressor, IdSet, NodeId,
     comparisons::{is_typeof_undefined, negated_comparison},
     conditionals::{chain, not},
-    reduce, statements,
+    number, reduce, statements,
     types::{PrimitiveType, primitive_type},
     value::{Value, skip_parentheses, skip_parentheses_data},
 };
@@ -760,6 +760,15 @@ fn build(
                 && (truthy || is_boolean(ast, unary.argument(ast))) =>
         {
             unary.argument(ast)
+        }
+        // `!0` negates to `!1`.
+        ExprData::UnaryExpression(unary)
+            if unary.operator(ast) == UnaryOperator::LogicalNot
+                && let Some(value) = Value::of(ast, unary.argument(ast))
+                    .and_then(|argument| argument.to_boolean()) =>
+        {
+            let argument = number(ast, span, f64::from(u8::from(!value)));
+            not(ast, span, argument)
         }
         // Negated in place, so a recorded `typeof` comparison stays valid.
         ExprData::BinaryExpression(binary) => match negated_comparison(ast, binary) {
