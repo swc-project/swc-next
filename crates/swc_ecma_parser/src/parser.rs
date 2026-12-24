@@ -1747,7 +1747,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Parses TypeScript type parameters without the outer `<>`.
     /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
-    pub fn parse_type_parameter_list(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+    pub fn parse_type_parameters(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         let root = self.parse_bare_parameter_list(|parser, span| {
             if !parser.lang.is_typescript() {
                 parser.report(
@@ -3400,12 +3400,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             let type_parameters = if parser.lang.is_typescript()
                 && parser.current_token.tag() == TokenTag::LessThan
             {
-                Some(
-                    parser.parse_type_parameters(
-                        TypeParameterContext::Declaration,
-                        AngleClose::Peel,
-                    )?,
-                )
+                Some(parser.parse_type_parameter_declaration(
+                    TypeParameterContext::Declaration,
+                    AngleClose::Peel,
+                )?)
             } else {
                 None
             };
@@ -3590,13 +3588,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             None
         };
-        let type_parameters = if self.lang.is_typescript()
-            && is_angle_open(self.current_token.tag())
-        {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
-        } else {
-            None
-        };
+        let type_parameters =
+            if self.lang.is_typescript() && is_angle_open(self.current_token.tag()) {
+                Some(self.parse_type_parameter_declaration(
+                    TypeParameterContext::Declaration,
+                    AngleClose::Peel,
+                )?)
+            } else {
+                None
+            };
         let (super_class, super_type_arguments) = if self.eat(TokenTag::Extends)? {
             let mut super_class = self.parse_left_hand_side_expression::<false>()?;
             let type_arguments = if self.lang.is_typescript() {
@@ -4138,7 +4138,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let result = self.with_scope(BoundaryContext::local(), |parser| {
             let type_parameters =
                 if parser.lang.is_typescript() && is_angle_open(parser.current_token.tag()) {
-                    Some(parser.parse_type_parameters(
+                    Some(parser.parse_type_parameter_declaration(
                         TypeParameterContext::Declaration,
                         AngleClose::Peel,
                     )?)
@@ -6152,7 +6152,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_type_alias_declaration(&mut self, start: u32, declare: bool) -> Option<Stmt> {
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Declaration,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -6180,7 +6183,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.advance()?;
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Declaration,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -7708,7 +7714,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let is_abstract = self.eat(TokenTag::Abstract)?;
         let is_constructor = self.eat(TokenTag::New)?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Signature, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Signature,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -8306,7 +8315,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         is_construct: bool,
     ) -> Option<TsTypeElement> {
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(context, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(context, AngleClose::Peel)?)
         } else {
             None
         };
@@ -8531,7 +8540,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         optional: bool,
     ) -> Option<TsTypeElement> {
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(context, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(context, AngleClose::Peel)?)
         } else {
             None
         };
@@ -8804,7 +8813,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_type_parameters(
+    fn parse_type_parameter_declaration(
         &mut self,
         context: TypeParameterContext,
         close: AngleClose,
@@ -11115,7 +11124,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_generic_arrow_head(&mut self, is_async: bool) -> Option<ArrowHeadResult> {
-        let type_parameters = Some(self.parse_type_parameters(
+        let type_parameters = Some(self.parse_type_parameter_declaration(
             TypeParameterContext::Declaration,
             AngleClose::SpeculativePeel,
         )?);
@@ -12353,7 +12362,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let result = self.with_scope(BoundaryContext::local(), |parser| {
             let type_parameters =
                 if parser.lang.is_typescript() && is_angle_open(parser.current_token.tag()) {
-                    Some(parser.parse_type_parameters(
+                    Some(parser.parse_type_parameter_declaration(
                         TypeParameterContext::Declaration,
                         AngleClose::Peel,
                     )?)
@@ -19379,6 +19388,151 @@ mod tests {
 
         let ast = parse(&allocator, "value", unambiguous);
         assert_eq!(ast.source_type(), SourceType::Script);
+    }
+
+    #[test]
+    fn program_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+            context: FragmentContext,
+        ) -> ParseReturn<'a> {
+            Parser::init(allocator, source, options, NoTokenParserConfig)
+                .parse_program_fragment(context)
+        }
+
+        let allocator = Allocator::default();
+        let script = Options {
+            source_type: SourceType::Script,
+            ..Options::default()
+        };
+        let module = Options::default();
+        let unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..Options::default()
+        };
+
+        let result = parse(&allocator, "return 1;", script, FragmentContext::Function);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+
+        let result = parse(&allocator, "await x;", script, FragmentContext::Function);
+        assert!(!result.diagnostics.is_empty());
+
+        let result = parse(
+            &allocator,
+            "import x from 'm';\nawait x;\nreturn x;",
+            module,
+            FragmentContext::AsyncFunction,
+        );
+        assert!(result.diagnostics.is_empty());
+
+        let result = parse(
+            &allocator,
+            "return 1;",
+            unambiguous,
+            FragmentContext::Function,
+        );
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+
+        let result = parse(
+            &allocator,
+            "await x;",
+            unambiguous,
+            FragmentContext::AsyncFunction,
+        );
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+    }
+
+    #[test]
+    fn parameter_list_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+        ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+            Parser::init(allocator, source, options, NoTokenParserConfig).parse_parameters()
+        }
+
+        let allocator = Allocator::default();
+        let module = Options::default();
+        let ts = Options {
+            lang: Lang::Ts,
+            ..module
+        };
+        let strip_parens = Options {
+            preserve_parens: false,
+            ..module
+        };
+
+        let ast = parse(&allocator, "{ a, b = 1 }, ...rest", module).unwrap();
+        ast.with(|ast| {
+            let params = ast.root_parameters();
+            assert_eq!(params.items(ast).len(), 1);
+            assert!(params.rest(ast).is_some());
+        });
+
+        let ast = parse(&allocator, "", module).unwrap();
+        ast.with(|ast| {
+            let params = ast.root_parameters();
+            assert_eq!(params.items(ast).len(), 0);
+            assert!(params.rest(ast).is_none());
+        });
+
+        let ast = parse(&allocator, "x: number, y?: string", ts).unwrap();
+        ast.with(|ast| assert_eq!(ast.root_parameters().items(ast).len(), 2));
+
+        let ast = parse(&allocator, "/* c */ a = (b)", strip_parens).unwrap();
+        assert_eq!(ast.comments().len(), 1);
+        ast.with(|ast| {
+            let item = ast.get_node_in_sub_range(ast.root_parameters().items(ast).first().unwrap());
+            let FormalParameterItemData::FormalParameter(param) =
+                ast.formal_parameter_item_data(item)
+            else {
+                panic!("expected formal parameter");
+            };
+            let init = param.initializer(ast).unwrap();
+            assert!(matches!(
+                ast.expr_data(init),
+                ExprData::IdentifierReference(_)
+            ));
+        });
+
+        assert!(parse(&allocator, "#!/usr/bin/env node\na", module).is_err());
+
+        assert!(parse(&allocator, "a)", module).is_err());
+    }
+
+    #[test]
+    fn type_parameter_list_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+        ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+            Parser::init(allocator, source, options, NoTokenParserConfig).parse_type_parameters()
+        }
+
+        let allocator = Allocator::default();
+        let js = Options::default();
+        let ts = Options {
+            lang: Lang::Ts,
+            ..js
+        };
+
+        let ast = parse(&allocator, "T extends string, U = number", ts).unwrap();
+        ast.with(|ast| assert_eq!(ast.root_type_parameters().params(ast).len(), 2));
+
+        assert!(parse(&allocator, "T", js).is_err());
+
+        assert!(parse(&allocator, "", ts).is_err());
+
+        assert!(parse(&allocator, "#!/usr/bin/env node\nT", ts).is_err());
+
+        assert!(parse(&allocator, "T >", ts).is_err());
     }
 
     #[test]
