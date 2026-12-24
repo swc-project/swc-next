@@ -388,6 +388,9 @@ pub(super) struct Candidates {
     pub(super) wrapper_calls: FxHashMap<NodeId, reduce::WrapperBody>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
+    /// Local references that write a value which the binding may not hold
+    /// after the write; see `holds_written_value`.
+    pub(super) lossy_writes: IdSet<NodeId>,
     /// Calls and chains that `drop_console` replaces with `void 0`.
     pub(super) dropped_calls: IdSet<NodeId>,
     /// Branches whose tests the analysis found constant, with whether the
@@ -895,17 +898,17 @@ impl Candidates {
                             .entries
                             .push((reference.node, symbol));
                     }
-                    // Sloppy code ignores a write of the name of a function
-                    // expression, so the name does not hold the value.
                     if track_local_refs
                         && in_function.contains(symbol)
-                        && (read_only
-                            || !semantic
-                                .symbol_flags(symbol)
-                                .contains(SymbolFlags::FUNCTION_EXPRESSION))
                         && let Some(slice) = ref_flags.as_deref_mut()
                     {
                         slice[reference.node.index()] |= EXPR_LOCAL_REF;
+                        if options.comparisons
+                            && !read_only
+                            && !holds_written_value(&semantic, symbol)
+                        {
+                            candidates.lossy_writes.insert(reference.node);
+                        }
                     }
                 }
                 None => {
@@ -1712,6 +1715,18 @@ pub(super) fn is_initialized(flags: SymbolFlags) -> bool {
 /// defined before the script runs.
 pub(super) fn is_global_var(scope: ScopeKind, flags: SymbolFlags) -> bool {
     scope == ScopeKind::Global && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+}
+
+/// Whether `symbol` holds a value after code writes the value to it. Sloppy
+/// code ignores a write of the name of a function expression, and a global
+/// `var` such as `name` in a browser can be an accessor that converts it.
+fn holds_written_value(semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+    !semantic
+        .symbol_flags(symbol)
+        .contains(SymbolFlags::FUNCTION_EXPRESSION)
+        && !semantic.declarations(symbol).any(|declaration| {
+            is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
+        })
 }
 
 /// Whether a binding pattern contains any expression (default initializer or

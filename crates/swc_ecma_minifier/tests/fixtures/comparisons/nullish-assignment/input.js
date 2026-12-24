@@ -11,5 +11,6 @@ use(
   function other(a) { var b, c; return (b = c = a.d) === null || c === void 0 ? b : c; },
   function compound(a) { var b = ""; return (b += a) === null || b === void 0 ? 1 : b; },
   function global(a) { return (b = a.c) === null || b === void 0 ? 1 : b; },
+  function self(a) { if (a) self = b; else self = c; return self(a); },
   function name(a) { return (name = a.b) === null || name === void 0 ? 1 : name; },
 );
