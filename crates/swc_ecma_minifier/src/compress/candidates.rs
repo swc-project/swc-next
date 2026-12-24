@@ -383,7 +383,7 @@ pub(super) struct Candidates {
     /// The arguments that each call keeps after trimming unused pure trailing
     /// arguments and middle IIFE arguments, by call node.
     pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Direct calls to trivial multi-call local wrapper functions to inline,
+    /// Direct calls to trivial local wrapper functions to inline,
     /// by call node.
     pub(super) wrapper_calls: FxHashMap<NodeId, reduce::WrapperBody>,
     /// Single-use functions that move to their use.

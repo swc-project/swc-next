@@ -106,7 +106,7 @@ pub(super) struct Reduction {
     /// The arguments that each call keeps after dropping unused trailing pure
     /// arguments and middle IIFE arguments, by call node.
     pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Direct calls to trivial multi-call local wrapper functions to inline,
+    /// Direct calls to trivial local wrapper functions to inline,
     /// by call node.
     pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
     /// The arguments that wrapper calls keep when trailing arguments were
@@ -587,7 +587,7 @@ impl Reduction {
         }
         let mut returns_scanned = reduction.reduced_returns_len();
         let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
-        // Inline trivial multi-call local wrappers and drop unused pure
+        // Inline trivial local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
         // single-use declarations are handled in the same pass.
         let mut shorthand_values: Option<IdSet<NodeId>> = None;

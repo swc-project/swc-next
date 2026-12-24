@@ -344,10 +344,7 @@ impl Reduction {
             if is_statement {
                 self.decided_if_starts.push(branch_start);
             }
-            // See `branch` for the calls in a constant conditional test.
-            if is_statement || !constant {
-                self.remove_dead(ast, context, Skipped::Expr(test), ready);
-            }
+            self.remove_dead(ast, context, Skipped::Expr(test), ready);
             false
         });
         self.kept_branches = kept;
@@ -380,19 +377,19 @@ impl Reduction {
         // A test that is not constant can still have a constant truthiness, as
         // `a() && false` does. Its side effects stay.
         let decide_test = |expr: Expr, cache: &BranchCache| match eval_test(expr, cache) {
-            Ok(test) => Ok((test, false, true)),
+            Ok(test) => Ok((test, false)),
             Err(_) => self
                 .truthiness(ast, context, declarations, expr, cache)
                 .map(|test| {
                     let keep_test =
                         !context.options.side_effects || !self.expr_is_pure(ast, context, expr);
-                    (test, keep_test, false)
+                    (test, keep_test)
                 })
                 .map_err(BranchDecision::from),
         };
         let (first, dead, keep_test) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
-                let (test, keep_test, _) = match decide_test(statement.test(ast), cache) {
+                let (test, keep_test) = match decide_test(statement.test(ast), cache) {
                     Ok(test) => test,
                     Err(decision) => return decision,
                 };
@@ -440,8 +437,7 @@ impl Reduction {
                 }
             }
             NodeKindData::ConditionalExpression(conditional) => {
-                let test_expr = conditional.test(ast);
-                let (test, keep_test, constant) = match decide_test(test_expr, cache) {
+                let (test, keep_test) = match decide_test(conditional.test(ast), cache) {
                     Ok(test) => test,
                     Err(BranchDecision::Pending) => {
                         cache.record_pending(node);
@@ -458,9 +454,7 @@ impl Reduction {
                 } else {
                     conditional.consequent(ast)
                 };
-                // The calls in a constant test stay counted. A function whose
-                // only other call is in a loop is not replaced by its value.
-                let test_expr = (!keep_test && !constant).then_some(Skipped::Expr(test_expr));
+                let test_expr = (!keep_test).then(|| Skipped::Expr(conditional.test(ast)));
                 (test, [Some(Skipped::Expr(dead)), test_expr], keep_test)
             }
             NodeKindData::LogicalExpression(logical) => {

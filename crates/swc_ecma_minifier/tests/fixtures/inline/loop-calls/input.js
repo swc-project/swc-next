@@ -1,0 +1,25 @@
+export function a(items) {
+  const debug = false;
+  function isDebug() { return debug; }
+  for (const item of items) show(item, isDebug());
+}
+export function b(items) {
+  function noop() {}
+  for (const item of items) show(item, noop());
+}
+export function c(items) {
+  function limit() { return "a long string that is written only once"; }
+  while (items.next()) show(limit(log()));
+}
+export function d(items) {
+  function now() { return Date.now(); }
+  for (const item of items) show(item, now());
+}
+export function e(items) {
+  function id(value) { return value; }
+  for (const item of items) show(id(item));
+}
+export function f(items) {
+  function self() { return 1; }
+  for (const item of items) show(self);
+}

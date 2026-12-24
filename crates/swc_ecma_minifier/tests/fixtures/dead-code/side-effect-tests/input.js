@@ -97,3 +97,14 @@ globalThis.calls = function () {
     return fallback();
   };
 })();
+
+(function () {
+  const debug = false;
+  function isDebug() {
+    return debug;
+  }
+  globalThis.visit = function (items, verbose) {
+    if (isDebug() && verbose) trace(items);
+    for (const item of items) show(item, isDebug());
+  };
+})();

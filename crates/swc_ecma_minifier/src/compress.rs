@@ -4620,7 +4620,7 @@ impl Compressor {
         Some(Self::kept_branch(ast, node, value, reference_position))
     }
 
-    /// Replaces a direct call to a trivial multi-call local wrapper function
+    /// Replaces a direct call to a trivial local wrapper function
     /// with its returned argument (preserving leading argument side effects)
     /// or compile-time constant (`#1328`).
     fn inline_wrapper_call(

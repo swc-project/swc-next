@@ -1,0 +1,1 @@
+export function a(o){for(let n of o)show(n,!1)}export function b(o){for(let t of o)show(t,void 0)}export function c(o){while(o.next())show((log(),"a long string that is written only once"))}export function d(o){function n(){return Date.now()}for(let t of o)show(t,n())}export function e(o){for(let t of o)show(t)}export function f(o){function n(){return 1}for(let t of o)show(n)}

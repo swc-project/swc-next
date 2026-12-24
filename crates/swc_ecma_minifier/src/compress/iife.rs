@@ -2,7 +2,7 @@
 //! functions (`inline`).
 //!
 //! Replaces a direct call to an eligible function expression, single-use
-//! function moved by `reduce_funcs`, or trivial multi-call wrapper with its
+//! function moved by `reduce_funcs`, or trivial wrapper with its
 //! body expression when each parameter can be safely substituted.
 //!
 //! ```js
