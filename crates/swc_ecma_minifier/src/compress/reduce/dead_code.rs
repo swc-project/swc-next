@@ -21,12 +21,13 @@
 //! }
 //! ```
 
+use std::cell::RefCell;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, DeclData, ExportSpecifier, Expr, ExprData, ForStatementInitData,
-    IdentifierReference, JsxIdentifier, LogicalExpression, LogicalOperator, NodeId, NodeKindData,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclarator, VariableKind, Visit,
-    VisitWith,
+    IdentifierReference, JsxIdentifier, LogicalOperator, NodeId, NodeKindData, Stmt, StmtData,
+    SubRange, SymbolId, UnaryOperator, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
 
@@ -61,6 +62,22 @@ pub(super) enum BranchDecision {
     },
 }
 
+/// Why the truthiness of an expression is not known.
+#[derive(Clone, Copy)]
+enum Undecided {
+    Pending,
+    Never,
+}
+
+impl From<Undecided> for BranchDecision {
+    fn from(undecided: Undecided) -> Self {
+        match undecided {
+            Undecided::Pending => Self::Pending,
+            Undecided::Never => Self::Never,
+        }
+    }
+}
+
 /// Code that a decided branch skips.
 #[derive(Clone, Copy)]
 pub(super) enum Skipped {
@@ -78,9 +95,9 @@ pub(super) struct BranchCache {
     last_never: Option<NodeId>,
     pending: IdSet<NodeId>,
     never: IdSet<NodeId>,
-    /// The logical expressions whose right operand, or a right operand on
-    /// their left spine, decides their truthiness; see `right_decides`.
-    decisive: IdSet<NodeId>,
+    /// The truthiness of logical expressions, or whether it can still become
+    /// constant, so nested groups are not walked again for each operator.
+    truthiness: RefCell<FxHashMap<NodeId, Result<bool, Undecided>>>,
 }
 
 impl BranchCache {
@@ -172,7 +189,7 @@ impl Reduction {
             } else {
                 IdSet::default()
             },
-            decisive: IdSet::default(),
+            truthiness: RefCell::default(),
         };
         if fresh {
             let mut pending = Vec::new();
@@ -367,7 +384,8 @@ impl Reduction {
                     let keep_test =
                         !context.options.side_effects || !self.expr_is_pure(ast, context, expr);
                     (test, keep_test)
-                }),
+                })
+                .map_err(BranchDecision::from),
         };
         let (first, dead, keep_test) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
@@ -454,9 +472,23 @@ impl Reduction {
                 let keep_left = match decision {
                     Ok(keep_left) => keep_left,
                     Err(undecided) => {
-                        match self.right_decides(ast, context, declarations, logical, left, cache) {
+                        // `a() && false` has no constant value, but `b()` never
+                        // runs in `a() && false && b()`.
+                        let truthiness = match logical.operator(ast) {
+                            LogicalOperator::NullishCoalescing => Err(Undecided::Never),
+                            _ if !matches!(
+                                ast.expr_data(left),
+                                ExprData::LogicalExpression(_) | ExprData::UnaryExpression(_)
+                            ) =>
+                            {
+                                Err(Undecided::Never)
+                            }
+                            operator => self
+                                .truthiness(ast, context, declarations, left, cache)
+                                .map(|value| value == (operator == LogicalOperator::Or)),
+                        };
+                        match truthiness {
                             Ok(true) => {
-                                cache.decisive.insert(node);
                                 // The value can still become constant.
                                 if matches!(undecided, BranchDecision::Pending) {
                                     cache.record_pending(node);
@@ -465,7 +497,7 @@ impl Reduction {
                                 }
                                 true
                             }
-                            Err(BranchDecision::Pending) => {
+                            Err(Undecided::Pending) => {
                                 cache.record_pending(node);
                                 return BranchDecision::Pending;
                             }
@@ -501,7 +533,7 @@ impl Reduction {
         declarations: &Declarations,
         expr: Expr,
         cache: &BranchCache,
-    ) -> Result<bool, BranchDecision> {
+    ) -> Result<bool, Undecided> {
         let truthiness = |expr: Expr| self.truthiness(ast, context, declarations, expr, cache);
         let expr = skip_parentheses(ast, expr);
         match ast.expr_data(expr) {
@@ -513,59 +545,31 @@ impl Reduction {
             ExprData::LogicalExpression(logical)
                 if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
             {
+                let id = expr.node_id();
+                if let Some(&known) = cache.truthiness.borrow().get(&id) {
+                    return known;
+                }
                 // Either operand decides the result with this truthiness.
                 let decisive = logical.operator(ast) == LogicalOperator::Or;
-                let right = truthiness(logical.right(ast));
-                if matches!(right, Ok(value) if value == decisive) {
-                    return Ok(decisive);
-                }
-                let left = truthiness(logical.left(ast));
-                if matches!(left, Ok(value) if value == decisive) {
-                    return Ok(decisive);
-                }
-                match (left, right) {
-                    (Ok(_), Ok(_)) => Ok(!decisive),
-                    (Err(BranchDecision::Pending), _) | (_, Err(BranchDecision::Pending)) => {
-                        Err(BranchDecision::Pending)
-                    }
-                    _ => Err(BranchDecision::Never),
-                }
+                let result = match truthiness(logical.right(ast)) {
+                    Ok(right) if right == decisive => Ok(decisive),
+                    right => match (truthiness(logical.left(ast)), right) {
+                        (Ok(left), _) if left == decisive => Ok(decisive),
+                        (Ok(_), Ok(_)) => Ok(!decisive),
+                        (Err(Undecided::Pending), _) | (_, Err(Undecided::Pending)) => {
+                            Err(Undecided::Pending)
+                        }
+                        _ => Err(Undecided::Never),
+                    },
+                };
+                cache.truthiness.borrow_mut().insert(id, result);
+                result
             }
             _ => match self.eval_branch(ast, context, declarations, expr, cache) {
-                Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
-                Eval::Pending => Err(BranchDecision::Pending),
-                Eval::Never => Err(BranchDecision::Never),
+                Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
+                Eval::Pending => Err(Undecided::Pending),
+                Eval::Never => Err(Undecided::Never),
             },
-        }
-    }
-
-    /// Whether `left`, the left operand of `logical`, never lets the right
-    /// operand run although its value is not constant, as `a() && false` in
-    /// `a() && false && b()`.
-    fn right_decides(
-        &self,
-        ast: &Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-        logical: LogicalExpression,
-        left: Expr,
-        cache: &BranchCache,
-    ) -> Result<bool, BranchDecision> {
-        let operator = logical.operator(ast);
-        let ExprData::LogicalExpression(inner) = ast.expr_data(left) else {
-            return Ok(false);
-        };
-        if operator == LogicalOperator::NullishCoalescing || inner.operator(ast) != operator {
-            return Ok(false);
-        }
-        if cache.decisive.contains(left.node_id()) {
-            return Ok(true);
-        }
-        // The operand can be a chain of its own, as in `a() && (b() && false)`.
-        match self.truthiness(ast, context, declarations, inner.right(ast), cache) {
-            Ok(value) => Ok(value == (operator == LogicalOperator::Or)),
-            Err(BranchDecision::Pending) => Err(BranchDecision::Pending),
-            Err(_) => Ok(false),
         }
     }
 
