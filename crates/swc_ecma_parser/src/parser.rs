@@ -1567,12 +1567,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_program_fragment(FragmentContext::TopLevel)
     }
 
-    /// Parse a program whose statements execute in the given context.
-    ///
-    /// The context selects the `return`, `await` and `yield` grammar. The
-    /// program retains its declaration scope and lexical `new.target`
-    /// binding. A host can therefore keep imports and exports at module
-    /// scope while running statements in an async arrow function.
+    /// `fragment_context` controls `return`, `await`, and `yield`.
+    /// Declarations and `new.target` follow the program's top-level rules.
     pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
@@ -1735,9 +1731,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .then(|| self.current_token.end())
     }
 
-    /// Parse a comma-separated list of parameters without outer parentheses.
-    /// The entire input must match. Use the returned list handle with
-    /// the accompanying AST storage, which has no program root.
+    /// Parses the entire input as arrow function parameters without the outer `()`.
+    /// The returned AST has no program root.
     pub fn parse_parameters(self) -> Option<(AstCtx<'a>, FormalParameters)> {
         self.parse_bare_parameter_list(|parser, span| {
             let kind = FormalParameterKind::ArrowFormalParameters;
@@ -1748,8 +1743,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
-    /// Parse TypeScript type parameters without the surrounding angle brackets.
-    /// As with [Self::parse_parameters], the input must end after the list.
+    /// Like [`Self::parse_parameters`], but for TypeScript type parameters without the outer `<>`.
     pub fn parse_type_parameter_list(self) -> Option<(AstCtx<'a>, TsTypeParameterDeclaration)> {
         if !self.lang.is_typescript() {
             return None;
