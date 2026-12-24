@@ -114,7 +114,7 @@ pub(super) struct Reduction {
     /// merged into `trimmed_args` at the end, because the later trimming
     /// rounds skip wrapper calls.
     wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Multi-call wrappers that can still become eligible for inlining.
+    /// Wrappers that can still become eligible for inlining.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
     /// restricted to wrapper candidates' callee uses.
