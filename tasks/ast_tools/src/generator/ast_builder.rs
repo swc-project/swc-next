@@ -90,6 +90,15 @@ fn generate_build_function_inline(
         };
     }
 
+    let defaults = ast
+        .fields
+        .iter()
+        .filter(|field| field.attrs.builder_default)
+        .map(|field| {
+            let name = safe_ident(&field.name);
+            let ty = schema.types[field.type_id].branded_repr_ident(schema);
+            quote!(let #name: #ty = Default::default();)
+        });
     let flags_expr = generate_flags_expr(ast, layout);
 
     match layout.mode {
@@ -98,6 +107,7 @@ fn generate_build_function_inline(
             quote! {
                 #[inline]
                 pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty<B> {
+                    #(#defaults)*
                     #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
             }
@@ -122,6 +132,7 @@ fn generate_build_function_inline(
             quote! {
                 #[inline]
                 pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty<B> {
+                    #(#defaults)*
                     #add_extra_data
                     #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
@@ -313,7 +324,7 @@ fn generate_build_function_for_enum(
 
 fn generate_fn_params_decl(ast: &AstStruct, schema: &Schema) -> TokenStream {
     let mut fields = Vec::default();
-    for field in ast.fields.iter() {
+    for field in ast.builder_fields() {
         let field_name = format_ident!("{}", field.name);
         let field_ty = schema.types[field.type_id].branded_repr_ident(schema);
         fields.push(quote!(#field_name: #field_ty));
@@ -324,7 +335,7 @@ fn generate_fn_params_decl(ast: &AstStruct, schema: &Schema) -> TokenStream {
 
 fn generate_fn_args(ast: &AstStruct) -> TokenStream {
     let mut fields = Vec::default();
-    for field in ast.fields.iter() {
+    for field in ast.builder_fields() {
         let field_name = format_ident!("{}", field.name);
         fields.push(quote!(#field_name));
     }

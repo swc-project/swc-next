@@ -123,8 +123,7 @@ fn generate_provider_node(ast: &AstStruct, schema: &Schema) -> TokenStream {
     let export_new = format_ident!("swc_provider_ast_new_{snake}");
 
     let init_args = ast
-        .fields
-        .iter()
+        .builder_fields()
         .map(|field| init_expr(&schema.types[field.type_id], schema));
 
     let accessors = ast.fields.iter().map(|field| {
@@ -210,10 +209,12 @@ fn generate_guest_node(
             }
         };
 
-        builder_params.push(quote!(#arg: #rust_ty));
-        builder_sets.push(quote! {
-            node.#setter(self, #arg);
-        });
+        if !field.attrs.builder_default {
+            builder_params.push(quote!(#arg: #rust_ty));
+            builder_sets.push(quote! {
+                node.#setter(self, #arg);
+            });
+        }
 
         node_methods.push(quote! {
             #[inline]

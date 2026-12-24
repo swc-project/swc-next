@@ -1191,12 +1191,14 @@ function encTaggedTemplateExpression(n) {
   const v_0 = encExpr(n.tag);
   const v_1 = NULL;
   const v_2 = encTemplateLiteral(n.quasi);
+  const v_3 = pureCallSet !== undefined && pureCallSet.has(n) ? 1 : 0;
   const extraId = allocExtra(2);
   const index = allocNode(71, n.start, n.end);
   setPayloadU32(index, 4, extraId);
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
+  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 

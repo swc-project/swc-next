@@ -1185,6 +1185,10 @@ impl Compare for TaggedTemplateExpression {
         let right = other.quasi(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "TaggedTemplateExpression.quasi"))?;
+        let left = self.pure(asts.left);
+        let right = other.pure(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "TaggedTemplateExpression.pure"))?;
         Ok(())
     }
 }

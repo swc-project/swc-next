@@ -930,6 +930,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
         tag: f_tag,
         quasi: f_quasi,
       };
+      if (pureCalls !== undefined && (bytes[nodeFlags + index] & 1) !== 0) pureCalls.add(result);
       break;
     }
     case 73: {

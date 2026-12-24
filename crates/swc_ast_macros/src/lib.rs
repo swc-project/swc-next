@@ -9,6 +9,9 @@ mod ast;
 /// representation union; `nested` requires `repr`. Field storage types and
 /// `#[estree(...)]` metadata are read from the source by the generator.
 ///
+/// `#[ast(builder_default)]` omits a metadata field from public builders and
+/// initializes it with `Default::default()`. Its getter and setter are unchanged.
+///
 /// # Field invalidation
 ///
 /// Use `#[ast(invalidates(...))]` on a stored field when changing it makes

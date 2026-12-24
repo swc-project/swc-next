@@ -1727,6 +1727,7 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         quasi: TemplateLiteral<B>,
     ) -> TaggedTemplateExpression<B> {
+        let pure: bool = Default::default();
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_arguments)
@@ -1740,7 +1741,7 @@ impl<'a, B> Ast<'a, B> {
         TaggedTemplateExpression(self.add_node(
             span,
             NodeKind::TaggedTemplateExpression,
-            0,
+            (pure as u8),
             NodePayload {
                 tagged_template_expression: TaggedTemplateExpressionPayload {
                     tag: Expr((tag).0.into_raw()),

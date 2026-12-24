@@ -97,6 +97,14 @@ pub struct AstStruct {
     pub _attrs: AstAttrs,
 }
 
+impl AstStruct {
+    pub fn builder_fields(&self) -> impl Iterator<Item = &AstStructField> {
+        self.fields
+            .iter()
+            .filter(|field| !field.attrs.builder_default)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LayoutMode {
     #[default]
@@ -240,6 +248,7 @@ pub struct ScalarEnum {
 
 #[derive(Debug, Default)]
 pub struct AstFieldAttrs {
+    pub builder_default: bool,
     /// Legacy reason-valued skip consumed by the existing codecs.
     pub estree_skip: bool,
     pub skip: bool,

@@ -1987,6 +1987,10 @@ pub struct TaggedTemplateExpression {
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// `template_literal`
     quasi: TemplateLiteral,
+    /// Marks the tag invocation as pure, like `CallExpression::pure`. Defaults to false.
+    #[ast(builder_default)]
+    #[estree(skip = "transform metadata")]
+    pure: bool,
 }
 
 /// A `new` expression.

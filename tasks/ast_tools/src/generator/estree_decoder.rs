@@ -389,8 +389,10 @@ fn write_node_body(
                     format!("((bytes[nodeFlags + index] >> {shift}) & {mask})")
                 };
                 if skip {
-                    if matches!(ast.name.as_str(), "CallExpression" | "NewExpression")
-                        && field.name == "pure"
+                    if matches!(
+                        ast.name.as_str(),
+                        "CallExpression" | "NewExpression" | "TaggedTemplateExpression"
+                    ) && field.name == "pure"
                     {
                         call_pure_flag = Some(raw);
                     }

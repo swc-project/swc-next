@@ -221,7 +221,7 @@ test("styled-components sees the latest AST and filename across mixed stages", {
 }, async () => {
   const source = await readFile(process.env.STYLED_COMPONENTS_WASM);
   const [styled] = await core.loadWasmPlugins([{
-    ...descriptor("styled-components", source), options: { transpileTemplateLiterals: false },
+    ...descriptor("styled-components", source), options: { pure: true, transpileTemplateLiterals: false },
   }]);
   const before = { name: "rename", visitor: { Identifier(node) { if (node.name === "Old") node.name = "Button"; } } };
   const stages = [];
@@ -231,6 +231,7 @@ test("styled-components sees the latest AST and filename across mixed stages", {
   });
   assert.deepEqual(stages, ["afterParse", "beforeCodegen"]);
   assert.match(code, /ui__Button/);
+  assert.match(code, /#__PURE__/);
   assert.match(code, /color:red;/);
 
   const invalid = await core.loadWasmPlugins([{ ...descriptor("styled-components", source), options: { ssr: "no" } }]);

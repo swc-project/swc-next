@@ -51,6 +51,25 @@ fn first_binding_id<B>(ast: &Ast<'_, B>, stmt: Stmt<B>) -> BindingIdentifier<B> 
         .unwrap()
 }
 
+#[test]
+fn tagged_template_metadata() {
+    let allocator = Allocator::new();
+    let mut ctx = AstCtx::new("", &allocator);
+    ctx.with_mut(|ast| {
+        let tag = ident_expr(ast, "tag");
+        let text = ast.add_utf8("text");
+        let tail = ast.template_element(DUMMY_SP, text.into(), text, true, false);
+        let quasis = ast.add_sub_range([tail]);
+        let quasi = ast.template_literal(DUMMY_SP, quasis, SubRange::empty());
+        let tagged = ast.tagged_template_expression(DUMMY_SP, tag, None, quasi);
+        assert!(!tagged.pure(ast));
+
+        tagged.set_pure(ast, true);
+        let cloned = tagged.clone_in(ast);
+        assert!(cloned.pure(ast));
+    });
+}
+
 /// Verifies read-only `Traverse` inspection with custom state.
 ///
 /// Represents:

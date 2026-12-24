@@ -4511,6 +4511,10 @@ impl<B> ChainExpression<B> {
 }
 impl<B> TaggedTemplateExpression<B> {
     #[inline]
+    pub fn pure<'a>(self, ast: &Ast<'a, B>) -> bool {
+        (unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } & 1u8) != 0
+    }
+    #[inline]
     pub fn tag<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
         Expr(NodeId::new(
             (unsafe {
@@ -4559,6 +4563,11 @@ impl<B> TaggedTemplateExpression<B> {
                 (ast.extra_data.get_unchecked(offset)).node_id.raw(),
             ))
         }
+    }
+    #[inline]
+    pub fn set_pure<'a>(self, ast: &mut Ast<'a, B>, pure: bool) {
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
+        *slot = (*slot & 254u8) | pure as u8;
     }
     #[inline]
     pub fn set_tag<'a>(self, ast: &mut Ast<'a, B>, tag: Expr<B>) {

@@ -1146,6 +1146,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
         typeArguments: f_typeArguments,
         quasi: f_quasi,
       };
+      if (pureCalls !== undefined && (bytes[nodeFlags + index] & 1) !== 0) pureCalls.add(result);
       break;
     }
     case 72: {

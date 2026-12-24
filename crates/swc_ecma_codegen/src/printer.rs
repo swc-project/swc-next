@@ -39,7 +39,7 @@ pub struct Comments {
     /// Print legal comments (see [`Comment::is_legal`]). Defaults to `true`.
     pub legal: bool,
     /// Print optimizer annotations (see [`Comment::is_annotation`]), including
-    /// `pure` flags stored on `CallExpression` and `NewExpression` nodes.
+    /// `pure` flags on calls, `new` expressions, and tagged templates.
     /// Defaults to `true`.
     pub annotations: bool,
 }
@@ -2764,6 +2764,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
             ExprData::NewExpression(e) => self.print_new(e, level, context),
             ExprData::TaggedTemplateExpression(e) => {
+                let pure = self.options.comments.annotations && e.pure(self.ast);
+                let wrap = pure && level >= Precedence::Postfix;
+                if wrap {
+                    self.print("(");
+                }
+                if pure {
+                    self.print_pure_annotation(e.span(self.ast));
+                }
                 let tag = e.tag(self.ast);
                 let type_arguments = e.type_arguments(self.ast);
                 let tag_level = if type_arguments.is_some() {
@@ -2785,6 +2793,9 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_ts_type_args(args);
                 }
                 self.print_template(e.quasi(self.ast), true);
+                if wrap {
+                    self.print(")");
+                }
             }
             ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level, context),
             ExprData::ArrayExpression(e) => self.print_array(e),
@@ -3274,6 +3285,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
     }
 
+    fn print_pure_annotation(&mut self, span: Span) {
+        if self.js.last() == Some(&b'/') {
+            self.print(" ");
+        }
+        let start = self.js.len();
+        self.add_source_mapping(span);
+        self.print("/* #__PURE__ */ ");
+        self.advance_expr_start(start);
+    }
+
     fn print_call(&mut self, e: CallExpression, level: Precedence, in_new_callee: bool) {
         let print_pure = self.options.comments.annotations && e.pure(self.ast);
         let wrap = level > Precedence::Call
@@ -3284,13 +3305,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
-                self.print(" ");
-            }
-            let start = self.js.len();
-            self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
-            self.advance_expr_start(start);
+            self.print_pure_annotation(e.span(self.ast));
         }
         let callee = e.callee(self.ast);
         let optional = e.optional(self.ast);
@@ -3334,13 +3349,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
-                self.print(" ");
-            }
-            let start = self.js.len();
-            self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
-            self.advance_expr_start(start);
+            self.print_pure_annotation(e.span(self.ast));
         }
         self.print_space_before_identifier();
         self.add_source_mapping(e.span(self.ast));
