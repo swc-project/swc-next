@@ -1187,7 +1187,11 @@ fn factor_call(
     left: CallExpression,
     right: CallExpression,
 ) -> Option<Expr> {
-    if left.optional(ast)
+    // A factored call would inherit just the left branch's purity; even if
+    // both are pure, discarding its receiver must not discard the condition.
+    if left.pure(ast)
+        || right.pure(ast)
+        || left.optional(ast)
         || right.optional(ast)
         || left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()

@@ -21,7 +21,7 @@ use swc_next_ecma_ast::{
     Visit, VisitWith,
 };
 
-use super::{annotations::pure_annotation, booleans::RemovedReads, value::skip_parentheses};
+use super::{booleans::RemovedReads, value::skip_parentheses};
 use crate::node_flags::NodeFlags;
 
 /// Maximum AST nodes compared in one equivalence check so comparisons stay O(1).
@@ -204,12 +204,11 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
 }
 
 fn is_pure_expr(ast: &Ast<'_>, expr: Expr) -> bool {
-    let node_pure = match ast.expr_data(expr) {
+    match ast.expr_data(expr) {
         ExprData::CallExpression(call) => call.pure(ast),
         ExprData::NewExpression(new) => new.pure(ast),
         _ => false,
-    };
-    node_pure || pure_annotation(ast, ast.span(expr.node_id()))
+    }
 }
 
 /// Whether both calls or both `new` expressions have a `/* #__PURE__ */`
