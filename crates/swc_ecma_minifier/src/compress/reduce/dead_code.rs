@@ -561,12 +561,11 @@ impl Reduction {
         if cache.decisive.contains(left.node_id()) {
             return Ok(true);
         }
-        match self.eval_branch(ast, context, declarations, inner.right(ast), cache) {
-            Eval::Constant(value) => {
-                Ok(value.to_boolean() == Some(operator == LogicalOperator::Or))
-            }
-            Eval::Pending => Err(BranchDecision::Pending),
-            Eval::Never => Ok(false),
+        // The operand can be a chain of its own, as in `a() && (b() && false)`.
+        match self.truthiness(ast, context, declarations, inner.right(ast), cache) {
+            Ok(value) => Ok(value == (operator == LogicalOperator::Or)),
+            Err(BranchDecision::Pending) => Err(BranchDecision::Pending),
+            Err(_) => Ok(false),
         }
     }
 

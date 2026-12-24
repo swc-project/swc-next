@@ -30,13 +30,15 @@ globalThis.values = function (x) {
   ];
 };
 
-globalThis.chains = function (x) {
+globalThis.chains = function (x, y, z) {
   const debug = false;
   function hidden() {
     return load();
   }
   x && debug && log(hidden());
   check() && false && x() && log(hidden());
+  if (y) return x() && (check() && debug) && log(hidden());
+  if (z) return x() || (check() || true) || log(hidden());
   return check() || true || log(hidden());
 };
 
