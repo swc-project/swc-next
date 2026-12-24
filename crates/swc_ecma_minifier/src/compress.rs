@@ -5284,6 +5284,12 @@ mod tests {
         let output = minify_preserving_parens("function f(){return(-1)**2}", no_eval);
         assert_eq!(output, "function f(){return(-1)**2}");
 
+        let output = minify_preserving_parens(
+            "function f(){const a={};g(a);const b=(Object.keys(a).length)}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){g({})}");
+
         let output = minify_preserving_parens("export const f=()=>({a:1});", default);
         assert_eq!(output, "export const f=()=>({a:1});");
     }

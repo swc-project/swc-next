@@ -122,14 +122,11 @@ pub(super) fn creates_empty_collection(
 /// Listing the keys of an ordinary object, such as an object literal, runs no
 /// user code and cannot throw.
 #[inline]
-pub(super) fn listed_object(
-    ast: &Ast<'_>,
-    mut expr: Expr,
-    namespaces: &IdSet<NodeId>,
-) -> Option<Expr> {
+pub(super) fn listed_object(ast: &Ast<'_>, expr: Expr, namespaces: &IdSet<NodeId>) -> Option<Expr> {
     if namespaces.is_known_empty() {
         return None;
     }
+    let mut expr = skip_parentheses(ast, expr);
     if let ExprData::MemberExpression(member) = ast.expr_data(expr)
         && calls::property_name(ast, member) == Some("length")
     {
