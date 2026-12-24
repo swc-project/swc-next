@@ -67,13 +67,19 @@
     "@swc-next/walker": "workspace:*"
   },
   "wasm": {
+    "bindings": {
+      "loadWasmPlugins": "../transformer/src-js/wasm-bindings.mjs",
+      "transformSync": "../transformer/src-js/wasm-bindings.mjs"
+    },
     "binaryName": "swc-next-core",
     "packageName": "@swc-next/core-wasm",
     "exports": [
       "parseSync",
       "generateSync",
       "transformSync",
-      "mergePlugins"
+      "mergePlugins",
+      "loadWasmPlugins",
+      "LoadedWasmPlugin"
     ],
     "bindingExports": [
       "langFromPath",

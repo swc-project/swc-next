@@ -10,7 +10,7 @@ import type {
   ParserConfig,
   TransformApiOptions,
   SourceMap,
-  JsOutput,
+  JsOutput as BindingJsOutput,
 } from "./binding.js";
 
 export { langFromPath, sourceTypeFromPath } from "./binding.js";
@@ -23,8 +23,12 @@ export type {
   GenerateOutput,
   TransformApiOptions,
   SourceMap,
-  JsOutput,
 } from "./binding.js";
+
+export interface JsOutput extends BindingJsOutput {
+  /** Non-error diagnostics in emission order. Absent when there are none. */
+  diagnostics?: Diagnostic[];
+}
 
 export interface DiagnosticError extends SyntaxError {
   readonly diagnostics: Diagnostic[];

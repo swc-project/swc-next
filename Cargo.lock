@@ -3464,6 +3464,7 @@ name = "swc_next"
 version = "0.12.0"
 dependencies = [
  "serde",
+ "serde_json",
  "sourcemap",
  "swc_next_allocator",
  "swc_next_bridge",
@@ -3474,6 +3475,8 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "swc_next_plugin_backend_js",
+ "swc_next_plugin_backend_napi",
 ]
 
 [[package]]

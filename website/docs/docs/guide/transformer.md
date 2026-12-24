@@ -70,7 +70,7 @@ By default, plugins run at `stage: "afterParse"`, before built-in transforms suc
 
 ## Source maps and diagnostics
 
-Enable `sourceMap` to generate a Source Map v3 object alongside the transformed code. Syntax and transform diagnostics are returned in `diagnostics` rather than thrown:
+Enable `sourceMap` to generate a Source Map v3 object alongside the transformed code. If the transform succeeds with warnings, hints, or informational diagnostics, they are returned in `diagnostics`. Error diagnostics still throw a `SyntaxError` with the full list on `error.diagnostics`:
 
 ```js
 import { transformSync } from "@swc-next/core";
@@ -80,8 +80,8 @@ const { code, map, diagnostics } = transformSync("const answer: number = 42;", {
   sourceMap: true,
 });
 
-if (diagnostics.length > 0) {
-  console.error(diagnostics);
+if (diagnostics) {
+  console.warn(diagnostics);
 }
 ```
 

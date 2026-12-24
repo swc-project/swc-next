@@ -7,7 +7,7 @@ const utf8Slice = typeof Buffer !== "undefined" && typeof Buffer.prototype.utf8S
 const severities = ["error", "warning", "hint", "info"];
 
 /** Decode a native fast-path result or a packed native/Wasm buffer. */
-export function decodeJsOutput(buffer, source = "", filename) {
+export function decodeJsOutput(buffer, source = "", filename, includeDiagnostics = true) {
   if (typeof buffer === "string") return { code: buffer };
   if (Array.isArray(buffer)) {
     return {
@@ -49,6 +49,8 @@ export function decodeJsOutput(buffer, source = "", filename) {
       mappings,
     };
   }
+  const output = map === undefined ? { code } : { code, map };
+  if (count === 0) return output;
   const diagnostics = new Array(count);
   for (let i = 0; i < count; i++) {
     const severity = severities[buffer[offset++]];
@@ -62,7 +64,8 @@ export function decodeJsOutput(buffer, source = "", filename) {
     diagnostics[i] = help === undefined ? { severity, message, start, end, labels } : { severity, message, start, end, help, labels };
   }
   throwIfErrors(diagnostics, source, filename);
-  return map === undefined ? { code } : { code, map };
+  if (includeDiagnostics) output.diagnostics = diagnostics;
+  return output;
 }
 
 function utf16OffsetToLineColumn(source, offset) {

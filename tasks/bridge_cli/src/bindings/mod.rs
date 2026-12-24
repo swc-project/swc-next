@@ -30,7 +30,6 @@ pub(super) fn generate(
     })?;
     let mut runtime = String::from(include_str!("runtime.mjs"));
     let mut included = BTreeSet::new();
-    let has_js_plugin_import = metadata.host_modules.contains("swc_js_plugin");
     let sources = metadata
         .host_modules
         .into_iter()
@@ -64,7 +63,7 @@ pub(super) fn generate(
     {
         String::new()
     } else {
-        render::render_binding(metadata.descriptors, &runtime_name, has_js_plugin_import)?
+        render::render_binding(metadata.descriptors, &runtime_name)?
     };
     for name in bindings.keys() {
         writeln!(

@@ -186,7 +186,7 @@ export interface ParserConfig {
    */
   preserveParens?: boolean
   /**
-   * Comment policy. Overrides the shared `comments` option when used in `transformSync`.
+   * Comment policy. Overrides the shared `comments` option when used in `transformSync` or `minifySync`.
    *
    * @default "all"
    */
@@ -362,11 +362,16 @@ export interface UmdModuleConfig {
 }
 
 /**
+ * # Safety
+ * Sources must be trusted PIC plugins; instantiate must return the matching instance.
+ */
+export declare function loadWasmPlugins(sources: Uint8Array, layout: string, instantiate: (bytes: Uint8Array, options: string[]) => Promise<{ readonly exports: object }>): Promise<object>
+
+/**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
  *
  * # Safety
  * `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
- * When `plugin_plan` is non-empty, `plugin_callback` must return a matching AST transfer
- * encoded with that same original source.
+ * For JS passes, the callback must return a matching AST transfer encoded with the same source.
  */
-export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, pluginPlan?: Uint8Array, pluginCallback?: (passIndex: number, ast: Uint8Array, semantic?: Uint8Array) => Uint8Array): string | [string, string, Array<string>] | Uint8Array
+export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, pluginPlan?: Uint8Array, pluginCallback?: (passIndex: number, ast: Uint8Array, semantic?: Uint8Array) => Uint8Array, wasmInstances?: object[]): string | [string, string, Array<string>] | Uint8Array

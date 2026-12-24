@@ -113,16 +113,6 @@ jobs:
         run: >-
           cargo test --locked -p swc_next_plugin_runtime
           -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
-      - name: Install the PIC guest toolchain
-        run: rustup toolchain install nightly --profile minimal --component rust-src
-      - name: Build the Wasm plugin guests
-        working-directory: plugins/wasm
-        run: |
-          for crate in benchmark-wasm-plugin swc_next_ecma_react_compiler swc_next_styled_components; do
-            cargo +nightly build-wasm-plugin -p "$crate"
-          done
-      - name: Test the plugin fixtures
-        run: cargo test --release --locked -p swc_next_ecma_react_compiler -p swc_next_styled_components
 
   wasm-build:
     name: Build WebAssembly bindings
@@ -217,7 +207,18 @@ jobs:
         run: pnpm test:conformance
       - name: Run codec conformance
         run: pnpm test:codec
+      - name: Install the PIC guest toolchain
+        run: rustup toolchain install nightly --profile minimal --component rust-src
+      - name: Build the Wasm plugin guests
+        working-directory: plugins/wasm
+        run: |
+          for crate in benchmark-wasm-plugin swc_next_ecma_react_compiler swc_next_styled_components; do
+            cargo +nightly build-wasm-plugin -p "$crate"
+          done
       - name: Run JavaScript tests
+        env:
+          REACT_COMPILER_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm
+          STYLED_COMPONENTS_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/swc_next_styled_components.wasm
         run: pnpm test
       - name: Check conformance snapshots
         run: git diff --exit-code -- tasks/testsuite/snapshots npm/formatter-prettier-plugin/test/prettier-plugin-conformance.json

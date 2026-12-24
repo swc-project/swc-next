@@ -8,6 +8,11 @@
 //! Output uses the shared [`crate::js::bridge`] output format.
 
 pub(crate) mod js_plugin;
+#[cfg(all(feature = "js_wasm_plugin", target_endian = "little"))]
+pub mod wasm_plugins;
+#[cfg(not(all(feature = "js_wasm_plugin", target_endian = "little")))]
+#[path = "wasm_plugins_disabled.rs"]
+mod wasm_plugins;
 
 use std::collections::BTreeMap;
 
@@ -486,13 +491,15 @@ pub unsafe fn transform_to_buffer(
 /// # Safety
 /// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
 /// When `plugin_stages` is non-zero, the host callback must return a matching AST
-/// transfer buffer encoded against `source`.
+/// transfer buffer encoded against `source`. `wasm_instances` must contain only live
+/// instance pointers from this module, retained by the binding until this call returns.
 #[cfg(target_family = "wasm")]
 pub unsafe fn transform_to_buffer_with_plugins(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
     plugin_plan: &[u8],
+    wasm_instances: &[u8],
 ) -> Result<Vec<u8>, String> {
     let Some(plan) = js_plugin::PluginPlan::decode(plugin_plan)? else {
         return unsafe { transform_to_buffer(source, source_utf16_len, options) };
@@ -500,8 +507,9 @@ pub unsafe fn transform_to_buffer_with_plugins(
     let options =
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
+    let wasm = unsafe { wasm_plugins::WasmPlugins::from_handles(wasm_instances)? };
     let mut runner =
-        js_plugin::wasm::JsPluginRunnerViaWasmImport::new(plan, source_utf16_len as usize);
+        js_plugin::wasm::JsPluginRunnerViaWasmImport::new(plan, source_utf16_len as usize, wasm);
     let output =
         v1::transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     Ok(js_bridge::output_to_vec(source, source_utf16_len, output))
@@ -543,8 +551,8 @@ pub unsafe fn transform_to_node_output(
 ///
 /// # Safety
 /// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
-/// When `plugin_stages` is non-zero, `plugin_callback` must return a matching AST
-/// transfer buffer encoded against `source`.
+/// A plan containing JS passes requires a callback that returns a matching AST
+/// transfer buffer encoded against `source`. Wasm-only plans need no callback.
 #[cfg(not(target_family = "wasm"))]
 pub unsafe fn transform_to_node_output_with_plugins<'env>(
     env: &'env napi::Env,
@@ -553,18 +561,24 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     options: &[u8],
     plugin_plan: Option<&[u8]>,
     plugin_callback: Option<JsPluginCallback<'env>>,
+    wasm_instances: &[napi::JsExternal<'env>],
 ) -> napi::Result<NodeTransformOutput> {
+    use js_plugin::node::JsPluginRunnerViaNapi;
+
     let plugin_plan = plugin_plan.map(js_plugin::PluginPlan::decode).transpose();
     let Some(plan) = plugin_plan.map_err(invalid_arg)?.flatten() else {
         return unsafe { transform_to_node_output(env, source, source_utf16_len, options) };
     };
-    let callback = plugin_callback
-        .ok_or_else(|| invalid_arg("pluginCallback is required when pluginPlan is non-empty"))?;
+    let wasm = wasm_plugins::WasmPlugins::from_handles(env, wasm_instances)?;
+    let mut runner = match plugin_callback {
+        Some(callback) => {
+            JsPluginRunnerViaNapi::new(env, plan, source_utf16_len as usize, callback, wasm)
+        }
+        None => JsPluginRunnerViaNapi::wasm_only(plan, wasm)?,
+    };
     let options =
         decode_options(options).ok_or_else(|| invalid_arg("invalid bridge value for `options`"))?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let mut runner =
-        js_plugin::node::JsPluginRunnerViaNapi::new(env, plan, source_utf16_len as usize, callback);
     let output =
         v1::transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     js_bridge::output_to_node(env, source, source_utf16_len, output)
