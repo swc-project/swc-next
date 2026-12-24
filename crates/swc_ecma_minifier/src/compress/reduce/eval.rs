@@ -155,6 +155,9 @@ impl Reduction {
         has_unreachable: bool,
     ) -> bool {
         let semantic = context.semantic;
+        if !has_unreachable {
+            self.decided_if_starts[if_start..].sort_unstable();
+        }
         let new_if_starts = &self.decided_if_starts[if_start..];
         let mut resolved_symbols: Vec<(NodeId, SymbolId, Option<Expr>)> = Vec::new();
         let mut resolved_anons: Vec<NodeId> = Vec::new();
@@ -188,9 +191,10 @@ impl Reduction {
             }
             if !has_unreachable {
                 let extent = context.order.extent(node);
-                if !new_if_starts
-                    .iter()
-                    .any(|&start| extent.contains_start(start))
+                let next = new_if_starts.partition_point(|&start| start < extent.start);
+                if new_if_starts
+                    .get(next)
+                    .is_none_or(|&start| start >= extent.end)
                 {
                     continue;
                 }
