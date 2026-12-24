@@ -1106,6 +1106,29 @@ impl Reduction {
         .flatten()
     }
 
+    /// Whether `expr` is a call that can still become constant when more
+    /// reads are inlined into the body of its function.
+    pub(super) fn call_is_pending(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+    ) -> bool {
+        if context.options.inline
+            && let ExprData::CallExpression(call) = ast.expr_data(expr)
+            && let Some(target) =
+                self.classify_potential_constant_call(ast, context, declarations, call)
+        {
+            matches!(
+                self.eval_call::<false, false>(ast, context, declarations, call, target),
+                Eval::Pending
+            )
+        } else {
+            false
+        }
+    }
+
     #[cold]
     #[inline(never)]
     fn eval_call_reduced<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(

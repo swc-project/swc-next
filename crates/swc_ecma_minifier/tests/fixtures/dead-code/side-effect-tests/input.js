@@ -85,3 +85,15 @@ globalThis.calls = function () {
     return isDev() ? a() : b();
   };
 })();
+
+(function () {
+  const debug = false;
+  function isDebug() {
+    return debug;
+  }
+  const panel = () => load();
+  globalThis.open = function () {
+    if (check() && isDebug()) return render(panel);
+    return fallback();
+  };
+})();

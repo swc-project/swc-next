@@ -574,6 +574,11 @@ impl Reduction {
             _ => match self.eval_branch(ast, context, declarations, expr, cache) {
                 Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
                 Eval::Pending => Err(Undecided::Pending),
+                // A helper such as `isDebug` can return a value that is not
+                // inlined yet.
+                Eval::Never if self.call_is_pending(ast, context, declarations, expr) => {
+                    Err(Undecided::Pending)
+                }
                 Eval::Never => Err(Undecided::Never),
             },
         }
