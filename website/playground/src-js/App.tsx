@@ -17,21 +17,25 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { CSSProperties, KeyboardEvent } from "react";
 import swcLogo from "../../docs/docs/public/images/swc.png";
 import AstTree from "./components/AstTree";
 import CodeEditor, { type Editor } from "./components/CodeEditor";
-import CodeStatus from "./components/CodeStatus";
 import OptionsPanel from "./components/OptionsPanel";
 import SemanticView from "./components/SemanticView";
-import SourceMapPanel, { useSourceMapView } from "./components/SourceMapPanel";
+import SourceMapPanel, {
+  activeMappingAtom,
+  SourceMapStatus,
+  useSourceMapView,
+} from "./components/SourceMapPanel";
 import {
   sourceAtom,
   optionsAtom,
   themeAtom,
   tabAtom,
+  compilerAtom,
   resultAtom,
   compilingAtom,
   compilerErrorAtom,
@@ -566,6 +570,52 @@ export default function App() {
             <X size={13} />
           </button>
         </div>
+      )}
+    </div>
+  );
+}
+
+function CodeStatus({ mapOpen }: { mapOpen: boolean }) {
+  const { result, compiling, error } = useAtomValue(compilerAtom);
+  const mapping = useAtomValue(activeMappingAtom);
+  const outputSize = useMemo(
+    () => new TextEncoder().encode(result?.code ?? "").length.toLocaleString(),
+    [result?.code],
+  );
+  const errorCount = result?.diagnostics.filter(
+    (item) => item.severity === "error",
+  ).length;
+  const failed = !!error || !!errorCount;
+  const status = compiling
+    ? result
+      ? "Compiling…"
+      : "Loading compiler…"
+    : error
+      ? "Compiler error"
+      : errorCount
+        ? `${errorCount} ${errorCount === 1 ? "error" : "errors"}`
+        : "Compiled successfully";
+  const ready = result && !compiling && !failed;
+
+  return (
+    <div role="status" className="flex min-w-0 items-center gap-1.75">
+      {ready && mapOpen && mapping !== undefined ? (
+        <SourceMapStatus row={mapping} />
+      ) : (
+        <>
+          <span
+            className={`size-1.25 shrink-0 rounded-full ${compiling ? "animate-pulse bg-accent motion-reduce:animate-none" : failed ? "bg-error" : "bg-success"}`}
+          />
+          <span className={`truncate ${failed ? "text-error" : ""}`}>
+            {status}
+          </span>
+          {ready && (
+            <span className="shrink-0" title="Generated code size">
+              <span className="mr-1.75 text-subtle">·</span>
+              {outputSize} bytes
+            </span>
+          )}
+        </>
       )}
     </div>
   );
