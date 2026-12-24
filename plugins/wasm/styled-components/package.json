@@ -1,0 +1,28 @@
+{
+  "name": "@swc-next/styled-components",
+  "version": "0.12.0",
+  "private": true,
+  "description": "styled-components Wasm plugin for the SWC Next AST runtime",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swc-project/swc-next.git",
+    "directory": "plugins/wasm/styled-components"
+  },
+  "type": "module",
+  "main": "./dist/styled-components.wasm",
+  "exports": {
+    ".": "./dist/styled-components.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/styled-components.wasm",
+    "dist/LICENSE",
+    "dist/THIRD_PARTY_NOTICES",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "Apache-2.0"
+}

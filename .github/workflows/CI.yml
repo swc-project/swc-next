@@ -115,22 +115,14 @@ jobs:
           -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
       - name: Install the PIC guest toolchain
         run: rustup toolchain install nightly --profile minimal --component rust-src
-      - name: Build the Wasm plugin guest
-        run: >-
-          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib
-          --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]'
-          --target wasm32-unknown-unknown --target-dir target --profile wasm-release --
-          -Clink-arg=--shared -Clink-arg=-Bsymbolic
-          -Clink-arg=--export-if-defined=__wasm_call_ctors
-
-      - name: Build and test the React Compiler Wasm plugin
+      - name: Build the Wasm plugin guests
+        working-directory: plugins/wasm
         run: |
-          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react_compiler --lib --crate-type cdylib \
-            --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-            --target wasm32-unknown-unknown --target-dir target --profile wasm-release -- \
-            -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-            -Clink-arg=--export-if-defined=__wasm_call_ctors
-          cargo test --release --locked -p swc_next_ecma_react_compiler
+          for crate in benchmark-wasm-plugin swc_next_ecma_react_compiler swc_next_styled_components; do
+            cargo +nightly build-wasm-plugin -p "$crate"
+          done
+      - name: Test the plugin fixtures
+        run: cargo test --release --locked -p swc_next_ecma_react_compiler -p swc_next_styled_components
 
   wasm-build:
     name: Build WebAssembly bindings

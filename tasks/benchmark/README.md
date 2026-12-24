@@ -156,11 +156,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @swc-next/core build:js
 pnpm --filter @swc-next/core build --release
 pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+(cd plugins/wasm && cargo +nightly build-wasm-plugin -p benchmark-wasm-plugin)
 cargo run --locked -p bridge_cli -- build wasm-plugin-js \
   --output-dir target/benchmark-wasm-plugin-js --profile wasm-release
 cargo build --locked -p benchmark-wasm-plugin --features compare --release
@@ -180,11 +176,7 @@ For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 
 ```sh
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+(cd plugins/wasm && cargo +nightly build-wasm-plugin -p benchmark-wasm-plugin --features react-remove-properties)
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
 ```

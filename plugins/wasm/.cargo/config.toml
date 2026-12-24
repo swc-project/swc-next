@@ -1,0 +1,10 @@
+[alias]
+build-wasm-plugin = "rustc -Zbuild-std=std,panic_abort --locked --target wasm32-unknown-unknown --profile wasm-release --lib --crate-type cdylib"
+
+[target.wasm32-unknown-unknown]
+rustflags = [
+    "-Crelocation-model=pic",
+    "-Clink-arg=--shared",
+    "-Clink-arg=-Bsymbolic",
+    "-Clink-arg=--export-if-defined=__wasm_call_ctors",
+]

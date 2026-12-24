@@ -17,20 +17,13 @@ pub use ast::{Ast, DiagnosticCollector, Metadata, run as run_wasm_plugin};
 /// Use the supplied allocator to create ASTs and allocate temporary data.
 ///
 /// Enable the `wasm_plugin` feature on `swc_next_ecma_ast` and build the plugin as
-/// a position-independent side module. From the plugin crate, with nightly and
-/// `rust-src` installed, rebuild the target standard library as PIC:
+/// a position-independent side module. From a crate under `plugins/wasm`, with
+/// nightly and `rust-src` installed, run `cargo +nightly build-wasm-plugin`.
+/// The alias rebuilds the target standard library as PIC and links the guest cdylib.
 ///
-/// ```sh
-/// cargo +nightly rustc -Zbuild-std=std,panic_abort --locked --lib --crate-type cdylib \
-///   --target wasm32-unknown-unknown --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-///   --profile wasm-release -- -Clink-arg=--shared \
-///   -Clink-arg=-Bsymbolic -Clink-arg=--export-if-defined=__wasm_call_ctors
-/// ```
-///
-/// `wasm-release` is this workspace's fat-LTO profile. In another workspace,
-/// use `--release` with `lto = "fat"` in `[profile.release]`. The linker flags apply
-/// only to the final guest cdylib. Export the optional constructor entry so the
-/// linked module can call it once on startup, after data relocations.
+/// In another workspace, copy `plugins/wasm/.cargo/config.toml` to `.cargo/config.toml`
+/// and define a `wasm-release` profile with `inherits = "release"` and `lto = "fat"`.
+/// Keep the side-module linker flags out of host and AST provider builds.
 ///
 /// The final context, including any replacement, must have a valid `Program`
 /// root and preserve the exact input source bytes. The host keeps the original
