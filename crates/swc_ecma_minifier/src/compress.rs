@@ -1297,12 +1297,12 @@ impl Compressor {
                         | ExprData::UpdateExpression(_)
                         | ExprData::AwaitExpression(_)
                         | ExprData::YieldExpression(_)
-                        | ExprData::MemberExpression(_)
                         | ExprData::TaggedTemplateExpression(_)
                         | ExprData::ChainExpression(_)
                         | ExprData::ThisExpression(_)
                         | ExprData::Super(_)
                         | ExprData::ImportExpression(_) => true,
+                        ExprData::MemberExpression(_) => self.listed_literal(ast, expr).is_none(),
                         ExprData::CallExpression(call) => {
                             !call.pure(ast)
                                 && ast.comments().is_empty()
@@ -1311,6 +1311,7 @@ impl Compressor {
                                     ast.expr_data(call.callee(ast)),
                                     ExprData::Function(_) | ExprData::ParenthesizedExpression(_)
                                 )
+                                && self.listed_literal(ast, expr).is_none()
                         }
                         ExprData::NewExpression(new) => {
                             !new.pure(ast)

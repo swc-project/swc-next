@@ -393,6 +393,8 @@ pub(super) struct Context<'s, 'a> {
     /// Reads of global collection constructors, whose empty constructions
     /// the traversal drops; see `Candidates::collections`.
     pub(super) collections: &'s IdSet<NodeId>,
+    /// Reads of unmodified global namespaces; see `Collapse::namespaces`.
+    pub(super) namespaces: &'s IdSet<NodeId>,
 }
 
 impl Reduction {

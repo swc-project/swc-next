@@ -1186,6 +1186,7 @@ impl Candidates {
             scopes: &scope_info,
             flags: &candidates.flags,
             collections: &candidates.collections,
+            namespaces: &candidates.collapse.namespaces,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {
