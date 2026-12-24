@@ -1736,7 +1736,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
             let kind = FormalParameterKind::ArrowFormalParameters;
             let checkpoint = parser.scratch_a.begin();
-            let rest = parser.parse_formal_parameter_items(kind, false)?;
+            let rest = parser.parse_formal_parameter_items(kind, false, TokenTag::Eof)?;
             let items = parser.add_extra_from_scratch_a(checkpoint);
             Some(parser.ast.formal_parameters(span, items, rest, kind))
         })?;
@@ -4510,7 +4510,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         };
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            let rest = self.parse_formal_parameter_items(kind, allow_parameter_properties)?;
+            let rest = self.parse_formal_parameter_items(
+                kind,
+                allow_parameter_properties,
+                TokenTag::RightParen,
+            )?;
             let end = self.current_token.end();
             if !self.expect(
                 TokenTag::RightParen,
@@ -4534,6 +4538,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         kind: FormalParameterKind,
         allow_parameter_properties: bool,
+        end_token: TokenTag,
     ) -> Option<Option<FormalParameterRest>> {
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
@@ -4556,13 +4561,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     rest = Some(parameter);
                     let comma_end = self.current_token.end();
                     if self.eat(TokenTag::Comma)?
-                        && (!self.ts_context.ambient()
-                            || self.current_token.tag() != TokenTag::RightParen)
+                        && (!self.ts_context.ambient() || self.current_token.tag() != end_token)
                     {
-                        self.recover_rest_parameter_end(Span::new(
-                            parameter.span(&self.ast).start,
-                            comma_end,
-                        ))?;
+                        self.recover_rest_parameter_end(
+                            Span::new(parameter.span(&self.ast).start, comma_end),
+                            end_token,
+                        )?;
                     }
                     break;
                 }
@@ -4596,17 +4600,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     #[cold]
     #[inline(never)]
-    fn recover_rest_parameter_end(&mut self, span: Span) -> Option<()> {
+    fn recover_rest_parameter_end(&mut self, span: Span, end_token: TokenTag) -> Option<()> {
+        let at_end = self.current_token.tag() == end_token;
         self.report(
             span,
-            if self.current_token.tag() == TokenTag::RightParen {
+            if at_end {
                 "A rest parameter cannot have a trailing comma"
             } else {
                 "Rest parameter must be the last parameter"
             },
             ReportOptions::default(),
         );
-        (self.current_token.tag() == TokenTag::RightParen).then_some(())
+        at_end.then_some(())
     }
 
     fn parse_formal_parameter<const IS_TYPESCRIPT: bool>(
@@ -19566,6 +19571,22 @@ mod tests {
         assert!(parse(&allocator, "#!/usr/bin/env node\na", module).is_err());
 
         assert!(parse(&allocator, "a)", module).is_err());
+
+        let errors = parse(&allocator, "...a,", module).err().unwrap();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span, Span::new(0, 5));
+        assert_eq!(
+            errors[0].message,
+            "A rest parameter cannot have a trailing comma"
+        );
+
+        let errors = parse(&allocator, "...a, b", module).err().unwrap();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span, Span::new(0, 5));
+        assert_eq!(
+            errors[0].message,
+            "Rest parameter must be the last parameter"
+        );
     }
 
     #[test]
