@@ -135,7 +135,8 @@ struct PureCandidates<'a, 'b> {
     candidates: FxHashMap<u32, PureCandidate>,
     /// Calls in the middle of an optional chain, as `a?.b()` in
     /// `a?.b().c`, found before they are entered. The parentheses that the
-    /// code generator prints around a marked call would end the chain.
+    /// code generator prints around a marked call would end the chain. A
+    /// call before the first `?.`, as `a()` in `a()?.b`, is not one of them.
     chained: FxHashSet<NodeId>,
 }
 
@@ -151,14 +152,22 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
         match node {
             NodeKindData::ChainExpression(chain) => {
                 let mut expr = chain.expression(ast);
+                // The calls that no `?.` comes before yet.
+                let mut calls = Vec::new();
                 loop {
-                    expr = match ast.expr_data(expr) {
-                        ExprData::MemberExpression(member) => member.object(ast),
-                        ExprData::CallExpression(call) => call.callee(ast),
+                    let (inner, optional) = match ast.expr_data(expr) {
+                        ExprData::MemberExpression(member) => {
+                            (member.object(ast), member.optional(ast))
+                        }
+                        ExprData::CallExpression(call) => (call.callee(ast), call.optional(ast)),
                         _ => break,
                     };
+                    if optional {
+                        self.chained.extend(calls.drain(..));
+                    }
+                    expr = inner;
                     if let ExprData::CallExpression(call) = ast.expr_data(expr) {
-                        self.chained.insert(call.node_id());
+                        calls.push(call.node_id());
                     }
                 }
             }

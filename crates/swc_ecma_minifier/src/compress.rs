@@ -5394,6 +5394,11 @@ mod tests {
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
         assert!(output.contains("?.m().n"));
 
+        let output = minify_with_comments(
+            "function f(){function g(a){return a}return g(/*#__PURE__*/h())?.m().n}",
+        );
+        assert!(output.contains("(/* #__PURE__ */ h())?.m().n"));
+
         let options = Options {
             preserve_parens: false,
             ..script_options()
