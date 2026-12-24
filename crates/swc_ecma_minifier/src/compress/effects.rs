@@ -5,10 +5,7 @@ use swc_next_ecma_ast::{
     ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange, UnaryOperator,
 };
 
-use super::{
-    inline::pure_annotation,
-    value::{Value, skip_parentheses},
-};
+use super::value::{Value, skip_parentheses};
 
 /// Returns whether evaluating `expr` may be observable: it may throw or run
 /// code that reads or writes state.
@@ -40,15 +37,12 @@ pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     may_have_side_effects_impl::<false, true, _, _>(ast, expr, replaced, &|_| false)
 }
 
-/// Like `may_have_side_effects`, but an annotated call or `new` expression
-/// has side effects. Without the `side_effects` option, the annotation does
-/// not let the compressor remove the call.
+/// Like `may_have_side_effects`, but ignores purity annotations.
 pub(super) fn may_run_code(ast: &Ast<'_>, expr: Expr) -> bool {
     may_have_side_effects_impl::<false, false, _, _>(ast, expr, &|_| false, &|_| false)
 }
 
-/// Like `may_have_side_effects_with_calls`, but an annotated call or `new`
-/// expression has side effects, as in `may_run_code`.
+/// Like `may_have_side_effects_with_calls`, but ignores purity annotations.
 pub(super) fn may_run_code_with_calls<
     R: Fn(NodeId) -> bool + ?Sized,
     C: Fn(Expr) -> bool + ?Sized,
@@ -148,6 +142,12 @@ fn may_have_side_effects_impl<
                 true
             }
         }
+        // Tagged substitutions are arguments; unlike a plain template they do not run ToString.
+        ExprData::TaggedTemplateExpression(tagged) if ANNOTATIONS && tagged.pure(ast) => tagged
+            .quasi(ast)
+            .expressions(ast)
+            .iter()
+            .any(|slot| effects(ast.get_node_in_sub_range(slot))),
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
@@ -223,7 +223,7 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argum
         ExprData::NewExpression(new) => (new.arguments(ast), new.pure(ast)),
         _ => return None,
     };
-    if !is_pure && (ast.comments().is_empty() || !pure_annotation(ast, ast.span(expr.node_id()))) {
+    if !is_pure {
         return None;
     }
     arguments

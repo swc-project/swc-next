@@ -2,7 +2,7 @@
 //!
 //! Coordinates pre-traversal semantic analysis (`Candidates::build`) with a
 //! single bottom-up AST traversal (`Compressor::walk_program`) and post-pass
-//! annotation cleanup (`annotations::drop_stale_annotations`).
+//! annotation cleanup.
 //!
 //! ```js
 //! // Before
@@ -166,6 +166,8 @@ pub(super) fn compress(
     mangle: Option<&MangleOptions>,
 ) {
     options.const_to_let &= options.target >= 2015;
+    // SAFETY: All annotation targets belong to this exclusively owned AST.
+    let retained_comments = annotations::bind_pure_annotations(unsafe { ast.ast_mut() });
     let candidates = Candidates::build(ast, &options, mangle);
     let has_moved_uses = candidates.moved.uses_len() != 0;
     let has_complex_params = candidates.scanned_nodes == 0 || candidates.flags.has_complex_params();
@@ -227,7 +229,9 @@ pub(super) fn compress(
         call_param_filter,
     };
     compressor.walk_program(ast, program);
-    annotations::drop_stale_annotations(ast);
+    if let Some(comments) = retained_comments {
+        ast.set_attached_comments(comments);
+    }
 }
 
 /// Bit in `Compressor::function_flags`: innermost open function is an async generator.
@@ -1529,12 +1533,12 @@ impl Compressor {
                         | ExprData::UpdateExpression(_)
                         | ExprData::AwaitExpression(_)
                         | ExprData::YieldExpression(_)
-                        | ExprData::TaggedTemplateExpression(_)
                         | ExprData::ChainExpression(_)
                         | ExprData::ThisExpression(_)
                         | ExprData::Super(_)
                         | ExprData::ImportExpression(_) => true,
                         ExprData::MemberExpression(_) => self.listed_literal(ast, expr).is_none(),
+                        ExprData::TaggedTemplateExpression(tagged) => !tagged.pure(ast),
                         ExprData::CallExpression(call) => {
                             !call.pure(ast)
                                 && ast.comments().is_empty()
@@ -5539,6 +5543,44 @@ mod tests {
 
     #[test]
     fn pure_annotations() {
+        let output = minify_with_comments("/*#__PURE__*/tag`unused`;");
+        assert_eq!(output, "");
+
+        let output = minify_with_comments("/*#__PURE__*/tag`${first()}${42}${last()}`;");
+        assert_eq!(output, "first(),last();");
+
+        let keep_effects = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let source = "function f(x){function id(y){return y}return id(x,/*#__PURE__*/tag`css`)}";
+        let output = minify_compress_with(source, keep_effects);
+        assert!(output.contains("tag`css`"));
+
+        let output = minify_compress(source);
+        assert!(!output.contains("tag`css`"));
+
+        let output = minify_with_comments("export const node = /*#__PURE__*/makeTag()`value`;");
+        assert!(output.contains("/* #__PURE__ */makeTag()`value`"));
+
+        let source = "export const value = /*#__PURE__*/ ((audit`loading`), format)`ready`;";
+        let output = minify_with_comments(source);
+        assert!(output.contains("/* #__PURE__ */(audit`loading`,format)`ready`"));
+
+        let output = minify_with_comments("/*#__PURE__*/ ((audit`loading`), 0);");
+        assert_eq!(output, "audit`loading`;");
+
+        let source = "export function init(){readOnly?/*#__PURE__*/cache.open():db.open()}";
+        let output = minify_with_comments(source);
+        assert_eq!(output, "export function init(){readOnly||db.open()}");
+
+        let source = "export function init(){choose()?/*#__PURE__*/a.open():/*#__PURE__*/b.open()}";
+        let output = minify_with_comments(source);
+        assert_eq!(output, "export function init(){choose()}");
+
+        let output = minify_with_comments("tag`unchanged`;");
+        assert_eq!(output, "tag`unchanged`;");
+
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
         assert!(output.ends_with("{return 1}"));
 
