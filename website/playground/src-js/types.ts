@@ -36,6 +36,8 @@ export interface AssumptionsOptions {
 }
 
 export interface Options {
+  sourceMap: boolean;
+  comments: "all" | "none";
   parser: {
     lang: Lang;
     sourceType: SourceType;
@@ -63,11 +65,9 @@ export interface Options {
     assumptions: AssumptionsOptions;
   };
   generator: {
-    sourceMap: boolean;
     minify: boolean;
     asciiOnly: boolean;
     inlineScript: boolean;
-    comments: boolean;
   };
 }
 

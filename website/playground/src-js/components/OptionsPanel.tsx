@@ -4,6 +4,7 @@ import {
   Code2,
   RotateCcw,
   Settings2,
+  SlidersHorizontal,
   WandSparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -82,7 +83,7 @@ function Group({
           className="ml-auto text-subtle -rotate-90 transition-transform group-open/options:rotate-0 motion-reduce:transition-none"
         />
       </summary>
-      <div className="min-h-0 overflow-clip">
+      <div className="min-h-0 overflow-y-clip">
         <div className="flex flex-col gap-1 pb-4 max-[720px]:grid max-[720px]:grid-cols-2 max-[720px]:gap-x-5">
           {children}
         </div>
@@ -123,9 +124,33 @@ export default function OptionsPanel() {
           <RotateCcw size={13} />
         </button>
       </div>
-      <div className="options-panel flex-1 divide-y divide-border overflow-auto pb-7 max-[720px]:overflow-visible max-[720px]:pb-0">
+      <div className="options-panel flex-1 divide-y divide-border overflow-auto pb-7 text-muted max-[720px]:overflow-visible max-[720px]:pb-0">
+        <Group title="General" icon={<SlidersHorizontal size={14} />}>
+          <Toggle
+            label="Source Map"
+            checked={options.sourceMap}
+            onChange={(sourceMap) => onChange({ ...options, sourceMap })}
+            hint="Generate a source map for the Code view."
+          />
+          <label className="flex min-h-10 items-center justify-between gap-2 text-sm/[21px] max-[380px]:col-span-2">
+            Comments
+            <select
+              className="h-8.5 w-24 cursor-pointer rounded-md border border-border bg-input px-2 text-foreground hover:border-subtle max-[720px]:w-18"
+              value={options.comments}
+              onChange={(event) =>
+                onChange({
+                  ...options,
+                  comments: event.target.value as Options["comments"],
+                })
+              }
+            >
+              <option value="all">All</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+        </Group>
         <Group title="Parser" icon={<Braces size={14} />}>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px]">
             Language
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -144,7 +169,7 @@ export default function OptionsPanel() {
               <option value="dts">TypeScript declarations</option>
             </select>
           </label>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px]">
             Source type
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -176,7 +201,7 @@ export default function OptionsPanel() {
           />
         </Group>
         <Group title="Transformer" icon={<WandSparkles size={14} />}>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px]">
             Target
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -197,7 +222,7 @@ export default function OptionsPanel() {
               <option value="es2015">ES2015</option>
             </select>
           </label>
-          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px] text-foreground">
+          <label className="mt-1 mb-3 flex flex-col gap-2 text-sm/[21px]">
             Module
             <select
               className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -246,7 +271,7 @@ export default function OptionsPanel() {
           />
           {isJsx && jsx.enabled && (
             <div className="mb-1 ml-1.25 flex flex-col gap-1 border-l border-border pl-3.5 max-[720px]:pl-3">
-              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-foreground">
+              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px]">
                 JSX runtime
                 <select
                   className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -293,7 +318,7 @@ export default function OptionsPanel() {
           />
           {decorators.enabled && (
             <div className="mb-1 ml-1.25 flex flex-col gap-1 border-l border-border pl-3.5 max-[720px]:pl-3">
-              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px] text-foreground">
+              <label className="mt-1 mb-2 flex flex-col gap-2 text-sm/[21px]">
                 Decorator version
                 <select
                   className="h-9.5 w-full cursor-pointer rounded-md border border-border bg-input px-3 text-sm text-foreground hover:border-subtle"
@@ -324,7 +349,7 @@ export default function OptionsPanel() {
             </div>
           )}
           <details className="group/assumptions mt-2 max-[720px]:mt-0">
-            <summary className="flex h-8.5 items-center gap-1.5 text-sm/[21px] text-foreground">
+            <summary className="flex h-8.5 items-center gap-1.5 text-sm/[21px]">
               <ChevronDown
                 size={12}
                 className="-rotate-90 text-subtle transition-transform group-open/assumptions:rotate-0 motion-reduce:transition-none"
@@ -336,7 +361,7 @@ export default function OptionsPanel() {
                 </span>
               )}
             </summary>
-            <div className="min-h-0 overflow-clip">
+            <div className="min-h-0 overflow-y-clip">
               <div className="mt-0.75 ml-1.25 border-l border-border pl-3.5 max-[720px]:pl-3 max-[720px]:[&>label]:items-start">
                 {ASSUMPTION_ITEMS.map(({ key, label }) => (
                   <Toggle
@@ -356,18 +381,6 @@ export default function OptionsPanel() {
         </Group>
         <Group title="Generator" icon={<Code2 size={14} />}>
           <Toggle
-            label="Comments"
-            checked={options.generator.comments}
-            onChange={(comments) => generator({ comments })}
-            hint="Preserve comments in generated code."
-          />
-          <Toggle
-            label="Source Map"
-            checked={options.generator.sourceMap}
-            onChange={(sourceMap) => generator({ sourceMap })}
-            hint="Generate a source map for the Code view."
-          />
-          <Toggle
             label="Minify"
             checked={options.generator.minify}
             onChange={(minify) => generator({ minify })}
@@ -385,13 +398,6 @@ export default function OptionsPanel() {
             hint="Escape closing script tags for HTML embedding."
           />
         </Group>
-      </div>
-      <div className="flex h-10 min-h-10 items-center gap-1.75 border-t border-border px-5 text-xs text-muted max-[720px]:hidden">
-        <span className="size-1.25 shrink-0 rounded-full bg-success" />
-        <span>Rust + WebAssembly</span>
-        <span className="ml-auto text-[10px] tracking-[0.7px] text-subtle">
-          LOCAL
-        </span>
       </div>
     </aside>
   );

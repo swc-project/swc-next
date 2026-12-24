@@ -1,10 +1,14 @@
 import { useEffect, useRef, type RefObject } from "react";
 import * as monaco from "monaco-editor/editor.js";
 import "monaco-editor/features/register.all.js";
+import { jsonDefaults } from "monaco-editor/languages/features/json/register.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
 import "monaco-editor/languages/definitions/javascript/register.js";
 import type { Diagnostic } from "@swc-next/protocol/ast/decode";
 import type { EditorHighlight, SourceRange } from "../types";
+
+// Read-only JSON needs tokenization without a separate language worker.
+jsonDefaults.setModeConfiguration({ tokens: true });
 
 globalThis.MonacoEnvironment = {
   getWorker: () =>
@@ -55,6 +59,7 @@ interface Props {
   language: string;
   theme: "dark" | "light";
   readOnly?: boolean;
+  ariaLabel?: string;
   onChange?: (value: string) => void;
   onCursor?: (offset: number, line: number, column: number) => void;
   diagnostics?: Diagnostic[];
@@ -67,6 +72,7 @@ export default function CodeEditor({
   language,
   theme,
   readOnly = false,
+  ariaLabel = readOnly ? "Generated code" : "Source code",
   editorRef,
   onChange,
   onCursor,
@@ -108,7 +114,7 @@ export default function CodeEditor({
       contextmenu: true,
       wordWrap: "off",
       tabSize: 2,
-      ariaLabel: readOnly ? "Generated code" : "Source code",
+      ariaLabel,
     });
     instance.current = editor;
     decorations.current = editor.createDecorationsCollection();
