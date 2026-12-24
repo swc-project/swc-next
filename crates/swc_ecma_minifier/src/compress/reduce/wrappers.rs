@@ -442,15 +442,23 @@ impl Reduction {
                     }
                     calls.push((use_id, call, call_body, arguments));
                 }
-                // An argument with side effects keeps a moved function in the
-                // output, as in `(x => x)(load())`.
+                // A returned argument that is not constant, or an argument with
+                // side effects, can keep a moved function in the output, as in
+                // `(x => x)(load())`.
                 let moves = movable
-                    && calls.iter().all(|(_, _, _, arguments)| {
-                        arguments.iter().all(|id| {
-                            matches!(
-                                ast.argument_data(ast.get_node_in_sub_range(id)),
-                                ArgumentData::Expr(arg) if self.expr_is_pure(ast, context, arg)
-                            )
+                    && calls.iter().all(|(_, _, call_body, arguments)| {
+                        arguments.iter().enumerate().all(|(position, id)| {
+                            let ArgumentData::Expr(arg) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            else {
+                                return false;
+                            };
+                            match call_body.argument(position) {
+                                WrapperArgument::Returned => {
+                                    self.constant(ast, context, declarations, arg).is_some()
+                                }
+                                _ => self.expr_is_pure(ast, context, arg),
+                            }
                         })
                     });
                 if !all_ok || moves {

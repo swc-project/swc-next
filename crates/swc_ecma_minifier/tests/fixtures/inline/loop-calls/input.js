@@ -32,3 +32,8 @@ export function h() {
   function isDev() { return false; }
   return isDev(init());
 }
+export function i() {
+  function id(value) { return value; }
+  var state = load();
+  return () => show(id(state), [state]);
+}
