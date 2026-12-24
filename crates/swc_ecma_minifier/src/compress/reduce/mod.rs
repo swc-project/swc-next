@@ -309,6 +309,11 @@ pub(super) struct Reduction {
     /// Whether an undecided test calls a function with an undecided `if`
     /// statement, so deciding that statement can decide the test.
     awaits_returns: bool,
+    /// Whether a pending test has a known truthiness; see `settles_tests`.
+    awaits_value: bool,
+    /// Whether nothing more is inlined, so the tests whose values could still
+    /// become constant are decided from their truthiness.
+    settles_tests: bool,
     /// Branches whose tests are not constant yet, with their pre-order start positions.
     pending_branches: Vec<(NodeId, u32)>,
     /// The branches in `kept_tests`, with their pre-order start positions.
@@ -975,10 +980,14 @@ impl Reduction {
             removed_references = self.removed_count;
             let inlined = try_inline && self.inline(ast, context, declarations);
             if !inlined && !retry_calls {
-                break;
+                if !self.awaits_value || self.settles_tests {
+                    break;
+                }
+                self.settles_tests = true;
             }
             inline_may_change = true;
         }
+        self.settles_tests = false;
     }
 
     /// Decides which candidate functions move. A repeated decision applies

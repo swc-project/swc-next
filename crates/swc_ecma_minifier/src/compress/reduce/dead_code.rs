@@ -121,6 +121,9 @@ pub(super) struct BranchCache {
     call_depth: Cell<u8>,
     /// Whether a test calls a function with an undecided `if` statement.
     awaits_returns: Cell<bool>,
+    /// Whether a test has a known truthiness and a value that can still become
+    /// constant.
+    awaits_value: Cell<bool>,
 }
 
 impl BranchCache {
@@ -207,7 +210,11 @@ impl Reduction {
         recheck_calls: bool,
     ) -> bool {
         let inputs = (self.inlined.len(), self.moved.candidates_len());
-        if !recheck_calls && self.decided_with == Some(inputs) && self.recheck_extents.is_empty() {
+        if !recheck_calls
+            && !self.settles_tests
+            && self.decided_with == Some(inputs)
+            && self.recheck_extents.is_empty()
+        {
             return false;
         }
         let fresh = self.decided_with.replace(inputs).is_none();
@@ -243,6 +250,7 @@ impl Reduction {
             unknown_functions: RefCell::default(),
             call_depth: Cell::new(0),
             awaits_returns: Cell::new(false),
+            awaits_value: Cell::new(false),
         };
         if fresh {
             let mut pending = Vec::new();
@@ -314,6 +322,7 @@ impl Reduction {
             self.pending_branches = pending;
         }
         self.awaits_returns = cache.awaits_returns.get();
+        self.awaits_value = cache.awaits_value.get();
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
         self.release_tests(ast, context, declarations, &cache, &mut ready);
@@ -444,14 +453,19 @@ impl Reduction {
         // `a() && false` does. Its side effects stay.
         let decide_test = |expr: Expr, cache: &BranchCache| match eval_test(expr, cache) {
             Ok(test) => Ok((test, false)),
-            Err(_) => self
-                .truthiness(ast, context, declarations, expr, cache)
-                .map(|test| {
-                    let keep_test =
-                        !context.options.side_effects || !self.expr_is_pure(ast, context, expr);
-                    (test, keep_test)
-                })
-                .map_err(BranchDecision::from),
+            Err(undecided) => {
+                let test = self.truthiness(ast, context, declarations, expr, cache)?;
+                let keep_test =
+                    !context.options.side_effects || !self.expr_is_pure(ast, context, expr);
+                // The reads in a removed test are not inlined anymore, so the
+                // value of `flag && false ? a : b` would never become constant.
+                if !keep_test && !self.settles_tests && matches!(undecided, BranchDecision::Pending)
+                {
+                    cache.awaits_value.set(true);
+                    return Err(BranchDecision::Pending);
+                }
+                Ok((test, keep_test))
+            }
         };
         let (first, dead, keep_test) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {

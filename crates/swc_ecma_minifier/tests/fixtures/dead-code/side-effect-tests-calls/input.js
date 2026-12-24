@@ -76,3 +76,14 @@ export function unknown(value) {
   if (isEnabled()) log();
   if (late()) log();
 }
+export function flags() {
+  var legacy = true;
+  function mode() {
+    return legacy && false ? "old" : "new";
+  }
+  return () => {
+    if (mode() === "old") log("a");
+    if (mode() === "old") log("b");
+    return mode();
+  };
+}
