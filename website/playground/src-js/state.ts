@@ -80,13 +80,10 @@ export function loadState(): PlaygroundState {
     if (saved && typeof saved.source === "string") {
       const options = saved.options;
       if (options) {
-        const { parser, transformer, generator } = options;
-        // Older playground versions stored both options as generator switches.
-        const sourceMap = options.sourceMap ?? generator?.sourceMap ?? false;
-        const comments =
-          options.comments ?? (generator?.comments === false ? "none" : "all");
+        const { sourceMap, comments, parser, transformer, generator } = options;
         const assumptions = transformer?.assumptions;
         const validBooleans = [
+          sourceMap,
           parser?.preserveParens,
           parser?.semanticErrors,
           transformer?.typescript?.enabled,
@@ -107,7 +104,6 @@ export function loadState(): PlaygroundState {
           generator?.minify,
           generator?.asciiOnly,
           generator?.inlineScript,
-          sourceMap,
         ].every((value) => typeof value === "boolean");
         if (
           validBooleans &&
@@ -121,17 +117,7 @@ export function loadState(): PlaygroundState {
           JSX_RUNTIMES.includes(transformer.jsx.runtime) &&
           DECORATOR_VERSIONS.includes(transformer.decorators.version)
         ) {
-          const { minify, asciiOnly, inlineScript } = generator;
-          return {
-            source: saved.source,
-            options: {
-              sourceMap,
-              comments,
-              parser,
-              transformer,
-              generator: { minify, asciiOnly, inlineScript },
-            },
-          };
+          return saved;
         }
       }
       return {
