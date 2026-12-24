@@ -75,3 +75,13 @@ globalThis.calls = function () {
     return send(level(), trace(message));
   };
 })();
+
+(function () {
+  function isDev() {
+    return false;
+  }
+  globalThis.visit = function (items) {
+    for (const item of items) show(item, isDev());
+    return isDev() ? a() : b();
+  };
+})();
