@@ -94,7 +94,7 @@ function css({ quasis }, options) {
   };
 }
 
-function html({ language, quasis, start }, options) {
+function prettierHtmlMarker(quasis, start) {
   // Prettier uses uint32 IDs when an HTML <script> contains its own HTML embed.
   // Keep the recognized numeric marker syntax and give the outer JS host a disjoint range.
   let id = 0x1_0000_0000 + start;
@@ -108,15 +108,33 @@ function html({ language, quasis, start }, options) {
     }
     while (used.has(String(id))) id++;
   }
-  const marker = (i) => `PRETTIER_HTML_PLACEHOLDER_${i}_${id}_IN_JS`;
+  return (i) => `PRETTIER_HTML_PLACEHOLDER_${i}_${id}_IN_JS`;
+}
+
+function html({ language, quasis, start }, options) {
+  const swc = options.plugins.some(
+    (plugin) => plugin.parsers?.[`swc-${language}`],
+  );
+  // SWC keeps substitutions opaque across nested language boundaries.
+  if (swc && quasis.some(({ cooked }) => /[\uE000\uE001]/u.test(cooked)))
+    return;
+  const marker = swc
+    ? (i) => `\uE000${i}\uE001`
+    : prettierHtmlMarker(quasis, start);
   const pattern = new RegExp(marker("(\\d+)"), "gu");
   const source = withMarkers(quasis, "cooked", marker);
   return async (textToDoc) => {
-    let children = 0;
+    let multiple = false;
     const doc = await textToDoc(source, {
-      parser: language,
+      parser: swc ? `swc-${language}` : language,
+      __swcMarkupTemplate: swc
+        ? (hasSiblings) => {
+            multiple = hasSiblings;
+          }
+        : undefined,
+      [requestedRange]: undefined,
       __onHtmlRoot(root) {
-        children = root.children.length;
+        multiple = root.children.length > 1;
       },
     });
     const escape = (s) => {
@@ -130,8 +148,10 @@ function html({ language, quasis, start }, options) {
         ? mapStrings(doc, escape)
         : markInterpolations(doc, pattern, escape),
     );
-    const leading = /^\s/u.test(source) ? " " : "";
-    const trailing = /\s$/u.test(source) ? " " : "";
+    // Restore only the whitespace trimmed by the guest. Non-breaking
+    // spaces, for example, are part of the SWC fragment itself.
+    const leading = (swc ? /^[\t\n\f\r ]/u : /^\s/u).test(source) ? " " : "";
+    const trailing = (swc ? /[\t\n\f\r ]$/u : /\s$/u).test(source) ? " " : "";
     const boundary =
       options.htmlWhitespaceSensitivity === "ignore"
         ? hardline
@@ -145,7 +165,7 @@ function html({ language, quasis, start }, options) {
       group([
         "`",
         leading,
-        children > 1 ? indent(content) : content,
+        multiple ? indent(content) : content,
         trailing,
         "`",
       ]),
