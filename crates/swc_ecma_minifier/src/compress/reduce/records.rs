@@ -415,8 +415,7 @@ impl Reduction {
         }
         let semantic = context.semantic;
         let order = context.order;
-        let can_remove_more = context.options.dead_code
-            && !(self.pending_branches.is_empty() && self.kept_branches.is_empty());
+        let can_remove_more = context.options.dead_code && !self.pending_branches.is_empty();
         let inlined_len = self.inlined.len() as u32;
         let removed_count = self.removed_count as u32;
         let candidates = std::mem::take(&mut self.record_candidates);

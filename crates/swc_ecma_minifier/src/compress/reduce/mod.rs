@@ -961,7 +961,7 @@ impl Reduction {
             // A newly movable callee can settle a pending test even if
             // scalar inlining makes no progress.
             let retry_calls = self.reduced_returns.is_some()
-                && !(self.pending_branches.is_empty() && self.kept_branches.is_empty())
+                && !self.pending_branches.is_empty()
                 && self.moved.candidates_len() != moved_cands_before;
             let try_inline = options.reduce_vars
                 && inline_may_change
