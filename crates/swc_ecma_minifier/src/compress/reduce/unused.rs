@@ -48,7 +48,8 @@ use crate::{
         builtins::creates_empty_collection,
         effects::{
             class_members, class_part_runs_code, computed_keys, may_have_side_effects,
-            may_have_side_effects_with, may_have_side_effects_with_calls, pure_arguments,
+            may_have_side_effects_with, may_have_side_effects_with_calls, may_run_code_with_calls,
+            pure_arguments,
         },
         order::Extent,
         parameters_end,
@@ -866,18 +867,24 @@ impl Reduction {
                     // declare the name. So it does a declarator whose side
                     // effects are all in code that a decided branch skips.
                     let skipped = |node: NodeId| pure(node) || self.dead.contains(node);
+                    let runs_code = || {
+                        // Without `side_effects`, the traversal keeps the
+                        // annotated calls around the skipped code, as `b()` in
+                        // `/* #__PURE__ */ b() && false ? a() : 1`.
+                        if !context.options.side_effects {
+                            return may_run_code_with_calls(ast, init, &skipped, &collection);
+                        }
+                        may_have_side_effects_with_calls(ast, init, &skipped, &|expr| match ast
+                            .expr_data(expr)
+                        {
+                            ExprData::CallExpression(call) => {
+                                self.is_pure_call(ast, context, declarations, call)
+                            }
+                            _ => collection(expr),
+                        })
+                    };
                     let removed = self.constant(ast, context, declarations, init).is_some()
-                        || !self.dead.is_known_empty()
-                            && !may_have_side_effects_with_calls(ast, init, &skipped, &|expr| {
-                                match ast.expr_data(expr) {
-                                    ExprData::CallExpression(call)
-                                        if context.options.side_effects =>
-                                    {
-                                        self.is_pure_call(ast, context, declarations, call)
-                                    }
-                                    _ => collection(expr),
-                                }
-                            });
+                        || !self.dead.is_known_empty() && !runs_code();
                     return removed.then_some((container, true));
                 }
                 used_pure_call.get()

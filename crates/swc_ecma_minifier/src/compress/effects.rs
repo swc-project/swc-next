@@ -47,6 +47,20 @@ pub(super) fn may_run_code(ast: &Ast<'_>, expr: Expr) -> bool {
     may_have_side_effects_impl::<false, false, _, _>(ast, expr, &|_| false, &|_| false)
 }
 
+/// Like `may_have_side_effects_with_calls`, but an annotated call or `new`
+/// expression has side effects, as in `may_run_code`.
+pub(super) fn may_run_code_with_calls<
+    R: Fn(NodeId) -> bool + ?Sized,
+    C: Fn(Expr) -> bool + ?Sized,
+>(
+    ast: &Ast<'_>,
+    expr: Expr,
+    replaced: &R,
+    pure_call: &C,
+) -> bool {
+    may_have_side_effects_impl::<true, false, _, _>(ast, expr, replaced, pure_call)
+}
+
 /// Like `may_have_side_effects_with`, and a call or `new` expression that
 /// `pure_call` accepts has the side effects of its arguments only, as an
 /// annotated one does; see `Reduction::is_pure_call` and

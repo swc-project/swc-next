@@ -21,3 +21,10 @@ function movedWrapper() {
   if (check() && false) use(pick);
   return pick(/* #__PURE__ */ build(), 1);
 }
+function unusedValues() {
+  var first = /* #__PURE__ */ check() && false ? a() : 1;
+  var second = /* #__PURE__ */ check() && false && a();
+  var third = (/* #__PURE__ */ check(), false) ? a() : 1;
+  var fourth = check === 1 && false ? a() : new Map();
+  log();
+}
