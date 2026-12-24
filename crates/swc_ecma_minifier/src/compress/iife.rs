@@ -723,7 +723,7 @@ fn movable_cost(ast: &Ast<'_>, expr: Expr, booleans: bool) -> Option<usize> {
 
 /// Whether `expr` is a primitive literal, `void` or `!` of one, as the
 /// `!0` that `booleans` prints for `true`, or a negative number.
-fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
+pub(super) fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
     match ast.expr_data(skip_parentheses(ast, expr)) {
         ExprData::StringLiteral(_)
         | ExprData::NumericLiteral(_)

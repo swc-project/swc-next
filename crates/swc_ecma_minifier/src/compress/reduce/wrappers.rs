@@ -442,9 +442,9 @@ impl Reduction {
                     }
                     calls.push((use_id, call, call_body, arguments));
                 }
-                // A returned argument that is not constant, or an argument with
-                // side effects, can keep a moved function in the output, as in
-                // `(x => x)(load())`.
+                // A returned argument that is not a literal, or an argument
+                // with side effects, can keep a moved function in the output,
+                // as in `(x => x)(load())` and `(x => x)(Infinity)`.
                 let moves = movable
                     && calls.iter().all(|(_, _, call_body, arguments)| {
                         arguments.iter().enumerate().all(|(position, id)| {
@@ -454,9 +454,7 @@ impl Reduction {
                                 return false;
                             };
                             match call_body.argument(position) {
-                                WrapperArgument::Returned => {
-                                    self.constant(ast, context, declarations, arg).is_some()
-                                }
+                                WrapperArgument::Returned => iife::is_constant(ast, arg),
                                 _ => self.expr_is_pure(ast, context, arg),
                             }
                         })

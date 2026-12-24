@@ -46,3 +46,16 @@ export function k(register) {
   register(id(load()));
   return { plugin: id(class { static { register(this.name); } }) };
 }
+export function l() {
+  function id(value) { return value; }
+  if (check() && false) id();
+  show(id(Infinity));
+}
+export function m() {
+  function id(value) { return value; }
+  show(id(NaN));
+}
+export function n() {
+  function id(value) { return value; }
+  show(id(typeof 1));
+}
