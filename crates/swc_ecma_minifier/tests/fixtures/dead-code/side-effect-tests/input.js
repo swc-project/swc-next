@@ -172,3 +172,8 @@ globalThis.nullish = function (x) {
     return noop(getName()) ? render(panel) : fallback();
   };
 })();
+
+globalThis.negated = function () {
+  if (!ready() && check() && false) a();
+  return !ready() && check() && false ? a() : b();
+};

@@ -703,20 +703,11 @@ impl Compressor {
         } else {
             conditional.alternate(ast)
         };
-        if keep_test {
-            // The value of the test is unused now.
-            let test = self.compress_moved(ast, conditional.test(ast), TRUTHY | UNUSED);
-            let effects = if self.options.side_effects {
-                self.drop_value(ast, test)
-            } else {
-                Some(test)
-            };
-            if let Some(effects) = effects {
-                let mut items = Vec::new();
-                statements::push_expressions(ast, effects, &mut items);
-                statements::push_expressions(ast, kept, &mut items);
-                return Some(statements::sequence(ast, &items));
-            }
+        if keep_test && let Some(effects) = self.test_effects(ast, conditional.test(ast)) {
+            let mut items = Vec::new();
+            statements::push_expressions(ast, effects, &mut items);
+            statements::push_expressions(ast, kept, &mut items);
+            return Some(statements::sequence(ast, &items));
         }
         Some(Self::kept_branch(ast, node, kept, reference_position))
     }
@@ -815,6 +806,22 @@ impl Compressor {
         }
     }
 
+    /// The side effects of the test of a removed branch, whose value is unused
+    /// now.
+    fn test_effects(&mut self, ast: &mut Ast<'_>, test: Expr) -> Option<Expr> {
+        let test = self.compress_moved(ast, test, TRUTHY | UNUSED);
+        if !self.options.side_effects {
+            return Some(test);
+        }
+        let effects = self.drop_value(ast, test)?;
+        if effects == test {
+            return Some(effects);
+        }
+        // Without its constant, `!a() && b() && false` is a guard, which
+        // becomes `a() || b()`.
+        Some(self.compress_moved(ast, effects, UNUSED))
+    }
+
     fn remove_if(
         &mut self,
         ast: &mut Ast<'_>,
@@ -842,15 +849,10 @@ impl Compressor {
         }
         let hoisted = self.hoist(ast, span, removed, None, Vec::new())?;
         let effects = if keep_test {
-            // The value of the test is unused now.
-            let test = self.compress_moved(ast, test_expr, TRUTHY | UNUSED);
-            let test = ast.stmt_expression_statement(test.span(ast), test);
-            let test = self.drop_statement_values(ast, test).unwrap_or(test);
-            (!matches!(
-                ast.kind_data(test.node_id()),
-                NodeKindData::EmptyStatement(_)
-            ))
-            .then_some(test)
+            self.test_effects(ast, test_expr).map(|effects| {
+                let effects = ast.stmt_expression_statement(effects.span(ast), effects);
+                self.drop_statement_values(ast, effects).unwrap_or(effects)
+            })
         } else {
             None
         };
