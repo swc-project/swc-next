@@ -59,3 +59,9 @@ export function n() {
   function id(value) { return value; }
   show(id(typeof 1));
 }
+export const nested = (() => {
+  function id(value) {
+    return value;
+  }
+  return id(class { static { register(this.name); } });
+})();

@@ -152,6 +152,7 @@ pub(super) fn compress(
         pending_typeofs: Vec::new(),
         hoisted: Vec::new(),
         unnamed: SmallNodeSet::default(),
+        wrapped: SmallNodeSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
         collapse_seq_buffers: collapse::Buffers::default(),
@@ -253,6 +254,9 @@ struct Compressor {
     hoisted: Vec<Hoisted>,
     /// The `(0, value)` sequences that `keep_unnamed` builds.
     unnamed: SmallNodeSet,
+    /// The anonymous functions and classes that replace wrapper calls, such as
+    /// `identity(class {})`. A function around the call can be inlined later.
+    wrapped: SmallNodeSet,
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
@@ -655,10 +659,9 @@ impl Compressor {
             | ExprData::ConditionalExpression(_)
             | ExprData::LogicalExpression(_)
             | ExprData::MemberExpression(_) => true,
-            ExprData::CallExpression(call) => {
-                self.candidates.wrapper_calls.contains_key(&call.node_id())
-            }
-            _ => false,
+            _ => self
+                .wrapped
+                .contains(skip_parentheses(ast, value).node_id()),
         };
         if !crate::mangle::takes_name(
             ast,
@@ -4740,6 +4743,9 @@ impl Compressor {
             }
         }
         .unwrap_or_else(|| undefined(ast, span));
+        if crate::mangle::takes_name(ast, value, true, true) {
+            self.wrapped.insert(skip_parentheses(ast, value).node_id());
+        }
         if kept_effects.is_empty() {
             value
         } else {
