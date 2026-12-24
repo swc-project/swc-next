@@ -319,7 +319,11 @@ impl Reduction {
             Ok(test) => Ok((test, false)),
             Err(_) => self
                 .truthiness(ast, context, declarations, expr, cache)
-                .map(|test| (test, !self.expr_is_pure(ast, context, expr))),
+                .map(|test| {
+                    let keep_test =
+                        !context.options.side_effects || !self.expr_is_pure(ast, context, expr);
+                    (test, keep_test)
+                }),
         };
         let (first, dead, keep_test) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
