@@ -10970,8 +10970,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let checkpoint = self.checkpoint();
         let arrow = (|| {
             let head = parse_head(self)?;
-            let ambiguous_return_type =
-                !self.ts_context.allow_arrow_return_type() && head.return_type.is_some();
+            let ambiguous_return_type = !self.ts_context.allow_arrow_return_type()
+                && head.return_type.is_some()
+                && (head.type_parameters.is_some() || !head.parameters.items(&self.ast).is_empty());
             // Only the head resolves the ambiguity with a conditional consequent.
             // Body diagnostics still belong to the selected arrow's recovery.
             if ambiguous_return_type && !self.speculation_is_clean(&checkpoint) {
@@ -21372,6 +21373,80 @@ mod tests {
             .as_yield_expression(&ast)
             .unwrap();
         assert_parenthesized_a(&ast, yielded.argument(&ast).unwrap());
+
+        let ast = parse(&allocator, "a ? (a) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (a) : b => async (...p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (a) : b => d ? e : async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (b, b2) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::ParenthesizedExpression
+        );
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? ({ b }) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::ParenthesizedExpression
+        );
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? async () : b;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::CallExpression
+        );
+        assert_identifier(&ast, expression.alternate(&ast), "b");
+
+        let ast = parse(&allocator, "a ? async (...p) : b;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::CallExpression
+        );
+        assert_identifier(&ast, expression.alternate(&ast), "b");
+
+        let ast = parse(&allocator, "a ? (b) : c => async (p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(return_types(&ast, expression.consequent(&ast)), ["c"]);
+        assert_eq!(
+            ast.node_kind(expression.alternate(&ast).node_id()),
+            NodeKind::ArrowFunctionExpression
+        );
+
+        let ast = parse(&allocator, "a ? (b) : c => async <P>(p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(return_types(&ast, expression.consequent(&ast)), ["c"]);
+        assert_eq!(
+            ast.node_kind(expression.alternate(&ast).node_id()),
+            NodeKind::ArrowFunctionExpression
+        );
+
+        let errors = has_errors("a ? async (): T => f;", ts);
+        assert!(errors);
+
+        let errors = has_errors("a ? async (...p): T => f;", ts);
+        assert!(errors);
     }
 
     #[track_caller]
