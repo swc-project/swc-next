@@ -34,8 +34,9 @@ export interface CompressConfig {
   constToLet?: boolean
   /**
    * Remove branches that never run because their condition is always truthy
-   * or always falsy, keeping the side effects of the condition, and
-   * statements after jumps, keeping hoisted `var` names.
+   * or always falsy, keeping the side effects of the condition, loops whose
+   * condition is a falsy constant, and statements after jumps, keeping
+   * hoisted `var` names.
    */
   deadCode?: boolean
   /**

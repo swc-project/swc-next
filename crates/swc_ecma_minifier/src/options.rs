@@ -150,8 +150,9 @@ pub struct CompressOptions {
     /// Enabled by default.
     pub const_to_let: bool,
     /// Remove branches that never run because their condition is always truthy
-    /// or always falsy, keeping the side effects of the condition, and
-    /// statements after jumps, keeping hoisted `var` names. Enabled by default.
+    /// or always falsy, keeping the side effects of the condition, loops whose
+    /// condition is a falsy constant, and statements after jumps, keeping
+    /// hoisted `var` names. Enabled by default.
     pub dead_code: bool,
     /// Global constants to substitute before folding (e.g. `DEBUG`,
     /// `process.env.NODE_ENV`). Takes precedence over `global_defs`. Empty by
