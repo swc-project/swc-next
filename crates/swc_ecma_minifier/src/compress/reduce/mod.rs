@@ -306,6 +306,9 @@ pub(super) struct Reduction {
     unreachable_branches: Option<usize>,
     /// Branches whose tests are not constant yet, with their pre-order start positions.
     pending_branches: Vec<(NodeId, u32)>,
+    /// The branches in `kept_tests`, with their pre-order start positions.
+    /// Inlining can still make their tests removable; see `release_tests`.
+    kept_branches: Vec<(NodeId, u32)>,
     /// Function extents whose trailing parameters were newly inlined, requiring
     /// branches inside them to be rechecked.
     recheck_extents: Vec<Extent>,
@@ -958,7 +961,7 @@ impl Reduction {
             // A newly movable callee can settle a pending test even if
             // scalar inlining makes no progress.
             let retry_calls = self.reduced_returns.is_some()
-                && !self.pending_branches.is_empty()
+                && !(self.pending_branches.is_empty() && self.kept_branches.is_empty())
                 && self.moved.candidates_len() != moved_cands_before;
             let try_inline = options.reduce_vars
                 && inline_may_change

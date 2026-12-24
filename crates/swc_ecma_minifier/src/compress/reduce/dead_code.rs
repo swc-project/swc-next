@@ -151,7 +151,11 @@ impl Reduction {
         }
         let fresh = self.decided_with.replace(inputs).is_none();
         let recheck_extents = std::mem::take(&mut self.recheck_extents);
-        if !fresh && self.pending_branches.is_empty() && recheck_extents.is_empty() {
+        if !fresh
+            && self.pending_branches.is_empty()
+            && self.kept_branches.is_empty()
+            && recheck_extents.is_empty()
+        {
             return false;
         }
         let mut decided = Vec::new();
@@ -238,6 +242,7 @@ impl Reduction {
         }
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
+        self.release_tests(ast, context, declarations, &cache, &mut ready);
         for (node, branch_start, first, dead, keep_test) in decided {
             // The removed statement, and the `if` statement whose kept
             // branch can join the top level.
@@ -257,6 +262,7 @@ impl Reduction {
                     self.branches_set.insert(node);
                     if keep_test {
                         self.kept_tests.insert(node);
+                        self.kept_branches.push((node, branch_start));
                     }
                     for skipped in dead.into_iter().flatten() {
                         self.remove_dead(ast, context, skipped, &mut ready);
@@ -272,6 +278,7 @@ impl Reduction {
             self.branches.insert(node, first);
             if keep_test {
                 self.kept_tests.insert(node);
+                self.kept_branches.push((node, branch_start));
             }
             if self.branches_set.insert(node) && statement.is_some() {
                 self.decided_if_starts.push(branch_start);
@@ -287,6 +294,43 @@ impl Reduction {
         }
         self.ready = ready;
         joined
+    }
+
+    /// Removes the kept tests that have no side effects anymore. In
+    /// `if (DEBUG && false)`, the read of an outer `const DEBUG = false` can
+    /// throw until it is inlined. The function around a released `if`
+    /// statement can then return a constant; see `live_return`.
+    fn release_tests(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        cache: &BranchCache,
+        ready: &mut Vec<SymbolId>,
+    ) {
+        let mut kept = std::mem::take(&mut self.kept_branches);
+        kept.retain(|&(node, branch_start)| {
+            let (test, is_statement) = match ast.kind_data(node) {
+                NodeKindData::IfStatement(statement) => (statement.test(ast), true),
+                NodeKindData::ConditionalExpression(conditional) => (conditional.test(ast), false),
+                _ => return true,
+            };
+            let constant = matches!(
+                self.eval_branch(ast, context, declarations, test, cache),
+                Eval::Constant(_)
+            );
+            if !constant && !(context.options.side_effects && self.expr_is_pure(ast, context, test))
+            {
+                return true;
+            }
+            self.kept_tests.remove(node);
+            if is_statement {
+                self.decided_if_starts.push(branch_start);
+            }
+            self.remove_dead(ast, context, Skipped::Expr(test), ready);
+            false
+        });
+        self.kept_branches = kept;
     }
 
     /// What the traversal does with the branch at `node`; see

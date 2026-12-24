@@ -58,3 +58,18 @@ globalThis.calls = function () {
   }
   return decided() + decided();
 };
+
+(function () {
+  const debug = false;
+  function level() {
+    if (debug && "production" !== "production") return "debug";
+    return "error";
+  }
+  function trace(message) {
+    return level() === "debug" && false ? console.debug(message) : message;
+  }
+  globalThis.log = function (message) {
+    if (level() === "debug") console.debug(message);
+    return send(level(), trace(message));
+  };
+})();
