@@ -1,0 +1,11 @@
+{
+  "source_type": "script",
+  "minify": {
+    "target": "es5",
+    "compress": {
+      "collapseVars": false,
+      "conditionals": false,
+      "evaluate": false
+    }
+  }
+}

@@ -459,8 +459,12 @@ impl Candidates {
             }
         }
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
-        let track_globals =
-            (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
+        // Unused `Object.keys` calls; see `builtins::listed_object`.
+        let track_unused_calls = options.pristine_globals && options.side_effects;
+        let track_globals = (options.collapse_vars || track_math || track_unused_calls)
+            && options.pristine_globals
+            && dynamic.is_empty();
+        let track_collapse = options.collapse_vars || options.conditionals || track_unused_calls;
         // Removing empty collections; see `builtins::is_collection`. A
         // direct `eval` or a `with` statement can bind any name, and ES5
         // runtimes can lack these ES2015 constructors.
@@ -494,14 +498,14 @@ impl Candidates {
             ast,
             &semantic,
             options.directives,
-            options.collapse_vars || options.conditionals,
+            track_collapse,
             positions.then_some(&declarations),
             &mut candidates.flags,
             &mut candidates.kept_classes,
         );
         let symbol_count = semantic.symbol_count();
-        let mut collapse = (options.collapse_vars || options.conditionals)
-            .then(|| collapse::Builder::new(track_globals, symbol_count));
+        let mut collapse =
+            track_collapse.then(|| collapse::Builder::new(track_globals, symbol_count));
         let mut starts =
             ParameterStarts::new(&order, scope_info.len(), &declarations.parameter_ends);
         let root_program = ast.root_program().node_id();
