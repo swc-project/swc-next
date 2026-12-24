@@ -246,6 +246,16 @@ impl Reduction {
         }
     }
 
+    /// Whether an argument that the wrapper does not use can be removed. An
+    /// annotated call stays when `side_effects` is off.
+    fn droppable_argument(&self, ast: &Ast<'_>, context: &Context<'_, '_>, arg: Expr) -> bool {
+        if context.options.side_effects {
+            self.expr_is_pure(ast, context, arg)
+        } else {
+            !may_run_code(ast, arg)
+        }
+    }
+
     /// Inlines trivial local wrapper functions (`function id(a, b) { return b }`
     /// or constant-returning wrappers) when all live uses are direct qualifying calls,
     /// and marks the wrapper function for removal in the same pass.
@@ -422,11 +432,7 @@ impl Reduction {
                                     else {
                                         return false;
                                     };
-                                    if context.options.side_effects {
-                                        self.expr_is_pure(ast, context, arg)
-                                    } else {
-                                        !may_run_code(ast, arg)
-                                    }
+                                    self.droppable_argument(ast, context, arg)
                                 });
                                 if !trailing_pure {
                                     all_ok = false;
@@ -455,7 +461,7 @@ impl Reduction {
                             };
                             match call_body.argument(position) {
                                 WrapperArgument::Returned => iife::is_constant(ast, arg),
-                                _ => self.expr_is_pure(ast, context, arg),
+                                _ => self.droppable_argument(ast, context, arg),
                             }
                         })
                     });

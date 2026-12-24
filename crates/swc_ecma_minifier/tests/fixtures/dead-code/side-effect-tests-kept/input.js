@@ -16,3 +16,8 @@ function wrappers(items) {
   noop(/* #__PURE__ */ build());
   noop(/* #__PURE__ */ new Build());
 }
+function movedWrapper() {
+  function pick(a, b) { return b; }
+  if (check() && false) use(pick);
+  return pick(/* #__PURE__ */ build(), 1);
+}
