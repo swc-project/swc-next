@@ -514,6 +514,7 @@ export interface TaggedTemplateExpression extends BaseNode {
   tag: Expr;
   typeArguments: TsTypeParameterInstantiation | null;
   quasi: TemplateLiteral;
+  pure: boolean;
 }
 
 export interface NewExpression extends BaseNode {

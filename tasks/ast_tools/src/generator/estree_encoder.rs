@@ -307,8 +307,10 @@ fn write_struct_encoder(
     let mut ts_flags = Vec::new();
 
     for (field_index, field) in ast.fields.iter().enumerate() {
-        let is_pure_call =
-            matches!(name.as_str(), "CallExpression" | "NewExpression") && field.name == "pure";
+        let is_pure_call = matches!(
+            name.as_str(),
+            "CallExpression" | "NewExpression" | "TaggedTemplateExpression"
+        ) && field.name == "pure";
         if field.attrs.estree_skip
             && !is_pure_call
             && matches!(layout.fields[field_index], FieldLocation::Flags { .. })

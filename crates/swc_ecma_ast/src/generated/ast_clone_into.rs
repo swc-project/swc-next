@@ -1825,7 +1825,11 @@ mod wasm_impl {
             let tag = self.tag(src).clone_into_ast(src, dst);
             let type_arguments = self.type_arguments(src).clone_into_ast(src, dst);
             let quasi = self.quasi(src).clone_into_ast(src, dst);
-            dst.tagged_template_expression(span, tag, type_arguments, quasi)
+            let cloned = dst.tagged_template_expression(span, tag, type_arguments, quasi);
+            if self.pure(src) {
+                cloned.set_pure(dst, true);
+            }
+            cloned
         }
     }
     impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for NewExpression<SrcB> {

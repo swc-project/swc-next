@@ -225,7 +225,10 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
             };
             t.set_tag(self.ast, tag);
             if self.config.transpile_template_literals {
-                return Some(template::lower(self.ast, t, pure));
+                return Some(template::lower(self.ast, t, pure || t.pure(self.ast)));
+            }
+            if pure {
+                t.set_pure(self.ast, true);
             }
         } else if let ExprData::CallExpression(c) = self.ast.expr_data(expr) {
             if configure {

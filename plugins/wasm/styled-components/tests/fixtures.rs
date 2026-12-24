@@ -92,9 +92,9 @@ fn bindings() {
     let output = render(
         "import styled from 'styled-components'; const Box = styled.div<Props>`color: red;`;",
         tsx,
-        r#"{"transpileTemplateLiterals":false}"#,
+        r#"{"pure":true,"transpileTemplateLiterals":false}"#,
     );
-    assert!(output.contains("styled.div.withConfig("));
+    assert!(output.contains("/* #__PURE__ */ styled.div.withConfig("));
     assert!(output.contains("ui__Box"));
     assert!(output.contains("<Props>`color:red;`"));
 

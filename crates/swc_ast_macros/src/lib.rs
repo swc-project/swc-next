@@ -9,6 +9,9 @@ mod ast;
 /// representation union; `nested` requires `repr`. Field storage types and
 /// `#[estree(...)]` metadata are read from the source by the generator.
 ///
+/// `#[ast(default)]` omits a boolean flag from public builders and
+/// initializes it to `false`.
+///
 /// # Field invalidation
 ///
 /// Use `#[ast(invalidates(...))]` on a stored field when changing it makes

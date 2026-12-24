@@ -393,6 +393,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.tag, 11],
     [Field.typeArguments, 24],
     [Field.quasi, 17],
+    [Field.pure, 9],
   ] },
   { name: "NewExpression", extra: 4, fields: [
     [Field.callee, 11],

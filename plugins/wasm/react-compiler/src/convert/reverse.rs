@@ -347,17 +347,25 @@ impl Context<'_, '_> {
     ) -> Result<n::TaggedTemplateExpression> {
         let tag = self.write_expr(&v.tag)?;
         let quasi = self.write_template_literal(&v.quasi)?;
-        let types = match self.typed_node(&v.base, n::NodeKind::TaggedTemplateExpression) {
-            Some(n::NodeKindData::TaggedTemplateExpression(old)) => old.type_arguments(self.ast),
-            _ => v
-                .type_parameters
-                .as_ref()
-                .map(|t| self.write_ts_type_parameter_instantiation(t))
-                .transpose()?,
+        let (types, pure) = match self.typed_node(&v.base, n::NodeKind::TaggedTemplateExpression) {
+            Some(n::NodeKindData::TaggedTemplateExpression(old)) => {
+                (old.type_arguments(self.ast), old.pure(self.ast))
+            }
+            _ => (
+                v.type_parameters
+                    .as_ref()
+                    .map(|t| self.write_ts_type_parameter_instantiation(t))
+                    .transpose()?,
+                false,
+            ),
         };
-        Ok(self
+        let tagged = self
             .ast
-            .tagged_template_expression(span(&v.base), tag, types, quasi))
+            .tagged_template_expression(span(&v.base), tag, types, quasi);
+        if pure {
+            tagged.set_pure(self.ast, true);
+        }
+        Ok(tagged)
     }
 
     fn write_new_expression(&mut self, v: &b::NewExpression) -> Result<n::NewExpression> {
