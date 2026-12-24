@@ -584,4 +584,30 @@ test("parseSync semantic option combines with semanticErrors, errorRecovery, and
   assert.equal(typeBinding?.isValue, false);
   assert.equal(typeBinding?.references.length, 1);
   assert.equal(typeBinding?.references[0].isType, true);
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { program, semantic } = parse("const a = 1; export { a };", { semantic: true });
+    const { local, exported } = program.body[1].specifiers[0];
+    const binding = semantic.rootScope.getOwnBinding("a");
+
+    assert.notEqual(local, exported);
+    assert.equal(semantic.bindingOf(local), binding);
+    assert.equal(semantic.referenceOf(local)?.binding, binding);
+    assert.equal(binding?.references[0].node, local);
+    assert.equal(semantic.bindingOf(exported), null);
+    assert.equal(semantic.referenceOf(exported), null);
+  }
+
+  const tsExport = parseSync("type T = 1; export type { T };", {
+    lang: "ts",
+    semantic: true,
+  });
+  const tsSpec = tsExport.program.body[1].specifiers[0];
+  const tsBinding = tsExport.semantic.bindings.find((b) => b.name === "T");
+  assert.notEqual(tsSpec.local, tsSpec.exported);
+  assert.equal(tsExport.semantic.bindingOf(tsSpec.local), tsBinding);
+  assert.equal(tsExport.semantic.referenceOf(tsSpec.local)?.binding, tsBinding);
+  assert.equal(tsBinding?.references[0].node, tsSpec.local);
+  assert.equal(tsExport.semantic.bindingOf(tsSpec.exported), null);
+  assert.equal(tsExport.semantic.referenceOf(tsSpec.exported), null);
 });

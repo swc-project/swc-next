@@ -5762,8 +5762,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_export_specifier(&mut self) -> Option<ExportSpecifier> {
         let start = self.current_token.start();
         let parts = self.parse_specifier_parts()?;
-        let local = parts.property_name.unwrap_or(parts.name);
-        let exported = parts.name;
+        let (local, exported) = match parts.property_name {
+            Some(local) => (local, parts.name),
+            None => (parts.name, parts.name.clone_in(&mut self.ast)),
+        };
         Some(self.ast.export_specifier(
             Span::new(start, exported.span(&self.ast).end),
             local,
@@ -21860,6 +21862,44 @@ mod tests {
 
         let has_errors = errors("import { \"\\uDC00\" as x } from \"mod\";");
         assert!(has_errors);
+
+        let specifier_ids = |source, options| {
+            let allocator = Allocator::default();
+            let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+            assert!(result.diagnostics.is_empty());
+            let ast = take_ast(result.ast);
+            let StmtData::ExportNamedDeclaration(export) =
+                ast.stmt_data(ast.root_program().body(&ast).get_node(&ast, 0).unwrap())
+            else {
+                panic!("expected export named declaration");
+            };
+            let specifier = export.specifiers(&ast).get_node(&ast, 0).unwrap();
+            let local = specifier.local(&ast);
+            let exported = specifier.exported(&ast);
+            (
+                local.node_id(),
+                exported.node_id(),
+                local.span(&ast),
+                exported.span(&ast),
+            )
+        };
+        let ts = Options {
+            lang: Lang::Ts,
+            ..options
+        };
+
+        let (local, exported, local_span, exported_span) = specifier_ids("export { a };", options);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
+
+        let (local, exported, local_span, exported_span) =
+            specifier_ids("export { \"a\" } from \"mod\";", options);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
+
+        let (local, exported, local_span, exported_span) = specifier_ids("export type { T };", ts);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
     }
 
     #[test]

@@ -82,11 +82,11 @@ impl ObjectRestSpreadPass {
                     ctx.state
                         .resolver
                         .copy_context(id.node_id(), local.node_id());
-                    let name = ModuleExportName::IdentifierName(local);
+                    let exported = ctx.ast.identifier_name(DUMMY_SP, id.name(ctx.ast));
                     specifiers.push(ctx.ast.export_specifier(
                         DUMMY_SP,
-                        name,
-                        name,
+                        ModuleExportName::IdentifierName(local),
+                        ModuleExportName::IdentifierName(exported),
                         ImportOrExportKind::Value,
                     ));
                 }
