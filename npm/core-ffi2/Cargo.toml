@@ -13,7 +13,7 @@ version               = "0.0.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-swc_next                 = { workspace = true, features = ["bridge", "js_transformer_v2"] }
+swc_next                 = { workspace = true, features = ["bridge", "js_transformer_v1"] }
 swc_next_allocator       = { workspace = true }
 swc_next_bridge          = { workspace = true }
 swc_next_ecma_ast        = { workspace = true, features = ["internal_ffi2"] }
