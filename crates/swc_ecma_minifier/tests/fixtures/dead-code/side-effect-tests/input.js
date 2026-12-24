@@ -113,3 +113,8 @@ globalThis.guard = function () {
   if ((!ready() || check()) && false) return a();
   return b();
 };
+
+globalThis.guards = function () {
+  if (a() && (!ready() || check()) && false) return b();
+  return (!ready() || check()) && false ? c() : d();
+};

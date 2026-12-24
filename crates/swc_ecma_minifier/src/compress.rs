@@ -684,7 +684,7 @@ impl Compressor {
     }
 
     fn conditional(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         node: Expr,
         conditional: ConditionalExpression,
@@ -697,7 +697,8 @@ impl Compressor {
             conditional.alternate(ast)
         };
         if self.candidates.kept_tests.contains(node.node_id()) {
-            let test = conditional.test(ast);
+            // The value of the test is unused now.
+            let test = self.compress_moved(ast, conditional.test(ast), TRUTHY | UNUSED);
             let effects = if self.options.side_effects {
                 self.drop_value(ast, test)
             } else {
@@ -765,7 +766,9 @@ impl Compressor {
         };
         let hoisted = self.hoist(ast, span, removed, None, Vec::new())?;
         let effects = if self.candidates.kept_tests.contains(statement.node_id()) {
-            let test = ast.stmt_expression_statement(test_expr.span(ast), test_expr);
+            // The value of the test is unused now.
+            let test = self.compress_moved(ast, test_expr, TRUTHY | UNUSED);
+            let test = ast.stmt_expression_statement(test.span(ast), test);
             let test = self.drop_statement_values(ast, test).unwrap_or(test);
             (!matches!(
                 ast.kind_data(test.node_id()),
