@@ -87,3 +87,23 @@ export function flags() {
     return mode();
   };
 }
+export function returnedArgument() {
+  const panel = () => load();
+  function id(value) {
+    return value;
+  }
+  if (id(check() && false)) return render(panel);
+  else return plain();
+}
+export function returnedArguments(value) {
+  const panel = () => load();
+  function second(first, second) {
+    return second;
+  }
+  if (second(log(), check() && false)) return render(panel);
+  if (second(check())) return render(panel);
+  if (second(...value, false)) return plain(value);
+  if (!second(log(), check() || true)) return render(panel);
+  log();
+  return plain();
+}

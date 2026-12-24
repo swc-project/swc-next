@@ -25,10 +25,11 @@ use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionBodyData, Ast, BindingIdentifier, CallExpression, DeclData, ExportSpecifier, Expr,
-    ExprData, ForStatementInitData, FunctionBody, IdentifierReference, JsxIdentifier,
-    LogicalOperator, NodeId, NodeKind, NodeKindData, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, ArrowFunctionBodyData, Ast, BindingIdentifier, CallExpression, DeclData,
+    ExportSpecifier, Expr, ExprData, ForStatementInitData, FormalParameterItemData,
+    FormalParameterPatternData, FunctionBody, IdentifierReference, JsxIdentifier, LogicalOperator,
+    NodeId, NodeKind, NodeKindData, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
 
@@ -39,7 +40,7 @@ use super::{
 use crate::{
     compress::{
         annotations::noinline,
-        tails,
+        iife, tails,
         value::{Value, skip_parentheses},
         values_strict_eq,
     },
@@ -752,7 +753,28 @@ impl Reduction {
             ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => None,
             _ => return Err(Undecided::Never),
         };
-        let result = self.function_truthiness(ast, context, declarations, call, cache);
+        let Some(callee) = self.called_function(ast, context, declarations, call) else {
+            if let Some(symbol) = symbol {
+                cache.unknown_functions.borrow_mut().insert(symbol);
+            }
+            return Err(Undecided::Never);
+        };
+        // The result of `function id(value) { return value }` depends on the
+        // call.
+        if let Some(position) = returned_parameter(ast, context, callee) {
+            let mut returned = None;
+            for (index, id) in call.arguments(ast).iter().take(position + 1).enumerate() {
+                match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                    ArgumentData::Expr(argument) if index == position => returned = Some(argument),
+                    ArgumentData::Expr(_) => {}
+                    ArgumentData::SpreadElement(_) => return Err(Undecided::Never),
+                }
+            }
+            return returned.map_or(Ok(false), |argument| {
+                self.truthiness(ast, context, declarations, argument, cache)
+            });
+        }
+        let result = self.function_truthiness(ast, context, declarations, callee, cache);
         if let (Some(symbol), Err(Undecided::Never)) = (symbol, result) {
             cache.unknown_functions.borrow_mut().insert(symbol);
         }
@@ -764,12 +786,9 @@ impl Reduction {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        call: CallExpression,
+        callee: Callee,
         cache: &BranchCache,
     ) -> Result<bool, Undecided> {
-        let callee = self
-            .called_function(ast, context, declarations, call)
-            .ok_or(Undecided::Never)?;
         let id = callee.node_id();
         if let Some(known) = cache.known_truthiness(id) {
             return known;
@@ -1042,6 +1061,50 @@ impl Reduction {
             self.remove_reference(context, id, ready);
         }
     }
+}
+
+/// The position of the parameter that a function such as
+/// `function id(value) { return value }` returns.
+fn returned_parameter(ast: &Ast<'_>, context: &Context<'_, '_>, callee: Callee) -> Option<usize> {
+    let (params, value) = match callee {
+        Callee::Function(function) => (
+            function.params(ast),
+            iife::returned_value(ast, function.body(ast))?,
+        ),
+        Callee::Arrow(arrow) => (
+            arrow.params(ast),
+            match ast.arrow_function_body_data(arrow.body(ast)) {
+                ArrowFunctionBodyData::Expr(value) => value,
+                ArrowFunctionBodyData::FunctionBody(body) => iife::returned_value(ast, body)?,
+            },
+        ),
+    };
+    let value = skip_parentheses(ast, value);
+    if !matches!(ast.expr_data(value), ExprData::IdentifierReference(_)) {
+        return None;
+    }
+    let semantic = context.semantic;
+    let symbol = semantic
+        .reference(semantic.reference_of(value.node_id())?)
+        .symbol?;
+    if context.not_read_only.contains(symbol)
+        || context.dynamic.contains(semantic, symbol)
+        || semantic.declaration_ids(symbol).len() != 1
+    {
+        return None;
+    }
+    params.items(ast).iter().position(|id| {
+        matches!(
+            ast.formal_parameter_item_data(ast.get_node_in_sub_range(id)),
+            FormalParameterItemData::FormalParameter(parameter)
+                if parameter.initializer(ast).is_none()
+                    && matches!(
+                        ast.formal_parameter_pattern_data(parameter.pattern(ast)),
+                        FormalParameterPatternData::BindingIdentifier(binding)
+                            if semantic.symbol_of(binding.node_id()) == Some(symbol)
+                    )
+        )
+    })
 }
 
 /// Whether `statement` holds a function declaration outside the functions
