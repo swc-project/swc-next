@@ -163,3 +163,12 @@ globalThis.nullish = function (x) {
   if (x ?? true) return a();
   return (check() ?? (x && false)) ? b() : c();
 };
+
+(function () {
+  function noop() {}
+  const panel = () => load();
+  globalThis.empty = function () {
+    if (check() && noop()) return render(panel);
+    return noop(getName()) ? render(panel) : fallback();
+  };
+})();

@@ -540,7 +540,11 @@ impl Reduction {
         ast: &Ast<'_>,
         function: Function,
     ) -> Option<(FormalParameters, Option<Expr>)> {
-        iife::returned_value(ast, function.body(ast))
+        let body = function.body(ast);
+        if iife::is_empty_body(ast, body) {
+            return Some((function.params(ast), None));
+        }
+        iife::returned_value(ast, body)
             .map(|value| (function.params(ast), Some(value)))
             .or_else(|| {
                 self.reduced_returns
@@ -693,17 +697,11 @@ impl Reduction {
         // call-free constant bodies directly, and defer call-containing bodies
         // to Pass 2 so wrappers around non-inlinable functions are rejected
         // without scanning their uses.
-        for &(binding, function, _, returned_value) in &declarations.wrapper_functions {
+        for &(binding, _, _, returned_value) in &declarations.wrapper_functions {
             let constness = match returned_value {
                 Some(value) => self.body_constness(ast, context, value, None),
-                None if self
-                    .reduced_returns
-                    .as_deref()
-                    .is_some_and(|map| map.contains_key(&function.node_id())) =>
-                {
-                    BodyConstness::Ready
-                }
-                None => continue,
+                // An empty body, or a body that `resolve_returns` reduced.
+                None => BodyConstness::Ready,
             };
             if constness == BodyConstness::Never {
                 continue;
