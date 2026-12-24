@@ -38,6 +38,7 @@ use super::{
 };
 use crate::{
     compress::{
+        annotations::noinline,
         tails,
         value::{Value, skip_parentheses},
         values_strict_eq,
@@ -714,6 +715,11 @@ impl Reduction {
         cache: &BranchCache,
     ) -> Result<bool, Undecided> {
         if !context.options.inline || call.optional(ast) {
+            return Err(Undecided::Never);
+        }
+        // The annotation keeps only this call opaque, not the other calls of
+        // the function.
+        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
             return Err(Undecided::Never);
         }
         // Most calls are of global functions or of properties.

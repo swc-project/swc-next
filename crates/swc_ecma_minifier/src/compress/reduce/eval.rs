@@ -1011,8 +1011,7 @@ impl Reduction {
         }
     }
 
-    /// The function that `call` always runs, unless a `NOINLINE` annotation
-    /// keeps the call opaque.
+    /// The function that `call` always runs.
     pub(super) fn called_function(
         &self,
         ast: &Ast<'_>,
@@ -1020,9 +1019,6 @@ impl Reduction {
         declarations: &Declarations,
         call: CallExpression,
     ) -> Option<Callee> {
-        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
-            return None;
-        }
         let mut callee = skip_parentheses(ast, call.callee(ast));
         if let ExprData::IdentifierReference(_) = ast.expr_data(callee) {
             let semantic = context.semantic;
