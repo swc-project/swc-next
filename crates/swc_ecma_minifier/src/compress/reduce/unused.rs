@@ -633,6 +633,9 @@ impl Reduction {
                     // initializer, without the reads of local bindings.
                     let mut reads = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
+                    let init = unused_listed_object(ast, context, init)
+                        .filter(|&object| is_object_literal(ast, object))
+                        .unwrap_or(init);
                     dropped_parts(ast, init, context.options, &mut finder, &pure, &mut reads);
                     for read in reads {
                         self.dropped_reads.insert(read);
@@ -848,12 +851,7 @@ impl Reduction {
                 // `is_pure_call`.
                 let used_pure_call = Cell::new(false);
                 let mut init = init;
-                if context.options.side_effects
-                    && let Some(object) = listed_object(ast, init, context.namespaces)
-                    // A define replaces the function.
-                    && !context.options.defines.contains_key("Object")
-                    && !context.options.defines.contains_key("Object.keys")
-                {
+                if let Some(object) = unused_listed_object(ast, context, init) {
                     if reads_object_literal(ast, context, declarations, object.node_id()) {
                         return Some((container, true));
                     }
@@ -1078,6 +1076,19 @@ pub(super) fn members_without_keys<'a>(
             ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {}
         }
     }
+}
+
+/// The object whose keys the unused initializer `init` lists, when the
+/// traversal drops the call; see `listed_object`.
+fn unused_listed_object(ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) -> Option<Expr> {
+    let options = context.options;
+    if !options.side_effects {
+        return None;
+    }
+    let object = listed_object(ast, init, context.namespaces)?;
+    // A define replaces the function.
+    (!options.defines.contains_key("Object") && !options.defines.contains_key("Object.keys"))
+        .then_some(object)
 }
 
 /// Finds the references in the parts of `expr` that
