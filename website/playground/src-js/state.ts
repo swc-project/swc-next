@@ -27,6 +27,8 @@ const DECORATOR_VERSIONS = ["2023-11", "legacy"] as const;
 export const defaultState: PlaygroundState = {
   source: `// Explore the SWC Next compiler.\n// Change an option and see what happens.\n\ninterface Greeting {\n  message: string;\n}\n\nclass Hello implements Greeting {\n  message = "Hello, SWC Next!";\n\n  static {\n    console.log("Ready to compile.");\n  }\n\n  greet(name: string): string {\n    return \`\${this.message} Welcome, \${name}.\`;\n  }\n}\n\nexport const hello = new Hello();\n`,
   options: {
+    sourceMap: false,
+    comments: "all",
     parser: {
       lang: "ts",
       sourceType: "module",
@@ -63,11 +65,9 @@ export const defaultState: PlaygroundState = {
       },
     },
     generator: {
-      sourceMap: false,
       minify: false,
       asciiOnly: false,
       inlineScript: false,
-      comments: true,
     },
   },
 };
@@ -81,6 +81,10 @@ export function loadState(): PlaygroundState {
       const options = saved.options;
       if (options) {
         const { parser, transformer, generator } = options;
+        // Older playground versions stored both options as generator switches.
+        const sourceMap = options.sourceMap ?? generator?.sourceMap ?? false;
+        const comments =
+          options.comments ?? (generator?.comments === false ? "none" : "all");
         const assumptions = transformer?.assumptions;
         const validBooleans = [
           parser?.preserveParens,
@@ -103,10 +107,11 @@ export function loadState(): PlaygroundState {
           generator?.minify,
           generator?.asciiOnly,
           generator?.inlineScript,
-          generator?.comments,
+          sourceMap,
         ].every((value) => typeof value === "boolean");
         if (
           validBooleans &&
+          (comments === "all" || comments === "none") &&
           ["js", "jsx", "ts", "tsx", "dts"].includes(parser.lang) &&
           ["module", "script", "commonjs", "unambiguous"].includes(
             parser.sourceType,
@@ -116,10 +121,17 @@ export function loadState(): PlaygroundState {
           JSX_RUNTIMES.includes(transformer.jsx.runtime) &&
           DECORATOR_VERSIONS.includes(transformer.decorators.version)
         ) {
-          // Keep options saved before the source map toggle was added.
-          if (typeof generator.sourceMap !== "boolean")
-            generator.sourceMap = defaultState.options.generator.sourceMap;
-          return saved;
+          const { minify, asciiOnly, inlineScript } = generator;
+          return {
+            source: saved.source,
+            options: {
+              sourceMap,
+              comments,
+              parser,
+              transformer,
+              generator: { minify, asciiOnly, inlineScript },
+            },
+          };
         }
       }
       return {

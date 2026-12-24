@@ -1,19 +1,52 @@
 import { Braces, ListTree, X } from "lucide-react";
 import { atom, useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { SourceMap } from "@swc-next/protocol/output";
 import type { IPosition } from "monaco-editor/editor.js";
-import {
-  indexMappings,
-  inspectEditor,
-  wordRange,
-  type Mapping,
-} from "../sourceMap";
-import type { Editor } from "./CodeEditor";
+import type { Mapping } from "./mappings";
+import { useSourceMapHighlight } from "./useSourceMapHighlight";
+import { themeAtom } from "../../state";
+import CodeEditor, { type Editor } from "../CodeEditor";
+
+type View = "mappings" | "json";
+const viewKey = "swc-next-source-map-view";
+
+// Keep the view across reloads in this tab, independently of compiler inputs.
+export function useSourceMapView(available: boolean) {
+  const [view, setView] = useState<View | null>(() => {
+    if (!available) return null;
+    try {
+      const saved = sessionStorage.getItem(viewKey);
+      return saved === "json" || saved === "mappings" ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!available) setView(null);
+    try {
+      if (available && view) sessionStorage.setItem(viewKey, view);
+      else sessionStorage.removeItem(viewKey);
+    } catch {
+      // The preview also works when storage is unavailable.
+    }
+  }, [available, view]);
+  return [available ? view : null, setView] as const;
+}
 
 interface Props {
   map: SourceMap;
   code: string;
+  view: View;
+  onViewChange: (view: View) => void;
   input: RefObject<Editor | null>;
   output: RefObject<Editor | null>;
   onClose: () => void;
@@ -22,37 +55,18 @@ interface Props {
 const statusAtom = atom<Mapping | null | undefined>(undefined);
 const position = (point: IPosition) => `${point.lineNumber}:${point.column}`;
 
-export function SourceMapStatus() {
+export function SourceMapStatus({ children }: { children: ReactNode }) {
   const row = useAtomValue(statusAtom);
-  if (row === undefined) return "Hover to preview · Click to pin";
+  if (row === undefined) return children;
   if (!row?.original) return "Unmapped";
   return (
-    <>
+    <span className="truncate">
       Output{" "}
       <span className="font-mono text-heading">{position(row.generated)}</span>{" "}
       → Input{" "}
       <span className="font-mono text-heading">{position(row.original)}</span>
-    </>
+    </span>
   );
-}
-
-function endpoint(instance: Editor, point: IPosition, bounds: DOMRect) {
-  const node = instance.getDomNode();
-  const pos = instance.getScrolledVisiblePosition(point);
-  if (!node || !pos) return;
-  const layout = instance.getLayoutInfo();
-  if (
-    pos.top < 0 ||
-    pos.top + pos.height > layout.height ||
-    pos.left < layout.contentLeft ||
-    pos.left > layout.contentLeft + layout.contentWidth
-  )
-    return;
-  const box = node.getBoundingClientRect();
-  return {
-    x: box.left - bounds.left + pos.left,
-    y: box.top - bounds.top + pos.top + pos.height - 3,
-  };
 }
 
 // Keep a few extra rows around the visible part of the 320px-tall panel.
@@ -60,114 +74,42 @@ const rowHeight = 30;
 const overscan = 5;
 const windowSize = Math.ceil(320 / rowHeight) + 2 * overscan;
 
+const SourceMapJson = memo(function SourceMapJson({ map }: { map: SourceMap }) {
+  const theme = useAtomValue(themeAtom);
+  const value = useMemo(() => JSON.stringify(map, null, 2), [map]);
+  return (
+    <CodeEditor
+      language="json"
+      ariaLabel="Source map JSON"
+      value={value}
+      theme={theme}
+      readOnly
+    />
+  );
+});
+
 export default function SourceMapPanel({
   map,
   code,
   input,
   output,
   onClose,
+  view,
+  onViewChange,
 }: Props) {
-  const originalLines = useMemo(
-    () => map.sourcesContent[0].split(/\r\n?|\n|\u2028|\u2029/),
-    [map],
-  );
-  const generatedLines = useMemo(
-    () => code.split(/\r\n?|\n|\u2028|\u2029/),
-    [code],
-  );
-  const { rows, fromOutput, fromSource } = useMemo(
-    () => indexMappings(map),
-    [map],
-  );
-  const [json, setJson] = useState(false);
-  const raw = useMemo(
-    () => (json ? JSON.stringify(map, null, 2) : ""),
-    [json, map],
-  );
-  const [pinned, pin] = useState<Mapping | null>();
-  const [hovered, hover] = useState<Mapping | null>();
-  const row = hovered === undefined ? pinned : hovered;
+  const json = view === "json";
+  const { rows, originalLines, generatedLines, row, hover, pin, wire } =
+    useSourceMapHighlight(map, code, input, output);
   const setStatus = useSetAtom(statusAtom);
-  const wire = useRef<SVGPathElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [start, setStart] = useState(0);
   const overList = useRef(false);
 
   useEffect(() => {
-    const source = input.current!;
-    const generated = output.current!;
-    function lookup(pos: IPosition) {
-      const exact = fromSource(pos);
-      if (exact) return exact[0];
-      const word = source.getModel()?.getWordAtPosition(pos);
-      if (word && pos.column < word.endColumn)
-        return fromSource({ ...pos, column: word.startColumn })?.[0];
-    }
-    const stopInput = inspectEditor(source, lookup, hover, pin);
-    const stopOutput = inspectEditor(generated, fromOutput, hover, pin);
-    return () => {
-      stopInput();
-      stopOutput();
-      setStatus(undefined);
-    };
-  }, [input, output, fromSource, fromOutput, setStatus]);
-
-  useEffect(() => {
-    if (!pinned) return;
-    if (pinned.original)
-      input.current?.revealPositionInCenterIfOutsideViewport(pinned.original);
-    output.current?.revealPositionInCenterIfOutsideViewport(pinned.generated);
-  }, [pinned, input, output]);
-
-  useEffect(() => {
     setStatus(row);
-    if (!row) return;
-    const source = input.current!;
-    const generated = output.current!;
-    const a = row.original && wordRange(source, row.original);
-    const b = wordRange(generated, row.generated);
-    const options = { inlineClassName: "source-map-hit" };
-    const left = source.createDecorationsCollection(
-      a ? [{ range: a, options }] : [],
-    );
-    const right = generated.createDecorationsCollection([
-      { range: b, options },
-      ...((row.original && fromSource(row.original)) ?? [])
-        .filter((other) => other !== row)
-        .map((other) => ({
-          range: wordRange(generated, other.generated),
-          options: { inlineClassName: "source-map-related" },
-        })),
-    ]);
-    const path = wire.current!;
-    const svg = path.ownerSVGElement!;
-    function draw() {
-      const bounds = svg.getBoundingClientRect();
-      const start = a && endpoint(source, a.getEndPosition(), bounds);
-      const end = endpoint(generated, b.getStartPosition(), bounds);
-      if (!start || !end || !bounds.width) {
-        path.removeAttribute("d");
-        return;
-      }
-      const split =
-        generated.getDomNode()!.getBoundingClientRect().left - bounds.left;
-      path.setAttribute(
-        "d",
-        `M${start.x} ${start.y} H${Math.max(start.x, split - 55)} C${split} ${start.y} ${split} ${end.y} ${Math.min(end.x, split + 20)} ${end.y} H${end.x}`,
-      );
-    }
-    const listeners = [source, generated].flatMap((instance) => [
-      instance.onDidScrollChange(draw),
-      instance.onDidLayoutChange(draw),
-    ]);
-    draw();
-    return () => {
-      listeners.forEach((listener) => listener.dispose());
-      left.clear();
-      right.clear();
-      path.removeAttribute("d");
-    };
-  }, [row, input, output, fromSource, setStatus]);
+  }, [row, setStatus]);
+
+  useEffect(() => () => setStatus(undefined), [setStatus]);
 
   useEffect(() => {
     const el = list.current;
@@ -220,7 +162,7 @@ export default function SourceMapPanel({
         <button
           className="flex items-center gap-1.5 border-b-2 border-transparent bg-transparent px-2 hover:text-heading aria-pressed:border-heading aria-pressed:text-heading"
           aria-pressed={!json}
-          onClick={() => setJson(false)}
+          onClick={() => onViewChange("mappings")}
         >
           <ListTree size={14} />
           Mappings{" "}
@@ -233,7 +175,7 @@ export default function SourceMapPanel({
           aria-pressed={json}
           onClick={() => {
             setStart(0);
-            setJson(true);
+            onViewChange("json");
           }}
         >
           <Braces size={14} />
@@ -248,9 +190,7 @@ export default function SourceMapPanel({
         </button>
       </div>
       {json ? (
-        <pre className="m-0 overflow-auto p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-          {raw}
-        </pre>
+        <SourceMapJson map={map} />
       ) : (
         <>
           <div className="mapping-row shrink-0 bg-sidebar text-muted">

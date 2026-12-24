@@ -1,8 +1,6 @@
 import { decode } from "@jridgewell/sourcemap-codec";
 import type { SourceMap } from "@swc-next/protocol/output";
-import { Range, editor } from "monaco-editor/editor.js";
 import type { IPosition } from "monaco-editor/editor.js";
-import type { Editor } from "./components/CodeEditor";
 
 export interface Mapping {
   index: number;
@@ -10,6 +8,57 @@ export interface Mapping {
   generated: IPosition;
   name?: string;
   vlq: string;
+}
+
+// Source maps count JS line separators, but Monaco only splits CR and LF.
+// Keep the decoded coordinates for display and translate at the editor boundary.
+export function sourceMapLines(text: string) {
+  const lines = text.split(/\r\n?|\n|\u2028|\u2029/);
+  const breaks: { editorLine: number; column: number; mapLine: number }[] = [];
+  if (/[\u2028\u2029]/.test(text)) {
+    let editorLine = 1,
+      start = 0;
+    for (const match of text.matchAll(/\r\n?|\n|\u2028|\u2029/g)) {
+      if (match[0] === "\u2028" || match[0] === "\u2029") {
+        breaks.push({
+          editorLine,
+          column: match.index - start + 2,
+          mapLine: editorLine + breaks.length + 1,
+        });
+      } else {
+        editorLine++;
+        start = match.index + match[0].length;
+      }
+    }
+  }
+
+  function toEditor(pos: IPosition): IPosition {
+    let lineNumber = pos.lineNumber,
+      column = pos.column;
+    for (const gap of breaks) {
+      if (gap.mapLine > pos.lineNumber) break;
+      lineNumber--;
+      if (gap.mapLine === pos.lineNumber) column += gap.column - 1;
+    }
+    return breaks.length ? { lineNumber, column } : pos;
+  }
+
+  function fromEditor(pos: IPosition): IPosition {
+    let lineNumber = pos.lineNumber,
+      column = pos.column;
+    for (const gap of breaks) {
+      if (
+        gap.editorLine > pos.lineNumber ||
+        (gap.editorLine === pos.lineNumber && gap.column > pos.column)
+      )
+        break;
+      lineNumber++;
+      if (gap.editorLine === pos.lineNumber)
+        column = pos.column - gap.column + 1;
+    }
+    return breaks.length ? { lineNumber, column } : pos;
+  }
+  return { lines, toEditor, fromEditor };
 }
 
 // Keep coordinates one-based throughout the UI, as in Monaco.
@@ -60,36 +109,4 @@ export function indexMappings(map: SourceMap) {
     return line[low - 1];
   }
   return { rows, fromSource, fromOutput };
-}
-
-export function wordRange(instance: Editor, pos: IPosition) {
-  const model = instance.getModel()!;
-  const word = model.getWordAtPosition(pos);
-  const end =
-    word?.startColumn === pos.column ? word.endColumn : pos.column + 1;
-  return model.validateRange(
-    new Range(pos.lineNumber, pos.column, pos.lineNumber, end),
-  );
-}
-
-export function inspectEditor(
-  instance: Editor,
-  lookup: (pos: IPosition) => Mapping | undefined,
-  hover: (row: Mapping | null | undefined) => void,
-  pin: (row: Mapping | null) => void,
-) {
-  const lookupTarget = ({ target }: editor.IEditorMouseEvent) =>
-    target.type === editor.MouseTargetType.CONTENT_TEXT
-      ? (lookup(target.position) ?? null)
-      : undefined;
-  const listeners = [
-    instance.onMouseMove((event) => hover(lookupTarget(event))),
-    instance.onMouseLeave(() => hover(undefined)),
-    instance.onMouseDown((event) => {
-      if (!event.event.leftButton) return;
-      const row = lookupTarget(event);
-      if (row !== undefined) pin(row);
-    }),
-  ];
-  return () => listeners.forEach((listener) => listener.dispose());
 }

@@ -148,6 +148,10 @@
   background-color: color-mix(in srgb, var(--ring) 9%, transparent);
 }
 
+.options-panel select:focus-visible {
+  @apply border-ring outline-none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .options-panel details::details-content {
     display: grid;
