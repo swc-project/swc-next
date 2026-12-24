@@ -5543,6 +5543,14 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */h()}");
 
+        let output = minify_with_comments(
+            "function f(){function g(){return false}if(/*@__NOINLINE__*/g())h()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){function n(){return!1} /* @__NOINLINE__ */ n()&&h()}"
+        );
+
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return /* @__NOINLINE__ */ (()=>1)()}");
     }

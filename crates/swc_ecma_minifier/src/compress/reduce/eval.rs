@@ -984,6 +984,7 @@ impl Reduction {
             && let ExprData::CallExpression(call) = ast.expr_data(expr)
             && let Some(PotentialConstantCall::Ident(callee)) =
                 self.classify_potential_constant_call(ast, context, declarations, call)
+            && (ast.comments().is_empty() || !noinline(ast, ast.span(call.node_id())))
             && let Some(id) = context.semantic.reference_of(callee)
             && let Some(symbol) = context.semantic.reference(id).symbol
             && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
