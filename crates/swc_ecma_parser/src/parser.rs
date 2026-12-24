@@ -11045,28 +11045,40 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         let checkpoint = self.checkpoint();
-        let arrow = (|| {
-            let head = parse_head(self)?;
-            let ambiguous_return_type = !self.ts_context.allow_arrow_return_type()
-                && head.return_type.is_some()
-                && (head.type_parameters.is_some() || !head.parameters.items(&self.ast).is_empty());
-            // Only the head resolves the ambiguity with a conditional consequent.
-            // Body diagnostics still belong to the selected arrow's recovery.
-            if ambiguous_return_type && !self.speculation_is_clean(&checkpoint) {
-                return None;
-            }
-            let arrow = self.build_arrow_function(
-                start,
-                head.parameters,
-                is_async,
-                head.type_parameters,
-                head.return_type,
-            )?;
-            if ambiguous_return_type && self.current_token.tag() != TokenTag::Colon {
-                return None;
-            }
-            Some(arrow)
-        })();
+        let Some(head) = parse_head(self) else {
+            self.rewind(checkpoint);
+            self.reject_ts_speculation(key);
+            return Some(None);
+        };
+        let ambiguous_return_type = !self.ts_context.allow_arrow_return_type()
+            && head.return_type.is_some()
+            && (head.type_parameters.is_some() || !head.parameters.items(&self.ast).is_empty());
+        if !ambiguous_return_type {
+            return self
+                .build_arrow_function(
+                    start,
+                    head.parameters,
+                    is_async,
+                    head.type_parameters,
+                    head.return_type,
+                )
+                .map(Some);
+        }
+        // Only the head resolves the ambiguity with a conditional consequent.
+        // Body diagnostics still belong to the selected arrow's recovery.
+        let arrow = self
+            .speculation_is_clean(&checkpoint)
+            .then(|| {
+                self.build_arrow_function(
+                    start,
+                    head.parameters,
+                    is_async,
+                    head.type_parameters,
+                    head.return_type,
+                )
+                .filter(|_| self.current_token.tag() == TokenTag::Colon)
+            })
+            .flatten();
         if arrow.is_none() {
             self.rewind(checkpoint);
             self.reject_ts_speculation(key);
@@ -21199,6 +21211,42 @@ mod tests {
         let (errors, consequents) = parse("({m(){}}) => 0;");
         assert!(errors);
         assert_eq!(consequents, [ArrowFunctionExpression]);
+    }
+
+    #[test]
+    fn typed_arrow_body_errors() {
+        fn first_error_token(source: &str) -> &str {
+            let allocator = Allocator::new();
+            let options = Options {
+                lang: Lang::Ts,
+                ..Options::default()
+            };
+            let diagnostics = Parser::init(&allocator, source, options, NoTokenParserConfig)
+                .parse()
+                .diagnostics;
+            assert!(!diagnostics.is_empty());
+            let span = diagnostics[0].span;
+            &source[span.start as usize..span.end as usize]
+        }
+
+        let token = first_error_token("const f = (a: string): number => { return foo(a 2) }");
+        assert_eq!(token, "2");
+
+        let token = first_error_token(
+            "const f = async (a: string): Promise<number> => { return foo(a 2) }",
+        );
+        assert_eq!(token, "2");
+
+        let token = first_error_token("const f = <T,>(a: T) => { return foo(a 2) }");
+        assert_eq!(token, "2");
+
+        let token = first_error_token("const f = (a: string): number => foo(a 2)");
+        assert_eq!(token, "2");
+
+        let token = first_error_token(
+            "({ loader: async ({ context }): Promise<Post> => {\n  return posts.filter((p) => p.draft\n} })",
+        );
+        assert_eq!(token, "}");
     }
 
     #[test]
