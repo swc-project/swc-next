@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "wasm": {
+    "bindings": {
+      "runTest": "./binding.mjs"
+    },
     "binaryName": "wasm-plugin-backend-js"
   }
 }

@@ -6,6 +6,6 @@ import { cases } from "./cases.mjs";
 for (const name of cases) {
   test(name, async () => {
     await init();
-    expect(() => runTest(name)).not.toThrow();
+    await expect(runTest(name)).resolves.toBeUndefined();
   });
 }
