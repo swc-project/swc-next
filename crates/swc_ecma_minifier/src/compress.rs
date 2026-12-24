@@ -4041,7 +4041,12 @@ impl Compressor {
                             prop.set_key(ast, PropertyKey::Expr(replacement));
                         }
                     }
+                    let data = ast.expr_data(value);
                     if let Some(replacement) = self.traverse_expr_hot(ast, value, value_ctx) {
+                        // A class with effects keeps an unused object if the
+                        // key names it.
+                        let replacement =
+                            self.keep_unnamed(ast, data, replacement, NAMING_POSITION);
                         prop.set_value(ast, replacement);
                         value = replacement;
                     }
