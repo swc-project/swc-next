@@ -21849,8 +21849,7 @@ mod tests {
         assert_ne!(local, exported);
         assert_eq!(local_span, exported_span);
 
-        let (local, exported, local_span, exported_span) =
-            specifier_ids("export type { T };", ts);
+        let (local, exported, local_span, exported_span) = specifier_ids("export type { T };", ts);
         assert_ne!(local, exported);
         assert_eq!(local_span, exported_span);
     }
