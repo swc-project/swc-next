@@ -6,17 +6,13 @@ React Compiler transform and Wasm plugin for SWC Next's flat AST. Compiles React
 
 ### Wasm plugin
 
-Building the Wasm guest requires the `nightly` toolchain with `rust-src` (`rustup toolchain install nightly --profile minimal --component rust-src`):
+Building the Wasm guest requires the `nightly` toolchain with `rust-src` (`rustup toolchain install nightly --profile minimal --component rust-src`). From `plugins/wasm/react-compiler`, run:
 
 ```sh
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react_compiler --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+cargo +nightly build-wasm-plugin
 ```
 
-The build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`.
+Relative to the workspace root, the build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`.
 
 ### Rust example
 

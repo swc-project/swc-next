@@ -23,6 +23,22 @@ Plugins run synchronously and in array order within their stage.
 
 Load trusted Wasm plugins with `loadWasmPlugins`, then reuse the returned handles in `transformSync`.
 
+Run this example from the repository root after building the guest. See the [styled-components build instructions](https://github.com/swc-project/swc-next/tree/main/plugins/wasm/styled-components#usage).
+
+```js
+import { readFile } from "node:fs/promises";
+import { loadWasmPlugins, transformSync } from "@swc-next/core";
+
+const [styled] = await loadWasmPlugins([{
+  name: "styled-components",
+  trusted: true,
+  source: await readFile("target/wasm32-unknown-unknown/wasm-release/swc_next_styled_components.wasm"),
+  options: { namespace: "shop" },
+}]);
+const sourceText = "import styled from 'styled-components'; const Button = styled.button`color: red;`;";
+const { code } = transformSync(sourceText, { filename: "Button.tsx", plugins: [styled] });
+```
+
 Plugins loaded together share one Wasm instance. Use them with the binding that loaded them.
 You can pass them alongside JS visitors in `plugins`, but not to `mergePlugins`.
 
