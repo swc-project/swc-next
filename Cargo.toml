@@ -112,6 +112,7 @@ swc_next_formatter_host        = { version = "0.12.0", path = "crates/swc_format
 swc_next_formatter_js          = { version = "0.12.0", path = "crates/swc_formatter_js" }
 swc_next_formatter_json        = { version = "0.12.0", path = "crates/swc_formatter_json" }
 swc_next_formatter_markdown    = { version = "0.12.0", path = "crates/swc_formatter_markdown" }
+swc_next_formatter_markup      = { version = "0.12.0", path = "crates/swc_formatter_markup" }
 swc_next_formatter_yaml        = { version = "0.12.0", path = "crates/swc_formatter_yaml" }
 swc_next_graphql_parser        = { version = "0.12.0", path = "crates/swc_graphql_parser" }
 swc_next_json_parser           = { version = "0.12.0", path = "crates/swc_json_parser" }

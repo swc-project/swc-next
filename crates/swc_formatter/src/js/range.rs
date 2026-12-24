@@ -9,7 +9,7 @@ use swc_next_formatter_js::{EcmaDocumentProducer, ast_range_to_doc};
 use super::FormatOptions;
 
 pub use crate::FormatEdit;
-use crate::printed_edit;
+use crate::{BuiltinFormatters, printed_edit};
 
 /// Format the statements selected by a half-open UTF-8 byte range in `source`.
 ///
@@ -46,7 +46,7 @@ pub fn format_range(
         requested,
         parser_options,
         options,
-        &super::builtins(options),
+        &BuiltinFormatters::from(options),
         EmbeddedOptions::default(),
     )
 }
@@ -90,7 +90,7 @@ pub fn format_ast_range(
         ast,
         requested,
         options,
-        &super::builtins(options),
+        &BuiltinFormatters::from(options),
         EmbeddedOptions::default(),
     )
 }

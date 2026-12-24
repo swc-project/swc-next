@@ -10,12 +10,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{css, graphql, js, json, markdown, yaml};
+use swc_next_formatter::{css, graphql, js, json, markdown, markup, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
 #[command(
-    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, or YAML"
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, HTML, Vue, Angular, Astro, Svelte, XML or YAML"
 )]
 struct Args {
     /// Files to format. With no files, read stdin.
@@ -66,6 +66,12 @@ enum InputParser {
     #[value(alias = "md")]
     Markdown,
     Mdx,
+    Html,
+    Vue,
+    Angular,
+    Astro,
+    Svelte,
+    Xml,
     #[value(alias = "yml")]
     Yaml,
 }
@@ -76,11 +82,17 @@ enum InputFormat {
     Graphql,
     Json(json::SourceKind),
     Markdown(markdown::Dialect),
+    Markup(markup::Dialect),
     Yaml,
 }
 
 impl InputFormat {
     fn resolve(path: Option<&Path>, parser: Option<InputParser>) -> Result<Self> {
+        if parser.is_none()
+            && let Some(dialect) = path.and_then(markup::Dialect::from_path)
+        {
+            return Ok(Self::Markup(dialect));
+        }
         let json_kind = path.and_then(json::SourceKind::from_path);
         if let (None, Some(kind)) = (parser, json_kind) {
             return Ok(Self::Json(kind));
@@ -96,6 +108,12 @@ impl InputFormat {
             return Ok(Self::Css(dialect));
         }
         let lang = match (parser, extension) {
+            (Some(InputParser::Html), _) => return Ok(Self::Markup(markup::Dialect::Html)),
+            (Some(InputParser::Vue), _) => return Ok(Self::Markup(markup::Dialect::Vue)),
+            (Some(InputParser::Angular), _) => return Ok(Self::Markup(markup::Dialect::Angular)),
+            (Some(InputParser::Astro), _) => return Ok(Self::Markup(markup::Dialect::Astro)),
+            (Some(InputParser::Svelte), _) => return Ok(Self::Markup(markup::Dialect::Svelte)),
+            (Some(InputParser::Xml), _) => return Ok(Self::Markup(markup::Dialect::Xml)),
             (Some(InputParser::Css), _) => return Ok(Self::Css(css::Dialect::Css)),
             (Some(InputParser::PostCss), _) => return Ok(Self::Css(css::Dialect::PostCss)),
             (Some(InputParser::Scss), _) => return Ok(Self::Css(css::Dialect::Scss)),
@@ -154,6 +172,11 @@ impl InputFormat {
                 let mut options = markdown::FormatOptions::default();
                 options.syntax.dialect = dialect;
                 Ok(markdown::format(source, options)?)
+            }
+            Self::Markup(dialect) => {
+                let mut options = markup::FormatOptions::default();
+                options.syntax.dialect = dialect;
+                Ok(markup::format(source, options)?)
             }
             Self::Css(dialect) => {
                 let mut options = css::FormatOptions::default();

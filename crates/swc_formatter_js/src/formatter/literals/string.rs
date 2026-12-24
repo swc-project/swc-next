@@ -7,6 +7,7 @@ use crate::QuoteStyle;
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum StringContext {
     Expression,
+    Attribute,
     Directive,
 }
 
@@ -49,7 +50,7 @@ pub(super) fn format_string(
                 b'"'
             }
         }
-        StringContext::Expression => preferred,
+        StringContext::Expression | StringContext::Attribute => preferred,
     };
     if quote == current {
         return Cow::Borrowed(raw);
@@ -59,7 +60,7 @@ pub(super) fn format_string(
     output.push(quote as char);
     match context {
         StringContext::Directive => output.push_str(content),
-        StringContext::Expression => {
+        StringContext::Expression | StringContext::Attribute => {
             let mut copy_start = 0;
             let mut bytes = content.bytes().enumerate();
             while let Some((index, byte)) = bytes.next() {

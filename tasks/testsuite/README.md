@@ -30,7 +30,7 @@ cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
 The runner compares JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown
-(including MDX), and YAML output against the pinned Prettier snapshots. Range
+(including MDX), HTML, Vue, Angular and YAML output against the pinned Prettier snapshots. Range
 fixtures exercise the source and available AST range APIs and compare the complete
 file after applying the edit. The runner checks source and AST output parity,
 JS/TS parsing and comment retention, and whole-file idempotency. The
@@ -70,6 +70,23 @@ at the fixture’s line width. The package tests exercise the Prettier host.
 Append `-- --graphql` for the [GraphQL report](snapshots/formatter_prettier_graphql.snap).
 It checks whole documents and selections, including inline snippets, and
 verifies that formatting a whole document twice produces the same output.
+
+Append `-- --markup` to run all markup suites. Use `--html`, `--vue` or
+`--angular` for the core Prettier [HTML](snapshots/formatter_prettier_html.snap),
+[Vue](snapshots/formatter_prettier_vue.snap) or
+[Angular](snapshots/formatter_prettier_angular.snap) snapshots. These suites
+use the native embedded formatters for whole documents and selections. Range
+cases compare the entire file after applying the edit. Whole documents also
+run a second pass. Cursor, diagnostic-only and internal expression snapshots
+are outside this scope.
+
+Use `--astro` and `--svelte` for the pinned plugins' [Astro](snapshots/formatter_prettier_astro.snap)
+and [Svelte](snapshots/formatter_prettier_svelte.snap) input/output pairs.
+`--svelte` also checks that [already formatted documents](snapshots/formatter_prettier_svelte-printer.snap)
+remain unchanged. Both Svelte suites use the upstream default of four spaces.
+The reports list excluded cases and their reasons separately. Set
+`PRETTIER_FILTER=svelte/attribute-shorthand/` to inspect one difference
+without rewriting reports.
 
 Append `-- --yaml` for the [YAML report](snapshots/formatter_prettier_yaml.snap).
 It checks whole-stream formatting and idempotence against Prettier's file and

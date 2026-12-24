@@ -13,6 +13,7 @@ mod comment;
 mod derive;
 mod diagnostic;
 mod handle;
+mod root;
 mod syntax;
 mod visit;
 

@@ -56,36 +56,12 @@ impl<B> Drop for Ast<'_, B> {
 }
 
 impl<'a, B> Ast<'a, B> {
-    fn root_node_id(&self) -> NodeId<B> {
+    pub(crate) fn root_node_id(&self) -> NodeId<B> {
         unsafe { NodeId::new(swc_provider_ast_root(self.handle)) }
     }
 
-    pub fn root_program(&self) -> Program<B> {
-        let root = self.root_node_id();
-        assert_eq!(
-            self.node_kind(root),
-            NodeKind::Program,
-            "AST root is not a program"
-        );
-        unsafe { Program::from_node_id_unchecked(root) }
-    }
-
-    pub fn root_expression(&self) -> Expr<B> {
-        let root = self.root_node_id();
-        assert!(
-            self.node_kind(root).is_expr(),
-            "AST root is not an expression"
-        );
-        unsafe { Expr::from_node_id_unchecked(root) }
-    }
-
-    pub fn root_statement(&self) -> Stmt<B> {
-        let root = self.root_node_id();
-        assert!(
-            self.node_kind(root).is_stmt(),
-            "AST root is not a statement"
-        );
-        unsafe { Stmt::from_node_id_unchecked(root) }
+    pub(crate) fn set_root_node_id(&mut self, root: NodeId<B>) {
+        unsafe { swc_provider_ast_set_root(self.handle, root.raw()) };
     }
 
     pub fn add_sub_range<N: SubRangeNode<B>, I: IntoIterator<Item = N>>(
@@ -109,18 +85,6 @@ impl<'a, B> Ast<'a, B> {
     pub fn clear_attached_comments(&mut self) {
         self.comment_table.take();
         unsafe { swc_provider_ast_clear_comments(self.handle) };
-    }
-
-    pub fn set_root_program(&mut self, root: Program<B>) {
-        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
-    }
-
-    pub fn set_root_expression(&mut self, root: Expr<B>) {
-        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
-    }
-
-    pub fn set_root_statement(&mut self, root: Stmt<B>) {
-        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {

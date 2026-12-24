@@ -1,0 +1,9 @@
+formatter * prettier 3.10.1 * angular
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 124/124 (100.00%)
+Snapshot matched: 124/124
+Mismatched: 0/124
+Parse errors: 0/124
+Not idempotent: 0/124

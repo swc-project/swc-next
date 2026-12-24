@@ -1,0 +1,17 @@
+formatter * prettier-plugin-svelte 4.2.0 * svelte
+========================================
+Fixture revision: ae7a08a9864378c9acc096f0a0a6be046d794aa9
+Scope: whole-document input/output pairs
+Passed: 83/83 (100.00%)
+Snapshot matched: 83/83
+Mismatched: 0/83
+Parse errors: 0/83
+Not idempotent: 0/83
+Excluded: 4
+
+# Excluded
+
+- svelte/allow-shorthand-false/input.html (svelteAllowShorthand)
+- svelte/insert-pragma/input.html (insertPragma)
+- svelte/require-pragma-present/input.html (requirePragma)
+- svelte/trim-whitespace-after-style/input.html (svelteSortOrder)

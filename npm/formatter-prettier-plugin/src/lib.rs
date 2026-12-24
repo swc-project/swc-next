@@ -8,6 +8,7 @@ pub mod graphql;
 pub mod javascript;
 pub mod json;
 pub mod markdown;
+pub mod markup;
 pub mod yaml;
 
 use swc_next_formatter::bridge::{FormatDocOutput, utf8_range, utf16_range_record};
@@ -20,7 +21,7 @@ fn format_range<P, E: std::fmt::Display>(
     requested: impl Into<std::range::Range<u32>>,
     producer: &P,
     syntax: &P::Options,
-    parse_error: impl FnOnce(E) -> FormatDocOutput,
+    format_error: impl FnOnce(E) -> Result<FormatDocOutput, String>,
 ) -> Result<FormatDocOutput, String>
 where
     P: RangeDocumentProducer<RangeError = FormatRangeError<E>>,
@@ -33,7 +34,7 @@ where
                 Writer::new(context.allocator()).finish().encode(),
             ));
         }
-        Err(FormatRangeError::Format(error)) => return Ok(parse_error(error)),
+        Err(FormatRangeError::Format(error)) => return format_error(error),
         Err(error) => return Err(error.to_string()),
     };
     let bounds = utf16_range_record(source, selected.source_range());

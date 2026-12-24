@@ -126,6 +126,7 @@ pub struct CssDocumentProducer;
 enum Boundary {
     File,
     Embedded,
+    Attribute,
 }
 
 impl Boundary {
@@ -189,6 +190,26 @@ impl CssDocumentProducer {
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
         Document::style_block(context).write(&mut writer, source, options)?;
+        Ok(writer)
+    }
+
+    /// Format an HTML style attribute. Declarations can share a line, and
+    /// the final semicolon is printed only when the value breaks.
+    pub fn write_style_attribute<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        mut options: SyntaxOptions,
+    ) -> Result<Writer<'a>, Error> {
+        options.dialect = Dialect::Css;
+        let source = source.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
+        let document = Document {
+            root: syntax::Root::StyleBlock,
+            boundary: Boundary::Attribute,
+            has_front_matter: false,
+        };
+        let mut writer = Writer::new(context.allocator());
+        document.write(&mut writer, source, options)?;
         Ok(writer)
     }
 

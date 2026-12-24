@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, YAML, HTML, Vue, Angular, Astro, Svelte, and XML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -10,7 +10,7 @@ For the Prettier host, install `@swc-next/formatter-prettier-plugin` alongside P
 
 ### File pragmas
 
-Each plugin uses the corresponding built-in Prettier parser's `hasPragma` and
+Plugins with a built-in Prettier counterpart use its parser's `hasPragma` and
 `hasIgnorePragma` hooks and its printer's `insertPragma` hook where available.
 Prettier applies these options before calling the native formatter.
 
@@ -172,6 +172,38 @@ rules or declarations in their enclosing block. For Native or Wasm, call
 `formatRange` from `@swc-next/formatter-prettier-plugin/css/native` with
 UTF-16 offsets, then `printRange` from `@swc-next/formatter`. Use `filepath`
 for inference or set `dialect` explicitly.
+
+### HTML, Vue, Angular, Astro, Svelte and XML
+
+Load `@swc-next/formatter-prettier-plugin/markup` for `swc-html`, `swc-vue`,
+`swc-angular`, `swc-astro`, `swc-svelte` and `swc-xml`. File inference treats
+`.component.html` as Angular and standalone SVG and MathML files as XML.
+
+```js
+import * as prettier from "prettier";
+import * as markup from "@swc-next/formatter-prettier-plugin/markup";
+
+const output = await prettier.format("<template><p>{{x+y}}</p></template>", {
+  plugins: [markup],
+  filepath: "App.vue",
+});
+```
+
+Scripts, styles and template expressions use the built-in SWC formatters.
+With the SWC JavaScript plugin, registered `swc-html` and `swc-angular`
+parsers take precedence in templates. The SWC Markdown plugin also uses
+registered markup parsers in code fences.
+
+HTML, Vue and Angular use Prettier's HTML pragma hooks. Svelte recognizes
+a leading `<!-- @format -->` or `<!-- @prettier -->` for `requirePragma`.
+Astro and XML do not apply file pragmas.
+
+On a Prettier host with `printer.getRangeNodes`, selections expand to complete
+nodes. Prettier 3.10.1 leaves plugin selections unchanged. For native or Wasm
+formatting, import `formatRange` from
+`@swc-next/formatter-prettier-plugin/markup/native` and pass its result to
+`printRange` from `@swc-next/formatter`. Use UTF-16 offsets and specify
+`filepath` or `dialect` for inputs other than HTML.
 
 ### GraphQL
 

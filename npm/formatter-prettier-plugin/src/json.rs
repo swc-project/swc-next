@@ -69,7 +69,7 @@ pub fn format_json_range_doc_buffer_sync(
         start..end,
         &producer,
         &syntax,
-        parse_error,
+        |error| Ok(parse_error(error)),
     )
 }
 

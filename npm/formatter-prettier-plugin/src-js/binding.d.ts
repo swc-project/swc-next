@@ -116,6 +116,12 @@ export declare function formatMarkdownDocBufferSync(source: string, proseWrap: n
 /** Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds. */
 export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array
 
+/** Produces a markup document. */
+export declare function formatMarkupDocBufferSync(source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, template: boolean): Uint8Array
+
+/** Produces a selected markup document with its actual UTF-16 bounds. */
+export declare function formatMarkupRangeDocBufferSync(source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, start: number, end: number): Uint8Array
+
 /** Produces a YAML document with space-only indentation. */
 export declare function formatYamlDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array
 

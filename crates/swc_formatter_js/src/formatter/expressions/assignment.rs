@@ -2541,7 +2541,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return match layout {
                 CallTypeArgumentLayout::Noncompact => RhsLayout::Fluid,
                 CallTypeArgumentLayout::Function => {
-                    RhsLayout::GenericCall(GenericCallContinuation::Flat(self.options.into()))
+                    RhsLayout::GenericCall(self.standalone_layout().map_or(
+                        GenericCallContinuation::Grouped,
+                        GenericCallContinuation::Flat,
+                    ))
                 }
                 CallTypeArgumentLayout::TypeBody => {
                     // Once the type body expands on a continuation, it acquires a

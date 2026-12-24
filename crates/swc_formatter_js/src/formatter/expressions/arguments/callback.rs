@@ -122,28 +122,17 @@ fn arrow_callback_context<'ast>(
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(in crate::formatter::expressions) fn test_call_frame(
         &self,
-        call: CallExpression,
         list: &SourceArguments<'ast>,
     ) -> Option<CallArgumentFrame> {
         let ast = self.ast;
-        if call.optional(ast) {
-            return None;
-        }
-        let arguments = call.arguments(ast);
+        let arguments = list.arguments();
         let mut items = arguments.iter().map(|id| ast.get_node_in_sub_range(id));
-        let first = items.next()?;
         let role = if arguments.len() == 1 {
-            if !self.is_test_setup_callee(call.callee(ast)) {
-                return None;
-            }
-            let (expression, call) = self.angular_test_wrapper(first)?;
+            let (expression, call) = self.angular_test_wrapper(items.next()?)?;
             CallFrameRole::TestWrapper { expression, call }
         } else {
-            if !matches!(arguments.len(), 2 | 3) || !self.is_test_callee(call.callee(ast)) {
-                return None;
-            }
             if !matches!(
-                self.unwrapped_argument_data(first),
+                self.unwrapped_argument_data(items.next()?),
                 Some(ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_))
             ) {
                 return None;

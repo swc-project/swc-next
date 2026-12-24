@@ -1,0 +1,21 @@
+formatter * prettier 3.10.1 * vue
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 196/198 (98.99%)
+Snapshot matched: 196/198
+Mismatched: 2/198
+Known mismatches: 2/198
+Unexplained mismatches: 0/198
+Parse errors: 0/198
+Not idempotent: 0/197
+
+# Known divergences
+
+## Keep unselected Vue component sections unchanged during range formatting
+
+- vue/range/example.vue
+
+## Preserve U+2005 in Vue custom blocks as non-HTML whitespace
+
+- vue/multiparser/snippet: non-space

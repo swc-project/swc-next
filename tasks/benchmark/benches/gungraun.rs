@@ -42,7 +42,7 @@ use swc_next_ecma_transformer_v1::{
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
 use swc_next_formatter::markdown::{Document, parse_document};
-use swc_next_formatter::{css, graphql, json, markdown, yaml};
+use swc_next_formatter::{css, graphql, json, markdown, markup, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser as markdown_parser;
 use swc_next_markup_parser::{self as markup_parser, Dialect as MarkupDialect};
@@ -493,6 +493,14 @@ mod formatter_benches {
         (ast, output)
     }
 
+    markup_benchmark! {
+        pub fn bench_markup(source: &str, dialect: MarkupDialect) -> String {
+            let mut options = markup::FormatOptions::default();
+            options.syntax.dialect = dialect;
+            markup::format(black_box(source), options).unwrap()
+        }
+    }
+
     #[library_benchmark]
     #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
     #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
@@ -512,6 +520,7 @@ mod formatter_benches {
             bench_jsonc,
             bench_graphql,
             bench_markdown,
+            bench_markup,
             bench_yaml
         ]
     );

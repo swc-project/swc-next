@@ -23,33 +23,43 @@ pub use swc_next_formatter_js::{FormatError, FormatErrorKind, FormatOptions};
 
 use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_source_document};
 
-fn builtins(options: FormatOptions) -> BuiltinFormatters {
-    BuiltinFormatters {
-        js: options.into(),
-        css: crate::css::SyntaxOptions {
-            single_quote: options.quote_style == formatter::QuoteStyle::Single,
-            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
-            ..Default::default()
-        },
-        graphql: crate::graphql::SyntaxOptions {
-            bracket_spacing: options.bracket_spacing,
-        },
-        json: crate::json::SyntaxOptions {
-            bracket_spacing: options.bracket_spacing,
-            preserve_object_breaks: options.object_wrap == formatter::ObjectWrap::Preserve,
-            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
-            ..Default::default()
-        },
-        yaml: crate::yaml::SyntaxOptions {
-            bracket_spacing: options.bracket_spacing,
-            single_quote: options.quote_style == formatter::QuoteStyle::Single,
-            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
-            ..Default::default()
-        },
-        markdown: crate::markdown::SyntaxOptions {
-            single_quote: options.quote_style == formatter::QuoteStyle::Single,
-            ..Default::default()
-        },
+// The resolved script options are shared by JS templates and by hosts
+// that embed JS alongside other languages. Layout stays with the session.
+impl From<FormatOptions> for BuiltinFormatters {
+    fn from(options: FormatOptions) -> Self {
+        Self {
+            js: options.into(),
+            css: crate::css::SyntaxOptions {
+                single_quote: options.quote_style == formatter::QuoteStyle::Single,
+                trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+                ..Default::default()
+            },
+            graphql: crate::graphql::SyntaxOptions {
+                bracket_spacing: options.bracket_spacing,
+            },
+            json: crate::json::SyntaxOptions {
+                bracket_spacing: options.bracket_spacing,
+                preserve_object_breaks: options.object_wrap == formatter::ObjectWrap::Preserve,
+                trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+                ..Default::default()
+            },
+            yaml: crate::yaml::SyntaxOptions {
+                bracket_spacing: options.bracket_spacing,
+                single_quote: options.quote_style == formatter::QuoteStyle::Single,
+                trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+                ..Default::default()
+            },
+            markdown: crate::markdown::SyntaxOptions {
+                single_quote: options.quote_style == formatter::QuoteStyle::Single,
+                ..Default::default()
+            },
+            markup: crate::markup::SyntaxOptions {
+                jsx_single_quote: options.jsx_quote_style == formatter::QuoteStyle::Single,
+                bracket_same_line: options.bracket_same_line,
+                single_attribute_per_line: options.single_attribute_per_line,
+                ..Default::default()
+            },
+        }
     }
 }
 
@@ -66,7 +76,7 @@ pub fn format(
         source,
         parser_options,
         options,
-        &builtins(options),
+        &BuiltinFormatters::from(options),
         EmbeddedOptions::default(),
     )
 }
@@ -103,7 +113,12 @@ pub fn format_with_dispatcher(
 ///
 /// Panics if the AST has no root or its root is not a program.
 pub fn format_ast(ast: &AstCtx<'_>, options: FormatOptions) -> Result<String, FormatError> {
-    format_ast_with_dispatcher(ast, options, &builtins(options), EmbeddedOptions::default())
+    format_ast_with_dispatcher(
+        ast,
+        options,
+        &BuiltinFormatters::from(options),
+        EmbeddedOptions::default(),
+    )
 }
 
 /// Format an existing JS/TS program under the same host policy as [`format_with_dispatcher`].
@@ -487,7 +502,7 @@ pub mod bridge {
                 formatted_arguments,
             ),
             RangeHost::Native => {
-                let builtins = super::builtins(options);
+                let builtins = crate::BuiltinFormatters::from(options);
                 session
                     .context_with_dispatcher(&builtins, Default::default())
                     .produce_range(&producer, &source, bytes, &options.into())

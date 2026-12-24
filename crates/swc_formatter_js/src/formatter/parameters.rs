@@ -301,6 +301,55 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    /// A host binding is one bare parameter or a parenthesized tuple.
+    /// The inner group may fit even if the parentheses have to expand.
+    pub(crate) fn format_parameter_fragment(&mut self, w: &mut Writer<'ast>) -> Option<()> {
+        let ast = self.ast;
+        let params = ast.root_parameters();
+        let items = params.items(ast);
+        let rest = params.rest(ast);
+        let count = items.len() + usize::from(rest.is_some());
+        if count == 0 {
+            return None;
+        }
+        self.fragment_boundary = super::fragments::Boundary::Attribute {
+            leading_pipe: false,
+        };
+        let tuple = count > 1;
+        let group = tuple.then(|| w.begin_group(false.into(), None));
+        if tuple {
+            w.text("(");
+        }
+        let indent = tuple.then(|| w.begin_indent());
+        if tuple {
+            w.soft_line();
+        }
+        w.group(false, |w| {
+            for (index, parameter) in items.iter().map(|id| {
+                let item = ast.get_node_in_sub_range(id);
+                match ast.formal_parameter_item_data(item) {
+                    FormalParameterItemData::FormalParameter(node) if node.decorators(ast).is_empty() => Some(CallableParameter::Formal(node)),
+                    _ => None,
+                }
+            }).chain(rest.map(|node|Some(CallableParameter::Rest(node)))).enumerate() {
+                if index > 0 { w.text(","); w.line(); }
+                let parameter = parameter?;
+                let typed = matches!(parameter, CallableParameter::Formal(node) if node.type_annotation(ast).is_some());
+                let hug = (typed && !tuple).then_some(SignatureParameterHug::Type);
+                let prepared = self.prepare_callable_parameter(parameter, ContentMode::Formatted, hug).ok()?;
+                if self.format_prepared_parameter_item(prepared,w).ok()?.is_some() { return None; }
+            }
+            Some(())
+        })?;
+        if let (Some(group), Some(indent)) = (group, indent) {
+            w.end_indent(indent);
+            w.soft_line();
+            w.text(")");
+            w.end_group(group);
+        }
+        Some(())
+    }
+
     pub(super) fn source_arrow_parameters(
         &self,
         node: FormalParameters,

@@ -4,7 +4,9 @@ pub use range::{FormatRangeError, PluginRangeDocument, ast_range_to_doc};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, NodeKind, Severity};
-use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
+use swc_next_ecma_parser::{
+    CommentMode, FragmentContext, NoTokenParserConfig, Options as ParserOptions, Parser,
+};
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession, TemplateRequest};
 
@@ -12,6 +14,31 @@ use crate::{
     FormatError, FormatErrorKind, FormatOptions, SyntaxOptions,
     formatter::{EmbeddedTemplates, Formatter},
 };
+
+/// Layout owned by the host of an embedded expression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExpressionLayout {
+    /// The host supplies all surrounding punctuation.
+    Inline,
+    /// The host provides delimiters. The guest can break around a literal
+    /// or a leading comment, and must end any trailing line comment.
+    Delimited,
+    /// Quote-delimited binding with optional breaks inside the quotes.
+    Attribute,
+    /// In this binding a nested single pipe leads the next step.
+    PipeAttribute,
+    /// An operand inside a host-provided attribute group.
+    AttributePart,
+    /// Avoid producing an accidental closing delimiter in a double-brace
+    /// interpolation. The host knows if its own object ends after this operand.
+    Interpolation { followed_by_brace: bool },
+    /// Preserve an explicit statement boundary on handler references.
+    TerminatedHandler,
+    /// The host indents the whole condition, including logical operands.
+    Condition,
+    /// Protect standalone values in a statement-like event handler.
+    Action,
+}
 
 /// Produces JavaScript and TypeScript documents in a generic host session.
 ///
@@ -37,11 +64,141 @@ use crate::{
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EcmaDocumentProducer {
     parser_options: ParserOptions,
+    fragment_context: FragmentContext,
 }
 
 impl EcmaDocumentProducer {
     pub fn new(parser_options: ParserOptions) -> Self {
-        Self { parser_options }
+        Self {
+            parser_options,
+            fragment_context: FragmentContext::TopLevel,
+        }
+    }
+
+    /// Select the enclosing context for embedded programs and expressions.
+    #[must_use]
+    pub fn with_fragment_context(mut self, fragment_context: FragmentContext) -> Self {
+        self.fragment_context = fragment_context;
+        self
+    }
+
+    /// Format one embedded expression without program punctuation or a
+    /// trailing newline. Decline fragments whose comments need a host boundary.
+    pub fn expression<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        self.expression_with_layout(context, source, syntax, ExpressionLayout::Inline)
+    }
+
+    /// Format a standalone HTML binding. Literal roots own their internal
+    /// breaks; other roots may expand between the surrounding quotes.
+    pub fn attribute_expression<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        self.expression_with_layout(context, source, syntax, ExpressionLayout::Attribute)
+    }
+
+    /// Format one complete expression in the given host layout.
+    pub fn expression_with_layout<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+        layout: ExpressionLayout,
+    ) -> Option<Doc<'a>> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+            .parse_expression_fragment(self.fragment_context)
+            .ok()?;
+        if !parsed.comments().is_empty()
+            && matches!(
+                layout,
+                ExpressionLayout::Inline
+                    | ExpressionLayout::AttributePart
+                    | ExpressionLayout::Interpolation { .. }
+            )
+        {
+            return None;
+        }
+        const { assert!(!std::mem::needs_drop::<AstCtx<'_>>()) };
+        let ast = context.allocator().alloc(parsed);
+        let mut formatter = program_formatter(ast, context, syntax, None);
+        let mut writer = Writer::new(context.allocator());
+        formatter.format_expression_fragment(&mut writer, layout)?;
+        Some(writer.finish())
+    }
+
+    /// Parse a handler once as a statement list. A lone expression statement
+    /// uses the host's expression quotes and needs no surrounding semicolons.
+    pub fn handler<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+        expression_quotes: crate::QuoteStyle,
+    ) -> Result<Writer<'a>, FormatError> {
+        let parsed = self.parse_in(context, source)?;
+        write_program(parsed, context, syntax, |formatter, writer| {
+            formatter.format_handler(writer, expression_quotes)
+        })
+    }
+
+    /// Format binding patterns and their type annotations without
+    /// introducing function or program syntax.
+    pub fn parameters<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+            .parse_parameters()
+            .ok()?;
+        if !parsed.comments().is_empty() {
+            return None;
+        }
+        let ast = context.allocator().alloc(parsed);
+        let mut formatter = program_formatter(ast, context, syntax, None);
+        let mut writer = Writer::new(context.allocator());
+        formatter.format_parameter_fragment(&mut writer)?;
+        Some(writer.finish())
+    }
+
+    /// Format TypeScript type parameters whose delimiters are owned by the host.
+    pub fn type_parameters<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Option<Doc<'a>> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+            .parse_type_parameter_list()
+            .ok()?;
+        let ast = context.allocator().alloc(parsed);
+        let mut formatter = program_formatter(ast, context, syntax, None);
+        let mut writer = Writer::new(context.allocator());
+        formatter.format_type_parameter_fragment(&mut writer)?;
+        Some(writer.finish())
     }
 
     /// Parses source and builds its formatting instructions.
@@ -73,7 +230,8 @@ impl EcmaDocumentProducer {
             preserve_parens: true,
             ..self.parser_options
         };
-        let parsed = Parser::init(allocator, source, options, NoTokenParserConfig).parse();
+        let parsed = Parser::init(allocator, source, options, NoTokenParserConfig)
+            .parse_program_fragment(self.fragment_context);
         if parsed
             .diagnostics
             .iter()
@@ -205,6 +363,17 @@ pub fn ast_to_writer<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Writer<'a>, FormatError> {
+    write_program(ast, context, syntax, |formatter, writer| {
+        formatter.format_program(writer)
+    })
+}
+
+fn write_program<'a>(
+    ast: &'a AstCtx<'_>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    format: impl FnOnce(&mut Formatter<'a, '_>, &mut Writer<'a>) -> Result<(), FormatError>,
+) -> Result<Writer<'a>, FormatError> {
     let mut formatter = program_formatter(
         ast,
         context,
@@ -215,7 +384,7 @@ pub fn ast_to_writer<'a>(
         formatter.template_host = Some(&context);
     }
     let mut writer = Writer::new(context.allocator());
-    formatter.format_program(&mut writer)?;
+    format(&mut formatter, &mut writer)?;
     if let Some(templates) = formatter.embedded_templates
         && !templates.is_empty()
     {

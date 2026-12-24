@@ -139,31 +139,17 @@ impl Default for Context {
     }
 }
 
-impl From<SourceType> for Context {
-    fn from(source_type: SourceType) -> Self {
-        let mut context = Self::default();
-        context.set(Self::AWAIT, source_type == SourceType::Module);
-        context.set(Self::RETURN, source_type == SourceType::CommonJs);
-        context
-    }
-}
-
 impl Context {
-    fn for_fragment(
-        source_type: SourceType,
-        fragment_context: FragmentContext,
-        statement_context: StatementContext,
-    ) -> Self {
+    fn for_fragment(source_type: SourceType, fragment_context: FragmentContext) -> Self {
         let mut context = Self::default();
-        context.set(Self::YIELD, fragment_context.allows_yield());
-        let allows_await = fragment_context.allows_await()
-            || source_type == SourceType::Module
-                && statement_context == StatementContext::ModuleItem;
-        context.set(Self::AWAIT, allows_await);
-        context.set(
-            Self::RETURN,
-            fragment_context.is_function() || source_type == SourceType::CommonJs,
-        );
+        if fragment_context.is_function() {
+            context.insert(Self::RETURN);
+            context.set(Self::AWAIT, fragment_context.allows_await());
+            context.set(Self::YIELD, fragment_context.allows_yield());
+        } else {
+            context.set(Self::AWAIT, source_type == SourceType::Module);
+            context.set(Self::RETURN, source_type == SourceType::CommonJs);
+        }
         context
     }
 }
@@ -477,15 +463,14 @@ impl ParserDiagnostics {
     }
 
     fn finish(self) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        for entry in self.entries {
-            let diagnostic = match entry {
-                DiagnosticEntry::Reported(diagnostic) | DiagnosticEntry::Deferred(diagnostic) => {
-                    diagnostic
-                }
-            };
-            diagnostics.push(diagnostic);
-        }
+        let mut diagnostics: Vec<_> =
+            self.entries
+                .into_iter()
+                .map(|entry| match entry {
+                    DiagnosticEntry::Reported(diagnostic)
+                    | DiagnosticEntry::Deferred(diagnostic) => diagnostic,
+                })
+                .collect();
         diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
         diagnostics
     }
@@ -624,16 +609,6 @@ impl StatementContext {
 }
 
 impl FragmentContext {
-    /// Returns the broadest statement grammar which is valid for this
-    /// enclosing context.
-    fn statement_context(self, source_type: SourceType) -> StatementContext {
-        if self.is_function() {
-            StatementContext::StatementListItem
-        } else {
-            source_type.into()
-        }
-    }
-
     const fn is_function(self) -> bool {
         !matches!(self, Self::TopLevel)
     }
@@ -1587,23 +1562,29 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    pub fn parse(mut self) -> ParseReturn<'a> {
+    pub fn parse(self) -> ParseReturn<'a> {
+        self.parse_program_fragment(FragmentContext::TopLevel)
+    }
+
+    /// `fragment_context` controls `return`, `await`, and `yield`.
+    /// Declarations and `new.target` follow the program's top-level rules.
+    pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
         }
         match self.source_type {
-            SourceType::Unambiguous => self.parse_unambiguous_program(),
+            SourceType::Unambiguous => self.parse_unambiguous_program(fragment_context),
             source_type => {
-                self.enter_program_context(source_type);
+                self.enter_program_context(source_type, fragment_context);
                 let body = self.parse_program_body();
                 self.finish_program(body)
             }
         }
     }
 
-    fn parse_unambiguous_program(mut self) -> ParseReturn<'a> {
-        self.enter_program_context(SourceType::Module);
+    fn parse_unambiguous_program(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+        self.enter_program_context(SourceType::Module, fragment_context);
         let body = self.parse_program_body();
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1613,7 +1594,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             UnambiguousParseAction::RelabelAsScript => self.set_source_type(SourceType::Script),
             UnambiguousParseAction::RetryAsScript => {
                 cold_path();
-                let (mut parser, body) = self.reparse_unambiguous_program_as(SourceType::Script);
+                let mut parser = self.restart_unambiguous();
+                parser.enter_program_context(SourceType::Script, fragment_context);
+                let body = parser.parse_program_body();
                 if body.is_some()
                     && !parser.diagnostics.has_errors()
                     && !parser.module_detection.is_esm()
@@ -1624,17 +1607,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         };
         self.finish_program(body)
-    }
-
-    /// Keep Unambiguous's lexical recovery while selecting a definite grammar.
-    fn reparse_unambiguous_program_as(
-        &self,
-        source_type: SourceType,
-    ) -> (Self, Option<ParsedBody>) {
-        let mut parser = self.restart_unambiguous();
-        parser.enter_program_context(source_type);
-        let body = parser.parse_program_body();
-        (parser, body)
     }
 
     /// Preserve lexical recovery for both program and expression-fragment retries.
@@ -1659,11 +1631,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         parser
     }
 
-    fn enter_program_context(&mut self, source_type: SourceType) {
+    fn enter_program_context(
+        &mut self,
+        source_type: SourceType,
+        fragment_context: FragmentContext,
+    ) {
         self.set_source_type(source_type);
-        self.context = Context::from(source_type);
-        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        self.context = Context::for_fragment(source_type, fragment_context);
         self.statement_context = source_type.into();
+        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        if fragment_context.is_function() {
+            // An await supplied by the host is not evidence of a module.
+            self.boundary_context
+                .remove(BoundaryContext::DETECT_MODULE_AWAIT);
+        }
     }
 
     fn finish_program(mut self, parsed_body: Option<ParsedBody>) -> ParseReturn<'a> {
@@ -1725,7 +1706,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// declaration from the end of a complete (or invalid) module.
     #[doc(hidden)]
     pub fn module_needs_more_input(mut self) -> bool {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         let complete = self.advance().is_some() && self.parse_program_body().is_some();
         !complete && self.lexer.cursor as usize == self.source.len()
     }
@@ -1735,7 +1716,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Accept empty, comment-only and JSX spread containers.
     #[doc(hidden)]
     pub fn expression_container_end(mut self) -> Option<u32> {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         self.advance()?;
         if self.current_token.tag() != TokenTag::LeftBrace {
             return None;
@@ -1749,11 +1730,47 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .then(|| self.current_token.end())
     }
 
-    /// Parses the source as exactly one expression in `fragment_context`.
-    pub fn parse_expression_fragment(
-        mut self,
-        fragment_context: FragmentContext,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+    /// Parses arrow function parameters without the outer `()`.
+    /// Read the list with [`Ast::root_parameters`] inside [`AstCtx::with`].
+    pub fn parse_parameters(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let root = self.parse_bare_parameter_list(|parser, span| {
+            let kind = FormalParameterKind::ArrowFormalParameters;
+            let checkpoint = parser.scratch_a.begin();
+            let rest = parser.parse_formal_parameter_items(kind, false)?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.formal_parameters(span, items, rest, kind))
+        });
+        let root = self.finish_fragment(root)?;
+        self.ast.set_root_parameters(root);
+        Ok(self.ast.into())
+    }
+
+    /// Parses TypeScript type parameters without the outer `<>`.
+    /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
+    pub fn parse_type_parameter_list(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let root = self.parse_bare_parameter_list(|parser, span| {
+            if !parser.lang.is_typescript() {
+                parser.report(
+                    parser.current_token.span(),
+                    "Type parameters require TypeScript",
+                    ReportOptions::default(),
+                );
+                return None;
+            }
+            let checkpoint = parser.scratch_a.begin();
+            let context = TypeParameterContext::Declaration;
+            parser.parse_angle_list_items(AngleListKind::Parameters(context), |parser| {
+                Some(parser.parse_type_parameter(context)?.node_id())
+            })?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.ts_type_parameter_declaration(span, items))
+        });
+        let root = self.finish_fragment(root)?;
+        self.ast.set_root_type_parameters(root);
+        Ok(self.ast.into())
+    }
+
+    fn check_fragment_hashbang(&mut self) -> Option<()> {
         if let Some(hashbang) = self.lexer.hashbang {
             let end = hashbang.start + hashbang.len;
             self.report(
@@ -1761,9 +1778,37 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 "Hashbang comments are only valid at the start of a program",
                 ReportOptions::default(),
             );
-            return Err(self.diagnostics.finish());
+            return None;
         }
 
+        Some(())
+    }
+
+    fn parse_bare_parameter_list<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self, Span) -> Option<T>,
+    ) -> Option<T> {
+        self.check_fragment_hashbang()?;
+        self.ensure_capacity();
+        self.advance()?;
+        self.boundary_context = BoundaryContext::local();
+        self.statement_context = StatementContext::StatementListItem;
+        let span = Span::new(0, self.source.len() as u32);
+        let node = parse(self, span)?;
+        if self.diagnostics.len() == 0 {
+            self.check_fragment_end();
+        }
+        Some(node)
+    }
+
+    /// Parses the source as exactly one expression in `fragment_context`.
+    pub fn parse_expression_fragment(
+        mut self,
+        fragment_context: FragmentContext,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        if self.check_fragment_hashbang().is_none() {
+            return Err(self.diagnostics.finish());
+        }
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
@@ -1771,7 +1816,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         match self.source_type {
             SourceType::Unambiguous => self.parse_unambiguous_expression_fragment(fragment_context),
             source_type => {
-                self.enter_fragment_context(source_type, fragment_context);
+                self.enter_expression_context(source_type, fragment_context);
                 let expr = self.parse_value_expression(Precedence::Lowest);
                 self.finish_expression_fragment(expr)
             }
@@ -1782,7 +1827,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        self.enter_fragment_context(SourceType::Module, fragment_context);
+        self.enter_expression_context(SourceType::Module, fragment_context);
         let expr = self.parse_value_expression(Precedence::Lowest);
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1794,7 +1839,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 cold_path();
                 let mut parser = self.restart_unambiguous();
                 let expr = {
-                    parser.enter_fragment_context(SourceType::Script, fragment_context);
+                    parser.enter_expression_context(SourceType::Script, fragment_context);
                     parser.parse_value_expression(Precedence::Lowest)
                 };
                 if expr.is_some()
@@ -1810,28 +1855,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.finish_expression_fragment(expr)
     }
 
-    fn enter_fragment_context(
+    fn enter_expression_context(
         &mut self,
         source_type: SourceType,
         fragment_context: FragmentContext,
-    ) -> StatementContext {
-        let statement_context = fragment_context.statement_context(source_type);
-        self.set_source_type(source_type);
-        self.context = Context::for_fragment(source_type, fragment_context, statement_context);
-        self.boundary_context = if fragment_context.is_function() {
-            BoundaryContext::local()
-        } else {
-            self.module_detection.program_scope(source_type, self.lang)
-        };
-        self.statement_context = statement_context;
-        statement_context
+    ) {
+        self.enter_program_context(source_type, fragment_context);
+        if fragment_context.is_function() {
+            self.boundary_context = BoundaryContext::local();
+            self.statement_context = StatementContext::StatementListItem;
+        }
     }
 
-    fn finish_expression_fragment(
-        mut self,
-        expr: Option<Expr>,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        debug_assert!(self.cover.initialized_names.is_empty());
+    fn check_fragment_end(&mut self) {
         if self.current_token.tag() != TokenTag::Eof {
             self.report_expected(
                 self.current_token.span(),
@@ -1839,22 +1875,42 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
+    }
 
+    fn finish_expression_fragment(
+        mut self,
+        expr: Option<Expr>,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        debug_assert!(self.cover.initialized_names.is_empty());
+        self.check_fragment_end();
+        let expr = self.finish_fragment(expr)?;
+        self.ast.set_root_expression(expr);
+        Ok(self.ast.into())
+    }
+
+    fn finish_fragment<T>(&mut self, parsed: Option<T>) -> Result<T, Vec<Diagnostic>> {
         self.report_module_mode_errors();
-        let diagnostics = self.diagnostics.finish();
-        match expr {
-            Some(expr) if diagnostics.is_empty() => {
-                if !self.preserve_parens {
-                    strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
-                }
-                self.ast.set_root_expression(expr);
-                if self.comment_mode != CommentMode::None {
-                    self.ast.set_attached_comments(self.lexer.comments);
-                }
-                Ok(self.ast.into())
-            }
-            _ => Err(diagnostics),
+        if self.diagnostics.len() != 0 {
+            return Err(mem::take(&mut self.diagnostics).finish());
         }
+        let Some(root) = parsed else {
+            return Err(vec![Diagnostic::error(
+                "Invalid fragment",
+                self.current_token.span(),
+            )]);
+        };
+
+        if !self.preserve_parens {
+            strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
+        }
+        if self.comment_mode != CommentMode::None {
+            let comments = mem::replace(
+                &mut self.lexer.comments,
+                ArenaVec::new_in(self.ast.allocator()),
+            );
+            self.ast.set_attached_comments(comments);
+        }
+        Ok(root)
     }
 
     fn report_module_mode_errors(&mut self) {
@@ -2260,7 +2316,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// The program driver owns statement commits; nested body parsing never
     /// retires cover evidence that can belong to an enclosing speculation.
     fn parse_program_body(&mut self) -> Option<ParsedBody> {
-        let body = self.parse_body_with(None, self.source_type.into(), |parser, statement| {
+        let body = self.parse_body_with(None, self.statement_context, |parser, statement| {
             parser.record_statement_module_syntax(statement);
             if !parser.cover.changes.is_empty() {
                 parser
@@ -4404,6 +4460,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None
         };
         let checkpoint = self.scratch_a.begin();
+        let result = (|| {
+            let rest = self.parse_formal_parameter_items(kind, allow_parameter_properties)?;
+            let end = self.current_token.end();
+            if !self.expect(
+                TokenTag::RightParen,
+                "Expected ')' to close parameter list",
+                None,
+            ) {
+                return None;
+            }
+            let items = self.add_extra_from_scratch_a(checkpoint);
+            let parameters = self
+                .ast
+                .formal_parameters(Span::new(start, end), items, rest, kind);
+            Some((this_param, parameters))
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    // Ordinary parameters go into scratch_a. The AST stores the rest parameter separately.
+    fn parse_formal_parameter_items(
+        &mut self,
+        kind: FormalParameterKind,
+        allow_parameter_properties: bool,
+    ) -> Option<Option<FormalParameterRest>> {
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
@@ -4457,22 +4539,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     break;
                 }
             }
-            let end = self.current_token.end();
-            if !self.expect(
-                TokenTag::RightParen,
-                "Expected ')' to close parameter list",
-                None,
-            ) {
-                return None;
-            }
-            let items = self.add_extra_from_scratch_a(checkpoint);
-            let parameters = self
-                .ast
-                .formal_parameters(Span::new(start, end), items, rest, kind);
-            Some((this_param, parameters))
+            Some(rest)
         })();
         self.ts_context = ts_context;
-        self.scratch_a.reset(checkpoint);
         result
     }
 
@@ -8804,32 +8873,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         kind: AngleListKind,
         close: AngleClose,
-        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+        parse: impl FnMut(&mut Self) -> Option<NodeId>,
     ) -> Option<AngleList> {
         let start = self.consume_angle_open()?;
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            let mut parsed_any = false;
-            while !is_angle_close(self.current_token.tag())
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let node = parse(self)?;
-                self.scratch_a.items.push(node);
-                parsed_any = true;
-                if !self.eat(TokenTag::Comma)? {
-                    break;
-                }
-            }
-            if !parsed_any {
-                self.report(
-                    self.current_token.span(),
-                    match kind {
-                        AngleListKind::Arguments => "A type argument list cannot be empty",
-                        AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
-                    },
-                    ReportOptions::default(),
-                );
-            }
+            self.parse_angle_list_items(kind, parse)?;
             let end = self.consume_angle_close(kind, close)?;
             Some(match kind {
                 AngleListKind::Arguments => {
@@ -8850,6 +8899,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.scratch_a.reset(checkpoint);
         result
+    }
+
+    fn parse_angle_list_items(
+        &mut self,
+        kind: AngleListKind,
+        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+    ) -> Option<()> {
+        let mut parsed_any = false;
+        while !is_angle_close(self.current_token.tag()) && self.current_token.tag() != TokenTag::Eof
+        {
+            let node = parse(self)?;
+            self.scratch_a.items.push(node);
+            parsed_any = true;
+            if !self.eat(TokenTag::Comma)? {
+                break;
+            }
+        }
+        if !parsed_any {
+            self.report(
+                self.current_token.span(),
+                match kind {
+                    AngleListKind::Arguments => "A type argument list cannot be empty",
+                    AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
+                },
+                ReportOptions::default(),
+            );
+        }
+        Some(())
     }
 
     fn parse_type_parameter(&mut self, context: TypeParameterContext) -> Option<TsTypeParameter> {

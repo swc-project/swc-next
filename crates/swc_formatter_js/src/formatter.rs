@@ -21,6 +21,7 @@ mod diagnostics;
 mod embedded_templates;
 mod es5_identifier;
 mod expressions;
+mod fragments;
 mod functions;
 mod heritage;
 mod jsx;
@@ -64,6 +65,7 @@ pub(crate) struct Formatter<'ast, 'host> {
     options: FormatOptions,
     input_origin: InputOrigin,
     embedded: bool,
+    fragment_boundary: fragments::Boundary,
     range: Option<Box<RangeFormatting<'ast>>>,
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
@@ -217,6 +219,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             options,
             input_origin,
             embedded,
+            fragment_boundary: fragments::Boundary::Ordinary,
             range: None,
             embedded_templates,
             annotated_templates,
@@ -284,6 +287,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .unwrap_or(original);
         // Newly active annotations may not override an existing header binding.
         (formatted != original).then_some(barrier)
+    }
+
+    // A host can place a guest at any column and reprint its Doc. Keep
+    // optional groups intact when the surrounding layout is unknown.
+    fn standalone_layout(&self) -> Option<swc_next_formatter_core::PrintOptions> {
+        (!self.embedded).then(|| self.options.into())
     }
 
     pub(crate) fn format_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
@@ -416,7 +425,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             FormatError::unsupported(
                 "nesting depth",
                 None,
-                self.ast.root_program().span(self.ast),
+                Span::new(0, self.ast.source().len() as u32),
             )
         })
     }
