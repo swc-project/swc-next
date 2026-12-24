@@ -1,0 +1,14 @@
+[package]
+description          = "Node-API runtime implementation for SWC Next Wasm plugins"
+edition              = "2024"
+homepage.workspace   = true
+keywords.workspace   = true
+license.workspace    = true
+name                 = "swc_next_plugin_backend_napi"
+repository.workspace = true
+version              = "0.12.0"
+
+[target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
+anyhow                  = { workspace = true }
+napi                    = { workspace = true, features = ["napi6"] }
+swc_next_plugin_runtime = { workspace = true }

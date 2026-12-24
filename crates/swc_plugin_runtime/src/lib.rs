@@ -70,6 +70,8 @@ pub unsafe trait Runtime: Send + Sync + 'static {
     ///
     /// `datas` holds one data string per plugin in `plugins`.
     /// Implementations may cache the module produced by `provider.relink(plugins)`.
+    /// Backends with asynchronous host APIs can instead hand the prepared
+    /// instance to [`WasmPluginRuntime::bind_instance`].
     fn load_plugins(
         &self,
         provider: Arc<compose::Prepared>,
@@ -229,9 +231,24 @@ impl<R: Runtime> WasmPluginRuntime<R> {
             "expected one options string per Wasm plugin"
         );
 
-        let mut instance =
-            self.runtime
-                .load_plugins(Arc::clone(&self.provider), plugins, options)?;
+        let instance = self
+            .runtime
+            .load_plugins(Arc::clone(&self.provider), plugins, options)?;
+        // SAFETY: load_plugins upholds the backend's instantiation contract.
+        unsafe { self.bind_instance(instance, plugins.len()) }
+    }
+
+    /// Initialize a freshly loaded backend instance and resolve its transform handles.
+    ///
+    /// # Safety
+    /// The instance must belong to this runtime and contain this provider linked
+    /// with exactly `plugin_count` trusted plugins, in order, with their matching
+    /// options import. It must not already have been initialized or published.
+    pub unsafe fn bind_instance(
+        &self,
+        mut instance: R::Instance,
+        plugin_count: usize,
+    ) -> anyhow::Result<(WasmPluginInstance<R>, Vec<InstantiatedWasmPlugin<R>>)> {
         let init_fn = self
             .runtime
             .function(&mut instance, "swc_provider_host_init")?;
@@ -264,8 +281,8 @@ impl<R: Runtime> WasmPluginRuntime<R> {
         let drop_input = self
             .runtime
             .function(&mut instance, "swc_provider_host_input_drop")?;
-        let mut transforms = Vec::with_capacity(plugins.len());
-        for i in 0..plugins.len() {
+        let mut transforms = Vec::with_capacity(plugin_count);
+        for i in 0..plugin_count {
             let name = compose::transform_export(i);
             let transform = self.runtime.function(&mut instance, &name)?;
             transforms.push(InstantiatedWasmPlugin { transform });
