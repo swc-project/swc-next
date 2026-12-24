@@ -377,7 +377,17 @@ impl Compressor {
                 let right = logical.right(ast);
                 match self.drop_value_in(ast, right, effects) {
                     None => self.collect_effects(ast, left, effects),
-                    Some(kept) if kept == right => effects.push(expr),
+                    Some(kept) if kept == right => {
+                        // The value can be unused only since a constant around
+                        // it was dropped, as in `!a() && b() && false`, so it
+                        // was not compressed as `a() || b()` before.
+                        let flipped = if self.options.booleans {
+                            booleans::flip_unused_logical(ast, expr, logical)
+                        } else {
+                            None
+                        };
+                        effects.push(flipped.unwrap_or(expr));
+                    }
                     Some(kept) => {
                         let span = expr.span(ast);
                         let operator = logical.operator(ast);

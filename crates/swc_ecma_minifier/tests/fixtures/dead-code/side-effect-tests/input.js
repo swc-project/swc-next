@@ -177,3 +177,11 @@ globalThis.negated = function () {
   if (!ready() && check() && false) a();
   return !ready() && check() && false ? a() : b();
 };
+
+globalThis.negatedValues = function () {
+  !ready() && check() && false && a();
+  !ready() && check() && 1;
+  !(!ready() && check());
+  void (!ready() && check() && false);
+  (!ready() && check()) ? 1 : 2;
+};

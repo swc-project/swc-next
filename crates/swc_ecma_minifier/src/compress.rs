@@ -813,13 +813,7 @@ impl Compressor {
         if !self.options.side_effects {
             return Some(test);
         }
-        let effects = self.drop_value(ast, test)?;
-        if effects == test {
-            return Some(effects);
-        }
-        // Without its constant, `!a() && b() && false` is a guard, which
-        // becomes `a() || b()`.
-        Some(self.compress_moved(ast, effects, UNUSED))
+        self.drop_value(ast, test)
     }
 
     fn remove_if(
