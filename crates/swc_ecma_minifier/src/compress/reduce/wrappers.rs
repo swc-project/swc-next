@@ -33,7 +33,7 @@ use super::{
 };
 use crate::{
     compress::{
-        effects::may_have_side_effects,
+        effects::may_run_code,
         iife,
         inline::{noinline, pure_annotation},
         parameters::ParamList,
@@ -424,7 +424,7 @@ impl Reduction {
                                     if context.options.side_effects {
                                         self.expr_is_pure(ast, context, arg)
                                     } else {
-                                        !may_have_side_effects(ast, arg)
+                                        !may_run_code(ast, arg)
                                     }
                                 });
                                 if !trailing_pure {

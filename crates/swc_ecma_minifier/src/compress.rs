@@ -4648,7 +4648,7 @@ impl Compressor {
                         if let Some(effect) = self.drop_value(ast, arg) {
                             kept_effects.push(effect);
                         }
-                    } else if may_have_side_effects(ast, arg) {
+                    } else if effects::may_run_code(ast, arg) {
                         kept_effects.push(arg);
                     }
                 }

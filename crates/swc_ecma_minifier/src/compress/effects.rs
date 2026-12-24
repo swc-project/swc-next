@@ -37,7 +37,14 @@ pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     expr: Expr,
     replaced: &R,
 ) -> bool {
-    may_have_side_effects_impl::<false, _, _>(ast, expr, replaced, &|_| false)
+    may_have_side_effects_impl::<false, true, _, _>(ast, expr, replaced, &|_| false)
+}
+
+/// Like `may_have_side_effects`, but an annotated call or `new` expression
+/// has side effects. Without the `side_effects` option, the annotation does
+/// not let the compressor remove the call.
+pub(super) fn may_run_code(ast: &Ast<'_>, expr: Expr) -> bool {
+    may_have_side_effects_impl::<false, false, _, _>(ast, expr, &|_| false, &|_| false)
 }
 
 /// Like `may_have_side_effects_with`, and a call or `new` expression that
@@ -53,11 +60,12 @@ pub(super) fn may_have_side_effects_with_calls<
     replaced: &R,
     pure_call: &C,
 ) -> bool {
-    may_have_side_effects_impl::<true, _, _>(ast, expr, replaced, pure_call)
+    may_have_side_effects_impl::<true, true, _, _>(ast, expr, replaced, pure_call)
 }
 
 fn may_have_side_effects_impl<
     const CHECK_CALLS: bool,
+    const ANNOTATIONS: bool,
     R: Fn(NodeId) -> bool + ?Sized,
     C: Fn(Expr) -> bool + ?Sized,
 >(
@@ -67,7 +75,7 @@ fn may_have_side_effects_impl<
     pure_call: &C,
 ) -> bool {
     let effects = |expr: Expr| {
-        may_have_side_effects_impl::<CHECK_CALLS, R, C>(ast, expr, replaced, pure_call)
+        may_have_side_effects_impl::<CHECK_CALLS, ANNOTATIONS, R, C>(ast, expr, replaced, pure_call)
     };
     let arguments_effects = |arguments: SubRange<Argument>| {
         arguments.iter().any(
@@ -97,7 +105,7 @@ fn may_have_side_effects_impl<
                 || class_members(ast, class, &effects)
         }
         ExprData::CallExpression(call) => {
-            if let Some(arguments) = pure_arguments(ast, expr) {
+            if ANNOTATIONS && let Some(arguments) = pure_arguments(ast, expr) {
                 arguments.iter().any(|id| {
                     let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
                     else {
@@ -112,7 +120,7 @@ fn may_have_side_effects_impl<
             }
         }
         ExprData::NewExpression(new) => {
-            if let Some(arguments) = pure_arguments(ast, expr) {
+            if ANNOTATIONS && let Some(arguments) = pure_arguments(ast, expr) {
                 arguments.iter().any(|id| {
                     let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
                     else {
