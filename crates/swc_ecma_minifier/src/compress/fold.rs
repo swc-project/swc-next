@@ -542,6 +542,12 @@ impl Compressor {
         }
         let replace = |ast: &mut Ast<'_>, old: Expr, new: Expr| {
             if let Some(property) = entries.iter().find(|property| property.value(ast) == old) {
+                // The key does not name the class in `{ a: [class {}] }`.
+                let new = if crate::mangle::takes_name(ast, new, false, true) {
+                    unbound_value(ast, new.span(ast), new)
+                } else {
+                    new
+                };
                 property.set_value(ast, new);
             }
         };

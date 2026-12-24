@@ -13,3 +13,6 @@ export function d(x, y) {
 export function e(x, y) {
   return ["first", (y !== 1 || !x) && [log("f")]][0];
 }
+export function f(x) {
+  return { v: x, w: [class { static { log(this.name); } }] }.v;
+}
