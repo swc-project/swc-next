@@ -108,3 +108,8 @@ globalThis.calls = function () {
     for (const item of items) show(item, isDebug());
   };
 })();
+
+globalThis.guard = function () {
+  if ((!ready() || check()) && false) return a();
+  return b();
+};
