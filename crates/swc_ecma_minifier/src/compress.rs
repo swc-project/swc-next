@@ -3873,8 +3873,6 @@ impl Compressor {
     ) -> Expr {
         let context = Context::from_flags(ctx);
         let value = self.inline_wrapper_call(ast, call, body);
-        let span = node.span(ast);
-        value.set_span(ast, span);
         let value = self.compress_moved(ast, value, context.flags());
         Self::kept_branch(ast, node, value, ctx & REFERENCE_POSITION != 0)
     }
@@ -4609,13 +4607,14 @@ impl Compressor {
         {
             self.inline_wrapper_call(ast, call, body)
         } else {
-            self.inline_call(ast, call, context.flags() & UNUSED != 0)?
+            let value = self.inline_call(ast, call, context.flags() & UNUSED != 0)?;
+            // The value takes the place of the call, also for
+            // `collapse_vars`, which finds the reads that follow a value by
+            // their spans.
+            let span = node.span(ast);
+            value.set_span(ast, span);
+            value
         };
-        // The value takes the place of the call, also for
-        // `collapse_vars`, which finds the reads that follow a value by
-        // their spans.
-        let span = node.span(ast);
-        value.set_span(ast, span);
         // The value takes the context of the call, such as a test where
         // only its truthiness is used. In a reference position, a
         // reference becomes `(0, a.b)`.
@@ -4625,7 +4624,9 @@ impl Compressor {
 
     /// Replaces a direct call to a trivial local wrapper function
     /// with its returned argument (preserving leading argument side effects)
-    /// or compile-time constant (`#1328`).
+    /// or compile-time constant (`#1328`). A returned argument keeps its span,
+    /// which connects it to a `/* #__PURE__ */` before it. The other values
+    /// have the span of the call; see `compress_call`.
     fn inline_wrapper_call(
         &mut self,
         ast: &mut Ast<'_>,
@@ -4665,7 +4666,9 @@ impl Compressor {
             value
         } else {
             kept_effects.push(value);
-            statements::sequence(ast, &kept_effects)
+            let sequence = statements::sequence(ast, &kept_effects);
+            sequence.set_span(ast, span);
+            sequence
         }
     }
 
@@ -4980,8 +4983,6 @@ impl Compressor {
                             && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
                         {
                             let value = self.inline_wrapper_call(ast, call, body);
-                            let span = node.span(ast);
-                            value.set_span(ast, span);
                             let value = self.compress_moved(ast, value, context.flags());
                             Some(Self::kept_branch(ast, node, value, reference_position))
                         } else {
@@ -5335,6 +5336,11 @@ mod tests {
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
         assert!(output.contains("return/* #__PURE__ */ _()"));
+
+        let output = minify_with_comments(
+            "function f(){function g(a){return a}return g(/*#__PURE__*/h().i())}",
+        );
+        assert!(output.contains("return/* #__PURE__ */ h().i()"));
 
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
