@@ -269,22 +269,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             } else {
                 Mode::property(property, custom)
             };
-            if EXTENDED
-                && matches!(only.kind, Region(S::Function | S::Parentheses))
-                && self.fits_flat(property.len(), value.children)
-                && !self.source[declaration.span.end as usize..]
-                    .trim_start_matches([' ', '\t'])
-                    .starts_with('/')
-            {
-                Self {
-                    flat: true,
-                    ..*values
-                }
-                .component(w, only, None, mode);
-                w.text(";");
-            } else {
-                values.single_value(w, only, mode, ";");
-            }
+            values.single_value(w, only, mode, ";");
             return;
         }
         // A function body supplied as plugin data is opaque. Normalize only
@@ -364,7 +349,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     declaration.span.start..only.span.start,
                 ));
                 self.component(w, only, None, Mode::Font);
-                w.literal_text(span_text(self.source, only.span.end..declaration.span.end));
+                items.literal_tail(
+                    w,
+                    span_text(self.source, only.span.end..declaration.span.end),
+                );
             } else if !ignore
                 && custom
                 && let [bang, flag] = value.children
@@ -379,9 +367,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     declaration.span.start..flag.span.start,
                 ));
                 w.text("important");
-                w.literal_text(span_text(self.source, flag.span.end..declaration.span.end));
+                items.literal_tail(
+                    w,
+                    span_text(self.source, flag.span.end..declaration.span.end),
+                );
             } else {
-                w.literal_text(self.text(declaration.span));
+                items.literal_tail(w, self.text(declaration.span));
             }
             if children.next().is_some() {
                 return;
@@ -430,7 +421,21 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
         }
         w.text(":");
-        if !EXTENDED && declaration.kind != Region(S::PropertyGroup) && !escaped {
+        // Quoting a string can remove its last escape. Escapes inside strings
+        // do not affect where the surrounding value list can break.
+        let escaped_component = escaped
+            && siblings(value.children).any(|n| {
+                !matches!(n.kind, Token(K::String | K::Url)) && self.text(n.span).contains('\\')
+            });
+        let preserve_commas = !EXTENDED
+            && escaped
+            && (raw.contains("\\(") || raw.contains("\\)"))
+            && raw.contains(',');
+        if !EXTENDED
+            && declaration.kind != Region(S::PropertyGroup)
+            && !escaped_component
+            && !preserve_commas
+        {
             if !value.children.is_empty() {
                 self.value(w, self.text(name.span), value, custom);
             }
@@ -451,11 +456,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
         // A line break can trim an escaped space or become a hex escape's
         // terminator. Keep the original component boundaries in either case.
-        if escaped
-            && siblings(value.children).any(|n| {
-                !matches!(n.kind, Token(K::String | K::Url)) && self.text(n.span).contains('\\')
-            })
-        {
+        if escaped_component {
             if EXTENDED
                 && children.next().is_none()
                 && let Some(last) = siblings(value.children).last()
@@ -466,13 +467,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 return;
             }
             w.literal_text(raw.trim_start_matches(CSS_SPACE));
-        } else if !EXTENDED && (raw.contains("\\(") || raw.contains("\\)")) && raw.contains(',') {
+        } else if preserve_commas {
             w.literal_text(raw.trim_matches(CSS_SPACE));
-        } else if EXTENDED {
+        } else {
             self.statement(w, value.children, children.next().is_some());
             return;
-        } else {
-            self.list(w, value.children, Mode::Value);
         }
         w.text(";");
     }
@@ -498,7 +497,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     .any(|e| matches!(e.kind, Token(K::Comma | K::Colon)))
             {
                 w.text(".");
-                self.less_argument(w, call, true);
+                self.less_argument(w, call);
                 w.text(";");
                 return;
             }
@@ -713,26 +712,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && !custom
             && !property.eq_ignore_ascii_case("unicode-range")
             && self.split_list(nodes);
-        let short = !split && self.short_value(property.len(), value.children);
-        let long = !multiple
-            && (!short
-                || nodes
-                    .iter()
-                    .any(|n| matches!(n.kind, Token(K::LineComment | K::Colon))));
-        if multiple
-            && short
-            && self.can_flatten(value.children)
-            && !self.trailing_comment(value.span.end)
-        {
-            Self {
-                flat: true,
-                ..*self
-            }
-            .dialect_sequence(w, nodes, mode);
-        } else if multiple && !split && name.kind == Token(K::AtKeyword) {
+        if multiple && !split && name.kind == Token(K::AtKeyword) {
             // Pack atomic Less values across lines. A composite item (for
             // example, a selector with an attribute) needs dialect spacing.
-            if !short && groups(nodes).all(|(part, _)| part.len() == 1) {
+            if groups(nodes).all(|(part, _)| part.len() == 1) {
                 self.css_list(w, nodes, Mode::Object);
             } else {
                 self.list(w, nodes, mode);
@@ -745,10 +728,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             self.value_grid(w, nodes);
         } else if siblings(nodes).any(|n| n.kind == Token(K::LineComment)) {
             w.indent(|w| self.list(w, nodes, mode));
-        } else if long && siblings(nodes).any(|n| n.kind == Token(K::Comment)) {
+        } else if !multiple && siblings(nodes).any(|n| n.kind == Token(K::Comment)) {
             // Break before the comment, never between it and a glued sign.
             self.commented_value(w, nodes, mode);
-        } else if long && siblings(nodes).nth(1).is_some() {
+        } else if !multiple && siblings(nodes).nth(1).is_some() {
             if self.context == super::Context::Control
                 && scss
                 && nodes.iter().all(|e| e.kind != Token(K::LineComment))

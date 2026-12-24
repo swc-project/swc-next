@@ -26,7 +26,7 @@ pub use context::FormatContext;
 pub use embedded::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, InputKind, InputOrigin, TemplateDocument, TemplateLayout,
-    TemplateQuasi, TemplateRequest, TextRequest,
+    TemplateQuasi, TemplateRequest, TextRequest, write_fenced_body,
 };
 pub use range::{
     FormatEdit, FormatRangeError, RangeDocument, RangeDocumentProducer, selected_text,

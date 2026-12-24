@@ -63,6 +63,7 @@ pub(crate) struct Formatter<'ast, 'host> {
     pub(crate) allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
     input_origin: InputOrigin,
+    embedded: bool,
     range: Option<Box<RangeFormatting<'ast>>>,
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
@@ -176,7 +177,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
     ) -> Self {
-        Self::for_program(ast, options, allocator, InputOrigin::Unspecified, None)
+        Self::for_program(
+            ast,
+            options,
+            allocator,
+            InputOrigin::Unspecified,
+            false,
+            None,
+        )
     }
 
     pub(crate) fn for_program(
@@ -184,6 +192,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
         input_origin: InputOrigin,
+        embedded: bool,
         embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     ) -> Self {
         let FileCommentAnalysis {
@@ -207,6 +216,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             allocator,
             options,
             input_origin,
+            embedded,
             range: None,
             embedded_templates,
             annotated_templates,
@@ -278,29 +288,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(crate) fn format_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
         let program = self.ast.root_program();
+        let has_statements = || {
+            !program.directives(self.ast).is_empty()
+                || program.body(self.ast).iter().any(|id| {
+                    !matches!(
+                        self.ast.stmt_data(self.ast.get_node_in_sub_range(id)),
+                        StmtData::EmptyStatement(_)
+                    )
+                })
+        };
         // With no comment-owning child, an ignore directive belongs to the program.
-        if self.has_suppression
-            && program.directives(self.ast).is_empty()
-            && program.body(self.ast).iter().all(|id| {
-                matches!(
-                    self.ast.stmt_data(self.ast.get_node_in_sub_range(id)),
-                    StmtData::EmptyStatement(_)
-                )
-            })
-        {
-            let start = if self.ast.source().starts_with('\u{feff}') {
-                3
+        if self.has_suppression && !has_statements() {
+            let source = self.ast.source();
+            let start = if source.starts_with('\u{feff}') { 3 } else { 0 };
+            let body = if self.embedded {
+                source.trim_end_matches(['\r', '\n'])
             } else {
-                0
+                source
             };
-            return self.format_verbatim(Span::new(start, self.ast.source().len() as u32), writer);
+            return self.format_verbatim(Span::new(start, body.len() as u32), writer);
         }
         let hashbang = program.hashbang(self.ast);
         if let Some(hashbang) = hashbang {
             writer.text("#!");
             writer.text(self.ast.get_utf8(hashbang.value(self.ast)));
             // The complete payload, including trailing whitespace, is significant.
-            writer.literal_line();
+            if !self.embedded || self.comments.first().is_some() || has_statements() {
+                writer.literal_line();
+            }
         }
         let ast = self.ast;
         let has_content = self.format_statement_sequence(
@@ -321,7 +336,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 comment.span,
             ));
         }
-        if has_content.has_content {
+        if has_content.has_content && !self.embedded {
             writer.hard_line();
         }
         Ok(())

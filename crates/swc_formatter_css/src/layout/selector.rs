@@ -1,35 +1,36 @@
-use super::{Entry, Formatter, K, Mode, Node, Token, Writer, inside, siblings, text};
+use super::{Entry, Formatter, K, Mode, Node, Token, Writer, inside, siblings, span_text, text};
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
+    // A descendant space is a possible break in a CSS compound, but a
+    // fixed space in a preprocessor selector list.
+    fn simple_selector(&self, parts: &[Entry]) -> Option<&'a str> {
+        let first = parts.first()?;
+        let mut end = first.span.start;
+        let mut after_colon = false;
+        for part in parts {
+            if !matches!(
+                part.kind,
+                Token(K::Ident | K::Hash | K::Delim('.' | '*' | '&' | '-') | K::Colon)
+            ) {
+                return None;
+            }
+            if end != part.span.start
+                && (!EXTENDED || span_text(self.source, end..part.span.start) != " ")
+            {
+                return None;
+            }
+            if after_colon && self.text(part.span).bytes().any(|c| c.is_ascii_uppercase()) {
+                return None;
+            }
+            after_colon = part.kind == Token(K::Colon);
+            end = part.span.end;
+        }
+        Some(self.text((first.span.start..end).into()))
+    }
+
     pub(super) fn compound(&self, w: &mut Writer<'a>, parts: &[Entry]) {
-        // A single unchanged source slice is sufficient for a run of simple
-        // selectors with canonical gaps. Keep break opportunities on long lines.
-        if let [first, ..] = parts
-            && let Some(last) = parts.last()
-            && (last.span.end - first.span.start) as usize + 2 <= self.width
-            && !EXTENDED
-            && parts.iter().all(|n| {
-                matches!(
-                    n.kind,
-                    Token(K::Ident | K::Hash | K::Delim('.' | '*' | '&' | '-') | K::Colon)
-                )
-            })
-            && parts.windows(2).all(|pair| {
-                let [left, right] = pair else { unreachable!() };
-                (left.span.end == right.span.start
-                    || self
-                        .source
-                        .get(left.span.end as usize..right.span.start as usize)
-                        == Some(" "))
-                    && !(left.kind == Token(K::Colon)
-                        && self
-                            .text(right.span)
-                            .as_bytes()
-                            .iter()
-                            .any(u8::is_ascii_uppercase))
-            })
-        {
-            w.text(self.text((first.span.start..last.span.end).into()));
+        if !EXTENDED && let Some(text) = self.simple_selector(parts) {
+            w.text(text);
             return;
         }
         let mut simple = 0;
@@ -93,6 +94,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && super::one_of(self.text(only.span), &["from", "to"])
         {
             text::lowercase(w, self.text(only.span));
+        } else if EXTENDED && let Some(text) = self.simple_selector(parts) {
+            w.text(text);
         } else if EXTENDED {
             self.list(w, parts, Mode::Selector);
         } else {

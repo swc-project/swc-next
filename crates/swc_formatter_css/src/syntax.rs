@@ -27,6 +27,16 @@ pub(super) struct Node<'t> {
     pub children: &'t [Entry],
 }
 
+/// Return a complete component without walking its descendants.
+pub(super) fn single(nodes: &[Entry]) -> Option<Node<'_>> {
+    let (entry, children) = nodes.split_first()?;
+    (entry.width == nodes.len()).then_some(Node {
+        kind: entry.kind,
+        span: entry.span,
+        children,
+    })
+}
+
 pub(super) fn siblings(mut nodes: &[Entry]) -> impl Iterator<Item = Node<'_>> + Clone {
     std::iter::from_fn(move || {
         let first = nodes.first()?;

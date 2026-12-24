@@ -11,7 +11,8 @@ use super::{
     module_selector, siblings, syntax,
 };
 use crate::{
-    CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions, front_matter::FrontMatter,
+    CssDocumentProducer, Dialect, Document, Error, FormatRangeError, SyntaxOptions,
+    front_matter::FrontMatter,
 };
 
 impl RangeDocumentProducer for CssDocumentProducer {
@@ -39,7 +40,13 @@ impl RangeDocumentProducer for CssDocumentProducer {
             if let Some(header) = header {
                 header.write(&mut writer, context)?;
             }
-            crate::write_body(&mut writer, context.print_options(), source, body, *options)?;
+            crate::write_stylesheet(
+                &mut writer,
+                source,
+                body,
+                *options,
+                Document::stylesheet(context, header.is_some()),
+            )?;
             return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
         }
 
@@ -55,13 +62,12 @@ impl RangeDocumentProducer for CssDocumentProducer {
         }
         let start = start - offset + (text.len() - text.trim_start_matches(CSS_SPACE).len()) as u32;
         let range = (start..start + trimmed.len() as u32).into();
-        let layout = context.print_options();
         let selection = match options.dialect {
             Dialect::Css | Dialect::PostCss => {
-                Formatter::<false>::new(body, *options, layout).selection(&mut writer, range)
+                Formatter::<false>::new(body, *options).selection(&mut writer, range)
             }
             Dialect::Scss | Dialect::Less => {
-                Formatter::<true>::new(body, *options, layout).selection(&mut writer, range)
+                Formatter::<true>::new(body, *options).selection(&mut writer, range)
             }
         }
         .map_err(|mut error| {
@@ -74,7 +80,7 @@ impl RangeDocumentProducer for CssDocumentProducer {
         };
         let start = offset + bounds.start;
         let end = offset + bounds.end;
-        if start == 0 && end as usize == source.len() {
+        if start == 0 && end as usize == source.len() && !context.is_embedded() {
             selection.items.finish_document(&mut writer, source);
         }
         let prefix = source[..start as usize]

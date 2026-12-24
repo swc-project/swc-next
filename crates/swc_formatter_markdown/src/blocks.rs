@@ -885,11 +885,9 @@ impl<'a> Formatter<'a, '_, '_> {
             )? {
                 DispatchOutcome::Formatted(doc) if mixed => {
                     options.line_ending = swc_next_formatter_core::LineEnding::Lf;
-                    write_source_lines(writer, &doc.strip_trailing_hardline().print(options));
+                    write_source_lines(writer, &doc.print(options));
                 }
-                DispatchOutcome::Formatted(doc) => {
-                    writer.write_doc(&doc.strip_trailing_hardline().replace_end_of_line())
-                }
+                DispatchOutcome::Formatted(doc) => writer.write_doc(&doc.replace_end_of_line()),
                 DispatchOutcome::Fallback(_) => self.raw_block(block, container, writer),
             }
         }

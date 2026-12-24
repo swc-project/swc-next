@@ -86,6 +86,7 @@ fn format_standalone(
 ) -> Result<String, Error> {
     let content = source.strip_prefix('\u{feff}').unwrap_or(source);
     let header = FrontMatter::parse(content);
+    let body = header.map_or(content, |h| h.rest);
     let session = FormatSession::new(options.layout);
     let mut writer = Writer::new(session.allocator());
     if content.len() != source.len() {
@@ -98,12 +99,12 @@ fn format_standalone(
     if let Some(header) = header {
         header.write(&mut writer, context)?;
     }
-    write_body(
+    write_stylesheet(
         &mut writer,
-        context.print_options(),
         source,
-        header.map_or(source, |h| h.rest),
+        body,
         options.syntax,
+        Document::stylesheet(context, header.is_some()),
     )?;
     // Minified stylesheets grow as indentation and separators are inserted.
     let extra = source.len() / 4;
@@ -115,8 +116,67 @@ fn format_standalone(
 pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<Error>;
 
 /// Produce a CSS document without a file-leading BOM.
+/// The enclosing formatter supplies the final line break for embedded inputs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CssDocumentProducer;
+
+// The grammar root determines what can be parsed. The surrounding
+// document determines which line breaks belong to the CSS body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    File,
+    Embedded,
+}
+
+impl Boundary {
+    fn for_input(context: FormatContext<'_, '_>) -> Self {
+        if context.is_embedded() {
+            Self::Embedded
+        } else {
+            Self::File
+        }
+    }
+}
+
+struct Document {
+    root: syntax::Root,
+    boundary: Boundary,
+    has_front_matter: bool,
+}
+
+impl Document {
+    fn stylesheet(context: FormatContext<'_, '_>, has_front_matter: bool) -> Self {
+        Self {
+            root: syntax::Root::Stylesheet,
+            boundary: Boundary::for_input(context),
+            has_front_matter,
+        }
+    }
+
+    fn style_block(context: FormatContext<'_, '_>) -> Self {
+        Self {
+            root: syntax::Root::StyleBlock,
+            boundary: Boundary::for_input(context),
+            has_front_matter: false,
+        }
+    }
+
+    fn write<'a>(
+        self,
+        w: &mut Writer<'a>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> Result<(), Error> {
+        match options.dialect {
+            Dialect::Css | Dialect::PostCss => {
+                layout::Formatter::<false>::new(source, options).document(w, self)
+            }
+            Dialect::Scss | Dialect::Less => {
+                layout::Formatter::<true>::new(source, options).document(w, self)
+            }
+        }
+    }
+}
 
 impl CssDocumentProducer {
     /// Produce declarations and nested rules without surrounding braces.
@@ -128,13 +188,7 @@ impl CssDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        write_items(
-            &mut writer,
-            context.print_options(),
-            source,
-            options,
-            syntax::Root::StyleBlock,
-        )?;
+        Document::style_block(context).write(&mut writer, source, options)?;
         Ok(writer)
     }
 
@@ -148,10 +202,9 @@ impl CssDocumentProducer {
     ) -> Result<Writer<'a>, Error> {
         options.dialect = Dialect::Scss;
         let mut writer = Writer::new(context.allocator());
-        let mut formatter =
-            layout::Formatter::<true>::new(source, options, context.print_options());
+        let mut formatter = layout::Formatter::<true>::new(source, options);
         formatter.template = true;
-        formatter.document(&mut writer, syntax::Root::StyleBlock)?;
+        formatter.document(&mut writer, Document::style_block(context))?;
         Ok(writer)
     }
 
@@ -163,47 +216,37 @@ impl CssDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        let body = if let Some(header) = FrontMatter::parse(source) {
+        let header = FrontMatter::parse(source);
+        let body = if let Some(header) = header {
             header.write(&mut writer, context)?;
             header.rest
         } else {
             source
         };
-        write_body(&mut writer, context.print_options(), source, body, options)?;
+        write_stylesheet(
+            &mut writer,
+            source,
+            body,
+            options,
+            Document::stylesheet(context, header.is_some()),
+        )?;
         Ok(writer)
     }
 }
 
-fn write_body<'a>(
+fn write_stylesheet<'a>(
     w: &mut Writer<'a>,
-    layout: PrintOptions,
     source: &'a str,
     body: &'a str,
     options: SyntaxOptions,
+    document: Document,
 ) -> Result<(), Error> {
-    write_items(w, layout, body, options, syntax::Root::Stylesheet).map_err(|mut error| {
+    document.write(w, body, options).map_err(|mut error| {
         let offset = (source.len() - body.len()) as u32;
         error.span.start += offset;
         error.span.end += offset;
         error
     })
-}
-
-fn write_items<'a>(
-    w: &mut Writer<'a>,
-    layout: PrintOptions,
-    body: &'a str,
-    options: SyntaxOptions,
-    root: syntax::Root,
-) -> Result<(), Error> {
-    match options.dialect {
-        Dialect::Css | Dialect::PostCss => {
-            layout::Formatter::<false>::new(body, options, layout).document(w, root)
-        }
-        Dialect::Scss | Dialect::Less => {
-            layout::Formatter::<true>::new(body, options, layout).document(w, root)
-        }
-    }
 }
 
 impl DocumentProducer for CssDocumentProducer {

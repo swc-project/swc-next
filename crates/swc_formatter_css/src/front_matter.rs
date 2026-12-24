@@ -1,8 +1,8 @@
 //! A closed header at the beginning of a file is host metadata. Preserve
 //! unsupported forms and keep them out of the CSS selector grammar.
 
-use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind};
+use swc_next_formatter_core::{Doc, Writer};
+use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind, write_fenced_body};
 
 use crate::Error;
 
@@ -57,7 +57,7 @@ impl<'a> FrontMatter<'a> {
         None
     }
 
-    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<String>, Error> {
+    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<Doc<'a>>, Error> {
         if !matches!(self.opening[3..].trim(), "" | "yaml" | "yml") {
             return Ok(None);
         }
@@ -70,34 +70,26 @@ impl<'a> FrontMatter<'a> {
         let DispatchOutcome::Formatted(doc) = outcome else {
             return Ok(None);
         };
-        let formatted = doc.print(context.print_options());
-        // A newly exposed delimiter would prematurely close the header.
-        Ok((!formatted
-            .lines()
-            .any(|l| matches!(l.trim_end(), "---" | "...")))
-        .then_some(formatted))
+        // A break before a delimiter could expose it at column zero. Check
+        // all alternatives without choosing a layout for the guest.
+        Ok((!doc.any_text(|part| {
+            let bytes = part.as_bytes();
+            bytes.len() >= 3
+                && (bytes.contains(&b'-') || bytes.contains(&b'.'))
+                && part
+                    .lines()
+                    .any(|line| matches!(line.trim(), "---" | "..."))
+        }))
+        .then_some(doc))
     }
 
     pub fn write(self, w: &mut Writer<'a>, context: FormatContext<'a, '_>) -> Result<(), Error> {
         if let Some(formatted) = self.embedded(context)? {
             w.text(self.opening.trim_end());
-            w.hard_line();
-            if !formatted.is_empty() {
-                let body = formatted
-                    .strip_suffix('\n')
-                    .unwrap_or(&formatted)
-                    .trim_end_matches('\r');
-                let text: &str = context.allocator().alloc_str(body);
-                w.literal_text(text);
-                w.hard_line();
-            }
+            write_fenced_body(w, formatted);
             w.text(self.closing);
         } else {
             w.literal_text(self.raw);
-        }
-        w.hard_line();
-        if !self.rest.trim().is_empty() {
-            w.hard_line();
         }
         Ok(())
     }

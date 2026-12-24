@@ -138,23 +138,19 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     }
                 }
             });
-        } else if has_comma && self.trailing_comment(value.span.end) {
+        } else if !has_comma {
+            w.space();
+            self.words(w, parts, mode, true);
+        } else if self.trailing_comment(value.span.end) {
             w.group(false, |w| {
                 w.indent(|w| {
                     w.line();
-                    self.css_list(w, parts, mode);
+                    self.comma_list(w, parts, mode);
                 })
             });
         } else {
             w.space();
-            // A short flat declaration needs no speculative fill or indent.
-            let bound =
-                name.len() + (value.span.end - value.span.start) as usize + 3 * parts.len() + 3;
-            if bound < self.width && mode != Mode::Grid && !has_comma && first == 0 {
-                self.words(w, parts, mode, false);
-            } else {
-                self.css_list(w, parts, mode);
-            }
+            self.comma_list(w, parts, mode);
         }
     }
 
@@ -178,43 +174,41 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 self.compound(w, parts);
             }
         } else if comma(parts) {
-            w.group(false, |w| {
-                w.indent(|w| {
-                    w.fill(|w| {
-                        let mut first = true;
-                        for (group, more) in groups(parts) {
-                            if !first {
-                                w.fill_entry(|w| w.line());
-                            }
-                            first = false;
-                            w.fill_entry(|w| {
-                                if EXTENDED
-                                    && (mode == Mode::Object
-                                        || mode == Mode::Directive
-                                            && !more
-                                            && group
-                                                .last()
-                                                .is_some_and(|n| n.kind == Token(K::RParen)))
-                                {
-                                    self.sequence(w, group, mode);
-                                } else if mode == Mode::Import && self.short_url_import(group) {
-                                    w.group(false, |w| w.fill(|w| self.row(w, group, mode, true)));
-                                } else {
-                                    self.words(w, group, mode, true);
-                                }
-                                if more {
-                                    w.text(",");
-                                }
-                            });
-                        }
-                    })
-                })
-            });
+            self.comma_list(w, parts, mode);
         } else if mode == Mode::Import && self.short_url_import(parts) {
-            w.group(false, |w| w.fill(|w| self.row(w, parts, mode, true)));
+            w.fill(|w| self.row(w, parts, mode, true));
         } else {
             self.words(w, parts, mode, true);
         }
+    }
+
+    fn comma_list(&self, w: &mut Writer<'a>, parts: &[Entry], mode: Mode) {
+        w.indent(|w| {
+            w.fill(|w| {
+                for (index, (group, more)) in groups(parts).enumerate() {
+                    if index != 0 {
+                        w.fill_entry(|w| w.line());
+                    }
+                    w.fill_entry(|w| {
+                        if EXTENDED
+                            && (mode == Mode::Object
+                                || mode == Mode::Directive
+                                    && !more
+                                    && group.last().is_some_and(|n| n.kind == Token(K::RParen)))
+                        {
+                            self.sequence(w, group, mode);
+                        } else if mode == Mode::Import && self.short_url_import(group) {
+                            w.fill(|w| self.row(w, group, mode, true));
+                        } else {
+                            self.words(w, group, mode, true);
+                        }
+                        if more {
+                            w.text(",");
+                        }
+                    });
+                }
+            })
+        });
     }
 
     // A single modifier continues the url() group at its current
@@ -291,12 +285,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             return;
         }
         // A literal newline inside a comment must not force the commas
-        // and parentheses of an otherwise short call onto separate lines.
+        // and parentheses of the surrounding call onto separate lines.
         if mode == Mode::Value
             && let Some(last) = inner.last()
             && last.kind == Token(K::Comment)
-            && (last.span.end - inner[0].span.start) as usize + opener.len() + inner.len() * 2
-                < self.width
             && self.newline(last.span.start, last.span.end)
         {
             for (group, more) in groups(inner) {
@@ -407,9 +399,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         } else if !wrap {
             self.row(w, parts, mode, false);
         } else {
-            w.group(false, |w| {
-                w.indent(|w| w.fill(|w| self.row(w, parts, mode, true)))
-            });
+            // The fill owns every separator. No other line depends on a group.
+            w.indent(|w| w.fill(|w| self.row(w, parts, mode, true)));
         }
     }
 

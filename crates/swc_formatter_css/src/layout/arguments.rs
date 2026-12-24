@@ -6,13 +6,23 @@ use super::{
     siblings, span_text,
     value::groups,
 };
-use crate::Dialect;
+use crate::{Dialect, syntax::single};
 
 fn pair(parts: &[Entry]) -> bool {
     siblings(parts)
         .skip_while(|n| matches!(n.kind, Token(K::Comment | K::LineComment)))
         .nth(1)
         .is_some_and(|n| n.kind == Token(K::Colon))
+}
+
+fn argument_group<'a>(w: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) {
+    w.group(false, |w| {
+        w.indent(|w| {
+            w.soft_line();
+            write(w);
+        });
+        w.soft_line();
+    });
 }
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
@@ -84,8 +94,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             return;
         }
-        if let [only] = inner
-            && matches!(
+        let allows_expression = matches!(mode, Mode::Math | Mode::List | Mode::Arguments);
+        if mode != Mode::Configuration
+            && let Some(only) = single(inner)
+            && (matches!(
                 only.kind,
                 Token(
                     K::Variable
@@ -97,20 +109,18 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                         | K::String
                         | K::Hash
                 )
-            )
-            && mode != Mode::Configuration
+            ) || allows_expression && matches!(only.kind, Region(S::Parentheses | S::Function)))
         {
-            let scalar = siblings(inner).next().unwrap();
-            if self.flat {
-                self.single_value(w, scalar, mode, "");
+            // A nested argument owns its own line breaks. An interpolated
+            // scalar and any attached unit stay with the JS substitution.
+            if self.flat
+                || self.template
+                    && only.children.is_empty()
+                    && self.text(only.span).contains('\u{e000}')
+            {
+                self.single_value(w, only, mode, "");
             } else {
-                w.group(false, |w| {
-                    w.indent(|w| {
-                        w.soft_line();
-                        self.single_value(w, scalar, mode, "");
-                    });
-                    w.soft_line();
-                });
+                argument_group(w, |w| self.single_value(w, only, mode, ""));
             }
             return;
         }
@@ -136,6 +146,19 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             return;
         }
+
+        if allows_expression && let Some((left, right)) = self.binary_words(inner) {
+            argument_group(w, |w| {
+                w.group(false, |w| {
+                    w.text(left);
+                    w.indent(|w| {
+                        w.line();
+                        w.text(right);
+                    });
+                });
+            });
+            return;
+        }
         let context = mode;
         let pair_list = list && pair(inner);
         let nested = mode == Mode::Map
@@ -148,7 +171,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let mode = if map { Mode::Map } else { mode };
         // In long expressions a break belongs after an operator. Leave
         // commas, annotations and map keys to the argument printer below.
-        let expression = matches!(mode, Mode::Math | Mode::List | Mode::Arguments)
+        let expression = allows_expression
             && inner.len() > 2
             && siblings(inner).any(|n| matches!(n.kind, Token(K::Delim('+' | '-' | '*' | '/'))))
             && !siblings(inner).any(|n| {
@@ -156,25 +179,19 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     n.kind,
                     Token(K::Colon | K::Comma | K::Comment | K::LineComment)
                 )
-            })
-            && (!self.short_value(self.indent * 2, inner)
-                || inner.iter().any(|n| n.kind == Token(K::LineComment)));
+            });
         if mode == Mode::Control
             || expression
             || mode == Mode::Math
                 && siblings(inner).any(|n| n.kind == Token(K::Delim('/')))
                 && !siblings(inner).any(|n| n.kind == Token(K::Comma))
         {
-            w.group(false, |w| {
-                w.indent(|w| {
-                    w.soft_line();
-                    if mode == Mode::Control {
-                        w.group(false, |w| w.indent(|w| self.expression(w, inner, mode)));
-                    } else {
-                        self.dialect_words(w, inner, mode);
-                    }
-                });
-                w.soft_line();
+            argument_group(w, |w| {
+                if mode == Mode::Control {
+                    w.group(false, |w| w.indent(|w| self.expression(w, inner, mode)));
+                } else {
+                    self.dialect_words(w, inner, mode);
+                }
             });
             return;
         }
@@ -334,6 +351,33 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         });
     }
 
+    // With two fixed words, a single group can replace fill. The enclosing
+    // soft line bounds the fit decision when the argument list breaks.
+    // Borrow the left operand and operator together only if their spacing
+    // is already canonical. Leave tight operators to the dialect rules.
+    fn binary_words(&self, inner: &[Entry]) -> Option<(&'a str, &'a str)> {
+        let [left, op, right] = inner else {
+            return None;
+        };
+        let atom = |operand: &Entry| match operand.kind {
+            Token(K::AtKeyword | K::Variable) => true,
+            Token(K::Number) => self.text(operand.span).bytes().all(|b| b.is_ascii_digit()),
+            _ => false,
+        };
+        if !matches!(op.kind, Token(K::Delim('+' | '-' | '*' | '/')))
+            || !atom(left)
+            || !atom(right)
+            || span_text(self.source, left.span.end..op.span.start) != " "
+            || op.span.end >= right.span.start
+        {
+            return None;
+        }
+        Some((
+            span_text(self.source, left.span.start..op.span.end),
+            self.text(right.span),
+        ))
+    }
+
     fn blank_after_comma(&self, end: u32, group: &[Entry]) -> bool {
         group
             .first()
@@ -360,28 +404,16 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         if lead > 0 {
             for note in &group[..lead] {
                 w.literal_text(self.text(note.span));
-                if nested
-                    || note.kind == Token(K::LineComment)
-                    || lead > 1
-                        && self.text(note.span).len() + self.text(key.span).len() + 4 > self.width
-                {
+                if nested || note.kind == Token(K::LineComment) {
                     w.hard_line();
+                } else if lead > 1 {
+                    w.group(false, |w| w.line());
                 } else {
                     w.space();
                 }
             }
         }
         self.component(w, key, None, Mode::MapKey);
-        if let [scalar] = value
-            && lead == 0
-            && key.children.is_empty()
-            && !comment(scalar)
-            && (scalar.span.end - key.span.start) as usize + self.indent * 2 + 4 < self.width
-        {
-            w.text(": ");
-            self.component(w, entries.next().unwrap(), Some(colon), Mode::Map);
-            return;
-        }
         w.text(":");
         if !value.is_empty() {
             if nested {

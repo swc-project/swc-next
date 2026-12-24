@@ -90,6 +90,12 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         self.depth
     }
 
+    /// Whether an enclosing document owns the layout around this input.
+    /// An embedded input can still be a complete document in its own grammar.
+    pub fn is_embedded(self) -> bool {
+        self.depth != 0
+    }
+
     /// Whether embedded inputs can reach a dispatcher in this context.
     pub fn embedding_enabled(self) -> bool {
         self.embedded_options.enabled && self.dispatcher.is_some()
@@ -124,7 +130,7 @@ impl<'a, 'services> FormatContext<'a, 'services> {
     ///
     /// Disabled dispatch and missing dispatchers select the parent's fallback
     /// before copying source. A provider can also request that fallback.
-    /// The parent composes a formatted Doc using its own syntax and layout.
+    /// The parent composes the returned body and supplies its surrounding line breaks.
     ///
     /// # Errors
     ///

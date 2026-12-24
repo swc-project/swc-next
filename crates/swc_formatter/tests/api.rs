@@ -824,6 +824,7 @@ fn host_embedding() {
     writer.text("```ts");
     writer.hard_line();
     writer.write_doc(&document);
+    writer.hard_line();
     writer.text("```");
     assert_eq!(
         writer.finish().print(layout),
@@ -4787,7 +4788,8 @@ fn markdown_front_matter_dispatch() {
         ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
-            writer.text_copied(self.0);
+            let body = self.0.strip_suffix(['\r', '\n']).unwrap_or(self.0);
+            writer.literal_text(context.allocator().alloc_str(body));
             Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }

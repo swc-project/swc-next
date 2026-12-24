@@ -125,7 +125,7 @@ impl<'a> Formatter<'a> {
             }
             for comment in comments {
                 w.space();
-                w.text(self.text(comment));
+                self.comment(w, comment);
             }
         };
         // Only the header and its comment determine whether the pair fits.
