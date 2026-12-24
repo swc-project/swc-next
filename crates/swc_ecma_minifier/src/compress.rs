@@ -629,9 +629,10 @@ impl Compressor {
     /// The fold of a sequence, a conditional, or a logical expression keeps
     /// its value unnamed with all options: ECMA-262 names only an anonymous
     /// function or class that is the value itself, so `(0, function () {})`
-    /// gets no name, and folding it to `function () {}` would add one. Other
-    /// replacements are guarded only when `keep_fn_names` or `keep_class_names`
-    /// keeps names.
+    /// gets no name, and folding it to `function () {}` would add one. The
+    /// same holds for an inlined wrapper call, such as `identity(class {})`.
+    /// Other replacements are guarded only when `keep_fn_names` or
+    /// `keep_class_names` keeps names.
     #[inline]
     pub(super) fn keep_unnamed(
         &mut self,
@@ -649,13 +650,16 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn keep_unnamed_slow(&mut self, ast: &mut Ast<'_>, data: ExprData, value: Expr) -> Expr {
-        let folded = matches!(
-            data,
+        let folded = match data {
             ExprData::SequenceExpression(_)
-                | ExprData::ConditionalExpression(_)
-                | ExprData::LogicalExpression(_)
-                | ExprData::MemberExpression(_)
-        );
+            | ExprData::ConditionalExpression(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::MemberExpression(_) => true,
+            ExprData::CallExpression(call) => {
+                self.candidates.wrapper_calls.contains_key(&call.node_id())
+            }
+            _ => false,
+        };
         if !crate::mangle::takes_name(
             ast,
             value,

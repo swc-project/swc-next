@@ -37,3 +37,12 @@ export function i() {
   var state = load();
   return () => show(id(state), [state]);
 }
+export function j(register) {
+  function id(value) { return value; }
+  return { plugin: id(class { static { register(this.name); } }) };
+}
+export function k(register) {
+  function id(value) { return value; }
+  register(id(load()));
+  return { plugin: id(class { static { register(this.name); } }) };
+}
