@@ -55,9 +55,7 @@ export declare function generateSync(
   options?: GenerateApiOptions | undefined | null,
 ): GenerateOutput;
 
-/** Parse and print source synchronously.
- * Built-in transformations, including TypeScript type erasure and JSX lowering,
- * are not currently implemented by this API.
+/** Parse, transform, and print source synchronously.
  * Error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
