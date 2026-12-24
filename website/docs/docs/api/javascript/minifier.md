@@ -89,7 +89,7 @@ Boolean options default to `true` unless noted.
 | `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. Assume that no value is `document.all`. |
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
-| `deadCode` | `boolean` | Remove code that a constant condition never runs. |
+| `deadCode` | `boolean` | Remove code that never runs because a condition is always truthy or always falsy. Side effects of the condition are kept. |
 | `defines` | `Record<string, null \| boolean \| number \| string>` | Replace reads of global names and property chains, such as `process.env.NODE_ENV`, with constants. Defaults to none. |
 | `directives` | `boolean` | Remove `"use strict"` directives that have no effect. |
 | `dropConsole` | `boolean` | Replace calls of global `console` methods with `undefined`, without evaluating their arguments. Defaults to `false`. |

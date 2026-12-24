@@ -149,8 +149,9 @@ pub struct CompressOptions {
     /// (excluding exports, global script bindings, and `eval`/`with` scopes).
     /// Enabled by default.
     pub const_to_let: bool,
-    /// Remove unreachable branches of constant conditions and statements after
-    /// jumps, keeping hoisted `var` names. Enabled by default.
+    /// Remove branches that never run because their condition is always truthy
+    /// or always falsy, keeping the side effects of the condition, and
+    /// statements after jumps, keeping hoisted `var` names. Enabled by default.
     pub dead_code: bool,
     /// Global constants to substitute before folding (e.g. `DEBUG`,
     /// `process.env.NODE_ENV`). Takes precedence over `global_defs`. Empty by

@@ -204,8 +204,9 @@ pub struct JsCompressConfig {
     pub conditionals: Option<bool>,
     /// Change never-reassigned `const` declarations to `let` at ES2015+.
     pub const_to_let: Option<bool>,
-    /// Remove unreachable branches of constant conditions and statements after
-    /// jumps, keeping hoisted `var` names.
+    /// Remove branches that never run because their condition is always truthy
+    /// or always falsy, keeping the side effects of the condition, and
+    /// statements after jumps, keeping hoisted `var` names.
     pub dead_code: Option<bool>,
     /// Constants that replace reads of global names and property chains,
     /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,

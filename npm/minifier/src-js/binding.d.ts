@@ -33,8 +33,9 @@ export interface CompressConfig {
   /** Change never-reassigned `const` declarations to `let` at ES2015+. */
   constToLet?: boolean
   /**
-   * Remove unreachable branches of constant conditions and statements after
-   * jumps, keeping hoisted `var` names.
+   * Remove branches that never run because their condition is always truthy
+   * or always falsy, keeping the side effects of the condition, and
+   * statements after jumps, keeping hoisted `var` names.
    */
   deadCode?: boolean
   /**
