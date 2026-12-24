@@ -5468,6 +5468,22 @@ mod tests {
         );
         assert!(output.contains("(/* #__PURE__ */ h())?.m().n"));
 
+        let output = minify_with_comments("function f(){return /*#__PURE__*/(g()?.a)}");
+        assert_eq!(output, "function f(){return g()?.a}");
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g()).a)}");
+        assert_eq!(output, "function f(){return g().a}");
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g()).h())}");
+        assert!(output.contains("return/* #__PURE__ */ g().h()"));
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g() /* note */) )}");
+        assert!(output.contains("return/* #__PURE__ */ g()"));
+
+        let output =
+            minify_with_comments("function f(){var a=/*#__PURE__*/((g()).a(),1);return 1}");
+        assert!(output.contains("g().a()"));
+
         let options = Options {
             preserve_parens: false,
             ..script_options()
