@@ -17,18 +17,16 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { CSSProperties, KeyboardEvent } from "react";
 import swcLogo from "../../docs/docs/public/images/swc.png";
 import AstTree from "./components/AstTree";
 import CodeEditor, { type Editor } from "./components/CodeEditor";
+import CodeStatus from "./components/CodeStatus";
 import OptionsPanel from "./components/OptionsPanel";
 import SemanticView from "./components/SemanticView";
-import SourceMapPanel, {
-  SourceMapStatus,
-  useSourceMapView,
-} from "./components/SourceMapPanel";
+import SourceMapPanel, { useSourceMapView } from "./components/SourceMapPanel";
 import {
   sourceAtom,
   optionsAtom,
@@ -131,23 +129,6 @@ export default function App() {
         : "output.js";
   const outputAvailable =
     Boolean(result) && !compiling && !error && (tab !== "code" || !hasErrors);
-  const outputSize = useMemo(
-    () =>
-      `${new TextEncoder().encode(result?.code ?? "").length.toLocaleString()} bytes`,
-    [result?.code],
-  );
-  const errorCount = diagnostics.filter(
-    (item) => item.severity === "error",
-  ).length;
-  const status = compiling
-    ? result
-      ? "Compiling…"
-      : "Loading compiler…"
-    : error
-      ? "Compiler error"
-      : errorCount
-        ? `${errorCount} ${errorCount === 1 ? "error" : "errors"}`
-        : "Compiled successfully";
 
   function serializeOutput() {
     if (!result) return "";
@@ -545,27 +526,7 @@ export default function App() {
                   Hover or click to highlight bindings
                 </span>
               ) : (
-                <div
-                  role="status"
-                  className="flex min-w-0 items-center gap-1.75"
-                >
-                  <SourceMapStatus>
-                    <span
-                      className={`size-1.25 shrink-0 rounded-full ${compiling ? "animate-pulse bg-accent motion-reduce:animate-none" : hasErrors || error ? "bg-error" : "bg-success"}`}
-                    />
-                    <span
-                      className={`truncate ${hasErrors || error ? "text-error" : ""}`}
-                    >
-                      {status}
-                    </span>
-                    {outputAvailable && (
-                      <span className="shrink-0" title="Generated code size">
-                        <span className="mr-1.75 text-subtle">·</span>
-                        {outputSize}
-                      </span>
-                    )}
-                  </SourceMapStatus>
-                </div>
+                <CodeStatus mapOpen={!!mapView} />
               )}
               {canPreviewMap && (
                 <button

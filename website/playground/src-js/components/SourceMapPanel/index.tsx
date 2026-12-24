@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import type { SourceMap } from "@swc-next/protocol/output";
@@ -52,12 +51,10 @@ interface Props {
   onClose: () => void;
 }
 
-const statusAtom = atom<Mapping | null | undefined>(undefined);
+export const activeMappingAtom = atom<Mapping | null | undefined>(undefined);
 const position = (point: IPosition) => `${point.lineNumber}:${point.column}`;
 
-export function SourceMapStatus({ children }: { children: ReactNode }) {
-  const row = useAtomValue(statusAtom);
-  if (row === undefined) return children;
+export function SourceMapStatus({ row }: { row: Mapping | null }) {
   if (!row?.original) return "Unmapped";
   return (
     <span className="truncate">
@@ -100,7 +97,7 @@ export default function SourceMapPanel({
   const json = view === "json";
   const { rows, originalLines, generatedLines, row, hover, pin, wire } =
     useSourceMapHighlight(map, code, input, output);
-  const setStatus = useSetAtom(statusAtom);
+  const setStatus = useSetAtom(activeMappingAtom);
   const list = useRef<HTMLDivElement>(null);
   const [start, setStart] = useState(0);
   const overList = useRef(false);
