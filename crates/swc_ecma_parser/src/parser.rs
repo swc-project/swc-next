@@ -1732,23 +1732,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Parses arrow function parameters without the outer `()`.
     /// Read the list with [`Ast::root_parameters`] inside [`AstCtx::with`].
-    pub fn parse_parameters(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        let root = self.parse_bare_parameter_list(|parser, span| {
+    pub fn parse_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
             let kind = FormalParameterKind::ArrowFormalParameters;
             let checkpoint = parser.scratch_a.begin();
             let rest = parser.parse_formal_parameter_items(kind, false)?;
             let items = parser.add_extra_from_scratch_a(checkpoint);
             Some(parser.ast.formal_parameters(span, items, rest, kind))
-        });
-        let root = self.finish_fragment(root)?;
-        self.ast.set_root_parameters(root);
-        Ok(self.ast.into())
+        })?;
+        parser.ast.set_root_parameters(root);
+        Ok(parser.ast.into())
     }
 
     /// Parses TypeScript type parameters without the outer `<>`.
     /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
-    pub fn parse_type_parameters(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        let root = self.parse_bare_parameter_list(|parser, span| {
+    pub fn parse_type_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
             if !parser.lang.is_typescript() {
                 parser.report(
                     parser.current_token.span(),
@@ -1764,10 +1763,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             })?;
             let items = parser.add_extra_from_scratch_a(checkpoint);
             Some(parser.ast.ts_type_parameter_declaration(span, items))
-        });
-        let root = self.finish_fragment(root)?;
-        self.ast.set_root_type_parameters(root);
-        Ok(self.ast.into())
+        })?;
+        parser.ast.set_root_type_parameters(root);
+        Ok(parser.ast.into())
     }
 
     fn check_fragment_hashbang(&mut self) -> Option<()> {
@@ -1785,12 +1783,63 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_bare_parameter_list<T>(
-        &mut self,
-        parse: impl FnOnce(&mut Self, Span) -> Option<T>,
-    ) -> Option<T> {
-        self.check_fragment_hashbang()?;
+        mut self,
+        parse: impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Result<(Self, T), Vec<Diagnostic>> {
+        if self.check_fragment_hashbang().is_none() {
+            return Err(self.diagnostics.finish());
+        }
         self.ensure_capacity();
-        self.advance()?;
+        if self.advance().is_none() {
+            let node = self.finish_fragment::<T>(None)?;
+            return Ok((self, node));
+        }
+        match self.source_type {
+            SourceType::Unambiguous => self.parse_unambiguous_bare_parameter_list(parse),
+            source_type => {
+                let node = self.parse_bare_parameter_list_as(source_type, &parse);
+                let node = self.finish_fragment(node)?;
+                Ok((self, node))
+            }
+        }
+    }
+
+    fn parse_unambiguous_bare_parameter_list<T>(
+        mut self,
+        parse: impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Result<(Self, T), Vec<Diagnostic>> {
+        let node = self.parse_bare_parameter_list_as(SourceType::Module, &parse);
+        match self.module_detection.parse_action(&self.diagnostics) {
+            UnambiguousParseAction::KeepModule => {}
+            UnambiguousParseAction::RelabelAsCommonJs => {
+                self.set_source_type(SourceType::CommonJs);
+            }
+            UnambiguousParseAction::RelabelAsScript => self.set_source_type(SourceType::Script),
+            UnambiguousParseAction::RetryAsScript => {
+                cold_path();
+                let mut parser = self.restart_unambiguous();
+                let node = parser.parse_bare_parameter_list_as(SourceType::Script, &parse);
+                if node.is_some()
+                    && parser.current_token.tag() == TokenTag::Eof
+                    && !parser.diagnostics.has_errors()
+                    && !parser.module_detection.is_esm()
+                {
+                    parser.relabel_as_script_or_commonjs();
+                    let node = parser.finish_fragment(node)?;
+                    return Ok((parser, node));
+                }
+            }
+        }
+        let node = self.finish_fragment(node)?;
+        Ok((self, node))
+    }
+
+    fn parse_bare_parameter_list_as<T>(
+        &mut self,
+        source_type: SourceType,
+        parse: &impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Option<T> {
+        self.set_source_type(source_type);
         self.boundary_context = BoundaryContext::local();
         self.statement_context = StatementContext::StatementListItem;
         let span = Span::new(0, self.source.len() as u32);
@@ -19463,6 +19512,10 @@ mod tests {
             lang: Lang::Ts,
             ..module
         };
+        let unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..module
+        };
         let strip_parens = Options {
             preserve_parens: false,
             ..module
@@ -19484,6 +19537,15 @@ mod tests {
 
         let ast = parse(&allocator, "x: number, y?: string", ts).unwrap();
         ast.with(|ast| assert_eq!(ast.root_parameters().items(ast).len(), 2));
+
+        let ast = parse(&allocator, "a, b", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
+
+        let ast = parse(&allocator, "a = import.meta", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Module);
+
+        let ast = parse(&allocator, "await", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
 
         let ast = parse(&allocator, "/* c */ a = (b)", strip_parens).unwrap();
         assert_eq!(ast.comments().len(), 1);
@@ -19522,9 +19584,16 @@ mod tests {
             lang: Lang::Ts,
             ..js
         };
+        let ts_unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..ts
+        };
 
         let ast = parse(&allocator, "T extends string, U = number", ts).unwrap();
         ast.with(|ast| assert_eq!(ast.root_type_parameters().params(ast).len(), 2));
+
+        let ast = parse(&allocator, "T extends string", ts_unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
 
         assert!(parse(&allocator, "T", js).is_err());
 
