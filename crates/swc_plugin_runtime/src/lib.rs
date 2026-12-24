@@ -305,11 +305,7 @@ impl WasmPlugin {
 impl compose::Prepared {
     /// Relink the provider and plugin chain into one self-contained module.
     pub fn relink(&self, plugins: &[WasmPlugin]) -> Result<Box<[u8]>> {
-        let bytes = plugins
-            .iter()
-            .map(|plugin| &*plugin.wasm)
-            .collect::<Vec<_>>();
-        compose::link(self, &bytes)
+        compose::link(self, plugins.iter().map(WasmPlugin::bytes))
             .map(Vec::into_boxed_slice)
             .context("relinking Wasm plugins")
     }

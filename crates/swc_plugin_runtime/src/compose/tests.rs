@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use wasm_encoder::{CustomSection, Encode, Section};
-use wasmparser::{Parser, Payload};
+use wasmparser::{Parser, Payload, Validator};
 
 use super::super::{Runtime, Value, WasmPlugin, WasmPluginRuntime};
 use super::*;
@@ -137,7 +137,7 @@ fn link_plugins(
     runtime: &WasmPluginRuntime<TestRuntime>,
     plugins: &[&[u8]],
 ) -> anyhow::Result<Vec<u8>> {
-    link(&runtime.provider, plugins)
+    link(&runtime.provider, plugins.iter().copied())
 }
 
 fn guest() -> Vec<u8> {
@@ -198,6 +198,18 @@ fn linking() {
     assert!(link_plugins(&runtime, &[&provider_bytes()]).is_err());
     assert!(link_plugins(&runtime, &[]).is_err());
     assert!(runtime.instantiation(&[], vec![]).is_err());
+}
+
+#[test]
+fn function_references() {
+    let runtime = runtime(&provider_bytes());
+    let wat = r#"(func $helper (export "helper")) (func (export "swc_guest_transform") (param i32) ref.func $helper drop)"#;
+    let guest = pic(wat, (0, 0), (0, 0));
+    Validator::new().validate_all(&guest).unwrap();
+
+    let artifact = link_plugins(&runtime, &[&guest, &guest]).unwrap();
+    Validator::new().validate_all(&artifact).unwrap();
+    assert!(!has_export(&artifact, "helper"));
 }
 
 #[test]

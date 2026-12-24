@@ -1,4 +1,4 @@
-use std::convert::Infallible;
+use std::{collections::HashSet, convert::Infallible};
 
 use anyhow::{Context, Result, bail, ensure};
 use wasm_encoder::{
@@ -119,8 +119,11 @@ fn validate_guest(
 }
 
 /// Relink the provider and every plugin into one self-contained module.
-pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
-    ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
+pub(super) fn link<'a>(
+    provider: &Prepared,
+    plugins: impl ExactSizeIterator<Item = &'a [u8]>,
+) -> Result<Vec<u8>> {
+    ensure!(plugins.len() != 0, "expected at least one Wasm plugin");
     let mut sections = Sections::default();
     let mut init = Function::new([]);
 
@@ -141,7 +144,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
         provider_map.call_init(&mut init, &provider.info, start)?;
     }
 
-    for (index, bytes) in plugins.iter().enumerate() {
+    for (index, bytes) in plugins.enumerate() {
         let plugin_index = u32::try_from(index).context("too many Wasm plugins")?;
         let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
         let guest = ModuleInfo::read(bytes, Some(&mut side))?;
@@ -184,6 +187,7 @@ pub(super) fn link(provider: &Prepared, plugins: &[&[u8]]) -> Result<Vec<u8>> {
             table_base,
             plugin_index,
             rewrite_options_call: true,
+            ref_funcs: HashSet::new(),
             imports: roots,
             functions: HOST_FUNCTIONS + sections.functions.len(),
             types: sections.types.len(),
@@ -548,6 +552,7 @@ struct Indices<'a> {
     table_base: u32,
     plugin_index: u32,
     rewrite_options_call: bool,
+    ref_funcs: HashSet<u32>,
     imports: Vec<u32>,
     functions: u32,
     types: u32,
@@ -583,6 +588,9 @@ impl Reencode for Indices<'_> {
             && self.bindings.get(global_index as usize) == Some(&Binding::TableBase)
         {
             return Ok(Instruction::I32Const(self.table_base as i32));
+        }
+        if let Operator::RefFunc { function_index } = op {
+            self.ref_funcs.insert(function_index);
         }
         reencode::utils::instruction(self, op)
     }
@@ -796,6 +804,22 @@ impl Sections {
                     }
                 }
                 _ => {}
+            }
+        }
+        // An export can be the only declaration for ref.func. Keep the declaration
+        // without exposing the export or shifting this module's element indices.
+        if !map.ref_funcs.is_empty() {
+            let mut funcs = Vec::new();
+            for &index in info.exports.values() {
+                if map.ref_funcs.contains(&index) {
+                    funcs.push(map.function_index(index)?);
+                }
+            }
+            if !funcs.is_empty() {
+                funcs.sort_unstable();
+                funcs.dedup();
+                self.elements
+                    .declared(wasm_encoder::Elements::Functions(funcs.into()));
             }
         }
         Ok(())
