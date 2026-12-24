@@ -9,14 +9,13 @@ use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
 fn parse_buffer(source: &str, source_utf16_len: u32, options: ParserConfig) -> Vec<u8> {
     let allocator = Allocator::default();
-    let mut result = Parser::init(&allocator, source, options.into(), NoTokenParserConfig).parse();
+    let result = Parser::init(&allocator, source, options.into(), NoTokenParserConfig).parse();
     let mut diagnostics = result.diagnostics;
     if options.semantic_errors.unwrap_or(false) {
         diagnostics.extend(check_syntax(&result.ast, SyntaxChecks::all()));
     }
-    // SAFETY: All handles used below come from this AST, and the edits only add nodes.
-    let ast = unsafe { result.ast.ast_mut() };
-    ffi2::split_export_specifier_names(ast);
+    // SAFETY: `ffi2::serialize` reads only handles stored inside this AST.
+    let ast = unsafe { result.ast.ast() };
     ffi2::serialize(ast, &diagnostics, source_utf16_len as usize)
         .expect("parser AST must fit the AST buffer format")
 }
