@@ -479,6 +479,7 @@ impl Reduction {
                             _ if !matches!(
                                 ast.expr_data(left),
                                 ExprData::LogicalExpression(_)
+                                    | ExprData::BinaryExpression(_)
                                     | ExprData::UnaryExpression(_)
                                     | ExprData::CallExpression(_)
                             ) =>
@@ -544,40 +545,82 @@ impl Reduction {
             {
                 truthiness(unary.argument(ast)).map(|value| !value)
             }
-            ExprData::LogicalExpression(logical)
-                if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
-            {
+            ExprData::LogicalExpression(logical) => {
                 let id = expr.node_id();
                 if let Some(&known) = cache.truthiness.borrow().get(&id) {
                     return known;
                 }
-                // Either operand decides the result with this truthiness.
-                let decisive = logical.operator(ast) == LogicalOperator::Or;
-                let result = match truthiness(logical.right(ast)) {
-                    Ok(right) if right == decisive => Ok(decisive),
-                    right => match (truthiness(logical.left(ast)), right) {
-                        (Ok(left), _) if left == decisive => Ok(decisive),
-                        (Ok(_), Ok(_)) => Ok(!decisive),
-                        (Err(Undecided::Pending), _) | (_, Err(Undecided::Pending)) => {
-                            Err(Undecided::Pending)
+                let left = logical.left(ast);
+                let right = logical.right(ast);
+                let result = match logical.operator(ast) {
+                    LogicalOperator::NullishCoalescing => {
+                        match self.known_value(ast, context, declarations, left, cache) {
+                            Eval::Constant(value) => {
+                                match keeps_left(LogicalOperator::NullishCoalescing, value) {
+                                    Some(false) => truthiness(right),
+                                    _ => value.to_boolean().ok_or(Undecided::Never),
+                                }
+                            }
+                            Eval::Pending => Err(Undecided::Pending),
+                            Eval::Never => Err(Undecided::Never),
                         }
-                        _ => Err(Undecided::Never),
-                    },
+                    }
+                    // Either operand decides the result with this truthiness.
+                    operator => {
+                        let decisive = operator == LogicalOperator::Or;
+                        match truthiness(right) {
+                            Ok(right) if right == decisive => Ok(decisive),
+                            right => match (truthiness(left), right) {
+                                (Ok(left), _) if left == decisive => Ok(decisive),
+                                (Ok(_), Ok(_)) => Ok(!decisive),
+                                (Err(Undecided::Pending), _) | (_, Err(Undecided::Pending)) => {
+                                    Err(Undecided::Pending)
+                                }
+                                _ => Err(Undecided::Never),
+                            },
+                        }
+                    }
                 };
                 cache.truthiness.borrow_mut().insert(id, result);
                 result
             }
-            _ => match self.eval_branch(ast, context, declarations, expr, cache) {
+            _ => match self.known_value(ast, context, declarations, expr, cache) {
                 Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
                 Eval::Pending => Err(Undecided::Pending),
-                // The arguments do not change a constant result, as in
-                // `isDebug(getName())`.
-                Eval::Never => match self.returned(ast, context, declarations, expr) {
-                    Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
-                    Eval::Pending => Err(Undecided::Pending),
-                    Eval::Never => Err(Undecided::Never),
-                },
+                Eval::Never => Err(Undecided::Never),
             },
+        }
+    }
+
+    /// The value of `expr`, which can have side effects: the arguments do not
+    /// change a constant result, as in `isDebug(getName()) === true`.
+    fn known_value<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+        cache: &BranchCache,
+    ) -> Eval<'a> {
+        let value = |expr: Expr| match self.eval_branch(ast, context, declarations, expr, cache) {
+            Eval::Never => self.returned(ast, context, declarations, expr),
+            value => value,
+        };
+        let expr = skip_parentheses(ast, expr);
+        match (value(expr), ast.expr_data(expr)) {
+            (Eval::Never, ExprData::BinaryExpression(binary)) if context.options.evaluate => {
+                let left = value(skip_parentheses(ast, binary.left(ast)));
+                let right = value(skip_parentheses(ast, binary.right(ast)));
+                match (left, right) {
+                    (Eval::Constant(left), Eval::Constant(right)) => {
+                        Value::binary(ast, binary.operator(ast), left, right)
+                            .map_or(Eval::Never, Eval::Constant)
+                    }
+                    (Eval::Never, _) | (_, Eval::Never) => Eval::Never,
+                    _ => Eval::Pending,
+                }
+            }
+            (value, _) => value,
         }
     }
 

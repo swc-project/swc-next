@@ -137,3 +137,29 @@ globalThis.guards = function () {
   if (a() && (!ready() || check()) && false) return b();
   return (!ready() || check()) && false ? c() : d();
 };
+
+(function () {
+  const override = null;
+  const debug = false;
+  const panel = () => load();
+  globalThis.fallback = function () {
+    if (override ?? (check() && debug)) return render(panel);
+    return (override ?? (check() && debug)) && render(panel);
+  };
+})();
+
+(function () {
+  function isDebug(name) {
+    return false;
+  }
+  const panel = () => load();
+  globalThis.compareArguments = function () {
+    if (isDebug(getName()) === true) return render(panel);
+    return isDebug(getName()) === true && x() && render(panel);
+  };
+})();
+
+globalThis.nullish = function (x) {
+  if (x ?? true) return a();
+  return (check() ?? (x && false)) ? b() : c();
+};
