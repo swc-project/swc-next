@@ -1,0 +1,1 @@
+export function a(o,r){return[o,r===1&&o||log("a")][0]}export function b(o,r){return{v:o,w:r===1&&o||log("b")}.v}export function c(o,r){return[o,(r!==1||!o)&&log("c")][0]}export function d(o,r){return[o,1,(log("d"),log("e"))][0]}export function e(o,r){return r===1&&o||log("f"),"first"}
