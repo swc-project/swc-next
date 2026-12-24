@@ -14,6 +14,7 @@ use(
   function (a) { if (a) var items = {}; const count = Object.keys(items).length; run(); },
   function (a) { let items = {}; items = a; const count = Object.keys(items).length; run(); },
   function (a) { switch (a) { case 0: let items = {}; break; case 1: const count = Object.keys(items).length; run(); } },
+  function () { use(read); var items = {}; function read() { const count = Object.keys(items).length; run(); } },
   function (Object) { const count = Object.keys({}).length; run(); },
   function () { const count = Object.keys({}).a.b; run(); },
   function () { const count = Object.keys({}, a()).length; run(); },
