@@ -62,7 +62,7 @@ function medianMs(samples, key) {
 
 const fixtures = loadFixtures();
 const result = JSON.parse(
-  benchmark(
+  await benchmark(
     new Uint8Array(readFileSync(pluginPath)),
     JSON.stringify(fixtures),
     iterations("JS_PLUGIN_WARMUP", 3),

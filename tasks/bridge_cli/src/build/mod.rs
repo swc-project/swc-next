@@ -42,6 +42,8 @@ pub(super) fn build(component: &str, output_dir: &Path, cargo_args: &[OsString])
             &component.output_dir,
             &component.binary_name,
             &component.version,
+            &component.bindings,
+            &metadata.import_sources,
         )?;
     }
     Ok(())

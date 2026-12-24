@@ -3,7 +3,9 @@
 //! This runtime instantiates the relinked plugin module through the host's
 //! `WebAssembly` JavaScript API. The host runtime is injected through the
 //! `swc_wasm_plugin_js_backend` Wasm import module and keeps the JavaScript
-//! plugin instances in an array addressed by numeric instance IDs.
+//! plugin instances in an array addressed by numeric instance IDs. Instantiation
+//! suspends via JSPI: the JavaScript loader enters through a promising Wasm
+//! export. Already-loaded transforms do not suspend.
 
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 

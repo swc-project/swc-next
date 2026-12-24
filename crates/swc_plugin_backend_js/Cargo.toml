@@ -8,6 +8,9 @@ name               = "swc_next_plugin_backend_js"
 repository.workspace = true
 version            = "0.12.0"
 
+[package.metadata.swc-bridge.imports]
+swc_wasm_plugin_js_backend = ["src/runtime.mjs", "../../packages/protocol/js-plugins/instantiate.js"]
+
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 anyhow                  = { workspace = true }
 serde_json              = { workspace = true }

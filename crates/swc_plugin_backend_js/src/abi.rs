@@ -3,6 +3,8 @@ use swc_next_plugin_runtime::Value;
 
 #[link(wasm_import_module = "swc_wasm_plugin_js_backend")]
 unsafe extern "C" {
+    // JSPI suspends this Wasm stack until the host has written the result.
+    // Callers enter through a promising export; the C ABI stays synchronous.
     fn js_runtime_instantiate(
         wasm_ptr: u32,
         wasm_len: u32,

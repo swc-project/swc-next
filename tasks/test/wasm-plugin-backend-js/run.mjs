@@ -10,7 +10,7 @@ if (!process.env.WASM_PLUGIN_JS_BACKEND_BINDING) {
   execFileSync(process.execPath, [
     "--input-type=module",
     "--eval",
-    'const { runTest } = await import(process.argv[1]); runTest("transform_plugins");',
+    'const { runTest } = await import(process.argv[1]); await runTest("transform_plugins");',
     moduleEntry.href,
   ], { stdio: "inherit" });
   console.log("ok module entry");
@@ -23,6 +23,6 @@ const bindingPath = resolve(
 const { runTest } = await import(pathToFileURL(bindingPath).href);
 
 for (const name of cases) {
-  runTest(name);
+  await runTest(name);
   console.log(`ok ${name}`);
 }
