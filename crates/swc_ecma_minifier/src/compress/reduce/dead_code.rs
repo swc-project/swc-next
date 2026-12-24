@@ -392,7 +392,8 @@ impl Reduction {
                 } else {
                     conditional.consequent(ast)
                 };
-                (test, [Some(Skipped::Expr(dead)), None], keep_test)
+                let test_expr = (!keep_test).then(|| Skipped::Expr(conditional.test(ast)));
+                (test, [Some(Skipped::Expr(dead)), test_expr], keep_test)
             }
             NodeKindData::LogicalExpression(logical) => {
                 // The value of an undecided logical expression is not
@@ -412,7 +413,12 @@ impl Reduction {
                         match self.right_decides(ast, context, declarations, logical, left, cache) {
                             Ok(true) => {
                                 cache.decisive.insert(node);
-                                cache.record_never(node);
+                                // The value can still become constant.
+                                if matches!(undecided, BranchDecision::Pending) {
+                                    cache.record_pending(node);
+                                } else {
+                                    cache.record_never(node);
+                                }
                                 true
                             }
                             Err(BranchDecision::Pending) => {

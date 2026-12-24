@@ -40,6 +40,17 @@ globalThis.chains = function (x) {
   return check() || true || log(hidden());
 };
 
+globalThis.unused = function () {
+  const verbose = false;
+  const labels = ["info"];
+  var items = ["warn"];
+  function report() {
+    return load();
+  }
+  while (verbose && false && next()) report(labels);
+  return items && false ? show(items) : fallback();
+};
+
 globalThis.calls = function () {
   function decided() {
     if (check() && false) return 1;
