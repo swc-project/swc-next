@@ -104,8 +104,10 @@ for Vue, Angular, Astro, Svelte or XML. The example selects Angular for
 `.component.html` and XML for standalone SVG and MathML files. SVG and
 MathML inside HTML follow the HTML parser's foreign content rules.
 The [markup producer](../swc_formatter_markup) preserves unsupported embedded
-syntax and XML mixed content. Use `markup::format_with_dispatcher` to provide
-custom guest formatters.
+syntax and XML mixed content. `markup::format_range` expands a UTF-8 byte
+selection to complete nodes while retaining the component's language and
+whitespace rules. Use `markup::format_with_dispatcher` or
+`markup::format_range_with_dispatcher` to supply custom guest formatters.
 
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `markdown::parse_document`. For MDX, set

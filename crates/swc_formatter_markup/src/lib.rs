@@ -31,6 +31,9 @@ use syntax::{
     Node, siblings, split,
 };
 
+/// Invalid source bounds or a failure from an embedded formatter.
+pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<EmbeddedError>;
+
 /// When whitespace boundaries between HTML children can be changed.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum HtmlWhitespaceSensitivity {

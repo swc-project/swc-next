@@ -15,6 +15,14 @@ options.syntax.dialect = Dialect::Vue;
 let output = markup::format("<template><b>{{x+y}}</b></template>", options)?;
 ```
 
+Use `markup::format_range` for a half-open UTF-8 byte selection. Pass the
+complete source so a template can use the script language declared elsewhere
+in the component. A selection inside a script or style body covers its
+element. A selection confined to a verbatim body such as a Svelte Pug
+template or to character data in XML mixed content returns no edit.
+In Vue, other component sections keep their original text even when
+Prettier expands the selection to the entire file.
+
 Layout support is partial. The formatter keeps XML mixed content, explicit
 whitespace preservation regions and unsupported template expressions in
 source form. It also preserves regions affected by parser recovery or deep

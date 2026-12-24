@@ -11,7 +11,79 @@ pub(super) fn preserve_space(value: Option<&str>, inherited: bool) -> bool {
     }
 }
 
+pub(super) enum Content {
+    Text,
+    Guest(&'static str),
+    Mixed { preserve: bool },
+}
+
+pub(super) fn content(
+    tag: Node<'_>,
+    nodes: &[syntax::Entry],
+    source: &str,
+    inherited: bool,
+) -> Content {
+    let preserve = || {
+        let space = tag.attribute_matching(source, |key| key == "xml:space");
+        preserve_space(space, inherited)
+    };
+    if matches!(nodes, [entry] if entry.kind == T(K::Text)) {
+        if let Some(language) = xml_language(tag, source)
+            && !preserve()
+        {
+            return Content::Guest(language);
+        }
+        return Content::Text;
+    }
+    Content::Mixed {
+        preserve: preserve(),
+    }
+}
+
+// Only elements can be formatted in mixed content. Text and other comments
+// cannot consume a directive protecting the next element.
+pub(super) fn elements<'t>(
+    nodes: &'t [syntax::Entry],
+    source: &'t str,
+) -> impl Iterator<Item = Node<'t>> {
+    let mut in_range = false;
+    let mut ignore_next = false;
+    siblings(nodes).filter(move |node| {
+        match node.comment(source) {
+            Some("prettier-ignore-start") => in_range = true,
+            Some("prettier-ignore-end") => in_range = false,
+            Some("prettier-ignore") => ignore_next = true,
+            _ => {}
+        }
+        matches!(node.kind, R(S::Element(_)))
+            && !in_range
+            && !std::mem::take(&mut ignore_next)
+            && !node.damaged
+    })
+}
+
 impl<'a> Formatter<'a, '_> {
+    fn xml_guest(
+        &self,
+        language: &str,
+        contents: &'a str,
+        w: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        if !contents.trim_ascii().is_empty()
+            && let Some(doc) =
+                self.guest(language, self.dedent_prose(contents), InputKind::Document)?
+            && !doc.is_empty()
+            && !doc.any_text(|s| s.contains(['<', '&']) || s.contains("]]>"))
+        {
+            w.literal_line();
+            w.dedent_to_root(|w| w.write_doc(&doc.replace_end_of_line()));
+            w.hard_line();
+        } else {
+            w.literal_text(contents);
+        }
+        Ok(())
+    }
+
     pub(super) fn xml_children(
         &self,
         tag: Node<'_>,
@@ -20,50 +92,17 @@ impl<'a> Formatter<'a, '_> {
         inherited: bool,
         w: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let preserve = || {
-            let space = tag.attribute_matching(self.source, |key| key == "xml:space");
-            preserve_space(space, inherited)
-        };
-        if matches!(nodes, [entry] if entry.kind == T(K::Text)) {
-            if let Some(lang) = xml_language(tag, self.source)
-                && !contents.trim_ascii().is_empty()
-                && !preserve()
-                && let Some(doc) =
-                    self.guest(lang, self.dedent_prose(contents), InputKind::Document)?
-                && !doc.is_empty()
-                && !doc.any_text(|s| s.contains(['<', '&']) || s.contains("]]>"))
-            {
-                w.literal_line();
-                w.dedent_to_root(|w| w.write_doc(&doc.replace_end_of_line()));
-                w.hard_line();
-            } else {
+        let preformatted = match content(tag, nodes, self.source, inherited) {
+            Content::Text => {
                 w.literal_text(contents);
+                return Ok(());
             }
-            return Ok(());
-        }
-
-        // Leave text, references, CDATA and comments in contiguous source
-        // slices. Indentation applies to wrapped attributes, never to data.
-        let preformatted = preserve();
+            Content::Guest(language) => return self.xml_guest(language, contents, w),
+            Content::Mixed { preserve } => preserve,
+        };
         w.indent(|w| {
             let mut start = tag.span.end as usize;
-            let mut in_range = false;
-            let mut ignore_next = false;
-            for node in siblings(nodes) {
-                if let Some(comment) = node.comment(self.source) {
-                    match comment {
-                        "prettier-ignore-start" => in_range = true,
-                        "prettier-ignore-end" => in_range = false,
-                        "prettier-ignore" => ignore_next = true,
-                        _ => {}
-                    }
-                }
-                if !matches!(node.kind, R(S::Element(_))) || in_range {
-                    continue;
-                }
-                if std::mem::take(&mut ignore_next) || node.damaged {
-                    continue;
-                }
+            for node in elements(nodes, self.source) {
                 w.literal_text(&self.source[start..node.span.start as usize]);
                 self.element(
                     node,

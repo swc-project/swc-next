@@ -2,6 +2,7 @@
 //! Decide whether it is legal from both neighbors and the original gap.
 mod content;
 mod display;
+mod range;
 mod sections;
 
 use super::*;
@@ -224,7 +225,7 @@ impl<'a> Formatter<'a, '_> {
         &'t self,
         mut nodes: &'t [syntax::Entry],
         flow: Flow,
-    ) -> impl Iterator<Item = Child<'t>> + 't {
+    ) -> impl Iterator<Item = Child<'t>> + Clone + 't {
         let mut previous = None;
         std::iter::from_fn(move || {
             loop {
@@ -335,7 +336,17 @@ impl<'a> Formatter<'a, '_> {
         tail: Tail<'a>,
         w: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let mut children = self.visible(nodes, flow).peekable();
+        self.write_children(self.visible(nodes, flow), flow, tail, w)
+    }
+
+    fn write_children<'t>(
+        &self,
+        children: impl Iterator<Item = Child<'t>>,
+        flow: Flow,
+        tail: Tail<'a>,
+        w: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        let mut children = children.peekable();
         let mut previous = None;
         let mut before = Gap::None;
         let mut previous_group = None;

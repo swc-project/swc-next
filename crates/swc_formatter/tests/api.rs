@@ -3885,6 +3885,110 @@ fn markdown_markup() {
 }
 
 #[test]
+fn markup_ranges() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, format, format_range};
+
+    let html = FormatOptions::default();
+    let source = "<main  >😀<p   id='a'>one</p><p   id='b'>two</p></main>";
+    let edit = format_range(source, text_range(source, "id='a'"), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "<p   id='a'>one</p>");
+    assert_eq!(
+        apply_edit(source, edit),
+        "<main  >😀<p id=\"a\">one</p><p   id='b'>two</p></main>"
+    );
+
+    let edit = format_range(source, text_range(source, "one</p><p"), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<p id=\"a\">one</p>\n<p id=\"b\">two</p>");
+
+    let result = format_range(source, 9..10, html);
+    assert!(result.is_err());
+
+    let source = "<!-- prettier-ignore -->\n<p   >x</p>  <p>y</p>";
+    let edit = format_range(source, text_range(source, "x"), html).unwrap();
+    assert!(edit.is_none());
+
+    let source = "<p>x</p>  <p   >y</p>";
+    let edit = format_range(source, text_range(source, "  "), html).unwrap();
+    assert!(edit.is_none());
+
+    let source = "\u{feff}<p    >ok</p>";
+    let edit = format_range(source, 0..source.len() as u32, html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, format(source, html).unwrap());
+
+    let mut xml = html;
+    xml.syntax.dialect = Dialect::Xml;
+    let source = "<r xml:space=\"preserve\"> a<json   id=\"1\">{\"a\":1}</json> b</r>";
+    let edit = format_range(source, text_range(source, "id"), xml)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<json id=\"1\">{\"a\":1}</json>");
+
+    let source = "<r><a/>text<b/></r>";
+    let edit = format_range(source, text_range(source, "text"), xml).unwrap();
+    assert!(edit.is_none());
+
+    let source = "<r><!-- prettier-ignore --><!-- reason --><a  /><b  /></r>";
+    let edit = format_range(source, text_range(source, "<a"), xml).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "<b"), xml)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<b />");
+
+    let source = "<svg xml:space=\"preserve\"><text  x=\"1\">a   b</text><text  >c</text></svg>";
+    let edit = format_range(source, text_range(source, "x="), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<text x=\"1\">a   b</text>");
+}
+
+#[test]
+fn component_ranges() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, format_range};
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Vue;
+    let source =
+        "<script lang=\"ts\">let v=1</script>\n<template><p  >{{v as number+1}}</p></template>";
+    let edit = format_range(source, text_range(source, "as number"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "{{ (v as number) + 1 }}");
+
+    options.syntax.dialect = Dialect::Angular;
+    let source = "@if(ready){<p   >{{name|uppercase}}</p>}";
+    let edit = format_range(source, text_range(source, "uppercase"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "{{ name | uppercase }}");
+
+    options.syntax.dialect = Dialect::Astro;
+    let source = "---\nconst a=1\n---\n<Card   value={a+1} /><footer  >end</footer>";
+    let edit = format_range(source, text_range(source, "a+1"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<Card value={a + 1} />");
+
+    options.syntax.dialect = Dialect::Svelte;
+    let source = "<svelte:options preserveWhitespace /><span    id='a'>  a   b  </span><script>let a=1</script>";
+    let edit = format_range(source, text_range(source, "id="), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<span id=\"a\">  a   b  </span>");
+
+    let source = "<template lang=\"pug\">\nh1 Title\np Body\n</template>";
+    let edit = format_range(source, text_range(source, "Title"), options).unwrap();
+    assert!(edit.is_none());
+}
+
+#[test]
 fn markdown_css() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 

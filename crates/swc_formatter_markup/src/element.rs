@@ -3,7 +3,7 @@ use super::*;
 use attributes::{Bracket, Content};
 
 #[derive(Clone, Copy)]
-enum Body {
+pub(super) enum Body {
     Empty,
     Children,
     Verbatim,
@@ -11,6 +11,12 @@ enum Body {
     Xml,
     HtmlPre { start: usize, defer: bool },
     PreserveText,
+}
+
+pub(super) struct ElementBody<'a, 't> {
+    pub nodes: &'t [syntax::Entry],
+    pub end: Option<Node<'t>>,
+    pub contents: &'a str,
 }
 
 // Leave explicit CSS whitespace control to the renderer, including custom
@@ -71,20 +77,39 @@ impl<'a> Formatter<'a, '_> {
         tag.attribute(self.source, opt_out).is_some()
     }
 
-    fn body_mode(
+    // A selection must see exactly the same boundaries and editable content
+    // as the element printer, including recovered closing tags.
+    pub(super) fn element_body<'t>(
+        &self,
+        node: Node<'t>,
+        tag: Node<'t>,
+        rest: &'t [syntax::Entry],
+    ) -> Option<ElementBody<'a, 't>> {
+        let end = siblings(rest).last().filter(|n| n.kind == R(S::EndTag));
+        if end.is_some_and(|tag| tag.children.iter().any(|child| child.damaged)) {
+            return None;
+        }
+        let nodes = &rest[..rest.len() - end.map_or(0, |e| e.children.len() + 1)];
+        let stop = end.map_or(node.span.end, |e| e.span.start) as usize;
+        let contents = &self.source[tag.span.end as usize..stop];
+        Some(ElementBody {
+            nodes,
+            end,
+            contents,
+        })
+    }
+
+    pub(super) fn body_mode(
         &self,
         tag: Node<'_>,
         namespace: Namespace,
-        body: &[syntax::Entry],
-        contents: &str,
-        stop: usize,
-        position: Position<'_>,
+        content: &ElementBody<'_, '_>,
+        preformatted: bool,
     ) -> Body {
+        let body = content.nodes;
         let name = tag.tag_name(self.source);
         if self.dialect() == Dialect::Svelte {
-            if (namespace != Namespace::Svg && position.preformatted)
-                || matches!(name, "pre" | "textarea")
-            {
+            if (namespace != Namespace::Svg && preformatted) || matches!(name, "pre" | "textarea") {
                 return Body::PreserveText;
             }
             if name == "template"
@@ -100,7 +125,7 @@ impl<'a> Formatter<'a, '_> {
         if self.dialect() == Dialect::Xml {
             return Body::Xml;
         }
-        if self.preserve_body(tag, namespace, position.preformatted) {
+        if self.preserve_body(tag, namespace, preformatted) {
             if namespace == Namespace::Svg || name == "title" {
                 return Body::PreserveText;
             }
@@ -114,11 +139,12 @@ impl<'a> Formatter<'a, '_> {
                 })
             {
                 // HTML discards one initial newline. Other whitespace is data.
+                let contents = content.contents;
                 let value = contents
                     .strip_prefix("\r\n")
                     .or_else(|| contents.strip_prefix(['\r', '\n']))
                     .unwrap_or(contents);
-                let start = stop - value.len();
+                let start = tag.span.end as usize + (contents.len() - value.len());
                 let defer = siblings(body)
                     .find(|n| n.span.end as usize > start)
                     .is_some_and(|n| n.kind == R(S::Interpolation));
@@ -135,6 +161,29 @@ impl<'a> Formatter<'a, '_> {
         }
     }
 
+    pub(super) fn editable_in_text(&self, node: Node<'_>) -> bool {
+        !node.damaged
+            && match node.kind {
+                R(S::Element(_) | S::Interpolation) => true,
+                R(S::Block(_)) => self.preserve_whitespace,
+                _ => false,
+            }
+    }
+
+    pub(super) fn preformatted_node(
+        &self,
+        node: Node<'_>,
+        position: Position<'_>,
+        w: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        match node.kind {
+            R(S::Element(_)) => self.element(node, position, w),
+            R(S::Interpolation) => self.interpolation(node, w),
+            R(S::Block(_)) => w.group(false, |w| self.control(node, false, w)),
+            _ => unreachable!(),
+        }
+    }
+
     // A newline emitted between tags or raw runs would become part of
     // the value. Only the delimiters and interpolations can break.
     pub(super) fn preformatted_children(
@@ -142,21 +191,15 @@ impl<'a> Formatter<'a, '_> {
         body: &[syntax::Entry],
         w: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        let position = Position {
+            preformatted: true,
+            ..Default::default()
+        };
         for node in siblings(body) {
-            match node.kind {
-                R(S::Element(_)) if !node.damaged => self.element(
-                    node,
-                    Position {
-                        preformatted: true,
-                        ..Default::default()
-                    },
-                    w,
-                )?,
-                R(S::Interpolation) if !node.damaged => self.interpolation(node, w)?,
-                R(S::Block(_)) if self.preserve_whitespace && !node.damaged => {
-                    w.group(false, |w| self.control(node, false, w))?
-                }
-                _ => w.literal_text(node.text(self.source)),
+            if self.editable_in_text(node) {
+                self.preformatted_node(node, position, w)?;
+            } else {
+                w.literal_text(node.text(self.source));
             }
         }
         Ok(())
@@ -209,20 +252,18 @@ impl<'a> Formatter<'a, '_> {
         let Some((tag, rest)) = split(node.children) else {
             return Ok(());
         };
-        let end = siblings(rest).last().filter(|n| n.kind == R(S::EndTag));
-        // A recovered end tag can contain source that a reconstructed
-        // closing tag would discard. Keep its element intact.
-        if end.is_some_and(|tag| tag.children.iter().any(|child| child.damaged)) {
-            w.literal_text(node.text(self.source));
-            return Ok(());
-        }
-        let body = &rest[..rest.len() - end.map_or(0, |e| e.children.len() + 1)];
-        let start = tag.span.end as usize;
-        let stop = end.map_or(node.span.end, |e| e.span.start) as usize;
-        let contents = &self.source[start..stop];
         let R(S::Element(namespace)) = node.kind else {
             unreachable!()
         };
+        let Some(content) = self.element_body(node, tag, rest) else {
+            w.literal_text(node.text(self.source));
+            return Ok(());
+        };
+        let ElementBody {
+            nodes: body,
+            end,
+            contents,
+        } = content;
         let empty = contents.trim_ascii().is_empty();
         let collapse = end.is_some()
             && match self.dialect() {
@@ -237,7 +278,7 @@ impl<'a> Formatter<'a, '_> {
             };
         let html = self.html_document && namespace == Namespace::Html;
         let name = self.element_name(tag.tag_name(self.source), html);
-        let mode = self.body_mode(tag, namespace, body, contents, stop, position);
+        let mode = self.body_mode(tag, namespace, &content, position.preformatted);
         let layout = match mode {
             Body::Children => self.content_layout((namespace, name), body, contents, position, w),
             Body::PreserveText if self.dialect() == Dialect::Svelte => {
@@ -315,9 +356,13 @@ impl<'a> Formatter<'a, '_> {
                 Body::Verbatim => w.literal_text(contents),
                 Body::Guest => self.raw_body(tag, contents, top, w)?,
                 Body::Xml => self.xml_children(tag, body, contents, position.preformatted, w)?,
-                Body::HtmlPre { start, defer } => {
-                    self.html_preformatted(body, start, stop, defer, w)?
-                }
+                Body::HtmlPre { start, defer } => self.html_preformatted(
+                    body,
+                    start,
+                    tag.span.end as usize + contents.len(),
+                    defer,
+                    w,
+                )?,
                 Body::PreserveText => w.indent(|w| {
                     if layout.leading == children::Edge::Tag {
                         layout.leading.write(layout.hug, w);
