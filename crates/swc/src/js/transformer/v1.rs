@@ -627,3 +627,69 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
 
     Ok(output)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::js::generator::JsGeneratorConfig;
+
+    fn jsx_source_map(source: &str, jsx: JsxConfig) -> impl Fn(&str) -> (u32, u32) {
+        let pure = jsx.pure.unwrap_or(true);
+        let options = JsTransformApiOptions {
+            filename: Some("input.tsx".into()),
+            source_map: Some(true),
+            transformer: Some(JsTransformerConfig {
+                jsx: Some(BoolOr::Options(jsx)),
+                ..Default::default()
+            }),
+            generator: Some(JsGeneratorConfig {
+                minify: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let output = transform_js(source, options);
+        assert!(output.diagnostics.is_empty());
+        assert_eq!(output.code.contains("__PURE__"), pure);
+        let map = output.map.unwrap();
+        assert!(map.names.is_empty());
+        let decoded =
+            sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes()).unwrap();
+
+        // Minified ASCII output puts every call on the first line.
+        move |needle: &str| {
+            let column = output.code.find(needle).unwrap() as u32;
+            let token = decoded.lookup_token(0, column).unwrap();
+            assert!(token.has_source());
+            token.get_src()
+        }
+    }
+
+    #[test]
+    fn jsx_source_maps() {
+        let source = "<>\n  <A />\n  <B />\n</>";
+        for pure in [true, false] {
+            let automatic = JsxConfig {
+                pure: Some(pure),
+                ..Default::default()
+            };
+            let development = JsxConfig {
+                development: Some(true),
+                ..automatic.clone()
+            };
+
+            let original = jsx_source_map(source, automatic.clone());
+            assert_eq!(original("_jsxs("), (0, 0));
+            assert_eq!(original("_jsx(A"), (1, 2));
+            assert_eq!(original("_jsx(B"), (2, 2));
+
+            let original = jsx_source_map(source, development);
+            assert_eq!(original("_jsxDEV(_Fragment"), (0, 0));
+            assert_eq!(original("_jsxDEV(A"), (1, 2));
+            assert_eq!(original("_jsxDEV(B"), (2, 2));
+
+            let original = jsx_source_map("const v = <A {...props} key={k} />", automatic);
+            assert_eq!(original("_createElement("), (0, 10));
+        }
+    }
+}

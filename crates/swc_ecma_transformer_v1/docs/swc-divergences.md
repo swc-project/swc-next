@@ -11,6 +11,7 @@
   - Public API defaults `jsx.runtime` to `"automatic"` (`react/jsx-runtime`) for omitted `jsx`, `jsx: true`, and `jsx: {}`.
   - Supports independent `sourceSelf` (default `false` in public API), `pure`, and `displayName` (default `false` in public API) switches.
   - Omits `useBuiltIns` and `useSpread` from public options.
+  - Gives each automatic runtime callee the span of its opening `<`. Legacy SWC reuses the generated binding's span. This lets source maps resolve React owner stack frames even when PURE annotations are disabled.
 - **Rationale:** Aligns with React 19 and Babel 8. Modern React uses the automatic runtime and native Owner Stacks instead of `__source`/`__self` in development, making `sourceSelf: false` a smaller, faster default while keeping opt-in support for React 18 and custom runtimes. `createReactClass` is obsolete, so `displayName` is opt-in.
 
 ## ADR-002: TypeScript JSX factory import retention respects preserved JSX and runtime

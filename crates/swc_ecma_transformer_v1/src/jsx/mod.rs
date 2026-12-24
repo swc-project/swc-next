@@ -573,8 +573,7 @@ impl Jsx<'_, '_> {
                         true
                     }
                 };
-                let jsx = self.jsx_binding(use_jsxs, false, ast);
-                let callee = self.resolver.reference(ast, jsx);
+                let callee = self.jsx_callee(use_jsxs, false, span, ast);
                 let props = object(ast, properties);
                 let mut args = vec![Argument::Expr(name), Argument::Expr(props)];
                 if self.development {
@@ -698,9 +697,8 @@ impl Jsx<'_, '_> {
                         true
                     }
                 };
-                let binding = self.jsx_binding(use_jsxs, use_create_element, ast);
+                let callee = self.jsx_callee(use_jsxs, use_create_element, span, ast);
                 self.top_level_node = top_level_node;
-                let callee = self.resolver.reference(ast, binding);
                 let props = object(ast, properties);
                 let mut args = vec![Argument::Expr(name), Argument::Expr(props)];
                 if use_create_element {
@@ -950,12 +948,13 @@ impl Jsx<'_, '_> {
     }
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/jsx/mod.rs#L937>.
-    fn jsx_binding(
+    fn jsx_callee(
         &mut self,
         use_jsxs: bool,
         use_create_element: bool,
+        span: Span,
         ast: &mut Ast<'_>,
-    ) -> BindingIdentifier {
+    ) -> Expr {
         let (binding, name) = if use_create_element {
             (&mut self.import_create_element, "_createElement")
         } else if use_jsxs && !self.development {
@@ -966,7 +965,17 @@ impl Jsx<'_, '_> {
                 if self.development { "_jsxDEV" } else { "_jsx" },
             )
         };
-        *binding.get_or_insert_with(|| self.resolver.private_binding(ast, name))
+        let binding = *binding.get_or_insert_with(|| self.resolver.private_binding(ast, name));
+        // Map each runtime call to its own '<', independent of the PURE annotation.
+        let callee_span = if span.start < span.end {
+            Span::new(span.start, span.start + 1)
+        } else {
+            DUMMY_SP
+        };
+        let callee = ast.identifier_reference(callee_span, binding.name(ast));
+        self.resolver
+            .copy_context(binding.node_id(), callee.node_id());
+        Expr::IdentifierReference(callee)
     }
 }
 
