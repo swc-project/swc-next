@@ -255,6 +255,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         dropped_args: &IdSet<NodeId>,
+        moves_decided: bool,
     ) -> bool {
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
@@ -270,12 +271,12 @@ impl Reduction {
                 if self.removed_symbols.contains(candidate.symbol) {
                     continue;
                 }
-                // A function with one use moves there instead when it can, so
-                // that leaves uses such as a call in a loop.
-                match self.live_use_count(semantic, candidate.symbol) {
-                    0 => continue,
-                    1 if self.moved.has_function(candidate.function.node_id()) => continue,
-                    _ => {}
+                // A function with one use moves there when it can. A move that
+                // is already decided stays.
+                let live = self.live_use_count(semantic, candidate.symbol);
+                let movable = live == 1 && self.moved.has_function(candidate.function.node_id());
+                if live == 0 || movable && moves_decided {
+                    continue;
                 }
                 // Check direct-callee eligibility before running constant
                 // evaluation or walking the function body for context reads.
@@ -441,7 +442,18 @@ impl Reduction {
                     }
                     calls.push((use_id, call, call_body, arguments));
                 }
-                if !all_ok {
+                // An argument with side effects keeps a moved function in the
+                // output, as in `(x => x)(load())`.
+                let moves = movable
+                    && calls.iter().all(|(_, _, _, arguments)| {
+                        arguments.iter().all(|id| {
+                            matches!(
+                                ast.argument_data(ast.get_node_in_sub_range(id)),
+                                ArgumentData::Expr(arg) if self.expr_is_pure(ast, context, arg)
+                            )
+                        })
+                    });
+                if !all_ok || moves {
                     remaining.push(candidate);
                     continue;
                 }

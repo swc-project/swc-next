@@ -601,7 +601,7 @@ impl Reduction {
             }
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
-                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args);
+                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args, false);
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
@@ -789,7 +789,8 @@ impl Reduction {
             while recheck_wrappers {
                 returns_scanned = reduction.reduced_returns_len();
                 reduction.recollect_wrapper_candidates(ast, context, declarations);
-                if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args) {
+                if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args, true)
+                {
                     break;
                 }
                 reduction.reduce(ast, context, declarations);

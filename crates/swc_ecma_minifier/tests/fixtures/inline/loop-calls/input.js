@@ -23,3 +23,12 @@ export function f(items) {
   function self() { return 1; }
   for (const item of items) show(self);
 }
+export function g() {
+  function pick(value) { return value; }
+  show(pick() ? a() : b());
+  show(pick(load()));
+}
+export function h() {
+  function isDev() { return false; }
+  return isDev(init());
+}
