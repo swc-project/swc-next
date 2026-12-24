@@ -677,10 +677,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(crate) fn format_type_parameter_fragment(
         &mut self,
-        node: TsTypeParameterDeclaration,
         writer: &mut Writer<'ast>,
     ) -> Option<()> {
         let ast = self.ast;
+        let node = ast.root_type_parameters();
         let members = node.params(ast).iter().map(|id| {
             GenericMember::Parameter(
                 ast.get_node_in_sub_range(id),

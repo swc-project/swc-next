@@ -166,16 +166,16 @@ impl EcmaDocumentProducer {
             preserve_parens: true,
             ..self.parser_options
         };
-        let (parsed, params) =
-            Parser::init(context.allocator(), source, options, NoTokenParserConfig)
-                .parse_parameters()?;
+        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+            .parse_parameters()
+            .ok()?;
         if !parsed.comments().is_empty() {
             return None;
         }
         let ast = context.allocator().alloc(parsed);
         let mut formatter = program_formatter(ast, context, syntax, None);
         let mut writer = Writer::new(context.allocator());
-        formatter.format_parameter_fragment(params, &mut writer)?;
+        formatter.format_parameter_fragment(&mut writer)?;
         Some(writer.finish())
     }
 
@@ -191,13 +191,13 @@ impl EcmaDocumentProducer {
             preserve_parens: true,
             ..self.parser_options
         };
-        let (parsed, params) =
-            Parser::init(context.allocator(), source, options, NoTokenParserConfig)
-                .parse_type_parameter_list()?;
+        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+            .parse_type_parameter_list()
+            .ok()?;
         let ast = context.allocator().alloc(parsed);
         let mut formatter = program_formatter(ast, context, syntax, None);
         let mut writer = Writer::new(context.allocator());
-        formatter.format_type_parameter_fragment(params, &mut writer)?;
+        formatter.format_type_parameter_fragment(&mut writer)?;
         Some(writer.finish())
     }
 

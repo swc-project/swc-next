@@ -8,10 +8,10 @@ use swc_next_allocator::{
 };
 
 use crate::{
-    Ast, AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, Lang, NodeId,
-    NodeKind, Program, SourceType, Span, Stmt, SubRange, Traverse, TraverseAction, TraverseCtx,
-    TraverseMut, TraverseMutCtx, TraverseMutWith, TraverseWith, Visit, VisitMut, VisitMutWith,
-    VisitWith,
+    Ast, AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, FormalParameters,
+    Lang, NodeId, NodeKind, Program, SourceType, Span, Stmt, SubRange, Traverse, TraverseAction,
+    TraverseCtx, TraverseMut, TraverseMutCtx, TraverseMutWith, TraverseWith,
+    TsTypeParameterDeclaration, Visit, VisitMut, VisitMutWith, VisitWith,
     handle::{NodeExtraDataId, SubRangeNode},
 };
 
@@ -62,9 +62,13 @@ const _: () = {
         let _: fn(&Ast<'a, B>) -> Program<B> = Ast::root_program;
         let _: fn(&Ast<'a, B>) -> Expr<B> = Ast::root_expression;
         let _: fn(&Ast<'a, B>) -> Stmt<B> = Ast::root_statement;
+        let _: fn(&Ast<'a, B>) -> FormalParameters<B> = Ast::root_parameters;
+        let _: fn(&Ast<'a, B>) -> TsTypeParameterDeclaration<B> = Ast::root_type_parameters;
         let _: fn(&mut Ast<'a, B>, Program<B>) = Ast::set_root_program;
         let _: fn(&mut Ast<'a, B>, Expr<B>) = Ast::set_root_expression;
         let _: fn(&mut Ast<'a, B>, Stmt<B>) = Ast::set_root_statement;
+        let _: fn(&mut Ast<'a, B>, FormalParameters<B>) = Ast::set_root_parameters;
+        let _: fn(&mut Ast<'a, B>, TsTypeParameterDeclaration<B>) = Ast::set_root_type_parameters;
         let _: fn(&mut Ast<'a, B>, I) -> SubRange<N> = Ast::add_sub_range;
         let _: fn(&Ast<'a, B>, NodeExtraDataId<N>) -> N = Ast::get_node_in_sub_range;
         let _: fn(&mut Ast<'a, B>, SourceType, Lang) = Ast::set_source_metadata;

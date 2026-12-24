@@ -463,15 +463,14 @@ impl ParserDiagnostics {
     }
 
     fn finish(self) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        for entry in self.entries {
-            let diagnostic = match entry {
-                DiagnosticEntry::Reported(diagnostic) | DiagnosticEntry::Deferred(diagnostic) => {
-                    diagnostic
-                }
-            };
-            diagnostics.push(diagnostic);
-        }
+        let mut diagnostics: Vec<_> =
+            self.entries
+                .into_iter()
+                .map(|entry| match entry {
+                    DiagnosticEntry::Reported(diagnostic)
+                    | DiagnosticEntry::Deferred(diagnostic) => diagnostic,
+                })
+                .collect();
         diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
         diagnostics
     }
@@ -1731,24 +1730,33 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .then(|| self.current_token.end())
     }
 
-    /// Parses the entire input as arrow function parameters without the outer `()`.
-    /// The returned AST has no program root.
-    pub fn parse_parameters(self) -> Option<(AstCtx<'a>, FormalParameters)> {
-        self.parse_bare_parameter_list(|parser, span| {
+    /// Parses arrow function parameters without the outer `()`.
+    /// Read the list with [`Ast::root_parameters`] inside [`AstCtx::with`].
+    pub fn parse_parameters(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let root = self.parse_bare_parameter_list(|parser, span| {
             let kind = FormalParameterKind::ArrowFormalParameters;
             let checkpoint = parser.scratch_a.begin();
             let rest = parser.parse_formal_parameter_items(kind, false)?;
             let items = parser.add_extra_from_scratch_a(checkpoint);
             Some(parser.ast.formal_parameters(span, items, rest, kind))
-        })
+        });
+        let root = self.finish_fragment(root)?;
+        self.ast.set_root_parameters(root);
+        Ok(self.ast.into())
     }
 
-    /// Like [`Self::parse_parameters`], but for TypeScript type parameters without the outer `<>`.
-    pub fn parse_type_parameter_list(self) -> Option<(AstCtx<'a>, TsTypeParameterDeclaration)> {
-        if !self.lang.is_typescript() {
-            return None;
-        }
-        self.parse_bare_parameter_list(|parser, span| {
+    /// Parses TypeScript type parameters without the outer `<>`.
+    /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
+    pub fn parse_type_parameter_list(mut self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let root = self.parse_bare_parameter_list(|parser, span| {
+            if !parser.lang.is_typescript() {
+                parser.report(
+                    parser.current_token.span(),
+                    "Type parameters require TypeScript",
+                    ReportOptions::default(),
+                );
+                return None;
+            }
             let checkpoint = parser.scratch_a.begin();
             let context = TypeParameterContext::Declaration;
             parser.parse_angle_list_items(AngleListKind::Parameters(context), |parser| {
@@ -1756,40 +1764,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             })?;
             let items = parser.add_extra_from_scratch_a(checkpoint);
             Some(parser.ast.ts_type_parameter_declaration(span, items))
-        })
+        });
+        let root = self.finish_fragment(root)?;
+        self.ast.set_root_type_parameters(root);
+        Ok(self.ast.into())
     }
 
-    fn parse_bare_parameter_list<T>(
-        mut self,
-        parse: impl FnOnce(&mut Self, Span) -> Option<T>,
-    ) -> Option<(AstCtx<'a>, T)> {
-        if self.lexer.hashbang.is_some() {
-            return None;
-        }
-        self.ensure_capacity();
-        self.advance()?;
-        self.boundary_context = BoundaryContext::local();
-        self.statement_context = StatementContext::StatementListItem;
-        let span = Span::new(0, self.source.len() as u32);
-        let parameters = parse(&mut self, span)?;
-        self.report_module_mode_errors();
-        if self.current_token.tag() != TokenTag::Eof || self.diagnostics.len() != 0 {
-            return None;
-        }
-        if !self.preserve_parens {
-            strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
-        }
-        if self.comment_mode != CommentMode::None {
-            self.ast.set_attached_comments(self.lexer.comments);
-        }
-        Some((self.ast.into(), parameters))
-    }
-
-    /// Parses the source as exactly one expression in `fragment_context`.
-    pub fn parse_expression_fragment(
-        mut self,
-        fragment_context: FragmentContext,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+    fn check_fragment_hashbang(&mut self) -> Option<()> {
         if let Some(hashbang) = self.lexer.hashbang {
             let end = hashbang.start + hashbang.len;
             self.report(
@@ -1797,9 +1778,37 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 "Hashbang comments are only valid at the start of a program",
                 ReportOptions::default(),
             );
-            return Err(self.diagnostics.finish());
+            return None;
         }
 
+        Some(())
+    }
+
+    fn parse_bare_parameter_list<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self, Span) -> Option<T>,
+    ) -> Option<T> {
+        self.check_fragment_hashbang()?;
+        self.ensure_capacity();
+        self.advance()?;
+        self.boundary_context = BoundaryContext::local();
+        self.statement_context = StatementContext::StatementListItem;
+        let span = Span::new(0, self.source.len() as u32);
+        let node = parse(self, span)?;
+        if self.diagnostics.len() == 0 {
+            self.check_fragment_end();
+        }
+        Some(node)
+    }
+
+    /// Parses the source as exactly one expression in `fragment_context`.
+    pub fn parse_expression_fragment(
+        mut self,
+        fragment_context: FragmentContext,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        if self.check_fragment_hashbang().is_none() {
+            return Err(self.diagnostics.finish());
+        }
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
@@ -1858,11 +1867,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn finish_expression_fragment(
-        mut self,
-        expr: Option<Expr>,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        debug_assert!(self.cover.initialized_names.is_empty());
+    fn check_fragment_end(&mut self) {
         if self.current_token.tag() != TokenTag::Eof {
             self.report_expected(
                 self.current_token.span(),
@@ -1870,22 +1875,42 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
+    }
 
+    fn finish_expression_fragment(
+        mut self,
+        expr: Option<Expr>,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        debug_assert!(self.cover.initialized_names.is_empty());
+        self.check_fragment_end();
+        let expr = self.finish_fragment(expr)?;
+        self.ast.set_root_expression(expr);
+        Ok(self.ast.into())
+    }
+
+    fn finish_fragment<T>(&mut self, parsed: Option<T>) -> Result<T, Vec<Diagnostic>> {
         self.report_module_mode_errors();
-        let diagnostics = self.diagnostics.finish();
-        match expr {
-            Some(expr) if diagnostics.is_empty() => {
-                if !self.preserve_parens {
-                    strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
-                }
-                self.ast.set_root_expression(expr);
-                if self.comment_mode != CommentMode::None {
-                    self.ast.set_attached_comments(self.lexer.comments);
-                }
-                Ok(self.ast.into())
-            }
-            _ => Err(diagnostics),
+        if self.diagnostics.len() != 0 {
+            return Err(mem::take(&mut self.diagnostics).finish());
         }
+        let Some(root) = parsed else {
+            return Err(vec![Diagnostic::error(
+                "Invalid fragment",
+                self.current_token.span(),
+            )]);
+        };
+
+        if !self.preserve_parens {
+            strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
+        }
+        if self.comment_mode != CommentMode::None {
+            let comments = mem::replace(
+                &mut self.lexer.comments,
+                ArenaVec::new_in(self.ast.allocator()),
+            );
+            self.ast.set_attached_comments(comments);
+        }
+        Ok(root)
     }
 
     fn report_module_mode_errors(&mut self) {

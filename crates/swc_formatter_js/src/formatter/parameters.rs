@@ -303,12 +303,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// A host binding is one bare parameter or a parenthesized tuple.
     /// The inner group may fit even if the parentheses have to expand.
-    pub(crate) fn format_parameter_fragment(
-        &mut self,
-        params: FormalParameters,
-        w: &mut Writer<'ast>,
-    ) -> Option<()> {
+    pub(crate) fn format_parameter_fragment(&mut self, w: &mut Writer<'ast>) -> Option<()> {
         let ast = self.ast;
+        let params = ast.root_parameters();
         let items = params.items(ast);
         let rest = params.rest(ast);
         let count = items.len() + usize::from(rest.is_some());
