@@ -971,6 +971,31 @@ impl Reduction {
         result
     }
 
+    /// The value that the function which `expr` calls returns for any
+    /// arguments. The arguments can have side effects.
+    pub(super) fn returned<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+    ) -> Eval<'a> {
+        if context.options.inline
+            && let ExprData::CallExpression(call) = ast.expr_data(expr)
+            && let Some(PotentialConstantCall::Ident(callee)) =
+                self.classify_potential_constant_call(ast, context, declarations, call)
+            && let Some(id) = context.semantic.reference_of(callee)
+            && let Some(symbol) = context.semantic.reference(id).symbol
+            && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
+        {
+            value.map_or(Eval::Constant(Value::Undefined), |value| {
+                self.eval::<false, false, false>(ast, context, declarations, value)
+            })
+        } else {
+            Eval::Never
+        }
+    }
+
     /// Evaluates the body of an eligible call given its already-evaluated
     /// constant arguments. Returns `None` if the parameter list is unsupported
     /// (rest/default/destructuring), or `Some(constant_result)` otherwise.
@@ -1108,29 +1133,6 @@ impl Reduction {
             depth,
         )
         .flatten()
-    }
-
-    /// Whether `expr` is a call that can still become constant when more
-    /// reads are inlined into the body of its function.
-    pub(super) fn call_is_pending(
-        &self,
-        ast: &Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-        expr: Expr,
-    ) -> bool {
-        if context.options.inline
-            && let ExprData::CallExpression(call) = ast.expr_data(expr)
-            && let Some(target) =
-                self.classify_potential_constant_call(ast, context, declarations, call)
-        {
-            matches!(
-                self.eval_call::<false, false>(ast, context, declarations, call, target),
-                Eval::Pending
-            )
-        } else {
-            false
-        }
     }
 
     #[cold]
@@ -1758,7 +1760,7 @@ impl Reduction {
                             call,
                             target,
                         )
-                    } else if self.reduced_returns.is_some() {
+                    } else {
                         self.eval_call_reduced::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                             ast,
                             context,
@@ -1766,12 +1768,6 @@ impl Reduction {
                             call,
                             target,
                         )
-                    } else if let Some(value) =
-                        self.call_constant_target(ast, context, declarations, call, target, None, 0)
-                    {
-                        Eval::Constant(value)
-                    } else {
-                        Eval::Never
                     }
                 } else {
                     Eval::Never

@@ -114,6 +114,25 @@ globalThis.guard = function () {
   return b();
 };
 
+(function () {
+  const debug = false;
+  function isDebug() {
+    return debug;
+  }
+  const panel = () => load();
+  globalThis.compare = function () {
+    if (check() && isDebug() === true) return render(panel);
+    return fallback();
+  };
+})();
+
+globalThis.poll = function (name) {
+  function isDebug(name) {
+    return false;
+  }
+  while (ready()) if (check() && isDebug(name)) debug(name);
+};
+
 globalThis.guards = function () {
   if (a() && (!ready() || check()) && false) return b();
   return (!ready() || check()) && false ? c() : d();

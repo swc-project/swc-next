@@ -478,7 +478,9 @@ impl Reduction {
                             LogicalOperator::NullishCoalescing => Err(Undecided::Never),
                             _ if !matches!(
                                 ast.expr_data(left),
-                                ExprData::LogicalExpression(_) | ExprData::UnaryExpression(_)
+                                ExprData::LogicalExpression(_)
+                                    | ExprData::UnaryExpression(_)
+                                    | ExprData::CallExpression(_)
                             ) =>
                             {
                                 Err(Undecided::Never)
@@ -568,12 +570,13 @@ impl Reduction {
             _ => match self.eval_branch(ast, context, declarations, expr, cache) {
                 Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
                 Eval::Pending => Err(Undecided::Pending),
-                // A helper such as `isDebug` can return a value that is not
-                // inlined yet.
-                Eval::Never if self.call_is_pending(ast, context, declarations, expr) => {
-                    Err(Undecided::Pending)
-                }
-                Eval::Never => Err(Undecided::Never),
+                // The arguments do not change a constant result, as in
+                // `isDebug(getName())`.
+                Eval::Never => match self.returned(ast, context, declarations, expr) {
+                    Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
+                    Eval::Pending => Err(Undecided::Pending),
+                    Eval::Never => Err(Undecided::Never),
+                },
             },
         }
     }
