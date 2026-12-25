@@ -14,8 +14,11 @@ use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{FormatError, IndentStyle, document::Writer};
+use crate::formatter::ternary::{TernaryBranch, TernaryLayout};
+use crate::{
+    FormatError, IndentStyle,
+    document::{Writer, parentheses_on_break},
+};
 
 #[derive(Clone, Copy)]
 enum ConditionalTypeSeparator {

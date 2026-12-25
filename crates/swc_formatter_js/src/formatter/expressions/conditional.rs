@@ -17,8 +17,11 @@ use crate::formatter::comments::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{FormatError, document::Writer};
+use crate::formatter::ternary::{TernaryBranch, TernaryLayout};
+use crate::{
+    FormatError,
+    document::{Writer, parentheses_on_break},
+};
 
 /// Continuation responsibility follows only an operation's actual head edge.
 /// A direct root has no extra enclosure; a head borrows that root's scope.
@@ -207,9 +210,11 @@ struct ResolvedConditionalBoundary<'ast> {
     deferred_tail: DeferredConditionalTail<'ast>,
 }
 
-/// Only the exterior packet can outlive a generated JSX pair.
+/// A comment outside a generated JSX pair or the experimental ternary's
+/// head group is printed after the corresponding scope closes.
 enum DeferredConditionalTail<'ast> {
     Empty,
+    BeforeColon(ConditionalOperatorHead<'ast>),
     Whole {
         outer: &'ast [Comment],
         boundary_start: u32,
@@ -645,7 +650,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && if jsx {
                 matches!(consequent, ExprData::NullLiteral(_))
             } else {
-                self.short_ternary_consequent(prepared.consequent.original)
+                self.simple_ternary_branch(consequent)
+                    && !self.simple_ternary_branch(alternate)
+                    && !self
+                        .source_has_comment_in_range(prepared.consequent.original.span(self.ast))
                     && self.simple_ternary_test(test, 3)
                     && prepared.question.source.is_none_or(|source| {
                         source.comments.iter().all(|comment| {
@@ -660,8 +668,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             nested_alternate,
             parenthesize_alternate,
             jsx,
+            // Comments on either side of the colon can break the alternate
+            // independently of the test and consequent.
             group_head: chain
                 || parenthesize_alternate
+                || prepared.colon.source.is_some()
                 || nested && self.simple_ternary_test(test, 1),
             break_consequent: nested_consequent
                 || jsx
@@ -725,45 +736,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn short_ternary_consequent(&self, mut expression: Expr) -> bool {
+    /// Wrap only an asymmetric pair of branches. The printer decides whether
+    /// the test and simple consequent fit together.
+    fn simple_ternary_branch(&self, mut data: ExprData) -> bool {
         let ast = self.ast;
-        if self.source_has_comment_in_range(expression.span(ast)) {
-            return false;
-        }
-        let Some(layout) = self.standalone_layout() else {
-            return false;
-        };
-        let limit = usize::from(layout.line_width) / 4;
         loop {
-            let content = self.expression_content(expression);
-            let text = || self.source(content.expression.span(ast));
-            match content.data {
-                ExprData::UnaryExpression(node) => expression = node.argument(ast),
-                ExprData::IdentifierReference(_) | ExprData::StringLiteral(_) => {
-                    return text().encode_utf16().count() <= limit;
-                }
-                ExprData::RegExpLiteral(node) => {
-                    return ast.get_utf8(node.pattern(ast)).encode_utf16().count() <= limit;
-                }
+            match data {
+                ExprData::UnaryExpression(node) => data = self.expression_data(node.argument(ast)),
                 ExprData::TemplateLiteral(node) => {
-                    return node.expressions(ast).is_empty()
-                        && !text().contains('\n')
-                        && text().encode_utf16().count() <= limit + 2;
+                    return node.expressions(ast).is_empty();
                 }
                 ExprData::CallExpression(node) => {
                     return node.arguments(ast).is_empty()
                         && matches!(
                             self.expression_data(node.callee(ast)),
                             ExprData::IdentifierReference(_)
-                        )
-                        && self
-                            .source(node.callee(ast).span(ast))
-                            .encode_utf16()
-                            .count()
-                            + 2
-                            <= limit;
+                        );
                 }
-                ExprData::ThisExpression(_)
+                ExprData::IdentifierReference(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::RegExpLiteral(_)
+                | ExprData::ThisExpression(_)
                 | ExprData::NumericLiteral(_)
                 | ExprData::BooleanLiteral(_)
                 | ExprData::NullLiteral(_)
@@ -886,12 +879,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let write_branches = |writer: &mut Writer<'ast>| {
             let (question_layout, colon_layout) = groups.unzip();
             if let Some(head) = question_head {
-                self.format_comment_run_after(
-                    head.comments,
-                    CommentRunLayout::SourceAfter(head.source_end),
-                    head.adjacency,
-                    writer,
-                )?;
+                self.format_conditional_operator_head(&head, writer)?;
             }
             let colon = self.format_conditional_branch(
                 ConditionalBranch {
@@ -1362,13 +1350,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             }
         } else {
-            (
-                ConditionalTail::Whole {
-                    comments: trailing,
-                    source_end,
-                },
-                DeferredConditionalTail::Empty,
-            )
+            let mut tail = ConditionalTail::Whole {
+                comments: trailing,
+                source_end,
+            };
+            let deferred = if self.options.experimental_ternaries && boundary.operator == ":" {
+                self.split_conditional_operator_head(&mut tail).map_or(
+                    DeferredConditionalTail::Empty,
+                    DeferredConditionalTail::BeforeColon,
+                )
+            } else {
+                DeferredConditionalTail::Empty
+            };
+            (tail, deferred)
         };
         self.comments.claim(pending)?;
         Ok((
@@ -1472,7 +1466,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         else {
             return None;
         };
-        // A packet beginning on its own line shares the operator's indentation.
+        // An own-line comment must not force the preceding group to break.
         let first = comments
             .iter()
             .position(|comment| self.layout_position_starts_line(comment.span.start))?;
@@ -1483,6 +1477,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_end: previous.last().map_or(*source_end, |last| last.span.end),
             adjacency: PreparedCommentAdjacency::after_comments(previous),
         })
+    }
+
+    fn format_conditional_operator_head(
+        &self,
+        head: &ConditionalOperatorHead<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        self.format_comment_run_after(
+            head.comments,
+            CommentRunLayout::SourceAfter(head.source_end),
+            head.adjacency,
+            writer,
+        )
     }
 
     fn format_conditional_tail(
@@ -1535,6 +1542,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         match tail {
             DeferredConditionalTail::Empty => {}
+            DeferredConditionalTail::BeforeColon(head) => {
+                writer.indent(|writer| self.format_conditional_operator_head(head, writer))?;
+            }
             DeferredConditionalTail::Whole {
                 outer,
                 boundary_start,
@@ -1717,8 +1727,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && matches!(boundary.next_binding, CommentBinding::Unbound);
         let jsx_pair =
             can_use_jsx_pair && self.jsx_conditional_branch_generates_pair(content.data, position);
-        let pair_lines =
-            jsx_pair.then_some((LineConstraint::Unconstrained, LineConstraint::Unconstrained));
         let nested_consequent = experimental.is_none()
             && !chain.is_jsx()
             && matches!(position, ExpressionPosition::ConditionalConsequent)
@@ -1729,9 +1737,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let options = self.options;
         let after_operator = boundary.after_operator;
-        let legacy = experimental.is_none();
+        // A generated pair already supplies the branch's opening break.
+        let write_gap = experimental.is_none() && !jsx_pair;
         let write = |writer: &mut Writer<'ast>| {
-            if legacy {
+            if write_gap {
                 after_operator.write(writer, FlatSeparator::Empty, |_| {});
             }
             let head = self.conditional_branch_head(
@@ -1766,15 +1775,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(branch) = experimental {
             return branch.value(Some(after_operator), options, writer, write);
         }
-        if let Some((opening, closing)) = pair_lines {
-            writer.if_break("(");
-            let result = writer.indent(|writer| {
-                opening.write_breakable(writer, FlatSeparator::Empty);
-                write(writer)
-            })?;
-            closing.write_breakable(writer, FlatSeparator::Empty);
-            writer.if_break(")");
-            return Ok(result);
+        if jsx_pair {
+            return parentheses_on_break(writer, write);
         }
         if chain.is_jsx() {
             return write(writer);

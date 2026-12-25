@@ -50,6 +50,20 @@ pub(crate) trait WriterExt<'a> {
     ) -> Result<T, E>;
 }
 
+pub(crate) fn parentheses_on_break<'a, T>(
+    writer: &mut Writer<'a>,
+    print: impl FnOnce(&mut Writer<'a>) -> T,
+) -> T {
+    writer.if_break("(");
+    let result = writer.indent(|writer| {
+        writer.soft_line();
+        print(writer)
+    });
+    writer.soft_line();
+    writer.if_break(")");
+    result
+}
+
 pub(crate) fn record<'a>(
     writer: &mut Writer<'a>,
     write: impl FnOnce(&mut Writer<'a>),

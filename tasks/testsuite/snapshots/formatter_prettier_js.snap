@@ -3,19 +3,19 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 954
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1146/1258 (91.10%)
-Snapshot matched: 1146/1258
+Passed: 1147/1258 (91.18%)
+Snapshot matched: 1147/1258
 Range snapshots matched: 46/49
 AST parity: 1258/1258
 AST mismatched: 0/1258
 AST format errors: 0/1258
-Mismatched: 112/1258
+Mismatched: 111/1258
 Known mismatches: 74/1258
-Unclassified mismatches: 38/1258
+Unclassified mismatches: 37/1258
 Format errors: 0/1258
 Panicked: 0/1258
 Not idempotent: 0/1209
-Migration from Prettier: 29/1209 changed (2.40%)
+Migration from Prettier: 26/1209 changed (2.15%)
 Ignored files: 154
 Parse errors: 0/1258
 Expected parser errors: 136
@@ -344,7 +344,6 @@ Unsupported option sets: 1
 - js/import-statement/empty-import/empty-import.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/sequence-expression/parenthesized-trailing-comment.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/sequence-expression/parenthesized.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/switch/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

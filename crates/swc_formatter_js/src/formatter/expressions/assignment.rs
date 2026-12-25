@@ -1887,17 +1887,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return (!self.has_conditional_branch(conditional)).then_some(content);
                 }
                 let test = self.expression_data(conditional.test(self.ast));
-                let break_after = BinaryLike::from_data(test, self.ast).is_some_and(|binary| {
-                    !self.inline_logical_operand(binary.operator, binary.right)
-                });
+                let break_after = BinaryLike::from_data(test, self.ast)
+                    .is_some_and(|binary| !self.logical_tail_is_inline(binary));
                 return (!break_after).then_some(content);
             }
             _ => {}
         }
         if let Some(binary) = BinaryLike::from_data(data, self.ast) {
-            return self
-                .inline_logical_operand(binary.operator, binary.right)
-                .then_some(content);
+            return self.logical_tail_is_inline(binary).then_some(content);
         }
         while let ExprData::UnaryExpression(unary) = data {
             let operand = self.expression_content(unary.argument(self.ast));

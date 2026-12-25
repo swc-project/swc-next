@@ -15,7 +15,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
-    document::{Fragment, Writer},
+    document::{Fragment, Writer, parentheses_on_break},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -140,16 +140,10 @@ impl BinaryOperatorKind {
     }
 }
 
-/// The actual operand owns preparation across comment and operator handoffs.
-/// Its emitted scope remains available after the prepared content is consumed.
+/// Reuse the resolved source parentheses when printing the operand.
 struct OperandOwner {
     expression: Expr,
-    prepared: Option<PreparedOperandContent>,
-    scope: OperandScope,
-}
-
-struct PreparedOperandContent {
-    content: ExpressionContent,
+    prepared: Option<ExpressionContent>,
 }
 
 impl OperandOwner {
@@ -157,22 +151,22 @@ impl OperandOwner {
         Self {
             expression,
             prepared: None,
-            scope: OperandScope::Expression,
         }
     }
 
     fn data(&mut self, formatter: &Formatter<'_, '_>) -> ExprData {
+        if let Some(content) = &self.prepared {
+            return content.data;
+        }
         match formatter.ast.expr_data(self.expression) {
-            ExprData::ParenthesizedExpression(_) => self.prepare(formatter).content.data,
+            ExprData::ParenthesizedExpression(_) => self.prepare(formatter).data,
             data => data,
         }
     }
 
-    fn prepare(&mut self, formatter: &Formatter<'_, '_>) -> &mut PreparedOperandContent {
-        let expression = self.expression;
-        self.prepared.get_or_insert_with(|| PreparedOperandContent {
-            content: formatter.expression_content(expression),
-        })
+    fn prepare(&mut self, formatter: &Formatter<'_, '_>) -> &ExpressionContent {
+        self.prepared
+            .get_or_insert_with(|| formatter.expression_content(self.expression))
     }
 }
 
@@ -256,13 +250,6 @@ impl LogicalOperandLayout {
     }
 }
 
-impl PreparedLogicalTail {
-    fn inline_root(&self) -> bool {
-        self.operand.layout == LogicalOperandLayout::Jsx
-            || self.steps.is_empty() && self.operand.layout.inline()
-    }
-}
-
 struct BinaryRightOperand<'ast> {
     entry: ChainParent,
     parent: Option<BinaryOperatorKind>,
@@ -270,17 +257,10 @@ struct BinaryRightOperand<'ast> {
     closing_end: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OperandScope {
-    Expression,
-    Enclosure,
-}
-
 #[derive(Clone, Copy)]
 struct ChainParent {
     binary: BinaryLike,
     left_content_end: u32,
-    left_scope: OperandScope,
     suppression: Option<BinarySuppression>,
 }
 
@@ -315,9 +295,15 @@ struct BinaryRightContext {
     tail_owner: TailOwner,
 }
 
+/// Flattening a logical chain exposes left operands after an operator.
+/// Their source position still determines suppression and tail ownership.
+enum ContinuationOperand {
+    LeftOfNext(ContentMode),
+    Right(TailOwner),
+}
+
 enum OperandBoundary<'ast> {
-    Break,
-    Inline,
+    Layout(LogicalOperandLayout),
     Source {
         comments_start: u32,
         comments: &'ast [Comment],
@@ -325,12 +311,6 @@ enum OperandBoundary<'ast> {
         mode: ContentMode,
         indent: bool,
     },
-}
-
-impl OperandBoundary<'_> {
-    fn indents(&self) -> bool {
-        matches!(self, Self::Source { indent: true, .. })
-    }
 }
 
 fn has_bound_source_head(content: &ExpressionContent) -> bool {
@@ -471,7 +451,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut entry = ChainParent {
             binary,
             left_content_end,
-            left_scope: OperandScope::Expression,
             suppression: None,
         };
         if !self.has_suppression {
@@ -543,7 +522,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn binary_chain_head(
         &self,
         first: BinaryLike,
-        mut visit_parent: impl FnMut(ChainParent),
+        mut visit_parent: impl FnMut(ChainParent, ChainParent),
     ) -> Result<ChainParent, FormatError> {
         let mut first = self.prepare_binary_entry(first, first.left.span(self.ast).end)?;
         while first.left_mode() != ContentMode::Verbatim {
@@ -569,15 +548,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(end) = inner_end {
                 first.left_content_end = end;
             }
-            visit_parent(first);
-            first = self.prepare_binary_entry(left, left.left.span(self.ast).end)?;
+            let child = self.prepare_binary_entry(left, left.left.span(self.ast).end)?;
+            visit_parent(first, child);
+            first = child;
         }
         Ok(first)
     }
 
-    fn binary_chain(&self, binary: BinaryLike) -> Result<BinaryChain, FormatError> {
+    fn binary_chain(
+        &self,
+        binary: BinaryLike,
+        mut visit_operand: impl FnMut(Expr, ContentMode),
+    ) -> Result<BinaryChain, FormatError> {
         let mut ancestors = Vec::new();
-        let first = self.binary_chain_head(binary, |entry| ancestors.push(entry))?;
+        let first = self.binary_chain_head(binary, |entry, child| {
+            ancestors.push(entry);
+            visit_operand(child.binary.right, child.right_mode());
+        })?;
         Ok(BinaryChain {
             head: binary.left,
             first,
@@ -590,7 +577,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         binary: BinaryLike,
         context: ExpressionContext<'ast>,
     ) -> Result<(Expr, ExpressionContext<'ast>), FormatError> {
-        let first = self.binary_chain_head(binary, |_| {})?;
+        let first = self.binary_chain_head(binary, |_, _| {})?;
         Ok(self.binary_head_operand(first, &context))
     }
 
@@ -639,43 +626,50 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn prepare_binary_logical_tail(
         &self,
-        mut entry: ChainParent,
+        entry: ChainParent,
+        mut visit_operand: impl FnMut(Expr, ContentMode),
     ) -> Result<Option<PreparedLogicalTail>, FormatError> {
-        if !self.ast.is_jsx() || !matches!(entry.binary.operator, BinaryOperatorKind::Logical(_)) {
+        if !matches!(entry.binary.operator, BinaryOperatorKind::Logical(_)) {
             return Ok(None);
         }
         let mut steps = Vec::new();
+        let operand = self.logical_tail_operand(entry, |step| {
+            visit_operand(step.next.binary.left, step.next.left_mode());
+            steps.push(step);
+        })?;
+        Ok(Some(PreparedLogicalTail { steps, operand }))
+    }
+
+    /// Assignment layout and printing must stop at the same operand, including
+    /// when a suppression keeps the entire right side verbatim.
+    fn logical_tail_operand(
+        &self,
+        mut entry: ChainParent,
+        mut visit_step: impl FnMut(PreparedRightStep),
+    ) -> Result<PreparedLogicalOperand, FormatError> {
         loop {
             let mut owner = OperandOwner::new(entry.binary.right);
             let layout = if entry.right_mode() == ContentMode::Verbatim {
                 LogicalOperandLayout::Break
             } else {
-                let content = &owner.prepare(self).content;
-                match content.data {
-                    ExprData::JsxElement(_) | ExprData::JsxFragment(_) => LogicalOperandLayout::Jsx,
-                    ExprData::ArrayExpression(array) if !array.elements(self.ast).is_empty() => {
-                        LogicalOperandLayout::Inline
-                    }
-                    ExprData::ObjectExpression(object)
-                        if !object.properties(self.ast).is_empty() =>
-                    {
-                        LogicalOperandLayout::Inline
-                    }
-                    _ => {
-                        if let Some(step) = self.prepare_logical_right_step(entry, content)? {
-                            entry = step.next;
-                            steps.push(step);
-                            continue;
-                        }
-                        LogicalOperandLayout::Break
-                    }
+                let content = owner.prepare(self);
+                if let Some(step) = self.prepare_logical_right_step(entry, content)? {
+                    entry = step.next;
+                    visit_step(step);
+                    continue;
                 }
+                self.logical_operand_layout(content.data)
             };
-            return Ok(Some(PreparedLogicalTail {
-                steps,
-                operand: PreparedLogicalOperand { owner, layout },
-            }));
+            return Ok(PreparedLogicalOperand { owner, layout });
         }
+    }
+
+    pub(super) fn logical_tail_is_inline(&self, binary: BinaryLike) -> bool {
+        matches!(binary.operator, BinaryOperatorKind::Logical(_))
+            && self
+                .prepare_binary_entry(binary, binary.left.span(self.ast).end)
+                .and_then(|entry| self.logical_tail_operand(entry, |_| {}))
+                .is_ok_and(|operand| operand.layout.inline())
     }
 
     fn binary_head_start(
@@ -719,11 +713,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_head: Expr,
         entry: ChainParent,
         owner: &mut OperandOwner,
-        context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
-    ) -> Result<BinaryHead, FormatError> {
+    ) -> Result<(), FormatError> {
         if self.ast.comments().is_empty() {
-            return Ok(BinaryHead::from_context(&context));
+            return Ok(());
         }
         let start = source_head.span(self.ast).start;
         let operand = owner.expression;
@@ -735,27 +728,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     | ExprData::LogicalExpression(_)
                     | ExprData::ParenthesizedExpression(_)
             ) {
-            self.binary_head_start(operand, entry.binary.operator, &owner.prepare(self).content)?
+            self.binary_head_start(operand, entry.binary.operator, owner.prepare(self))?
         } else {
             operand.span(self.ast).start
         };
         let gap = Span::new(start, end);
         let comments = self.comments.claim_between(gap)?;
-        self.format_comment_run(comments, CommentRunLayout::Leading(end), writer)?;
-        Ok(BinaryHead::from_context(&context))
+        self.format_comment_run(comments, CommentRunLayout::Leading(end), writer)
     }
 
     pub(super) fn format_binary_output(
         &mut self,
         binary: BinaryLike,
-        mut context: ExpressionContext<'ast>,
+        context: ExpressionContext<'ast>,
         layout: BinaryLayout<'_, 'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         if matches!(context.position, ExpressionPosition::ControlCondition(_)) {
             return self.format_binary_enclosed_with_context(binary, context, writer);
         }
-        let mut chain = self.binary_chain(binary)?;
         if context.operand_indent == super::OperandIndent::Parent
             || matches!(
                 context.position,
@@ -763,77 +754,71 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         {
             return writer.group(false, |writer| {
-                self.format_prepared_binary_enclosed(chain, context, None, writer)
+                self.format_binary_enclosed_with_context(binary, context, writer)
             });
         }
-        let root = chain.ancestors.first().copied().unwrap_or(chain.first);
-        let arrow_body = matches!(context.position, ExpressionPosition::ArrowBody);
-        let logical_tail = if !arrow_body {
-            self.prepare_binary_logical_tail(root)?
-        } else {
-            None
-        };
-        let inline_right = !arrow_body
-            && logical_tail.as_ref().map_or_else(
-                || self.inline_logical_operand(binary.operator, binary.right),
-                PreparedLogicalTail::inline_root,
+        let auto_indent = context.operand_indent == super::OperandIndent::Auto;
+        let assignment = auto_indent
+            && matches!(
+                context.position,
+                ExpressionPosition::AssignmentRight(_)
+                    | ExpressionPosition::Initializer(
+                        super::assignment::AssignmentParent::Statement
+                    )
+                    | ExpressionPosition::PropertyValue
             );
+
+        // Both spines expose operands between the head and the final RHS.
+        // Inline operands already indent their own contents.
+        let mut inline_prefix =
+            assignment && matches!(binary.operator, BinaryOperatorKind::Logical(_));
+        let mut visit_operand = |operand, mode| {
+            inline_prefix =
+                inline_prefix && self.inline_chain_operand(binary.operator, operand, mode);
+        };
+        let chain = self.binary_chain(binary, &mut visit_operand)?;
+        let arrow_body = matches!(context.position, ExpressionPosition::ArrowBody);
+        let logical_tail = if arrow_body {
+            None
+        } else {
+            let root = chain.ancestors.first().copied().unwrap_or(chain.first);
+            self.prepare_binary_logical_tail(root, visit_operand)?
+        };
+        let inline_right = logical_tail
+            .as_ref()
+            .is_some_and(|tail| tail.operand.layout.inline());
+        let single = chain.ancestors.is_empty()
+            && logical_tail
+                .as_ref()
+                .is_none_or(|tail| tail.steps.is_empty());
         let jsx_tail = logical_tail
             .as_ref()
             .is_some_and(|tail| tail.operand.layout == LogicalOperandLayout::Jsx);
-        let parent_indents = context.operand_indent == super::OperandIndent::Auto
-            && match context.position {
-                ExpressionPosition::ForTest
-                | ExpressionPosition::ForUpdate
-                | ExpressionPosition::ForInitializer { .. } => true,
-                ExpressionPosition::AssignmentRight(_)
-                | ExpressionPosition::Initializer(super::assignment::AssignmentParent::Statement)
-                | ExpressionPosition::PropertyValue => {
-                    let has_right_prefix = logical_tail.as_ref().is_some_and(|tail| {
-                        tail.operand.layout == LogicalOperandLayout::Jsx && !tail.steps.is_empty()
-                    });
-                    !inline_right
-                        || !has_right_prefix
-                            && !BinaryLike::from_data(self.expression_data(binary.left), self.ast)
-                                .is_some_and(|left| binary.operator.flattens(left.operator))
-                }
-                _ => false,
-            };
+        let parent_indents = assignment && (!inline_right || inline_prefix)
+            || auto_indent
+                && matches!(
+                    context.position,
+                    ExpressionPosition::ForTest
+                        | ExpressionPosition::ForUpdate
+                        | ExpressionPosition::ForInitializer { .. }
+                );
         if parent_indents && !jsx_tail {
             return writer.group(false, |writer| {
                 self.format_prepared_binary_enclosed(chain, context, logical_tail, writer)
             });
         }
         let mut owner = OperandOwner::new(chain.first.binary.left);
-        let head = if context.head_comments == HeadComments::Pending {
-            let head = self.format_binary_head_comments(
-                binary.left,
-                chain.first,
-                &mut owner,
-                ExpressionContext {
-                    position: ExpressionPosition::BinaryOperand {
-                        operator: binary.operator,
-                        side: OperandSide::Left,
-                    },
-                    ..context
-                },
-                writer,
-            )?;
-            context.expression_start = head.expression_start;
-            context.protected_head_start = head.protected_head_start;
-            context.head_comments = HeadComments::Claimed;
-            head
-        } else {
-            BinaryHead::from_context(&context)
-        };
-        chain.first.left_scope = owner.scope;
-        let inline = arrow_body || chain.ancestors.is_empty() && inline_right;
+        if context.head_comments == HeadComments::Pending {
+            self.format_binary_head_comments(chain.head, chain.first, &mut owner, writer)?;
+        }
+        let inline = arrow_body || single && inline_right;
         let logical_tail = match logical_tail {
             Some(tail) if tail.operand.layout == LogicalOperandLayout::Jsx => {
                 return self.format_binary_jsx_chain(chain, context, &mut owner, tail, writer);
             }
             tail => tail,
         };
+        let head = BinaryHead::from_context(&context);
         let write = |writer: &mut Writer<'ast>, layout| {
             let tail = self.format_binary_head(chain.first, head, &mut owner, writer)?;
             let continuation = |writer: &mut Writer<'ast>| {
@@ -870,7 +855,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 operand:
                     PreparedLogicalOperand {
                         owner: mut right_owner,
-                        ..
+                        layout,
                     },
             } = jsx_tail;
             let mut entry = chain.first;
@@ -880,15 +865,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     entry,
                     &mut right_owner,
                     OperandSide::Right,
-                    true,
+                    layout,
                     tail,
                     writer,
                 )?;
-                return self.format_binary_right_operand(
+                return self.format_binary_continuation_operand(
                     &mut right_owner,
                     entry.binary.operator,
                     boundary,
-                    context.tail_owner,
+                    ContinuationOperand::Right(context.tail_owner),
                     writer,
                 );
             }
@@ -925,7 +910,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             operand.entry,
                             &mut right_owner,
                             OperandSide::Right,
-                            true,
+                            layout,
                             operand.tail,
                             writer,
                         )?;
@@ -936,11 +921,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (boundary, closing_end) =
                 prepared.expect("named binary prefix executes its operand preparation")?;
             let mut output = writer.indent_if_break(prefix, |writer| {
-                self.format_binary_right_operand(
+                self.format_binary_continuation_operand(
                     &mut right_owner,
                     entry.binary.operator,
                     boundary,
-                    context.tail_owner,
+                    ContinuationOperand::Right(context.tail_owner),
                     writer,
                 )
             })?;
@@ -973,37 +958,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let chain = self.binary_chain(binary)?;
+        let chain = self.binary_chain(binary, |_, _| {})?;
         self.format_prepared_binary_enclosed(chain, context, None, writer)
     }
 
     fn format_prepared_binary_enclosed(
         &mut self,
-        mut chain: BinaryChain,
+        chain: BinaryChain,
         context: ExpressionContext<'ast>,
         logical_tail: Option<PreparedLogicalTail>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let mut owner = OperandOwner::new(chain.first.binary.left);
-        let head = self.format_binary_head_comments(
-            chain.head,
-            chain.first,
-            &mut owner,
-            ExpressionContext {
-                position: ExpressionPosition::BinaryOperand {
-                    operator: chain.first.binary.operator,
-                    side: OperandSide::Left,
-                },
-                ..context
-            },
-            writer,
-        )?;
-        chain.first.left_scope = owner.scope;
-        let context = ExpressionContext {
-            expression_start: head.expression_start,
-            protected_head_start: head.protected_head_start,
-            ..context
-        };
+        self.format_binary_head_comments(chain.head, chain.first, &mut owner, writer)?;
+        let head = BinaryHead::from_context(&context);
         let tail = self.format_binary_head(chain.first, head, &mut owner, writer)?;
         self.format_binary_continuation(chain, context, tail, logical_tail, writer)
     }
@@ -1018,7 +986,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let first = entry.binary;
         let jsx = matches!(first.operator, BinaryOperatorKind::Logical(_))
             && entry.left_mode() == ContentMode::Formatted
-            && owner.scope == OperandScope::Expression
             && matches!(
                 owner.data(self),
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
@@ -1037,14 +1004,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context.expression_start.write_statement_guard(writer);
                     context.expression_start = ExpressionStart::StatementGuarded;
                 }
-                writer.if_break("(");
-                writer.indent(|writer| {
-                    writer.soft_line();
+                parentheses_on_break(writer, |writer| {
                     let output = self.format_binary_owned_operand(owner, context, writer)?;
                     self.format_expression_tail(output.pending, writer)
                 })?;
-                writer.soft_line();
-                writer.if_break(")");
                 return Ok(None);
             }
             self.format_binary_owned_operand(owner, context, writer)
@@ -1063,7 +1026,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.format_expression_output(owner.expression, context, writer);
         }
         match owner.prepared.take() {
-            Some(PreparedOperandContent { content }) => self.format_expression_prepared_output(
+            Some(content) => self.format_expression_prepared_output(
                 owner.expression,
                 Some(content),
                 context,
@@ -1124,41 +1087,52 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn inline_logical_operand(
+    fn logical_operand_layout(&self, data: ExprData) -> LogicalOperandLayout {
+        match data {
+            ExprData::JsxElement(_) | ExprData::JsxFragment(_) => LogicalOperandLayout::Jsx,
+            ExprData::ArrayExpression(array) if !array.elements(self.ast).is_empty() => {
+                LogicalOperandLayout::Inline
+            }
+            ExprData::ObjectExpression(object) if !object.properties(self.ast).is_empty() => {
+                LogicalOperandLayout::Inline
+            }
+            _ => LogicalOperandLayout::Break,
+        }
+    }
+
+    /// A nested operand such as `([x] ?? [y])` in `a ?? ([x] ?? [y]) ?? [z]`
+    /// flattens to two operands. Only these nested chains need a worklist.
+    fn inline_chain_operand(
         &self,
         operator: BinaryOperatorKind,
-        operand: Expr,
+        expression: Expr,
+        mode: ContentMode,
     ) -> bool {
-        if !matches!(operator, BinaryOperatorKind::Logical(_)) {
-            return false;
-        }
-        let mut content = self.expression_content(operand);
-        match content.data {
-            ExprData::ArrayExpression(array) => return !array.elements(self.ast).is_empty(),
-            ExprData::ObjectExpression(object) => return !object.properties(self.ast).is_empty(),
-            _ => {}
-        }
-        if !self.ast.is_jsx() {
-            return false;
-        }
+        let mut pending = Vec::new();
+        let mut current = (expression, mode);
         loop {
-            if matches!(
-                content.data,
-                ExprData::JsxElement(_) | ExprData::JsxFragment(_)
-            ) {
-                return true;
+            let (expression, mode) = current;
+            let mut owner = OperandOwner::new(expression);
+            let data = owner.data(self);
+            if self.logical_operand_layout(data).inline() {
+                let Some(next) = pending.pop() else {
+                    return true;
+                };
+                current = next;
+                continue;
             }
-            let Some((binary, _)) = self.same_operator_operand(operator, &content) else {
+            if mode == ContentMode::Verbatim || !matches!(data, ExprData::LogicalExpression(_)) {
+                return false;
+            }
+            let Some((nested, _)) = self.same_operator_operand(operator, owner.prepare(self))
+            else {
                 return false;
             };
-            if self.has_suppression
-                && !self
-                    .binary_right_mode(binary)
-                    .is_ok_and(|mode| mode == ContentMode::Formatted)
-            {
+            let Ok((left, right)) = self.binary_operand_modes(nested) else {
                 return false;
-            }
-            content = self.expression_content(binary.right);
+            };
+            pending.push((nested.right, right));
+            current = (nested.left, left);
         }
     }
 
@@ -1211,87 +1185,66 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             else {
                 break;
             };
-            let right = next.binary;
             if let Some(boundary) = boundary {
                 closing_end.get_or_insert(boundary.outer.end);
             }
-            let mut owner = OperandOwner::new(right.left);
+
+            // In a && (b && c && d), the gap follows a and introduces b.
+            // Prepare the nested chain once so the operator sees its actual head.
+            let operator = entry.binary.operator;
+            let mut owner = OperandOwner::new(next.binary.left);
+            let nested = if next.left_mode() == ContentMode::Formatted
+                && let Some((left, source)) =
+                    self.same_operator_operand(operator, owner.prepare(self))
+            {
+                if let Some(source) = source {
+                    next.left_content_end = source.inner.end;
+                }
+                Some(self.binary_chain(left, |_, _| {})?)
+            } else {
+                None
+            };
+            let first = if let Some(chain) = &nested {
+                owner = OperandOwner::new(chain.first.binary.left);
+                chain.first
+            } else {
+                next
+            };
+            let operand_layout = self.logical_operand_layout(owner.data(self));
             let boundary = self.format_binary_operator(
                 entry,
                 &mut owner,
                 OperandSide::Left,
-                self.inline_logical_operand(entry.binary.operator, right.left),
+                operand_layout,
                 tail,
                 writer,
             )?;
-            next.left_scope = owner.scope;
-            let indent = boundary.indents().then(|| writer.begin_indent());
-            let mode = self.format_binary_operand_boundary(boundary, writer)?;
-            if owner.scope == OperandScope::Expression
-                && next.left_mode() != ContentMode::Verbatim
-                && let Some((left, boundary)) =
-                    self.same_operator_operand(entry.binary.operator, &owner.prepare(self).content)
-            {
-                let mut chain = self.binary_chain(left)?;
-                let mut head_owner = OperandOwner::new(chain.first.binary.left);
-                let operand_context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
-                    operator: left.operator,
-                    side: OperandSide::Left,
-                });
-                let head_context = self.format_binary_head_comments(
-                    left.left,
-                    chain.first,
-                    &mut head_owner,
-                    operand_context,
+            tail = self
+                .format_binary_continuation_operand(
+                    &mut owner,
+                    operator,
+                    boundary,
+                    ContinuationOperand::LeftOfNext(first.left_mode()),
                     writer,
-                )?;
-                chain.first.left_scope = head_owner.scope;
-                let head =
-                    self.format_binary_head(chain.first, head_context, &mut head_owner, writer)?;
-                tail = self
-                    .format_binary_continuation(
-                        chain,
-                        ExpressionContext::at(match layout {
-                            BinaryContinuationLayout::ControlCondition => {
-                                ExpressionPosition::ControlCondition(
-                                    super::ControlCondition::BinaryContinuation,
-                                )
-                            }
-                            BinaryContinuationLayout::Expression => {
-                                ExpressionPosition::BinaryOperand {
-                                    operator: entry.binary.operator,
-                                    side: OperandSide::Right,
-                                }
-                            }
-                        })
-                        .with_tail_owner(TailOwner::ParentOperation),
-                        head,
-                        None,
-                        writer,
-                    )?
-                    .pending;
-                next.left_content_end = boundary.map_or_else(
-                    || right.left.span(self.ast).end,
-                    |boundary| boundary.inner.end,
-                );
-            } else {
-                let mode = if next.left_mode() == ContentMode::Verbatim {
-                    next.left_mode()
-                } else {
-                    mode
+                )?
+                .pending;
+            if let Some(chain) = nested {
+                let position = match layout {
+                    BinaryContinuationLayout::ControlCondition => {
+                        ExpressionPosition::ControlCondition(
+                            super::ControlCondition::BinaryContinuation,
+                        )
+                    }
+                    BinaryContinuationLayout::Expression => ExpressionPosition::BinaryOperand {
+                        operator,
+                        side: OperandSide::Right,
+                    },
                 };
-                let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
-                    operator: entry.binary.operator,
-                    side: OperandSide::Left,
-                })
-                .with_content_mode(mode)
-                .with_tail_owner(TailOwner::ParentOperation);
+                let context =
+                    ExpressionContext::at(position).with_tail_owner(TailOwner::ParentOperation);
                 tail = self
-                    .format_binary_owned_operand(&mut owner, context, writer)?
+                    .format_binary_continuation(chain, context, tail, None, writer)?
                     .pending;
-            }
-            if let Some(indent) = indent {
-                writer.end_indent(indent);
             }
             parent = Some(entry.binary.operator);
             entry = next;
@@ -1318,12 +1271,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             closing_end,
         } = operand;
         let binary = entry.binary;
-        let (mut owner, inline) = match prepared {
-            Some(PreparedLogicalOperand { owner, layout }) => (owner, layout.inline()),
-            None => (
-                OperandOwner::new(binary.right),
-                self.inline_logical_operand(binary.operator, binary.right),
-            ),
+        let (mut owner, layout) = match prepared {
+            Some(PreparedLogicalOperand { owner, layout }) => (owner, layout),
+            None => {
+                let mut owner = OperandOwner::new(binary.right);
+                let layout = match binary.operator {
+                    BinaryOperatorKind::Logical(_) => self.logical_operand_layout(owner.data(self)),
+                    BinaryOperatorKind::Binary(_) => LogicalOperandLayout::Break,
+                };
+                (owner, layout)
+            }
         };
         let same_kind = |expression| {
             let data = self.expression_data(expression);
@@ -1337,7 +1294,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 BinaryOperatorKind::Logical(_)
             )
         ) && !parent.is_some_and(|parent| parent.same_kind(binary.operator))
-            && (entry.left_scope == OperandScope::Enclosure || !same_kind(binary.left))
+            && !same_kind(binary.left)
             && !BinaryOperatorKind::from_data(owner.data(self), self.ast)
                 .is_some_and(|child| child.same_kind(binary.operator));
         let write = |writer: &mut Writer<'ast>| {
@@ -1345,15 +1302,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 entry,
                 &mut owner,
                 OperandSide::Right,
-                inline,
+                layout,
                 tail,
                 writer,
             )?;
-            self.format_binary_right_operand(
+            self.format_binary_continuation_operand(
                 &mut owner,
                 binary.operator,
                 boundary,
-                context.tail_owner,
+                ContinuationOperand::Right(context.tail_owner),
                 writer,
             )
         };
@@ -1371,50 +1328,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(output)
     }
 
-    fn format_binary_right_operand(
+    fn format_binary_continuation_operand(
         &mut self,
         owner: &mut OperandOwner,
         operator: BinaryOperatorKind,
         boundary: OperandBoundary<'ast>,
-        tail_owner: TailOwner,
+        operand: ContinuationOperand,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let indent = boundary.indents();
-        let jsx = matches!(operator, BinaryOperatorKind::Logical(_))
-            && !matches!(boundary, OperandBoundary::Source { .. })
-            && matches!(
-                owner.data(self),
-                ExprData::JsxElement(_) | ExprData::JsxFragment(_)
-            );
-        let write_argument = |writer: &mut Writer<'ast>| {
-            let mode = self.format_binary_operand_boundary(boundary, writer)?;
-            let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {
-                operator,
-                side: OperandSide::Right,
-            })
-            .with_content_mode(mode)
-            .with_tail_owner(tail_owner);
-            if jsx {
+        let jsx = matches!(boundary, OperandBoundary::Layout(LogicalOperandLayout::Jsx));
+        let indent = matches!(boundary, OperandBoundary::Source { indent: true, .. });
+        let write = |writer: &mut Writer<'ast>| {
+            let mut mode = self.format_binary_operand_boundary(boundary, writer)?;
+            let (side, tail_owner) = match operand {
+                ContinuationOperand::LeftOfNext(next_mode) => {
+                    if next_mode == ContentMode::Verbatim {
+                        mode = next_mode;
+                    }
+                    (OperandSide::Left, TailOwner::ParentOperation)
+                }
+                ContinuationOperand::Right(tail_owner) => (OperandSide::Right, tail_owner),
+            };
+            let context =
+                ExpressionContext::at(ExpressionPosition::BinaryOperand { operator, side })
+                    .with_content_mode(mode)
+                    .with_tail_owner(tail_owner);
+            if jsx && mode == ContentMode::Formatted {
                 return writer.group(false, |writer| {
-                    writer.if_break("(");
-                    writer.indent(|writer| {
-                        writer.soft_line();
+                    parentheses_on_break(writer, |writer| {
                         // This pair owns suffixes queued by the operator boundary.
                         writer.line_suffix_boundary();
                         let output = self.format_binary_owned_operand(owner, context, writer)?;
                         self.format_expression_tail(output.pending, writer)
                     })?;
-                    writer.soft_line();
-                    writer.if_break(")");
                     Ok(ExpressionOutput::closed(None))
                 });
             }
             self.format_binary_owned_operand(owner, context, writer)
         };
         if indent {
-            writer.indent(write_argument)
+            writer.indent(write)
         } else {
-            write_argument(writer)
+            write(writer)
         }
     }
 
@@ -1423,7 +1378,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         entry: ChainParent,
         owner: &mut OperandOwner,
         side: OperandSide,
-        inline: bool,
+        layout: LogicalOperandLayout,
         tail: Option<ExpressionTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<OperandBoundary<'ast>, FormatError> {
@@ -1440,19 +1395,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.fragment_boundary,
                     crate::formatter::fragments::Boundary::Attribute { leading_pipe: true }
                 );
+        let inline = layout.inline();
         if source_comments.is_empty() && entry.suppression.is_none() {
             if !inline && (leading || self.comparison_breaks_before_operator(entry.binary)) {
                 writer.line();
                 writer.text(operator);
-                return Ok(OperandBoundary::Inline);
+                return Ok(OperandBoundary::Layout(LogicalOperandLayout::Inline));
             }
             writer.space();
             writer.text(operator);
-            return Ok(if inline {
-                OperandBoundary::Inline
-            } else {
-                OperandBoundary::Break
-            });
+            return Ok(OperandBoundary::Layout(layout));
         }
 
         let operator_span = if let Some(source) = entry.suppression {
@@ -1550,7 +1502,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // Interior comments belong to the retained pair.
             return outer_start;
         }
-        let content = &owner.prepare(self).content;
+        let content = owner.prepare(self);
         if self.operand_keeps_opening(content, position) {
             outer_start
         } else {
@@ -1564,8 +1516,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ContentMode, FormatError> {
         match boundary {
-            OperandBoundary::Inline => writer.space(),
-            OperandBoundary::Break => writer.line(),
+            OperandBoundary::Layout(LogicalOperandLayout::Break) => writer.line(),
+            OperandBoundary::Layout(_) => writer.space(),
             OperandBoundary::Source {
                 comments_start,
                 comments,
