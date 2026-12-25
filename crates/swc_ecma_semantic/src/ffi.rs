@@ -799,6 +799,17 @@ mod tests {
             annex_b.symbol_primary_decl(0)[0],
             annex_b.symbol_primary_decl(1)[0]
         );
+
+        let dotted = serialize(
+            "namespace N.M { export const x = 1; }\nconst M = 2;",
+            ts_module,
+        );
+        assert_eq!(dotted.scope_symbols(1), vec![0, 3]);
+        assert_eq!(dotted.scope_symbols(2), vec![1]);
+        assert_eq!(dotted.scope_symbols(3), vec![2]);
+        assert_eq!(dotted.scope_parent(2), Some(1));
+        assert_eq!(dotted.scope_parent(3), Some(2));
+        assert_eq!(dotted.scope_kind(2), ScopeKind::TsModule as u8);
     }
 
     #[test]
