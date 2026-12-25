@@ -1,5 +1,6 @@
 ---
 source: crates/swc_formatter/tests/fixtures/mod.rs
+assertion_line: 60
 ---
 ---------- Input ----------
 declare const flag: boolean;
@@ -25,8 +26,9 @@ const uncovered = flag ? <Missing /> : null;
 const logical = flag && // @ts-expect-error
 <Missing><Child /><Other /></Missing>;
 const logicalUncovered = flag && <Missing />;
-const sourcePair = flag ? // @ts-expect-error
-<Missing><Child /><Other /></Missing> : null;
+const sourcePair = flag ? (
+  // @ts-expect-error
+  <Missing><Child /><Other /></Missing>) : null;
 const ignored = flag // prettier-ignore
 ? (
   <Missing value={1}>
@@ -51,9 +53,9 @@ const logical = flag && // @ts-expect-error
 const logicalUncovered = flag && (
   <Missing />
 );
-const sourcePair =
-  flag ? // @ts-expect-error
-  <Missing><Child /><Other /></Missing> : null;
+const sourcePair = flag ? (
+  // @ts-expect-error
+  <Missing><Child /><Other /></Missing>) : null;
 const ignored = flag // prettier-ignore
 ? (
   <Missing value={1}>
@@ -78,9 +80,9 @@ const logical = flag && // @ts-expect-error
 const logicalUncovered = flag && (
 	<Missing />
 );
-const sourcePair =
-	flag ? // @ts-expect-error
-	<Missing><Child /><Other /></Missing> : null;
+const sourcePair = flag ? (
+	// @ts-expect-error
+	<Missing><Child /><Other /></Missing>) : null;
 const ignored = flag // prettier-ignore
 ? (
 	<Missing value={1}>

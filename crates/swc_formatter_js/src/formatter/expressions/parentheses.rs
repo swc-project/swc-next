@@ -162,13 +162,16 @@ impl ExpressionContent {
 
     /// An exterior directive can cover just the opening; an interior one can cover just the value.
     fn checked_operand_needs_opener(&self, exterior: Option<ExternalOpeningOwner>) -> bool {
-        exterior.is_some()
-            || self.parentheses.is_some_and(|removed| {
-                removed
-                    .head
-                    .diagnostic_frontier
-                    .is_some_and(|frontier| frontier.coverage.is_some())
-            })
+        exterior.is_some() || self.has_interior_diagnostic_target()
+    }
+
+    pub(super) fn has_interior_diagnostic_target(&self) -> bool {
+        self.parentheses.is_some_and(|removed| {
+            removed
+                .head
+                .diagnostic_frontier
+                .is_some_and(|frontier| frontier.coverage.is_some())
+        })
     }
 
     /// Comments in a removed pair stay with its operand when a parent chooses its frame.
