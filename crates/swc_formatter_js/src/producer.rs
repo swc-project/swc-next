@@ -192,7 +192,7 @@ impl EcmaDocumentProducer {
             ..self.parser_options
         };
         let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
-            .parse_type_parameter_list()
+            .parse_type_parameters()
             .ok()?;
         let ast = context.allocator().alloc(parsed);
         let mut formatter = program_formatter(ast, context, syntax, None);
