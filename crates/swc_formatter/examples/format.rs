@@ -144,11 +144,12 @@ impl InputFormat {
             }
             (Some(InputParser::Js | InputParser::Jsx), _)
             | (None, Some("js" | "jsx" | "mjs" | "cjs")) => Lang::Jsx,
-            (Some(InputParser::Ts), _) if Lang::from_path(&filename) == Lang::Dts => Lang::Dts,
+            (Some(InputParser::Ts) | None, Some("ts" | "mts" | "cts")) => {
+                Lang::from_path(&filename)
+            }
             (Some(InputParser::Ts), _) => Lang::Ts,
-            (Some(InputParser::Tsx), _) => Lang::Tsx,
+            (Some(InputParser::Tsx), _) | (None, Some("tsx")) => Lang::Tsx,
             (Some(InputParser::Dts), _) => Lang::Dts,
-            (None, Some("ts" | "tsx" | "mts" | "cts")) => Lang::from_path(&filename),
             (None, _) => bail!("cannot infer a parser from this path. Specify --parser"),
         };
         Ok(Self::Ecma(ParserOptions {
