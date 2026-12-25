@@ -213,6 +213,7 @@ pub(super) fn to_options(
         typescript,
         module,
         polyfill,
+        define: None,
     })
 }
 

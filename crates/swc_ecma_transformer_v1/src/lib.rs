@@ -81,6 +81,7 @@ use self::{
 };
 
 pub mod decorators;
+pub mod define;
 pub mod env;
 pub mod es2016;
 pub mod es2017;
@@ -152,6 +153,8 @@ pub struct TransformerOptions {
     pub module: ModuleOptions,
     /// Optional `core-js@3` polyfill injection pass.
     pub polyfill: Option<polyfill::PolyfillOptions>,
+    /// Global expression replacement options.
+    pub define: Option<define::DefineOptions>,
 }
 
 /// Diagnostics produced while transforming an AST in place.
@@ -257,6 +260,14 @@ impl Transformer {
                 header_end,
                 context.state.resolver,
             ));
+        }
+        if let Some(define) = &options.define {
+            let (define_diagnostics, changed) =
+                define::inline_globals(context.ast, context.state.resolver, define);
+            diagnostics.extend(define_diagnostics);
+            if changed {
+                context.state.resolver.mark_all_features();
+            }
         }
 
         diagnostics.extend(env::transform(&mut context, options.env));
