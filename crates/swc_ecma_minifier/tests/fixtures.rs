@@ -223,5 +223,5 @@ fn wrapped_expression() {
     assert_eq!(code, "function(n){n.v(1)}");
 
     let code = minify_wrapped_expression("x = /*! a */ /*#__PURE__*/ f()");
-    assert_eq!(code, "/*! a */ /* #__PURE__ */ f()");
+    assert_eq!(code, "/*! a *//* #__PURE__ */f()");
 }

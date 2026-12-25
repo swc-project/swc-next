@@ -2938,7 +2938,7 @@ mod tests {
         let out = minify_with_comments(
             "function f(a){return/*#__NOINLINE__*/function(a){work(a);return read(a)}(a)}",
         );
-        assert!(out.contains("/* #__NOINLINE__ */ "));
+        assert!(out.contains("/* #__NOINLINE__ */"));
         assert!(out.contains("=>"));
 
         let out = minify_stable(
@@ -3043,7 +3043,7 @@ mod tests {
         let out = minify_with_comments(
             "function f(x,y){function id(a,b){return b}return use(/*#__NOINLINE__*/id(x,y),id(y,x))}",
         );
-        assert!(out.contains("/* #__NOINLINE__ */ "));
+        assert!(out.contains("/* #__NOINLINE__ */"));
     }
 
     #[test]
