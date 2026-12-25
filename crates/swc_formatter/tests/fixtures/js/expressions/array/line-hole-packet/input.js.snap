@@ -8,8 +8,7 @@ void [call(), // hole
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 void [
-  call(),
-  // hole
+  call(), // hole
   ,
   call(),
 ];

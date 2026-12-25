@@ -7,16 +7,18 @@ type Choice<T> = T extends string ? // branch
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type Choice<T> = T extends string // branch
-  ? One
+type Choice<T> = T extends string
+  ? // branch
+    One
   : Two;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type Choice<T> =
-  T extends string // branch
-    ? One
+  T extends string
+    ? // branch
+      One
     : Two;
 
 ---------- Options ----------
@@ -25,14 +27,16 @@ type Choice<T> =
 type Choice<
   T,
 > =
-  T extends string // branch
-    ? One
+  T extends string
+    ? // branch
+      One
     : Two
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 type Choice<T> =
-	T extends string // branch
-		? One
+	T extends string
+		? // branch
+			One
 		: Two;

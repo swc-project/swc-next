@@ -7,8 +7,10 @@ for ((/** @type {number} */ (value)); ; advance()) {work();}
 {"indentStyle":"space","lineWidth":25}
 ---------- Output ----------
 for (
-  /** @type {number} */ (
-    value
+  (
+    /** @type {number} */ (
+      value
+    )
   );
   ;
   advance()
@@ -19,7 +21,7 @@ for (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-for (/** @type {number} */ (value); ; advance()) {
+for ((/** @type {number} */ (value)); ; advance()) {
   work();
 }
 
@@ -27,8 +29,10 @@ for (/** @type {number} */ (value); ; advance()) {
 {"indentStyle":"space","lineWidth":25,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  /** @type {number} */ (
-    value
+  (
+    /** @type {number} */ (
+      value
+    )
   );
   ;
   advance()

@@ -11,7 +11,10 @@ yield missingLongName + otherLongName;
 ---------- Output ----------
 function* f() {
   // @ts-expect-error
-  yield missingLongName + otherLongName;
+  yield (
+    missingLongName +
+    otherLongName
+  );
 }
 
 ---------- Options ----------
@@ -19,7 +22,10 @@ function* f() {
 ---------- Output ----------
 function* f() {
   // @ts-expect-error
-  yield missingLongName + otherLongName
+  yield (
+    missingLongName +
+    otherLongName
+  )
 }
 
 ---------- Options ----------

@@ -3,17 +3,15 @@
 mod property;
 
 use swc_next_ecma_ast::{
-    Ast, BindingPattern, Comment, Expr, ExprData, FormalParameter, FormalParameterPatternData,
+    Ast, BindingPattern, Comment, Expr, FormalParameter, FormalParameterPatternData,
     FormalParameterRest, GetSpan, Span, TsThisParameter, TsTypeAnnotation,
 };
 
 use super::{
     CallableParameter, Formatter, RuntimeParameter, RuntimeParameterEntry, SignatureParameterHug,
 };
-use crate::formatter::bindings::{
-    BindingGroup, DefaultCommentPlacement, DefaultOwner, InitializerLayout,
-};
-use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::bindings::{BindingGroup, DefaultOwner, InitializerLayout};
+use crate::formatter::comments::{CommentRunLayout, ExpressionTail};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
 use crate::formatter::expressions::ExpressionContext;
 use crate::formatter::suppression::ContentMode;
@@ -36,7 +34,6 @@ struct PreparedParameterDefault<'ast> {
     right: Expr,
     left_mode: ContentMode,
     layout: InitializerLayout<'ast>,
-    head: Option<NodeHead<'ast>>,
 }
 
 struct ParameterLeft<'ast> {
@@ -89,7 +86,6 @@ enum ParameterItemState<'ast> {
         left: PreparedDefaultParameterLeft<'ast>,
         right: Expr,
         layout: InitializerLayout<'ast>,
-        head: Option<&'ast NodeHead<'ast>>,
     },
 }
 
@@ -98,10 +94,6 @@ pub(super) struct PreparedParameterItem<'ast>(ParameterItemState<'ast>);
 impl PreparedParameterItem<'_> {
     fn is_source(&self) -> bool {
         matches!(self.0, ParameterItemState::Source(_))
-    }
-
-    pub(super) fn has_binding_head(&self) -> bool {
-        matches!(self.0, ParameterItemState::Default { head: Some(_), .. })
     }
 
     pub(super) fn share_signature_group(mut self, hug: SignatureParameterHug) -> Self {
@@ -212,14 +204,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         pattern.span(ast).end
                     };
                     let left = Span::new(pattern.span(ast).start, left_end);
-                    let placement = if matches!(consumer, ParameterConsumer::ConstructorProperty(_))
-                    {
-                        DefaultCommentPlacement::Initializer
-                    } else {
-                        DefaultCommentPlacement::BindingHead
-                    };
-                    let owner = self.prepare_default_boundary(left, right, placement)?;
-                    let (left_mode, layout, head) = match owner {
+                    let owner = self.prepare_default_boundary(left, right)?;
+                    let (left_mode, layout) = match owner {
                         DefaultOwner::Whole => {
                             return Ok(PreparedParameterItem(ParameterItemState::Source(
                                 consumer.source(node),
@@ -229,31 +215,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             gap,
                             left_mode,
                             right_mode,
-                        } => (
-                            left_mode,
-                            InitializerLayout::Bound { gap, right_mode },
-                            None,
-                        ),
+                        } => (left_mode, InitializerLayout::Bound { gap, right_mode }),
                         DefaultOwner::Formatted {
                             boundary,
                             rhs_layout,
-                            head_comments,
-                        } => {
-                            let head = head_comments.map(|comments| NodeHead {
-                                comments,
-                                content_start: boundary.binding_head_end(),
-                                layout: CommentRunLayout::Leading(boundary.binding_head_end()),
-                                gap_end: None,
-                            });
-                            (
-                                ContentMode::Formatted,
-                                InitializerLayout::Formatted {
-                                    boundary,
-                                    rhs_layout,
-                                },
-                                head,
-                            )
-                        }
+                        } => (
+                            ContentMode::Formatted,
+                            InitializerLayout::Formatted {
+                                boundary,
+                                rhs_layout,
+                            },
+                        ),
                     };
                     Some(PreparedParameterDefault {
                         left,
@@ -261,7 +233,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         right,
                         left_mode,
                         layout,
-                        head,
                     })
                 } else {
                     None
@@ -337,7 +308,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
                 right: initializer.right,
                 layout: initializer.layout,
-                head: initializer.head.map(|head| &*self.allocator.alloc(head)),
             },
             None => ParameterItemState::Formatted(ParameterLeft {
                 binding,
@@ -370,11 +340,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 left,
                 right,
                 layout,
-                head,
             } => {
-                if let Some(head) = head {
-                    self.format_binding_default_head(head, writer)?;
-                }
                 let end = left.end();
                 let tail = match left {
                     PreparedDefaultParameterLeft::Source(span) => {
@@ -537,65 +503,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ParameterConsumer::Runtime,
         )
     }
-    #[cold]
-    pub(super) fn format_covered_parameter(
-        &mut self,
-        entry: RuntimeParameterEntry,
-        line_start: u32,
-        mode: ContentMode,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let span = entry.span;
-        if mode == ContentMode::Formatted
-            && let Some(gap) = self.covered_parameter_opening(entry, line_start)
-        {
-            self.format_remaining_verbatim(Span::new(span.start, gap.start), writer)?;
-            return writer.indent(|writer| {
-                writer.hard_line();
-                self.format_remaining_verbatim(Span::new(gap.end, span.end), writer)
-            });
-        }
-        self.format_remaining_verbatim(span, writer)
-    }
-
-    fn covered_parameter_opening(
-        &self,
-        entry: RuntimeParameterEntry,
-        line_start: u32,
-    ) -> Option<Span> {
-        let ast = self.ast;
-        let RuntimeParameter::Callable(CallableParameter::Formal(parameter)) = entry.node else {
-            return None;
-        };
-        let ExprData::ObjectExpression(object) = ast.expr_data(parameter.initializer(ast)?) else {
-            return None;
-        };
-        if self.has_suppression_in(entry.span) {
-            return None;
-        }
-        self.covered_first_property_gap(object, line_start)
-    }
 
     pub(super) fn format_runtime_parameter(
         &mut self,
         entry: RuntimeParameterEntry,
         mode: ContentMode,
         signature_hug: Option<SignatureParameterHug>,
-        prepared: Option<PreparedParameterItem<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
             self.format_remaining_verbatim(entry.span, writer)?;
             return Ok(None);
-        }
-        if let Some(prepared) = prepared {
-            let prepared = match signature_hug {
-                Some(hug) => prepared.share_signature_group(hug),
-                None => prepared,
-            };
-            return writer.group(false, |writer| {
-                self.format_prepared_parameter_item(prepared, writer)
-            });
         }
         let displaced = entry.decorators.is_none() && self.source_starts_decorator(entry.span);
         if entry.decorators.is_none() && !displaced {
@@ -676,11 +594,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let fixed_decorator_group = entry.decorators.is_some_and(|prefix| {
-            self.diagnostic_range_is_sensitive(entry.span)
-                || self.lint_line_intersects(entry.span)
-                || self.has_suppression
-                    && (prefix.physical.start > core_start
-                        || self.has_suppression_in(Span::new(prefix.physical.start, core_start)))
+            self.has_suppression
+                && (prefix.physical.start > core_start
+                    || self.has_suppression_in(Span::new(prefix.physical.start, core_start)))
         });
         writer.group(false, |writer| {
             if let Some(head) = removed {
@@ -719,6 +635,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if mode == ContentMode::Verbatim {
             self.format_verbatim(parameter.span(self.ast), writer)?;
             return Ok(None);
+        }
+        if let Some(hug) = signature_hug
+            && parameter.initializer(self.ast).is_some()
+        {
+            let prepared = self.prepare_typed_formal_parameter(
+                parameter,
+                mode,
+                parameter.type_annotation(self.ast),
+                parameter.optional(self.ast),
+            )?;
+            return writer.group(false, |writer| {
+                self.format_prepared_parameter_item(prepared.share_signature_group(hug), writer)
+            });
         }
         if self.ast.is_ts() {
             let annotation = parameter.type_annotation(self.ast);

@@ -15,8 +15,8 @@ function f() {
     {
       value:
         first(),
-    }.value
-  );
+    }
+  ).value;
 }
 
 ---------- Options ----------
@@ -28,8 +28,8 @@ function f() {
     {
       value:
         first(),
-    }.value
-  )
+    }
+  ).value
 }
 
 ---------- Options ----------
@@ -38,6 +38,6 @@ function f() {
 function f() {
   return (
     // receiver
-    { value: first() }.value
-  );
+    { value: first() }
+  ).value;
 }

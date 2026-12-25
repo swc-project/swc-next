@@ -14,8 +14,11 @@ declare function read(
   size: number,
 ): number;
 async function visit() {
-  for await (const item of (// @ts-ignore
-    read("one"))) {}
+  for await (const item of (
+    // @ts-ignore
+    read("one")
+  )) {
+  }
 }
 
 ---------- Options ----------
@@ -25,8 +28,11 @@ declare function read(
   size: number,
 ): number
 async function visit() {
-  for await (const item of (// @ts-ignore
-    read("one"))) {}
+  for await (const item of (
+    // @ts-ignore
+    read("one")
+  )) {
+  }
 }
 
 ---------- Options ----------
@@ -34,8 +40,11 @@ async function visit() {
 ---------- Output ----------
 declare function read(size: number): number;
 async function visit() {
-  for await (const item of (// @ts-ignore
-    read("one"))) {}
+  for await (const item of (
+    // @ts-ignore
+    read("one")
+  )) {
+  }
 }
 
 ---------- Options ----------
@@ -43,6 +52,9 @@ async function visit() {
 ---------- Output ----------
 declare function read(size: number): number
 async function visit() {
-  for await (const item of (// @ts-ignore
-    read("one"))) {}
+  for await (const item of (
+    // @ts-ignore
+    read("one")
+  )) {
+  }
 }

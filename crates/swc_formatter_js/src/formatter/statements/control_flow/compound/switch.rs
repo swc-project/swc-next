@@ -7,8 +7,7 @@ use crate::formatter::expressions::ControlCondition;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, StringStatement, TailOwner,
 };
-use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
     StatementItem, StatementItems, StatementSequenceKind,
@@ -27,25 +26,14 @@ struct PreparedCase<'ast> {
     colon: u32,
     leading: CompoundGap<'ast>,
     body_head: CompoundGap<'ast>,
-    source_head: Option<Span>,
-    source_body_gap: Option<CompoundGap<'ast>>,
-    covered_opening: Option<Span>,
     incoming: Option<CaseIncoming>,
     trailing: CompoundGap<'ast>,
     following_mode: ContentMode,
     has_following: bool,
     first: Option<Stmt>,
     adjacent_block: bool,
-    test_tail_comments: &'ast [Comment],
     colon_comments: &'ast [Comment],
-    colon_layout: CommentRunLayout,
     body_leading: StatementBodyLeading<'ast>,
-}
-
-struct CaseGap<'ast> {
-    source: CompoundGap<'ast>,
-    following_line: Option<LineConstraint>,
-    blank_after: bool,
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -56,7 +44,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<StatementBoundary, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
-        let coverage = self.coverage_lines;
         let mut cases = node
             .cases(ast)
             .iter()
@@ -88,13 +75,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 has_terminator: false,
             });
         }
-        let header = Span::new(span.start, body.start);
-        let covered_header = coverage.intersects(header) || self.has_comment_directive_in(header);
-        let lint_frame = !covered_header
-            && self.lint_line_intersects(header)
-            && self
-                .lint_line_at(header.start)
-                .is_none_or(|line| line.end < header.end);
+
         let keyword_end = span.start + 6;
         let mut condition = self.prepare_condition(discriminant, keyword_end, opening)?;
         condition.position = ExpressionPosition::ControlCondition(ControlCondition::Discriminant);
@@ -113,16 +94,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let leading = self.compound_gap(Span::new(keyword_end, disc_span.start));
         let condition_tail = self.compound_gap(Span::new(disc_span.end, opening));
         let mut first_mode = ContentMode::Formatted;
-        // A marker outside the header may cover just one end of the
-        // discriminant. Keep the affected tokens on that physical line.
-        if lint_frame {
-            condition.layout = ConditionLayout::SourceLines;
-        }
-        condition.mode = if lint_frame && self.lint_line_intersects(disc_span) {
-            ContentMode::Verbatim
-        } else {
-            self.content_mode(leading.comments)
-        };
+        condition.mode = self.content_mode(leading.comments);
         if condition_tail.has_suppression() {
             for position in self.suppression_positions(
                 condition_tail.comments,
@@ -149,7 +121,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_header = leading.has_suppression() || condition_tail.has_suppression();
         let first_gap_relocatable = !first_gap.has_suppression()
             && self
-                .comment_binding(first_gap.comments, first_gap.span, None)
+                .comment_binding(first_gap.comments, None)
                 .allows_relocation(None);
         let closing = condition.closing;
         let after = CompoundGap {
@@ -164,12 +136,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .last()
             .copied()
             .filter(|_| first_gap_relocatable);
-        let covered_opening = coverage.intersects(first_gap.span);
-        let lint_opening = self.lint_opening_constraint(first_gap.span.start, first_gap.span.end);
         writer.group(false, |writer| {
-            if covered_header {
-                return self.format_remaining_verbatim(header, writer);
-            }
             writer.text("switch");
             if source_header {
                 let gap = self.format_delimited_source_gap(
@@ -212,20 +179,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
             } else {
                 self.format_condition(condition, writer)?;
-                if lint_frame {
-                    self.format_lint_header_gap(after.span, writer)?;
-                } else {
-                    self.format_compound_gap(after, FlatSeparator::Space, Writer::space, writer)?;
-                }
+                self.format_compound_gap(after, FlatSeparator::Space, Writer::space, writer)?;
             }
             writer.text("{");
             Ok::<_, FormatError>(())
         })?;
-        if first.is_none()
-            && (covered_opening || lint_opening.is_some() && !first_gap.comments.is_empty())
-        {
-            self.format_covered_statement_gap(first_gap.span, writer)?;
-        } else if first.is_none() && !first_gap_relocatable {
+        if first.is_none() && !first_gap_relocatable {
             self.format_compound_gap(first_gap, FlatSeparator::Empty, Writer::hard_line, writer)?;
         } else if first.is_none() {
             if !first_gap.comments.is_empty() {
@@ -237,21 +196,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             writer.hard_line();
         } else {
-            let (trailing, covered_break) = writer.indent(|writer| {
-                if covered_opening {
-                    self.format_covered_statement_gap(first_gap.span, writer)?;
-                } else if let Some(last) = case_leading {
-                    lint_opening.unwrap_or(LineConstraint::Unconstrained).write(
-                        writer,
-                        FlatSeparator::Space,
-                        Writer::hard_line,
-                    );
+            writer.indent(|writer| {
+                if let Some(last) = case_leading {
+                    writer.hard_line();
                     let pending = self.comments.claim_pending(first_gap.comments)?;
                     self.format_comment_run(pending, CommentRunLayout::Source, writer)?;
                     self.comment_gap_after(last, first_gap.span.end, writer);
-                } else if let Some(opening) = lint_opening.filter(|_| first_gap.comments.is_empty())
-                {
-                    opening.write(writer, FlatSeparator::Space, Writer::hard_line);
                 } else {
                     self.format_compound_gap(
                         first_gap,
@@ -269,7 +219,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     first.mode = first_mode;
                 }
-                while let Some(mut current) = pending {
+                while let Some(current) = pending {
                     pending = cases
                         .next()
                         .map(|node| self.prepare_case(node, cases.peek().copied(), body.end))
@@ -280,49 +230,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         next.mode = ContentMode::Verbatim;
                     }
                     let trailing = current.trailing;
-                    let following = pending.is_some();
-                    let gap = self.prepare_case_gap(trailing, following);
-                    let clause = current.node.span(ast);
-                    let head = Span::new(clause.start, current.colon + 1);
-                    if coverage.intersects(head) {
-                        current.source_head = Some(head);
-                    }
                     let adjacency = if current.mode == ContentMode::Verbatim {
-                        self.format_verbatim(clause, writer)?;
+                        self.format_verbatim(current.node.span(ast), writer)?;
                         PreparedCommentAdjacency::default()
                     } else {
-                        self.format_case(current, &gap, writer)?
+                        self.format_case(current, writer)?
                     };
-                    if coverage.retains_gap(trailing.span) {
-                        if !following {
-                            let newline =
-                                self.format_covered_statement_gap_prefix(trailing.span, writer)?;
-                            return Ok((trailing, Some(newline)));
-                        }
-                        self.format_covered_statement_gap(trailing.span, writer)?;
-                    } else {
-                        self.format_case_gap(gap, adjacency, writer)?;
-                    }
-                    if !following {
-                        return Ok::<_, FormatError>((trailing, None));
-                    }
+                    self.format_case_gap(trailing, pending.is_some(), adjacency, writer)?;
                 }
-                Ok((self.compound_gap(Span::new(body.end, body.end)), None))
+                Ok::<_, FormatError>(())
             })?;
-            let end = trailing
-                .comments
-                .last()
-                .map_or(trailing.span.start, |comment| comment.span.end);
-            if let Some(newline) = covered_break {
-                if newline {
-                    writer.hard_line();
-                }
-            } else {
-                self.lint_closing_constraint(end, body.end)
-                    .or_else(|| self.lint_gap_constraint(end, body.end))
-                    .unwrap_or_else(|| self.line_constraint(end, body.end))
-                    .write(writer, FlatSeparator::Space, Writer::hard_line);
-            }
+            writer.hard_line();
         }
         writer.text("}");
         Ok(StatementBoundary::SourceEnd {
@@ -331,57 +249,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn prepare_case_gap(&self, mut source: CompoundGap<'ast>, following: bool) -> CaseGap<'ast> {
-        let start = source
-            .comments
-            .last()
-            .map_or(source.span.start, |comment| comment.span.end);
-        let directive = !source.comments.is_empty() && self.has_comment_directive_in(source.span);
-        // A next-line marker only binds the following line. Its own inline
-        // block packet can lead the clause unless that line is itself covered.
-        let clause_leading = directive
-            && following
-            && self.source_line_breaks(source.comments[0].span.start, source.span.end) == 0
-            && self.lint_line_at(source.comments[0].span.start).is_none()
-            && source.comments.iter().all(|&comment| {
-                comment.kind == CommentKind::Block
-                    && matches!(
-                        self.comment_directive(comment),
-                        None | Some(CommentDirective::LintLine(LintLineDirective::NextLine))
-                    )
-            })
-            && self
-                .comment_binding(source.comments, source.span, None)
-                .allows_relocation(None);
-        let source_directive = directive && !clause_leading;
-        if source_directive && !source.retains_source() {
-            source.layout = GapLayout::LintLines;
-        }
-        let following_line = following.then(|| {
-            if clause_leading {
-                LineConstraint::Unconstrained
-            } else if source_directive {
-                self.source_line_constraint(start, source.span.end)
-            } else {
-                self.lint_gap_constraint(start, source.span.end)
-                    .unwrap_or_else(|| self.line_constraint(start, source.span.end))
-            }
-        });
-        CaseGap {
-            source,
-            following_line,
-            blank_after: following && self.next_line_is_empty(start, source.span.end),
-        }
-    }
-
     fn format_case_gap(
         &mut self,
-        gap: CaseGap<'ast>,
+        source: CompoundGap<'ast>,
+        following: bool,
         adjacency: PreparedCommentAdjacency,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let source = gap.source;
-        let following = gap.following_line.is_some();
         if source.retains_source() {
             if !following {
                 self.format_delimited_source_gap(source.span, DelimitedFollowing::End, writer)?;
@@ -390,11 +264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.format_compound_gap(
                 source,
                 FlatSeparator::Space,
-                |writer| {
-                    if following {
-                        writer.hard_line();
-                    }
-                },
+                Writer::hard_line,
                 writer,
             );
         }
@@ -413,10 +283,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let (prefix, packet) = source.comments.split_at(split);
-        let next_case_packet = !packet.is_empty()
-            && self
-                .comment_binding(packet, source.span, None)
-                .allows_relocation(None);
+        let next_case_packet =
+            !packet.is_empty() && self.comment_binding(packet, None).allows_relocation(None);
         let preceding = if next_case_packet {
             prefix
         } else {
@@ -445,13 +313,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )?;
             return Ok(());
         }
-        if let Some(line) = gap.following_line {
-            line.write(writer, FlatSeparator::Space, |writer| {
+        if following {
+            writer.hard_line();
+            let start = source
+                .comments
+                .last()
+                .map_or(source.span.start, |comment| comment.span.end);
+            if self.next_line_is_empty(start, source.span.end) {
                 writer.hard_line();
-                if gap.blank_after {
-                    writer.hard_line();
-                }
-            });
+            }
         }
         Ok(())
     }
@@ -541,31 +411,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span.end,
             following.map_or(end, |node| node.span(ast).start),
         ));
-        let head = Span::new(span.start, colon + 1);
-        let after_colon = Span::new(colon + 1, head_end);
-        let body_has_directive =
-            !body_head.comments.is_empty() && self.has_comment_directive_in(after_colon);
-        let source_head = (self.lint_line_intersects(head)
-            || self.has_comment_directive_in(head)
-            || body_has_directive && body_head.has_suppression())
-        .then_some(head);
-        let covered_opening = consequent
-            .first()
-            .map(|id| Span::new(colon + 1, ast.get_node_in_sub_range(id).span(ast).start))
-            .filter(|&gap| self.coverage_lines.retains_gap(gap));
-        let source_body_gap = (body_has_directive
-            || source_head.is_some() && body_head.has_suppression())
-        .then(|| {
-            let gap = self.compound_gap(after_colon);
-            CompoundGap {
-                layout: if gap.has_suppression() {
-                    GapLayout::Source
-                } else {
-                    GapLayout::LintLines
-                },
-                ..gap
-            }
-        });
         let mut prepared = PreparedCase {
             node,
             mode: ContentMode::Formatted,
@@ -574,18 +419,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             colon,
             leading,
             body_head,
-            source_head,
-            source_body_gap,
-            covered_opening,
             incoming: None,
             trailing,
             following_mode: ContentMode::Formatted,
             has_following: following.is_some(),
             first,
             adjacent_block,
-            test_tail_comments: &[],
             colon_comments: &[],
-            colon_layout: CommentRunLayout::SourceAfter(colon + 1),
             body_leading: StatementBodyLeading::empty(),
         };
         if body_head.has_suppression() {
@@ -658,14 +498,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        // The covered source gap owns its comments through the first statement,
-        // including a leading empty statement.
-        if covered_opening.is_none()
-            && source_head.is_none()
-            && source_body_gap.is_none()
-            && !body_head.has_suppression()
+        // The header owns a same-line suffix. The body owns its leading lines.
+        if !body_head.has_suppression()
             && self
-                .comment_binding(body_head.comments, body_head.span, None)
+                .comment_binding(body_head.comments, None)
                 .allows_relocation(None)
             && let Some(first) = first
         {
@@ -673,89 +509,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .comments
                 .partition_point(|comment| comment.span.end <= colon);
             let comments = &body_head.comments[split..];
-            let next = comments
-                .get(1)
-                .map_or(head_end, |comment| comment.span.start);
-            let line = comments
-                .first()
-                .is_some_and(|comment| comment.kind == CommentKind::Line);
-            let starts_at_colon = comments
-                .first()
-                .is_some_and(|comment| self.line_breaks(colon + 1, comment.span.start) == 0);
-            let block_ends_line = comments.first().is_some_and(|comment| {
-                comment.kind == CommentKind::Block && self.line_breaks(comment.span.end, next) != 0
-            });
-            if adjacent_block {
-                if test.is_some() && !line {
-                    if block_ends_line
-                        && comments
-                            .iter()
-                            .all(|comment| comment.kind == CommentKind::Block)
-                    {
-                        prepared.test_tail_comments = comments;
-                    } else {
-                        prepared.colon_comments = comments;
-                        prepared.colon_layout = CommentRunLayout::FlatLeading(head_end);
-                    }
-                } else if let StmtData::BlockStatement(block) = ast.stmt_data(first) {
-                    let split = comments
-                        .iter()
-                        .position(|comment| comment.kind == CommentKind::Line)
-                        .unwrap_or(comments.len());
-                    prepared.colon_comments = &comments[..split];
-                    prepared.colon_layout = CommentRunLayout::FlatLeading(head_end);
-                    let mut body = CompoundBlock::new(block, EmptyBlock::Expanded);
-                    let mut gap = CompoundGap {
-                        span: Span::new(colon + 1, head_end),
-                        comments: &comments[split..],
-                        layout: GapLayout::Formatted,
-                    };
-                    let block_span = block.span(ast);
-                    // The statement sequence can keep the child block in source
-                    // form when its line or trailing packet protects it.
-                    if !gap.comments.is_empty()
-                        && !self.lint_line_intersects(block_span)
-                        && !self.has_suppression_in(Span::new(block_span.end, span.end))
-                        && self.transfer_block_leading(
-                            &mut gap,
-                            &mut body,
-                            self.coverage_lines.ranges(block_span),
-                        )
-                    {
-                        prepared.body_leading = body.leading;
-                    }
-                }
-            } else if test.is_some() && starts_at_colon {
-                let split = comments.partition_point(|comment| {
-                    self.line_breaks(colon + 1, comment.span.start) == 0
-                });
-                let (header, body) = comments.split_at(split);
-                let next = body.first().map_or(head_end, |comment| comment.span.start);
-                if !header.is_empty()
-                    && header
-                        .iter()
-                        .all(|comment| comment.kind == CommentKind::Block)
-                    && header
-                        .last()
-                        .is_some_and(|comment| self.line_breaks(comment.span.end, next) != 0)
-                {
-                    prepared.test_tail_comments = header;
-                    prepared.body_leading = StatementBodyLeading::new(body, Some(first));
-                } else if line {
-                    prepared.colon_comments = header;
-                    prepared.body_leading = StatementBodyLeading::new(body, Some(first));
-                } else {
-                    prepared.body_leading = StatementBodyLeading::new(comments, Some(first));
-                }
-            } else if line && starts_at_colon || test.is_none() && block_ends_line {
-                let split = comments.partition_point(|comment| {
-                    self.line_breaks(colon + 1, comment.span.start) == 0
-                });
-                prepared.colon_comments = &comments[..split];
-                prepared.body_leading = StatementBodyLeading::new(&comments[split..], Some(first));
-            } else {
-                prepared.body_leading = StatementBodyLeading::new(comments, Some(first));
-            }
+            let split = comments
+                .partition_point(|comment| self.line_breaks(colon + 1, comment.span.start) == 0);
+            prepared.colon_comments = &comments[..split];
+            prepared.body_leading = StatementBodyLeading::new(&comments[split..], Some(first));
         }
         Ok(prepared)
     }
@@ -763,13 +520,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_case(
         &mut self,
         node: PreparedCase<'ast>,
-        following_gap: &CaseGap<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedCommentAdjacency, FormatError> {
         let ast = self.ast;
-        if let Some(head) = node.source_head {
-            self.format_remaining_verbatim(head, writer)?;
-        } else if let Some(test) = node.test {
+        let tail = if let Some(test) = node.test {
             writer.text("case");
             let leading = if node.leading.has_suppression() {
                 self.format_compound_gap(
@@ -783,7 +537,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
                 self.comments.claim_pending(node.leading.comments)?
             };
-            let tail = self.format_expression_with_leading_comments(
+            self.format_expression_with_leading_comments(
                 test,
                 NodeHead {
                     comments: leading,
@@ -795,62 +549,43 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_content_mode(node.test_mode)
                     .with_tail_owner(TailOwner::ParentOperation),
                 writer,
-            )?;
-            if node.body_head.has_suppression() {
-                self.format_expression_tail(tail, writer)?;
-            } else {
-                let tail =
-                    self.capture_expression_tail(Span::new(test.span(ast).end, node.colon), tail)?;
-                let last = tail.as_ref().and_then(|tail| tail.comments.last());
-                let mut end = last.map_or(test.span(ast).end, |comment| comment.span.end);
-                self.format_expression_tail(tail, writer)?;
-                if !node.test_tail_comments.is_empty() {
-                    let pending = self.comments.claim_pending(node.test_tail_comments)?;
-                    writer.space();
-                    self.format_comment_run(pending, CommentRunLayout::Source, writer)?;
-                    end = node
-                        .test_tail_comments
-                        .last()
-                        .map_or(end, |comment| comment.span.end);
-                }
-                self.line_constraint(end, node.colon).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    |writer| {
-                        if last.is_some_and(|comment| comment.kind == CommentKind::Line) {
-                            writer.hard_line();
-                        }
-                    },
-                );
-                writer.text(":");
-            }
+            )?
         } else {
             writer.text("default");
-            if !node.body_head.has_suppression() {
-                let pending = self.comments.claim_pending(node.leading.comments)?;
-                self.format_comment_run(
-                    pending,
-                    CommentRunLayout::SourceAfter(node.leading.span.start),
-                    writer,
-                )?;
-                let last = node.leading.comments.last();
-                let end = last.map_or(node.leading.span.start, |comment| comment.span.end);
-                self.line_constraint(end, node.colon).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    |writer| {
-                        if last.is_some_and(|comment| comment.kind == CommentKind::Line) {
-                            writer.hard_line();
-                        }
-                    },
-                );
+            None
+        };
+        let mut colon_has_suffix = false;
+        if node.body_head.has_suppression() {
+            self.format_expression_tail(tail, writer)?;
+        } else {
+            let start = node.body_head.span.start;
+            let tail = self.capture_expression_tail(Span::new(start, node.colon), tail)?;
+            let comments = tail.as_ref().map_or(&[][..], |tail| tail.comments);
+            let ends_line = comments
+                .last()
+                .is_some_and(|&comment| self.comment_ends_line(comment));
+            // A trailing comment can follow the colon on the header's line.
+            // Keep the two packets separate when the colon has its own suffix.
+            colon_has_suffix = ends_line
+                && node.colon_comments.is_empty()
+                && comments.first().is_some_and(|first| {
+                    first.span.start >= start && self.line_breaks(start, first.span.start) == 0
+                })
+                && self.comment_binding(comments, None).allows_relocation(None);
+            if colon_has_suffix {
+                writer.text(":");
+            }
+            self.format_expression_tail(tail, writer)?;
+            if !colon_has_suffix {
+                if ends_line {
+                    writer.hard_line();
+                }
                 writer.text(":");
             }
         }
         let statements = node.node.consequent(ast);
         let first = node.first;
-        let guarded_head = if node.covered_opening.is_none()
-            && self.options.semicolons == crate::Semicolons::AsNeeded
+        let guarded_head = if self.options.semicolons == crate::Semicolons::AsNeeded
             && node.body_head.has_suppression()
             && let (Some(first), Some(CaseIncoming::Statement(incoming))) = (first, node.incoming)
             && first.span(ast) == incoming.span
@@ -864,89 +599,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             false
         };
-        if guarded_head && node.source_head.is_none() {
+        if guarded_head {
             // The case owns the colon; the statement owns its complete leading
             // packet so an ASI guard cannot become an ignore directive's target.
             self.format_verbatim(Span::new(node.body_head.span.start, node.colon + 1), writer)?;
         }
-        let source_body_gap = node
-            .source_body_gap
-            .or_else(|| node.body_head.has_suppression().then_some(node.body_head))
-            .filter(|_| !guarded_head);
-        let covered_opening = node.covered_opening;
-        let source_body_gap = source_body_gap.map(|mut gap| {
-            if gap.span.start == node.colon + 1
-                && matches!(gap.layout, GapLayout::LintLines)
-                && let Some(first) = statements.first().map(|id| ast.get_node_in_sub_range(id))
-            {
-                // The statement sequence owns even a leading empty statement.
-                gap.span.end = gap.span.end.min(first.span(ast).start);
-                let end = gap
-                    .comments
-                    .partition_point(|comment| comment.span.end <= gap.span.end);
-                gap.comments = &gap.comments[..end];
-            }
-            gap
-        });
-        let content_start = if let Some(gap) = covered_opening {
-            gap.end
-        } else if let Some(gap) =
-            source_body_gap.filter(|gap| matches!(gap.layout, GapLayout::LintLines))
-        {
-            gap.span.end
-        } else if source_body_gap.is_some() {
+        let source_body_gap =
+            (node.body_head.has_suppression() && !guarded_head).then_some(node.body_head);
+        let content_start = if source_body_gap.is_some() {
             first.map_or(node.node.span(ast).end, |first| first.span(ast).start)
         } else {
             node.colon + 1
         };
         let body_span = Span::new(content_start, node.node.span(ast).end);
-        let covered = self.coverage_lines.ranges(body_span);
         let block = node.adjacent_block;
-        let retain_last_terminator = (node.trailing.has_suppression()
+        let retain_last_terminator = node.trailing.has_suppression()
             && node.following_mode == ContentMode::Verbatim
-            && self.line_breaks(node.trailing.span.start, node.trailing.span.end) == 0)
-            || following_gap.following_line == Some(LineConstraint::SameLine);
-        let body_gap_written = !node.colon_comments.is_empty()
-            && matches!(
-                node.colon_layout,
-                CommentRunLayout::FlatLeading(_) | CommentRunLayout::InlineLeading(_)
-            );
+            && self.line_breaks(node.trailing.span.start, node.trailing.span.end) == 0;
         if !node.colon_comments.is_empty() {
             let pending = self.comments.claim_pending(node.colon_comments)?;
-            if !matches!(node.colon_layout, CommentRunLayout::SourceAfter(_)) {
-                writer.space();
-            }
-            self.format_comment_run(pending, node.colon_layout, writer)?;
+            self.format_comment_run(
+                pending,
+                CommentRunLayout::SourceAfter(node.colon + 1),
+                writer,
+            )?;
         }
+        let inline_block = block
+            && !colon_has_suffix
+            && node.body_leading.comments().is_empty()
+            && !node
+                .colon_comments
+                .last()
+                .is_some_and(|&comment| self.comment_ends_line(comment));
         let body_leading = StatementBodyLeading {
             comments: self.comments.claim_pending(node.body_leading.comments())?,
             ..node.body_leading
         };
-        let block_on_statement_line = block
-            && covered_opening.is_none()
-            && source_body_gap.is_some_and(|gap| {
-                matches!(gap.layout, GapLayout::LintLines)
-                    && self.source_line_breaks(gap.span.start, gap.span.end) != 0
-            });
         let mut write_body = |writer: &mut Writer<'ast>| {
             if guarded_head {
-                let first_start = first.map_or(body_span.end, |first| first.span(ast).start);
-                let next = self
-                    .comments
-                    .in_range(Span::new(body_span.start, first_start))
-                    .first()
-                    .map_or(first_start, |comment| comment.span.start);
-                self.line_constraint(body_span.start, next).write(
-                    writer,
-                    FlatSeparator::Space,
-                    if block {
-                        Writer::space
-                    } else {
-                        Writer::hard_line
-                    },
-                );
-            } else if let Some(gap) = covered_opening {
-                self.format_covered_statement_gap(gap, writer)?;
+                if block {
+                    writer.space();
+                } else {
+                    writer.hard_line();
+                }
             } else if let Some(gap) = source_body_gap {
                 self.format_compound_gap(
                     gap,
@@ -962,26 +657,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     writer,
                 )?;
-            } else if let Some(first) = first {
-                if !body_gap_written {
-                    let opening = self
-                        .lint_opening_constraint(body_span.start, first.span(ast).start)
-                        .unwrap_or_else(|| self.opening_line_constraint(body_span));
-                    opening.write(
-                        writer,
-                        FlatSeparator::Space,
-                        if block {
-                            Writer::space
-                        } else {
-                            Writer::hard_line
-                        },
-                    );
+            } else if first.is_some() {
+                if inline_block {
+                    writer.space();
+                } else {
+                    writer.hard_line();
                 }
             } else if let Some(comment) = self.comments.in_range(body_span).first() {
                 self.comment_gap(body_span.start, comment.span.start, writer);
             }
-            let has_lint_lines = !statements.is_empty() && self.lint_line_intersects(body_span);
-            self.format_statement_sequence_with_lines(
+            self.format_statement_sequence(
                 StatementItems::new(None, statements),
                 body_span,
                 StatementSequenceKind::Case {
@@ -990,14 +675,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     retain_last_terminator,
                     has_following: node.has_following,
                 },
-                has_lint_lines,
-                covered,
                 writer,
             )
         };
-        let sequence = if block && !block_on_statement_line
-            || (first.is_none() && covered_opening.is_none())
-        {
+        let sequence = if inline_block || first.is_none() {
             write_body(writer)
         } else {
             writer.indent(write_body)

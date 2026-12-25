@@ -10,8 +10,9 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-a; // tail
-// c1
+(
+  a // tail
+); // c1
 
 // c2
 b;
@@ -19,8 +20,9 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a // tail
-// c1
+;(
+  a // tail
+) // c1
 
 // c2
 b

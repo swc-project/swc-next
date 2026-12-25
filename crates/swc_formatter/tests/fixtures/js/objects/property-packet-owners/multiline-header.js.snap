@@ -9,7 +9,7 @@ continued */
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  /* before
+  key: /* before
 continued */
-  key: value,
+    value,
 });

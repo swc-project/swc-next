@@ -8,12 +8,16 @@ type A = /* before */ & (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type A = /* before */ /* middle */ /* after */ "value";
+type A =
+  /* before */
+  /* middle */ /* after */ "value";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-type A = /* before */ /* middle */ /* after */ "value"
+type A =
+  /* before */
+  /* middle */ /* after */ "value"
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}

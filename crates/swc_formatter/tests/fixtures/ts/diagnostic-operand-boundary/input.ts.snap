@@ -9,7 +9,7 @@ const target: Missing = 0;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 declare const a: number, b: number;
-const value = /* @ts-ignore */ a + b;
+const value = (/* @ts-ignore */ a + b);
 const target: Missing = 0;
 
 ---------- Options ----------
@@ -17,6 +17,8 @@ const target: Missing = 0;
 ---------- Output ----------
 declare const a: number,
   b: number;
-const value =
-  /* @ts-ignore */ a + b;
+const value = (
+  /* @ts-ignore */ a +
+  b
+);
 const target: Missing = 0;

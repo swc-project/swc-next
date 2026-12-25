@@ -9,16 +9,18 @@ const x = `a${(B
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const x = `a${
-  B
-  // c
-  /* c3 */
+  (
+    B
+    // c
+  ) /* c3 */
 }b`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const x = `a${
-  B
-  // c
-  /* c3 */
+  (
+    B
+    // c
+  ) /* c3 */
 }b`

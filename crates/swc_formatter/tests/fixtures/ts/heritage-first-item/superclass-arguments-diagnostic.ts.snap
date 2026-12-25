@@ -13,10 +13,11 @@ const outsideSentinel: number = "outside";
 ---------- Output ----------
 class Base<T> {}
 class Subject
-  extends Base<number> implements
-// @ts-ignore
-MissingFirst,
-  MissingSecond {}
+  extends Base<number>
+  implements
+    // @ts-ignore
+    MissingFirst,
+    MissingSecond {}
 const outsideSentinel: number = "outside";
 
 ---------- Options ----------
@@ -24,10 +25,11 @@ const outsideSentinel: number = "outside";
 ---------- Output ----------
 class Base<T> {}
 class Subject
-  extends Base<number> implements
-// @ts-ignore
-MissingFirst,
-  MissingSecond {}
+  extends Base<number>
+  implements
+    // @ts-ignore
+    MissingFirst,
+    MissingSecond {}
 const outsideSentinel: number =
   "outside"
 
@@ -36,8 +38,9 @@ const outsideSentinel: number =
 ---------- Output ----------
 class Base<T> {}
 class Subject
-	extends Base<number> implements
-// @ts-ignore
-MissingFirst,
-	MissingSecond {}
+	extends Base<number>
+	implements
+		// @ts-ignore
+		MissingFirst,
+		MissingSecond {}
 const outsideSentinel: number = "outside";

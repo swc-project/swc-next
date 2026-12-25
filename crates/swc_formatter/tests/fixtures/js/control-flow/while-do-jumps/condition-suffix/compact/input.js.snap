@@ -8,15 +8,13 @@ while (ready);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-do /* first */
-{} // tail
+do /* first */ {} // tail
 while (ready);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1}
 ---------- Output ----------
-do /* first */
-{} // tail
+do /* first */ {} // tail
 while (
   ready
 );

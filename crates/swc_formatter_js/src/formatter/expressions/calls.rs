@@ -90,8 +90,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         .then_some(layout)
     }
 
-    /// Classify values after the chain owner has checked diagnostic coverage.
-    /// It separately validates each frame's immutable comment window.
     pub(super) fn call_has_short_rhs_frame(
         &self,
         call: CallExpression,
@@ -169,8 +167,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(super) fn call_span_is_source_clear(&self, span: Span) -> bool {
-        !self.diagnostic_range_is_sensitive(span)
-            && self.source_comments_overlapping(span).is_empty()
+        self.source_comments_overlapping(span).is_empty()
     }
 
     fn compact_member_callee(&self, mut current: Expr) -> Option<CompactCallee> {
@@ -222,7 +219,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let callee = call.callee(self.ast);
         matches!(self.ast.expr_data(callee), ExprData::MemberExpression(_))
             && self.call_span_is_source_clear(terminal.span(self.ast))
-            && self.source_cast_head(callee).is_none()
             && self
                 .compact_member_callee(callee)
                 .is_some_and(|path| !path.enclosed_optional_chain)
@@ -234,18 +230,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
     ) -> bool {
         let span = expression.span(self.ast);
-        if self.diagnostic_range_is_sensitive(span) {
-            return false;
-        }
+
         let Some(CompactCallee { head, .. }) = self.compact_member_callee(expression) else {
             return false;
         };
         let emitted = context.emitted_head_binding;
         // A bound packet or cast can begin before the callee span. Its
         // structured receiver keeps the source-owned continuation frame.
-        if context.protected_head_start.is_some()
-            || !matches!(emitted, EmittedHeadBinding::Absent)
-            || self.source_cast_head(head).is_some()
+        if context.protected_head_start.is_some() || !matches!(emitted, EmittedHeadBinding::Absent)
         {
             let data = self.expression_data(head);
             if !super::chains::atomic_chain_head(data) && !matches!(data, ExprData::Super(_)) {
@@ -459,7 +451,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<(PreparedMember<'ast>, ExpressionContext<'ast>)>, FormatError> {
         // Bound heads retain their complete expression-envelope printer.
         if context.protected_head_start.is_some()
-            || self.diagnostic_range_is_sensitive(expression.span(self.ast))
             || matches!(context.emitted_head_binding,
                 EmittedHeadBinding::Resolved { binding, .. }
                     if !matches!(binding, CommentBinding::Unbound))
@@ -471,7 +462,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         else {
             return Ok(None);
         };
-        match self.fluent_chain_eligibility(data, context, self.expression_layout(expression)) {
+        match self.fluent_chain_eligibility(data, context) {
             FluentChainEligibility::Fluent => return Ok(None),
             FluentChainEligibility::LocalMembers => {
                 context.member_chain_layout = super::MemberChainLayout::Local;

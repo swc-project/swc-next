@@ -5,16 +5,13 @@ use swc_next_ecma_ast::{
 };
 
 use super::parentheses::{
-    ExpressionContent, OperandLayout, PreparedGeneratedEnclosure, ResolvedExpressionHead,
-    SourceParentheses,
+    ExpressionContent, OperandLayout, ResolvedExpressionHead, SourceParentheses,
 };
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments, TailOwner,
 };
 use crate::formatter::comments::PunctuationDestination;
-use crate::formatter::comments::{
-    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
-};
+use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
@@ -47,7 +44,6 @@ enum SequencePacketBinding {
     InlineLine {
         source: Span,
     },
-    InactiveOptimizer,
     IgnoredPrevious(Span),
 }
 
@@ -60,10 +56,8 @@ struct SequenceCommentPartition<'ast> {
     comments: &'ast [Comment],
     trailing: &'ast [Comment],
     leading: &'ast [Comment],
-    before_count: usize,
     line_comments_surround_comma: bool,
     packet_end: Option<usize>,
-    sensitive: bool,
 }
 
 struct SequenceItem<'ast> {
@@ -131,8 +125,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let context = ExpressionContext::at(position);
         self.jsx_source_pair_is_enclosed(expression, content, context)
             || content.parentheses.is_some()
-                && (self.expression_is_parenthesized(content.data, context)
-                    || self.sequence_member_cast_pair(content).is_some())
+                && (self.expression_is_parenthesized(content.data, context))
     }
 
     pub(super) fn sequence_member_parentheses(
@@ -155,38 +148,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.expression_is_parenthesized(content.data, context) {
             return Some(removed.source);
         }
-        self.sequence_member_cast_pair(content)
-    }
-
-    fn sequence_member_cast_pair(&self, content: &ExpressionContent) -> Option<SourceParentheses> {
-        let removed = content.parentheses?;
-        if !self.has_type_casts || !removed.head.has_comments {
-            return None;
-        }
-        // A tag inside one member's pair cannot become a cast on the whole sequence.
-        let head = Span::new(removed.source.outer.start, removed.source.inner.start);
-        (self
-            .comments
-            .in_range(head)
-            .iter()
-            .any(|&comment| self.comment_is_type_cast(comment))
-            && self.source_cast_head(content.expression).is_none())
-        .then_some(removed.source)
-    }
-
-    pub(super) fn sequence_first_member_keeps_cast_pair(
-        &self,
-        sequence: SequenceExpression,
-    ) -> bool {
-        self.has_type_casts
-            && sequence
-                .expressions(self.ast)
-                .first()
-                .is_some_and(|member| {
-                    let first = self.ast.get_node_in_sub_range(member);
-                    self.sequence_member_cast_pair(&self.expression_content(first))
-                        .is_some()
-                })
+        None
     }
 
     /// A real enclosing pair can own the ordinary head exposed by removing the
@@ -229,57 +191,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CommentBinding::Unbound
         )
         .then_some((start, comments))
-    }
-
-    pub(super) fn sequence_head_has_source_cast(&self, sequence: SequenceExpression) -> bool {
-        sequence.expressions(self.ast).first().is_some_and(|id| {
-            self.source_cast_head(self.ast.get_node_in_sub_range(id))
-                .is_some()
-        })
-    }
-
-    /// The enclosing operator can use the same lexical frame the sequence will print.
-    pub(super) fn released_sequence_cast_gap(
-        &self,
-        sequence: SequenceExpression,
-        context: ExpressionContext<'ast>,
-    ) -> Option<Span> {
-        if !self.has_type_casts {
-            return None;
-        }
-        let (start, comments) = self.released_sequence_head(sequence)?;
-        self.generated_enclosure_owner(
-            Expr::SequenceExpression(sequence),
-            ExprData::SequenceExpression(sequence),
-            comments,
-            start,
-            CommentBinding::Unbound,
-            context,
-        )?;
-        Some(Span::new(comments.last()?.span.end, start))
-    }
-
-    fn complete_inherited_sequence_head(
-        &mut self,
-        inherited: &'ast [Comment],
-        first: Expr,
-        first_start: u32,
-    ) -> Result<&'ast [Comment], FormatError> {
-        let Some(leading) = inherited.first() else {
-            return Ok(inherited);
-        };
-        if self.source_cast_head(first).is_none() {
-            return Ok(inherited);
-        }
-        let complete = self.source_comments_in_range(Span::new(leading.span.start, first_start));
-        if let Some(interior) = complete.strip_prefix(inherited) {
-            // The parent leased the exterior head. The remaining prefix owns
-            // the same first member and carries its original cast target.
-            self.comments.claim(interior)?;
-            Ok(complete)
-        } else {
-            Ok(inherited)
-        }
     }
 
     pub(super) fn format_sequence_output(
@@ -331,12 +242,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || matches!(context.position, ExpressionPosition::ForTest);
         let first_content = self.expression_content(first);
         let first_start =
-            if self.sequence_member_pair_is_enclosed(first, &first_content, item_position)
-                || self.diagnostic_head_has_frame(
-                    &first_content,
-                    ExpressionContext::at(item_position).with_parent_head(context),
-                )
-            {
+            if self.sequence_member_pair_is_enclosed(first, &first_content, item_position) {
                 first.span(ast).start
             } else {
                 first_content.expression.span(ast).start
@@ -346,7 +252,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if enclosed_head {
             context.head_comments = HeadComments::Pending;
         }
-        let inherited = self.complete_inherited_sequence_head(inherited, first, first_start)?;
         let leading = if enclosed_head || !inherited.is_empty() {
             &[]
         } else {
@@ -377,31 +282,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
             }
         }
-        if parenthesize
-            && self.has_type_casts
-            && !leading.is_empty()
-            && let Some(owner) = self.generated_enclosure_owner(
-                Expr::SequenceExpression(sequence),
-                ExprData::SequenceExpression(sequence),
-                head.comments,
-                head.content_start,
-                CommentBinding::Unbound,
-                context,
-            )
-        {
-            context.expression_start =
-                self.format_node_head(head, context.expression_start, writer)?;
-            return self
-                .format_prepared_generated_enclosure(
-                    PreparedGeneratedEnclosure {
-                        owner,
-                        content: sequence_content(sequence),
-                    },
-                    context,
-                    writer,
-                )
-                .map(ExpressionOutput::closed);
-        }
+
         let start = if enclosed_head {
             context.expression_start
         } else {
@@ -414,24 +295,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("(");
             context.head_placement.scope = None;
             context = context.with_punctuation_destination(PunctuationDestination::Local);
-            context = self.with_head_scope(context, &sequence_content(sequence));
         }
         let breakable = Self::sequence_grammar_pair_is_enclosed(context.position);
         let enclosed = parenthesize && breakable;
-        let (opening, closing) =
-            if enclosed && context.protected_head_start == Some(sequence.span(ast).start) {
-                let span = sequence.span(ast);
-                (
-                    self.line_constraint(span.start, span.start),
-                    self.line_constraint(span.end, span.end),
-                )
-            } else {
-                (LineConstraint::Unconstrained, LineConstraint::Unconstrained)
-            };
+        let _frame = if parenthesize {
+            Some(self.generated_frame_scope(sequence)?)
+        } else {
+            None
+        };
         let write_body = |writer: &mut Writer<'ast>| {
             let write_items = |writer: &mut Writer<'ast>| {
                 if enclosed {
-                    opening.write_breakable(writer, FlatSeparator::Empty);
+                    writer.soft_line();
                 }
                 let boundary = expressions
                     .next()
@@ -467,7 +342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut write_rest = |writer: &mut Writer<'ast>| loop {
                     let separator =
                         if for_header && boundary.separator == LineConstraint::Unconstrained {
-                            self.token_gap_constraint(boundary.source_end, boundary.next_start)
+                            LineConstraint::Unconstrained
                         } else {
                             boundary.separator
                         };
@@ -537,7 +412,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if close_on_next_line {
                     writer.hard_line();
                 } else if enclosed {
-                    closing.write_breakable(writer, FlatSeparator::Empty);
+                    writer.soft_line();
                 }
                 ExpressionOutput::closed(pending)
             } else {
@@ -628,7 +503,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .in_range(Span::new(previous.span(self.ast).start, end));
         let outside = comments.partition_point(|comment| comment.span.end <= start);
         let outside_comments = &comments[outside..];
-        let comma = if comments.is_empty() && !self.diagnostic_range_is_sensitive(span) {
+        let comma = if comments.is_empty() {
             None
         } else {
             let Some(comma) = self.find_token(span, outside_comments, ",") else {
@@ -699,8 +574,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .windows(2)
                     .all(|pair| self.source_comment_gap_is_run(pair[0], pair[1]))
                 && matches!(
-                    self.prepare_expression_source_head(inline, next)
-                        .lexical_binding,
+                    self.prepare_expression_source_head(inline, next).binding,
                     CommentBinding::Unbound
                 )
             {
@@ -717,43 +591,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
-        if self.diagnostic_range_is_sensitive(source) {
-            return None;
-        }
-        let mut optimizer = false;
+
         let mut ignored = false;
         for &comment in packet {
-            let roles = self.comment_roles(comment);
-            if comment.kind != CommentKind::Block
-                || roles.intersects(
-                    CommentRoles::DIAGNOSTIC
-                        | CommentRoles::FILE_DIRECTIVE
-                        | CommentRoles::TYPE_CAST,
-                )
-            {
+            let suppressed = self.has_suppression_in(comment.span);
+            if comment.kind != CommentKind::Block {
                 return None;
             }
-            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
-            ignored |= roles.contains(CommentRoles::SUPPRESSION);
+            ignored |= suppressed;
         }
-        let binding = match (optimizer, ignored) {
-            (true, false)
-                if matches!(
-                    self.expression_head_binding(packet, next),
-                    CommentBinding::Unbound
-                ) =>
-            {
-                SequencePacketBinding::InactiveOptimizer
+        let binding = if ignored {
+            let source = suppression?;
+            let target = source.preceding?;
+            if target != previous.span(self.ast) || source.following != ContentMode::Formatted {
+                return None;
             }
-            (false, true) => {
-                let source = suppression?;
-                let target = source.preceding?;
-                if target != previous.span(self.ast) || source.following != ContentMode::Formatted {
-                    return None;
-                }
-                SequencePacketBinding::IgnoredPrevious(target)
-            }
-            _ => return None,
+            SequencePacketBinding::IgnoredPrevious(target)
+        } else {
+            return None;
         };
         Some(SequenceTrailingPacket {
             comments: packet,
@@ -769,16 +624,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = self.comments.in_range(span);
         let start = span.start;
         let end = span.end;
-        let sensitive = self.diagnostic_range_is_sensitive(span);
-        if comments.is_empty() && !sensitive {
+
+        if comments.is_empty() {
             return Ok(SequenceCommentPartition {
                 comments,
                 trailing: &[],
                 leading: &[],
-                before_count: 0,
                 line_comments_surround_comma: false,
                 packet_end: None,
-                sensitive,
             });
         }
         let Some(comma) = boundary.comma else {
@@ -796,7 +649,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && after
                 .iter()
                 .any(|comment| comment.kind == CommentKind::Line);
-        let (trailing, leading) = if sensitive || line_comments_surround_comma {
+        let (trailing, leading) = if line_comments_surround_comma {
             (before, after)
         } else {
             self.split_separator_comments(comments, before_count, start, Some(end))
@@ -820,7 +673,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 == comments
                                     .partition_point(|comment| comment.span.end <= last.span.end)
                     }
-                    _ => !sensitive,
+                    _ => true,
                 };
                 (owner_retained
                     && trailing.len() >= first_index
@@ -836,10 +689,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments,
             trailing,
             leading,
-            before_count,
             line_comments_surround_comma,
             packet_end,
-            sensitive,
         })
     }
 
@@ -849,24 +700,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<SequenceComments, FormatError> {
         let mut span = Span::new(boundary.source_end, boundary.next_start);
         let mut partition = self.sequence_comment_partition(boundary, span)?;
-        let head = match (boundary.packet.as_ref(), partition.packet_end) {
-            (Some(packet), Some(end))
-                if matches!(packet.binding, SequencePacketBinding::InlineLine { .. }) =>
-            {
-                let leading = &partition.comments[end..];
-                // A distinct following head owns its opening scope. Otherwise
-                // the deferred Line suffix supplies the exterior coverage.
-                if leading.is_empty() {
-                    &packet.comments[packet.comments.len() - 1..]
-                } else {
-                    leading
-                }
-            }
-            _ => partition.leading,
-        };
+
         // Resolve the complete separator packet before preparing this head.
         // The renderer reuses it instead of restoring the old source prefix.
-        let content = self.expression_content_with_leading(boundary.next, head);
+        let content = self.expression_content(boundary.next);
         let end = if self.sequence_member_pair_is_enclosed(
             boundary.next,
             &content,
@@ -884,7 +721,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span.end = end;
             if boundary.comma.is_none() {
                 let comments = self.comments.in_range(span);
-                if !comments.is_empty() || self.diagnostic_range_is_sensitive(span) {
+                if !comments.is_empty() {
                     boundary.comma = self.find_token(span, comments, ",");
                 }
             }
@@ -894,13 +731,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments,
             trailing,
             leading,
-            before_count,
             line_comments_surround_comma,
             packet_end,
-            sensitive,
         } = partition;
-        let start = span.start;
-        let end = span.end;
+
         let preserves_ignored_target = packet_end.is_some()
             && boundary.packet.as_ref().is_some_and(|packet| {
                 matches!(packet.binding, SequencePacketBinding::IgnoredPrevious(target)
@@ -915,34 +749,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         (boundary.trailing, boundary.leading) =
             packet_end.map_or((trailing, leading), |end| comments.split_at(end));
-        if sensitive {
-            let comma = boundary.comma.ok_or_else(|| {
-                FormatError::unsupported("sequence separator boundary", None, span)
-            })?;
-            let next = boundary
-                .leading
-                .first()
-                .map_or(end, |comment| comment.span.start);
-            if let Some((packet, source)) = boundary.packet.as_ref().and_then(|packet| match packet
-                .binding
-            {
-                SequencePacketBinding::InlineLine { source } if packet_end.is_some() => {
-                    Some((packet, source))
-                }
-                _ => None,
-            }) {
-                // The deferred Line suffix is written after the comma. Only
-                // the actual pre-comma run can constrain punctuation here.
-                boundary.before_comma =
-                    self.line_constraint_after_comments(&comments[..before_count], start, comma);
-                let last = packet.comments[packet.comments.len() - 1];
-                boundary.separator = self.source_line_constraint(last.span.end, source.end);
-            } else {
-                boundary.before_comma =
-                    self.line_constraint_after_comments(boundary.trailing, start, comma);
-                boundary.separator = self.line_constraint(comma + 1, next);
-            }
-        } else if line_comments_surround_comma
+        if line_comments_surround_comma
             && let (Some(&last), Some(comma)) = (boundary.trailing.last(), boundary.comma)
         {
             boundary.before_comma = self.comment_gap_after_constraint(last, comma);

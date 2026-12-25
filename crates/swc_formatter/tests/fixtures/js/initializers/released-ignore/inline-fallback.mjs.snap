@@ -11,11 +11,15 @@ const x = /* fallback */
 ---------- Output ----------
 const x =
   /* fallback */
-  /* prettier-ignore */ read(  key  );
+  (
+  /* prettier-ignore */ read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const x =
   /* fallback */
+  (
   /* prettier-ignore */ read(  key  )
+)

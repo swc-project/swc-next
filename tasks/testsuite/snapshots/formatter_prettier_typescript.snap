@@ -3,19 +3,19 @@ formatter * prettier 3.10.1 * typescript
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 698
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 784/807 (97.15%)
-Snapshot matched: 784/807
+Passed: 769/807 (95.29%)
+Snapshot matched: 769/807
 Range snapshots matched: 7/7
 AST parity: 807/807
 AST mismatched: 0/807
 AST format errors: 0/807
-Mismatched: 23/807
-Known mismatches: 13/807
-Unclassified mismatches: 10/807
+Mismatched: 38/807
+Known mismatches: 22/807
+Unclassified mismatches: 16/807
 Format errors: 0/807
 Panicked: 0/807
 Not idempotent: 0/800
-Migration from Prettier: 6/800 changed (0.75%)
+Migration from Prettier: 10/800 changed (1.25%)
 Ignored files: 64
 Parse errors: 0/807
 Expected parser errors: 8
@@ -42,6 +42,15 @@ Unsupported option sets: 0
 
 - jsx/comments/in-end-tag.js (bracketSameLine: true)
 
+## Keep comments after a mapped type key outside its brackets
+
+- typescript/comments/mapped-types.ts (default options)
+
+## Keep comments between `declare` and the declaration keyword or `readonly` and the key
+
+- typescript/conformance/types/moduleDeclaration/kind-detection.ts (default options)
+- typescript/mapped-type/issue-11098.ts (default options)
+
 ## Keep ignore markers on their original verbatim target
 
 - typescript/prettier-ignore/issue-14238.ts (default options)
@@ -54,15 +63,27 @@ Unsupported option sets: 0
 
 ## Keep signature comments outside the body they precede
 
+- typescript/class-comment/declare.ts (default options)
+- typescript/comments/before-body/before-body.ts (default options)
 - typescript/interface/comments-generic.ts (default options)
 - typescript/interface/comments-generic.ts (semi: false)
 - typescript/interface2/comments-declare.ts (trailingComma: "es5")
 - typescript/interface2/comments.ts (trailingComma: "es5")
 
+## Place commas before trailing block comments for clearer multiline lists
+
+- typescript/comments/location.ts (default options)
+- typescript/tuple/tuple.ts (trailingComma: "all")
+- typescript/tuple/tuple.ts (trailingComma: "es5")
+- typescript/tuple/tuple.ts (trailingComma: "none")
+
 ## Preserve comments on their original side of operator and terminator tokens
 
 - typescript/as/comments/18160.ts (default options)
-- typescript/binary-expressions/chain-expression.ts (default options)
+
+## Preserve whitespace before the semicolon in ignored class fields
+
+- typescript/prettier-ignore/no-semi/class-property.ts (default options)
 
 ## Separate opening angles in heritage type arguments to preserve TypeScript syntax
 
@@ -70,12 +91,18 @@ Unsupported option sets: 0
 
 # Failed
 
-- jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/class-comment/class-implements.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/class-comment/declare.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/class-comment/issue-16228.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/comments/before-body/before-body.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/comments/10260.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/conditional-types/comments.ts: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- typescript/import-export/empty-import.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/intersection/consistent-with-flow/single-member.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/mapped-type/comments.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/method-chain/object/issue-17239.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/prettier-ignore/no-semi/class-property.ts: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- typescript/non-null/comments.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/object-type/comments/11307.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/prettier-ignore/no-semi/class-property.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/property-signature/consistent-with-flow/comments.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/top-level-await/test.cts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/type-alias/conditional.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/union/consistent-with-flow/18647.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/union/single-type/single-type.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

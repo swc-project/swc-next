@@ -11,7 +11,8 @@ const read = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const read = {
-  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+  getJSDocRoot(node: Node): JSDoc | undefined {
+    // eslint-disable-line no-restricted-syntax
     return node;
   },
 };
@@ -20,7 +21,8 @@ const read = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const read = {
-  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+  getJSDocRoot(node: Node): JSDoc | undefined {
+    // eslint-disable-line no-restricted-syntax
     return node
   },
 }
@@ -29,7 +31,10 @@ const read = {
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 const read = {
-  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+  getJSDocRoot(
+    node: Node,
+  ): JSDoc | undefined {
+    // eslint-disable-line no-restricted-syntax
     return node;
   },
 };
@@ -38,7 +43,10 @@ const read = {
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 const read = {
-  getJSDocRoot(node: Node): JSDoc | undefined { // eslint-disable-line no-restricted-syntax
+  getJSDocRoot(
+    node: Node,
+  ): JSDoc | undefined {
+    // eslint-disable-line no-restricted-syntax
     return node
   },
 }

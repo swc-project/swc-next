@@ -10,7 +10,9 @@ export const handlers = {
 ---------- Output ----------
 export const handlers =
   {
-    onClick(event) { return true; }, // eslint-disable-line no-unused-vars
+    onClick(event) {
+      return true;
+    }, // eslint-disable-line no-unused-vars
   };
 
 ---------- Options ----------
@@ -18,19 +20,25 @@ export const handlers =
 ---------- Output ----------
 export const handlers =
   {
-    onClick(event) { return true }, // eslint-disable-line no-unused-vars
+    onClick(event) {
+      return true
+    }, // eslint-disable-line no-unused-vars
   }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 export const handlers = {
-  onClick(event) { return true; }, // eslint-disable-line no-unused-vars
+  onClick(event) {
+    return true;
+  }, // eslint-disable-line no-unused-vars
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 export const handlers = {
-  onClick(event) { return true }, // eslint-disable-line no-unused-vars
+  onClick(event) {
+    return true
+  }, // eslint-disable-line no-unused-vars
 }

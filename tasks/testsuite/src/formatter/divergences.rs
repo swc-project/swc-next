@@ -328,18 +328,112 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
     Divergence {
         reason: "Preserve comments on their original side of operator and terminator tokens",
         fixtures: &[
-            fixture("js/binary-expression/chain-expression.js", DEFAULT),
-            fixture("js/comments/binary-expressions.js", BOTH_SEMI_OPTIONS),
             fixture("js/comments/empty-statements.js", BOTH_SEMI_OPTIONS),
             fixture("js/comments/variable-declarator.js", BOTH_SEMI_OPTIONS),
-            fixture("js/embeded/indention/indention.js", DEFAULT),
             fixture("typescript/as/comments/18160.ts", DEFAULT),
-            fixture("typescript/binary-expressions/chain-expression.ts", DEFAULT),
         ],
+    },
+    Divergence {
+        reason: "Keep comments with the assignment target or value they describe",
+        fixtures: &[
+            fixture("js/assignment-expression/comments/string.js", DEFAULT),
+            fixture("js/comments/assignment-pattern.js", BOTH_SEMI_OPTIONS),
+            fixture("js/comments/assignment/variable-declarator.js", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Keep control flow comments on their original side of operators and parentheses",
+        fixtures: &[
+            fixture("js/comments/while-like/if.js", DEFAULT),
+            fixture("js/comments/while-like/switch.js", DEFAULT),
+            fixture("js/comments/while-like/while.js", DEFAULT),
+            fixture("js/comments/while-like/with.js", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Preserve comment order around loop parentheses and the `for`, `await` and `using` keywords",
+        fixtures: &[
+            fixture("js/comments/dangling_for.js", BOTH_SEMI_OPTIONS),
+            fixture(
+                "js/explicit-resource-management/for-await-using-of-comments.js",
+                DEFAULT,
+            ),
+            fixture(
+                "js/explicit-resource-management/valid-await-using-comments.js",
+                DEFAULT,
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments between a label and its statement",
+        fixtures: &[fixture("js/label/comment.js", DEFAULT)],
+    },
+    Divergence {
+        reason: "Keep comments before `try`, `catch` and `finally` blocks outside those blocks",
+        fixtures: &[
+            fixture("js/comments/try.js", BOTH_SEMI_OPTIONS),
+            fixture("js/try-statement/try.js", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments on their original side of `as` within import and export specifiers",
+        fixtures: &[
+            fixture("js/comments/export-and-import.js", BOTH_SEMI_OPTIONS),
+            fixture(
+                "js/import-statement/comments.js",
+                &["", "bracketSpacing: false"],
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Align `{}` with `export` after a line comment and keep alias comments after `as`",
+        fixtures: &[fixture("js/comments/export.js", BOTH_SEMI_OPTIONS)],
+    },
+    Divergence {
+        reason: "Keep dangling comments inside empty import attribute and assertion lists",
+        fixtures: &[
+            fixture("js/import-assertions/empty.js", DEFAULT),
+            fixture("js/import-attributes/empty.js", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments on their original side of the `with` or `assert` keyword",
+        fixtures: &[
+            fixture("js/import-assertions/keyword-detect.js", DEFAULT),
+            fixture("js/import-attributes/keyword-detect.js", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments between the optional call operator and the argument list",
+        fixtures: &[fixture(
+            "js/call-expression/no-argument/no-arguments.js",
+            DEFAULT,
+        )],
+    },
+    Divergence {
+        reason: "Keep comments between `declare` and the declaration keyword or `readonly` and the key",
+        fixtures: &[
+            fixture(
+                "typescript/conformance/types/moduleDeclaration/kind-detection.ts",
+                DEFAULT,
+            ),
+            fixture("typescript/mapped-type/issue-11098.ts", DEFAULT),
+        ],
+    },
+    Divergence {
+        reason: "Keep comments after a mapped type key outside its brackets",
+        fixtures: &[fixture("typescript/comments/mapped-types.ts", DEFAULT)],
     },
     Divergence {
         reason: "Keep comments inside retained operand parentheses",
         fixtures: &[fixture("js/comments/15661.js", BOTH_SEMI_OPTIONS)],
+    },
+    Divergence {
+        reason: "Keep comments before the opening parenthesis outside the argument list",
+        fixtures: &[
+            fixture("js/import-sync/comments.js", DEFAULT),
+            fixture("js/last-argument-expansion/edge_case.js", DEFAULT),
+        ],
     },
     Divergence {
         reason: "Separate opening angles in heritage type arguments to preserve TypeScript syntax",
@@ -368,6 +462,7 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
             fixture("js/ignore/issue-11077.js", DEFAULT),
             fixture("js/ignore/issue-13737.js", DEFAULT),
             fixture("js/ignore/issue-14404.js", DEFAULT),
+            fixture("js/ignore/issue-9335.js", DEFAULT),
             fixture(
                 "js/ignore/semi/class-expression-decorator.js",
                 BOTH_SEMI_OPTIONS,
@@ -379,6 +474,23 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
                 "typescript/prettier-ignore/prettier-ignore-nested-unions.ts",
                 DEFAULT,
             ),
+        ],
+    },
+    Divergence {
+        reason: "Preserve whitespace before the semicolon in ignored class fields",
+        fixtures: &[
+            fixture("js/ignore/semi/class-property.js", DEFAULT),
+            fixture(
+                "typescript/prettier-ignore/no-semi/class-property.ts",
+                DEFAULT,
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Avoid adding or removing JSDoc bindings on parenthesized expressions",
+        fixtures: &[
+            fixture("js/comments-closure-typecast/non-casts.js", DEFAULT),
+            fixture("js/nullish-coalescing/comments.js", DEFAULT),
         ],
     },
     Divergence {
@@ -403,8 +515,19 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         fixtures: &[fixture("js/array-exprssion/numbers-with-holes.js", DEFAULT)],
     },
     Divergence {
-        reason: "Preserve which lines TypeScript diagnostic directives cover",
-        fixtures: &[fixture("js/comments/issue-11050.js", BOTH_SEMI_OPTIONS)],
+        reason: "Place commas before trailing block comments for clearer multiline lists",
+        fixtures: &[
+            fixture("js/comments/last-arg.js", BOTH_SEMI_OPTIONS),
+            fixture("typescript/comments/location.ts", DEFAULT),
+            fixture(
+                "typescript/tuple/tuple.ts",
+                &[
+                    "trailingComma: \"all\"",
+                    "trailingComma: \"es5\"",
+                    "trailingComma: \"none\"",
+                ],
+            ),
+        ],
     },
     Divergence {
         reason: "Indent ternary branches one level to keep the Doc independent of print settings",
@@ -429,10 +552,13 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
     },
     Divergence {
         reason: "Keep source parentheses around commented curried arrow bodies",
-        fixtures: &[fixture(
-            "js/arrow-function/currying-4.js",
-            BOTH_ARROW_PARENS,
-        )],
+        fixtures: &[
+            fixture(
+                "js/arrow-function/arrow-chain-with-trailing-comments.js",
+                BOTH_ARROW_PARENS,
+            ),
+            fixture("js/arrow-function/currying-4.js", BOTH_ARROW_PARENS),
+        ],
     },
     Divergence {
         reason: "Preserve the complete hashbang payload",
@@ -448,6 +574,8 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
                 "js/comments/function/between-parentheses-and-function-body.js",
                 DEFAULT,
             ),
+            fixture("typescript/class-comment/declare.ts", DEFAULT),
+            fixture("typescript/comments/before-body/before-body.ts", DEFAULT),
             fixture(
                 "typescript/interface/comments-generic.ts",
                 BOTH_SEMI_OPTIONS,

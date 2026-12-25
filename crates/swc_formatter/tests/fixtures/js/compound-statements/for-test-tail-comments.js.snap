@@ -11,8 +11,9 @@ for (;(a // inner
 ---------- Output ----------
 for (
   ;
-  a // inner
-  // tail
+  (
+    a // inner
+  ) // tail
   // prettier-ignore
 ;
 ) {}
@@ -22,8 +23,9 @@ for (
 ---------- Output ----------
 for (
   ;
-  a // inner
-  // tail
+  (
+    a // inner
+  ) // tail
   // prettier-ignore
 ;
 ) {}
@@ -33,8 +35,9 @@ for (
 ---------- Output ----------
 for (
 	;
-	a // inner
-	// tail
+	(
+		a // inner
+	) // tail
 	// prettier-ignore
 ;
 ) {}
@@ -44,8 +47,9 @@ for (
 ---------- Output ----------
 for (
   ;
-  a // inner
-  // tail
+  (
+    a // inner
+  ) // tail
   // prettier-ignore
 ;
 ) {}

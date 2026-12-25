@@ -11,4 +11,5 @@ class C { a = 1
 class C {
   a = 1
   // @ts-ignore
-  b = Missing }
+  b = Missing
+}

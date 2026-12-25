@@ -11,5 +11,6 @@ missing;---------- Options ----------
 ---------- Output ----------
 let target;
 target
-/* own left */ = // @ts-expect-error
+/* own left */
+= // @ts-expect-error
   missing;

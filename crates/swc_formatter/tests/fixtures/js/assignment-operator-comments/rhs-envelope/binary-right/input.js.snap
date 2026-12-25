@@ -8,14 +8,16 @@ target
 first + second;---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target += // right
-  /* own left */
+target
+/* own left */
++= // right
   first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
-target += // right
-  /* own left */
+target
+/* own left */
++= // right
   first +
   second;

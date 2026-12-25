@@ -6,16 +6,16 @@ left << <T>(/** @type {number} */ (value));
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << ((<T>/** @type {number} */ (value)));
+left << ((<T>(/** @type {number} */ (value))));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  ((<
-    T
-  >/** @type {number} */ (
-    value
+  ((<T>(
+    /** @type {number} */ (
+      value
+    )
   )));
 
 ---------- Options ----------
@@ -24,16 +24,18 @@ left <<
 left <<
   ((<
     T
-  >/** @type {number} */ (
-    value
+  >(
+    /** @type {number} */ (
+      value
+    )
   )))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	((<
-		T
-	>/** @type {number} */ (
-		value
+	((<T>(
+		/** @type {number} */ (
+			value
+		)
 	)));

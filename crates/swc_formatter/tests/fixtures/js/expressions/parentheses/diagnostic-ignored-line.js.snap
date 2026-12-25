@@ -12,8 +12,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 );
 
 ---------- Options ----------
@@ -21,8 +21,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 ;(
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 )
 
 ---------- Options ----------
@@ -30,8 +30,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 );
 
 ---------- Options ----------
@@ -39,8 +39,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 );
 
 ---------- Options ----------
@@ -48,8 +48,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-	// prettier-ignore
-	missing + second
+// prettier-ignore
+missing + second
 );
 
 ---------- Options ----------
@@ -57,8 +57,8 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 );
 
 ---------- Options ----------
@@ -66,6 +66,6 @@ missing + second
 ---------- Output ----------
 // @ts-expect-error
 (
-  // prettier-ignore
-  missing + second
+// prettier-ignore
+missing + second
 );

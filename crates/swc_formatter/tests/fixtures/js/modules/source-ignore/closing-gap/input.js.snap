@@ -7,4 +7,6 @@ export {first,
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export { first } from /* prettier-ignore */ 'module';
+export {
+  first,
+  /* prettier-ignore */ } from 'module';

@@ -10,13 +10,13 @@ use swc_next_ecma_ast::{
 
 use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation};
 use crate::formatter::bindings::InitializerLayout;
-use crate::formatter::comments::{CommentRoles, CommentRunLayout, NodeHead};
+use crate::formatter::comments::{CommentRunLayout, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
-use crate::formatter::expressions::assignment::{AssignmentBoundary, RhsLayout};
+use crate::formatter::expressions::assignment::AssignmentBoundary;
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ListLayout, ListPosition, Separator, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ListLayout, ListPosition, TrailingCommaPolicy,
 };
 use crate::formatter::literals::StringContext;
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
@@ -82,8 +82,6 @@ enum ModuleItemContent<'ast> {
         right: ModuleName,
         operator: Span,
         modes: NameModes,
-        promoted: Option<Span>,
-        namespace_head: Option<Span>,
     },
     Attribute {
         quoting: PropertyKeyQuoting,
@@ -101,7 +99,6 @@ struct ModuleNamePrefix<'ast> {
     keyword_end: u32,
     comments: &'ast [Comment],
     source: ModulePrefixSource,
-    promoted: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -122,8 +119,7 @@ struct ModuleList<'ast> {
     comments: &'ast [Comment],
     layout: ModuleListLayout,
     kind: ModuleListKind,
-    terminal: Option<ModuleSourceBoundary<'ast>>,
-    relocated_tail: &'ast [Comment],
+    terminal: Option<DelimitedSuppression>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -190,15 +186,6 @@ struct ModuleAttributes<'ast> {
     keyword: Span,
     list: ModuleList<'ast>,
     mode: ContentMode,
-    source_head: Option<(u32, &'ast [Comment])>,
-}
-
-/// The list claims this source-leading prefix together with its own trailing suffix.
-#[derive(Clone, Copy)]
-struct ModuleSourceBoundary<'ast> {
-    suppression: DelimitedSuppression,
-    comments: &'ast [Comment],
-    head_len: usize,
 }
 
 struct ModuleSource<'ast> {
@@ -206,9 +193,7 @@ struct ModuleSource<'ast> {
     from: Option<Span>,
     mode: ContentMode,
     preceding: ContentMode,
-    specifier_tail: Option<ModuleSourceBoundary<'ast>>,
-    relocated_tail: &'ast [Comment],
-    header_head: &'ast [Comment],
+    specifier_tail: Option<DelimitedSuppression>,
     attributes: Option<ModuleAttributes<'ast>>,
     empty_header: Option<Span>,
 }
@@ -477,11 +462,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 ContentMode::Formatted
             };
-            let mut content =
+            let content =
                 self.prepare_module_item(ModuleItem::Import(node), PropertyKeyQuoting::Preserve)?;
-            if mode == ContentMode::Formatted {
-                self.prepare_module_namespace_head(&mut content.content, owner.start + 1);
-            }
             self.format_module_gap(end, owner.start, true, writer)?;
             self.format_module_item(owner, content, mode, writer)?;
             end = owner.end;
@@ -513,16 +495,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(node) = namespace {
             let owner = node.span(ast);
-            let mut content =
+            let content =
                 self.prepare_module_item(ModuleItem::Import(node), PropertyKeyQuoting::Preserve)?;
             let mode = if source.preceding == ContentMode::Verbatim {
                 source.preceding
             } else {
                 incoming
             };
-            if mode == ContentMode::Formatted {
-                self.prepare_module_namespace_head(&mut content.content, owner.start + 1);
-            }
             self.format_module_item(owner, content, mode, writer)?;
             end = owner.end;
         }
@@ -531,20 +510,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("{}");
         } else if let Some(mut list) = list {
             list.terminal = source.specifier_tail;
-            list.relocated_tail = source.relocated_tail;
-            let mut leading = None;
             if standalone.is_none() {
-                let comments = self.comments.in_range(Span::new(end, list.span.start));
-                incoming = self.content_mode(comments);
-                if type_only
-                    && first_named.is_some()
-                    && !self.diagnostic_range_is_sensitive(Span::new(end, list.span.start))
-                {
-                    leading = Some(comments);
-                    writer.space();
-                } else {
-                    self.format_module_gap(end, list.span.start, true, writer)?;
-                }
+                incoming = self.source_content_mode(Span::new(keyword_end, list.span.start));
+                self.format_module_gap(end, list.span.start, true, writer)?;
             }
             end = list.span.end;
             self.format_module_list(
@@ -555,7 +523,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 list,
                 incoming,
                 source.preceding,
-                leading,
                 writer,
             )?;
         }
@@ -620,7 +587,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
             .transpose()?;
         list.terminal = source.as_ref().and_then(|source| source.specifier_tail);
-        list.relocated_tail = source.as_ref().map_or(&[], |source| source.relocated_tail);
         if first.is_none()
             && source.is_none()
             && self.source_content_mode(Span::new(keyword_end, list.span.end - 1))
@@ -630,35 +596,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.finish_statement(list.span.end, None, punctuation, writer);
         }
         let type_only = node.export_kind(ast) == ImportOrExportKind::Type;
-        if first.is_none() && source.is_none() {
-            let head = Span::new(keyword_end, list.span.end - 1);
-            let comments = self.comments.in_range(head);
-            if !comments.is_empty()
-                && self
-                    .comment_binding(comments, head, None)
-                    .allows_relocation(None)
-                && comments
-                    .iter()
-                    .all(|&comment| !self.comment_is_jsdoc_binding(comment))
-            {
-                self.comments.claim(comments)?;
-                writer.text("export");
-                writer.space();
-                self.format_comment_run(comments, CommentRunLayout::Lines, writer)?;
-                if comments
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line)
-                {
-                    writer.hard_line();
-                }
-                writer.space();
-                if type_only {
-                    writer.text("type ");
-                }
-                writer.text("{}");
-                return self.finish_statement(list.span.end, None, punctuation, writer);
-            }
-        }
         let header = Span::new(keyword_end, list.span.start);
         // Suppression of the first specifier includes comments before the type keyword.
         let mode = if self.has_suppression {
@@ -672,48 +609,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             keyword_end
         };
-        let list_header = Span::new(head_end, list.span.start);
-        let comments = self.comments.in_range(list_header);
-        let mut leading = None;
-        let empty_header = source
-            .as_ref()
-            .is_some_and(|source| source.empty_header.is_some());
-        if empty_header {
-            writer.space();
-            writer.text("{}");
-        } else {
-            let dangling = first.is_none()
-                && source.is_none()
-                && comments
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line);
-            if type_only && first.is_some() && !self.diagnostic_range_is_sensitive(list_header) {
-                leading = Some(comments);
-                writer.space();
-            } else {
-                self.format_module_gap(head_end, list.span.start, true, writer)?;
-            }
-            // The empty specifier prefix owns its literal space after dangling comments.
-            if dangling {
-                writer.space();
-            }
-        }
+        self.format_module_gap(head_end, list.span.start, true, writer)?;
         let mut end = list.span.end;
-        if !empty_header {
-            self.format_module_list(
-                specifiers
-                    .iter()
-                    .map(|id| ModuleItem::Export(ast.get_node_in_sub_range(id)))
-                    .peekable(),
-                list,
-                mode,
-                source
-                    .as_ref()
-                    .map_or(ContentMode::Formatted, |source| source.preceding),
-                leading,
-                writer,
-            )?;
-        }
+        self.format_module_list(
+            specifiers
+                .iter()
+                .map(|id| ModuleItem::Export(ast.get_node_in_sub_range(id)))
+                .peekable(),
+            list,
+            mode,
+            source
+                .as_ref()
+                .map_or(ContentMode::Formatted, |source| source.preceding),
+            writer,
+        )?;
         if let Some(source) = source {
             end = self.format_module_source(source, node.attributes(ast), end, writer)?;
         }
@@ -768,27 +677,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             header.start
         };
-        if let Some((owner, mut content)) = namespace {
+        self.format_module_gap(head_end, star, true, writer)?;
+        if let Some((owner, content)) = namespace {
             let mode = if source.preceding == ContentMode::Verbatim {
                 source.preceding
             } else {
                 incoming
             };
-            let head = if type_only {
-                header.start
-            } else {
-                owner.start + 1
-            };
-            let moved = mode == ContentMode::Formatted
-                && self.prepare_module_namespace_head(&mut content.content, head);
-            if type_only && moved {
-                writer.space();
-            } else {
-                self.format_module_gap(head_end, star, true, writer)?;
-            }
             self.format_module_item(owner, content, mode, writer)?;
         } else {
-            self.format_module_gap(head_end, star, true, writer)?;
             writer.text("*");
         }
         let end = self.format_module_source(source, node.attributes(ast), end, writer)?;
@@ -808,26 +705,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let prefix = Span::new(node.span(ast).start + 6, span.start);
         let operator = self.module_operator(prefix, "default")?;
         let mode = self.source_content_mode(prefix);
-        let prefix_comments = self.comments.in_range(prefix);
-        let moved_prefix = !prefix_comments.is_empty()
-            && prefix_comments
-                .iter()
-                .all(|&comment| self.comment_roles(comment).is_empty());
         writer.text("export");
-        if moved_prefix {
-            writer.space();
-        } else {
-            self.format_module_gap(prefix.start, operator.start, true, writer)?;
-        }
+        self.format_module_gap(prefix.start, operator.start, true, writer)?;
         writer.text("default");
-        let head_start = if moved_prefix {
-            prefix.start
-        } else {
-            operator.end
-        };
         match ast.export_default_declaration_kind_data(declaration) {
             ExportDefaultDeclarationKindData::Expr(expression) => {
-                let comments = self.comments.between(Span::new(head_start, span.start))?;
+                let comments = self.comments.between(Span::new(operator.end, span.start))?;
                 let comments = self.comments.take(comments.len());
                 writer.space();
                 let source = mode == ContentMode::Verbatim
@@ -875,18 +758,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     _ => return Err(self.unsupported("default export declaration", declaration)),
                 };
-                if moved_prefix {
-                    let comments = self.comments.between(prefix)?;
-                    self.comments.claim(comments)?;
-                    writer.space();
-                    self.format_comment_run(
-                        comments,
-                        CommentRunLayout::FlatLeading(span.start),
-                        writer,
-                    )?;
-                } else {
-                    self.format_module_gap(operator.end, span.start, true, writer)?;
-                }
+                self.format_module_gap(operator.end, span.start, true, writer)?;
                 self.format_declaration(
                     DeclarationOwner::Export(declaration),
                     mode,
@@ -983,7 +855,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
             kind,
             terminal: None,
-            relocated_tail: &[],
         })
     }
 
@@ -1025,13 +896,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ..
             } => self
                 .module_source_specifier_boundary(*last, Span::new(last.end, list.span.end - 1))
-                .filter(|boundary| boundary.suppression.following == ContentMode::Verbatim)
-                .map(|mut boundary| {
-                    if !before.is_empty() || !after.is_empty() {
-                        boundary.head_len = 0;
-                    }
-                    boundary
-                }),
+                .filter(|boundary| boundary.following == ContentMode::Verbatim),
             _ => None,
         };
         if specifier_tail.is_some() {
@@ -1043,44 +908,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => None,
         };
-        // An inline run crosses the closer with the last item only when it
-        // includes the complete interior suffix and retains any protected target.
-        let relocated_tail = match (&prefix, from) {
-            (
-                ModuleSourcePrefix::Braced {
-                    list,
-                    last: Some(last),
-                    ..
-                },
-                Some(from),
-            ) if specifier_tail.is_none() && !before.is_empty() => {
-                let span = Span::new(last.end, from.start);
-                let comments = self.comments.in_range(span);
-                let inner_count =
-                    comments.partition_point(|comment| comment.span.end < list.span.end);
-                let trailing = self.inline_comment_prefix(comments, last.end);
-                let protected_target = self.content_mode(trailing) == ContentMode::Verbatim;
-                let target_matches = !protected_target
-                    || source_relation.is_some_and(|boundary| {
-                        boundary.suppression.preceding == Some(*last)
-                            && boundary.suppression.following == ContentMode::Formatted
-                    });
-                if trailing.len() > inner_count
-                    && target_matches
-                    && self
-                        .comment_binding(trailing, span, Some(*last))
-                        .allows_relocation(Some(*last))
-                    && trailing
-                        .iter()
-                        .all(|&comment| !self.comment_is_jsdoc_binding(comment))
-                {
-                    trailing
-                } else {
-                    &[]
-                }
-            }
-            _ => &[],
-        };
         if self.has_suppression
             && let ModuleSourcePrefix::Star(header) = &prefix
             && self.source_content_mode(*header) == ContentMode::Verbatim
@@ -1091,10 +918,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(from) = from {
             if preceding.is_some() && list.is_some() {
                 if let Some(relation) = source_relation {
-                    if relation.suppression.following == ContentMode::Verbatim {
+                    if relation.following == ContentMode::Verbatim {
                         mode = ContentMode::Verbatim;
                     }
-                    if relation.suppression.preceding.is_some() {
+                    if relation.preceding.is_some() {
                         preceding_mode = ContentMode::Verbatim;
                     }
                 }
@@ -1110,70 +937,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        if let Some(list) = list
-            && preceding.is_none()
-            && self.source_content_mode(Span::new(list.span.start + 1, list.span.end - 1))
-                == ContentMode::Verbatim
-        {
-            mode = ContentMode::Verbatim;
-        }
-        // Any remaining unbound packet belongs to the module source head.
-        let header_head = if before.is_empty() {
-            &[]
-        } else {
-            let header = Span::new(preceding_end, source_span.start);
-            let comments = self.comments.in_range(header);
-            let moved_end = relocated_tail
-                .last()
-                .map_or(preceding_end, |comment| comment.span.end);
-            let remainder =
-                &comments[comments.partition_point(|comment| comment.span.end <= moved_end)..];
-            let movable = !remainder.is_empty()
-                && (matches!(prefix, ModuleSourcePrefix::Star(_))
-                    || matches!(prefix, ModuleSourcePrefix::Braced { last: Some(_), .. })
-                        && specifier_tail.is_none()
-                        && remainder.first().is_some_and(|comment| {
-                            from.is_some_and(|from| comment.span.end <= from.start)
-                        }))
-                && self
-                    .comment_binding(remainder, header, None)
-                    .allows_relocation(None)
-                && remainder
-                    .iter()
-                    .all(|&comment| !self.comment_is_jsdoc_binding(comment));
-            let suppressed_star = matches!(prefix, ModuleSourcePrefix::Star(_))
-                && mode == ContentMode::Verbatim
-                && after.is_empty()
-                && !self.diagnostic_range_is_sensitive(header)
-                && before.iter().all(|&comment| {
-                    let roles = self.comment_roles(comment);
-                    roles.contains(CommentRoles::SUPPRESSION) || roles.is_empty()
-                });
-            if movable {
-                remainder
-            } else if suppressed_star {
-                before
-            } else {
-                &[]
-            }
-        };
+        // The literal is the next target when the list has no specifier.
+        // Its ignore marker still prints inside the gap where it was written.
         let empty_header = match prefix {
-            ModuleSourcePrefix::Empty(keyword_end) => {
-                Some(Span::new(keyword_end, source_span.start))
-            }
-            ModuleSourcePrefix::Braced {
-                keyword_end,
-                last: None,
-                ..
-            } => {
-                let header = Span::new(keyword_end, source_span.start);
-                (!self.diagnostic_range_is_sensitive(header)).then_some(header)
-            }
+            ModuleSourcePrefix::Empty(start) => Some(Span::new(start, source_span.start)),
             _ => None,
         };
-        if let Some(header) = empty_header
-            && self.source_content_mode(header) == ContentMode::Verbatim
-        {
+        let source_head = match prefix {
+            ModuleSourcePrefix::Braced {
+                keyword_end,
+                list,
+                last: None,
+            } => Some(Span::new(keyword_end, list.span.end - 1)),
+            _ => empty_header,
+        };
+        if source_head.is_some_and(|head| self.has_suppression_in(head)) {
             mode = ContentMode::Verbatim;
         }
         let first = attributes.first().map(|id| ast.get_node_in_sub_range(id));
@@ -1267,22 +1045,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     }
                 }
-                let source_head = (!self.diagnostic_range_is_sensitive(header)
-                    && comments.iter().all(|comment| {
-                        comment.span.end <= keyword.start
-                            || comment.kind == CommentKind::Block
-                                && self.line_breaks(comment.span.start, comment.span.end) == 0
-                    })
-                    && (first.is_none()
-                        || comments
-                            .iter()
-                            .all(|&comment| self.comment_roles(comment).is_empty())))
-                .then_some((header.end, comments));
                 ModuleAttributes {
                     keyword,
                     list,
                     mode: following_mode,
-                    source_head,
                 }
             });
         Ok(ModuleSource {
@@ -1291,8 +1057,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             preceding: preceding_mode,
             specifier_tail,
-            relocated_tail,
-            header_head,
             attributes,
             empty_header,
         })
@@ -1303,7 +1067,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         last: Span,
         boundary: Span,
-    ) -> Option<ModuleSourceBoundary<'ast>> {
+    ) -> Option<DelimitedSuppression> {
         if !self.has_suppression {
             return None;
         }
@@ -1315,38 +1079,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             preceding: None,
             following: ContentMode::Formatted,
         };
-        // A movable source head precedes one contiguous, preceding-owned suffix.
-        let mut consumed = 0;
-        let mut head_end = 0;
-        let mut has_tail = false;
-        let mut head_ordinary = false;
-        let mut tail_ordinary = false;
-        let mut tail_first_ordinary = true;
-        let mut movable = !self.diagnostic_range_is_sensitive(boundary);
         for (run, position) in self.suppressed_comment_runs(comments, boundary.end) {
-            movable &= run.first().map(|comment| comment.span)
-                == comments.get(consumed).map(|comment| comment.span);
             for (index, &comment) in run.iter().enumerate() {
                 let next = run
                     .get(index + 1)
                     .map_or(boundary.end, |comment| comment.span.start);
                 let following = matches!(position, SuppressionPosition::OwnLine)
                     && !self.comment_run_ends_line(comment, next);
-                let roles = self.comment_roles(comment);
-                let ordinary = roles.is_empty();
-                movable &= roles.contains(CommentRoles::SUPPRESSION) || ordinary;
-                if following {
-                    movable &= !has_tail;
-                    head_ordinary |= ordinary;
-                    head_end = consumed + index + 1;
-                } else {
-                    if !has_tail {
-                        tail_first_ordinary = ordinary;
-                    }
-                    has_tail = true;
-                    tail_ordinary |= ordinary;
-                }
-                if roles.contains(CommentRoles::SUPPRESSION) {
+                if self.has_suppression_in(comment.span) {
                     if following {
                         relation.following = ContentMode::Verbatim;
                     } else {
@@ -1354,60 +1094,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
             }
-            consumed += run.len();
         }
-        movable &=
-            consumed == comments.len() && !(head_ordinary && tail_ordinary) && tail_first_ordinary;
-        Some(ModuleSourceBoundary {
-            suppression: relation,
-            comments,
-            head_len: if movable { head_end } else { 0 },
-        })
+        Some(relation)
     }
 
     fn format_module_source_specifier_tail(
         &mut self,
         boundary: Span,
-        terminal: ModuleSourceBoundary<'ast>,
-        trailing_comma: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<u32, FormatError> {
-        let comments = terminal.comments;
-        if terminal.head_len != 0 {
-            self.comments.claim(comments)?;
-            let tail = &comments[terminal.head_len..];
-            // The retained physical prefix trails the item; later packets keep their gaps.
-            let (trailing, rest) = self.split_separator_comments(
-                tail,
-                tail.len(),
-                comments[terminal.head_len - 1].span.end,
-                None,
-            );
-            // Blocks precede the comma, while a Line follows it as a suffix.
-            let line_count = usize::from(
-                trailing
-                    .last()
-                    .is_some_and(|comment| comment.kind == CommentKind::Line),
-            );
-            let (blocks, line) = trailing.split_at(trailing.len() - line_count);
-            self.format_inline_trailing_comments(blocks, writer)?;
-            if trailing_comma {
-                writer.if_break(",");
-            }
-            self.format_inline_trailing_comments(line, writer)?;
-            self.format_comment_run(
-                rest,
-                CommentRunLayout::SourceAfter(
-                    trailing
-                        .last()
-                        .map_or(boundary.start, |comment| comment.span.end),
-                ),
-                writer,
-            )?;
-            return Ok(tail
-                .last()
-                .map_or(boundary.start, |comment| comment.span.end));
-        }
+        let comments = self.source_comments_in_range(boundary);
         let mut end = boundary.start;
         if let Some(comma) = self.find_comma(boundary, comments) {
             self.format_module_gap(end, comma, false, writer)?;
@@ -1430,16 +1126,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let literal = source.literal;
         let mut end = preceding_end;
-        if !source.header_head.is_empty() {
-            self.comments.claim(source.header_head)?;
-            writer.text(" from");
-            writer.space();
-            self.format_comment_run(
-                source.header_head,
-                CommentRunLayout::FlatLeading(literal.span(ast).start),
-                writer,
-            )?;
-        } else if let Some(header) = source.empty_header {
+        if let Some(header) = source.empty_header {
             let comments = self.comments.between(header)?;
             self.comments.claim(comments)?;
             writer.text(" from");
@@ -1456,13 +1143,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 end = from.end;
             }
             self.format_module_gap(end, literal.span(ast).start, true, writer)?;
-            if let Some(boundary) = source.specifier_tail {
-                self.format_comment_run(
-                    &boundary.comments[..boundary.head_len],
-                    CommentRunLayout::FlatLeading(literal.span(ast).start),
-                    writer,
-                )?;
-            }
         }
         if source.mode == ContentMode::Verbatim {
             self.format_verbatim(literal.span(ast), writer)?;
@@ -1475,35 +1155,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword,
                 list,
                 mode,
-                source_head,
             } = attributes_source;
-            if let Some((head_end, comments)) = source_head {
-                let comments = self.comments.claim_pending(comments)?;
-                writer.space();
-                self.format_comment_run(comments, CommentRunLayout::FlatLeading(head_end), writer)?;
-                writer.text(self.source(keyword));
-                writer.space();
-            } else {
-                self.format_module_gap(end, keyword.start, true, writer)?;
-                writer.text(self.source(keyword));
-                self.format_module_gap(keyword.end, list.span.start, true, writer)?;
-            }
+            self.format_module_gap(end, keyword.start, true, writer)?;
+            writer.text(self.source(keyword));
+            self.format_module_gap(keyword.end, list.span.start, true, writer)?;
             end = list.span.end;
-            if attributes.is_empty() && source_head.is_some() {
-                writer.text("{}");
-            } else {
-                self.format_module_list(
-                    attributes
-                        .iter()
-                        .map(|id| ModuleItem::Attribute(ast.get_node_in_sub_range(id)))
-                        .peekable(),
-                    list,
-                    mode,
-                    ContentMode::Formatted,
-                    None,
-                    writer,
-                )?;
-            }
+            self.format_module_list(
+                attributes
+                    .iter()
+                    .map(|id| ModuleItem::Attribute(ast.get_node_in_sub_range(id)))
+                    .peekable(),
+                list,
+                mode,
+                ContentMode::Formatted,
+                writer,
+            )?;
         }
         Ok(end)
     }
@@ -1514,28 +1180,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         list: ModuleList<'ast>,
         opening_mode: ContentMode,
         last_mode: ContentMode,
-        leading: Option<&'ast [Comment]>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let content = Span::new(list.span.start + 1, list.span.end - 1);
-        let source_head_len = list.terminal.map_or(0, |boundary| boundary.head_len);
         let Some(first) = items.next() else {
             writer.text("{");
             let comments = self.comments.between(content)?;
             let comments = self.comments.take(comments.len());
             if let Some(last) = comments.last() {
                 writer.indent(|writer| {
-                    writer.space();
-                    self.format_comment_run(comments, CommentRunLayout::Source, writer)
+                    self.format_comment_run(
+                        comments,
+                        CommentRunLayout::SourceAfter(content.start),
+                        writer,
+                    )
                 })?;
                 self.comment_gap_after(*last, content.end, writer);
             }
             writer.text("}");
             return Ok(());
         };
-        let has_comments = list.comments.len() > source_head_len
-            || !list.relocated_tail.is_empty()
-            || leading.is_some_and(|comments| !comments.is_empty());
+        let has_comments = !list.comments.is_empty();
         let layout = if list.layout == ModuleListLayout::Inline && has_comments {
             ModuleListLayout::Breakable
         } else {
@@ -1547,16 +1212,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let opening = if layout == ModuleListLayout::Inline {
             LineConstraint::SameLine
         } else {
-            self.opening_line_constraint(content)
+            LineConstraint::Unconstrained
         };
         layout.write(opening, self.options.bracket_spacing, writer, |writer| {
-            if let Some(comments) = leading {
-                self.comments.claim(comments)?;
-                self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
-                if let Some(last) = comments.last() {
-                    self.comment_gap_after(*last, first.span(self).start, writer);
-                }
-            }
             let mut current = Some((first, self.prepare_module_item(first, list.key_quoting)?));
             let mut position = ListPosition::new(content.start, opening_mode);
             while let Some((item, prepared_content)) = current {
@@ -1565,9 +1223,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let following = match next {
                     Some(next) if named => FollowingItem::ModuleSpecifier(next.span(self)),
                     Some(next) => FollowingItem::Node(next.span(self)),
-                    None => list.terminal.map_or(FollowingItem::End, |boundary| {
-                        FollowingItem::ResolvedTerminal(boundary.suppression)
-                    }),
+                    None => list
+                        .terminal
+                        .map_or(FollowingItem::End, FollowingItem::ResolvedTerminal),
                 };
                 let mut prepared = self.prepare_delimited_item(
                     span,
@@ -1584,54 +1242,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if named {
                     prepared.retain_spacing_before_leading_comments();
                 }
-                let prepared_close = if next.is_none() && prepared.mode == ContentMode::Verbatim {
-                    self.module_terminal_close(&list, span.end, trailing_comma)
-                } else {
-                    None
-                };
                 self.format_module_item(span, prepared_content, prepared.mode, writer)?;
-                if next.is_none() && !list.relocated_tail.is_empty() {
-                    self.comments.claim(list.relocated_tail)?;
-                    let line_count = usize::from(
-                        list.relocated_tail
-                            .last()
-                            .is_some_and(|comment| comment.kind == CommentKind::Line),
-                    );
-                    let (blocks, line) = list
-                        .relocated_tail
-                        .split_at(list.relocated_tail.len() - line_count);
-                    self.format_inline_trailing_comments(blocks, writer)?;
-                    if trailing_comma {
-                        writer.if_break(",");
-                    }
-                    self.format_inline_trailing_comments(line, writer)?;
-                    position.end = content.end;
-                    break;
-                }
-                if next.is_none()
-                    && let Some(terminal) = list.terminal
-                {
+                if next.is_none() && list.terminal.is_some() {
                     position.end = self.format_module_source_specifier_tail(
                         Span::new(span.end, content.end),
-                        terminal,
-                        trailing_comma,
                         writer,
                     )?;
                     break;
                 }
                 let closing = if next.is_some() {
                     Some(DelimitedClose::Source)
-                } else if let Some(close) = prepared_close {
-                    Some(DelimitedClose::Fixed(close))
                 } else if prepared.mode == ContentMode::Verbatim && {
                     let gap = Span::new(span.end, content.end);
                     self.find_source_token(gap, ",").is_none()
                 } {
                     None
                 } else {
-                    Some(DelimitedClose::Terminal(
-                        self.terminal_close_boundary(content, || Some((span, position.end))),
-                    ))
+                    Some(DelimitedClose::Source)
                 };
                 let boundary = if let Some(closing) = closing {
                     self.finish_delimited_item_with_closing(prepared, None, closing, writer)?
@@ -1639,83 +1266,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.finish_delimited_item(prepared, None, writer)?
                 };
                 position.advance(boundary);
-                position.terminal_close = prepared_close.or(position.terminal_close);
                 let next = next
                     .map(|item| {
                         self.prepare_module_item(item, list.key_quoting)
                             .map(|content| (item, content))
                     })
                     .transpose()?;
-                if let Some((next, next_content)) = next.as_ref() {
-                    let (_, constraint) =
-                        position.separator_constraint(self, next.span(self).start)?;
-                    let promoted = matches!(
-                        &next_content.content,
-                        ModuleItemContent::Alias {
-                            promoted: Some(_),
-                            ..
-                        }
-                    );
-                    let separator = if named
-                        && promoted
-                        && boundary.following_mode == ContentMode::Formatted
-                        && matches!(boundary.separator, Separator::EmptyLine)
-                    {
-                        Separator::Line
-                    } else {
-                        boundary.separator
-                    };
-                    ListLayout::Lines.separator(separator, constraint, writer);
+                if next.is_some() {
+                    ListLayout::Lines.separator(boundary.separator, writer);
                 }
                 current = next;
             }
-            Ok(position.terminal_close.unwrap_or_else(|| {
-                if list.terminal.is_some() && source_head_len == 0 {
+            Ok({
+                if list.terminal.is_some() {
                     self.source_line_constraint(position.end, content.end)
                 } else {
-                    self.line_constraint(position.end, content.end)
+                    LineConstraint::Unconstrained
                 }
-            }))
+            })
         })
-    }
-
-    fn module_terminal_close(
-        &self,
-        list: &ModuleList<'ast>,
-        item_end: u32,
-        trailing_comma: bool,
-    ) -> Option<LineConstraint> {
-        // A following source clause owns a separate join after this brace.
-        if list.kind == ModuleListKind::SourceSpecifiers {
-            return None;
-        }
-        let line = self.diagnostic_terminal_suffix_line(item_end)?;
-        let close = list.span.end - 1;
-        if let Some(closing) = self.lint_closing_constraint(item_end, close) {
-            return Some(closing);
-        }
-        if !trailing_comma
-            || list
-                .comments
-                .last()
-                .is_some_and(|comment| comment.span.end > item_end)
-        {
-            return None;
-        }
-        // An inline directive can still cover a later line. Printing the brace
-        // on a new line there would put punctuation between the two.
-        if line.has_directive && close <= line.span.end {
-            return (!line.has_following_content
-                && !self.has_line_directive_in(Span::new(line.span.start, item_end)))
-            .then_some(LineConstraint::Unconstrained);
-        }
-        if !line.is_covered() {
-            return None;
-        }
-        // A comment on the covered line can target the raw item or the following line.
-        self.source_comments_overlapping(line.span)
-            .is_empty()
-            .then_some(LineConstraint::Unconstrained)
     }
 
     fn prepare_module_item(
@@ -1838,16 +1407,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 span.start
             };
-            let promoted = !comments.is_empty()
-                && !self.diagnostic_range_is_sensitive(span)
-                && comments
-                    .iter()
-                    .all(|&comment| self.comment_roles(comment).is_empty())
-                && comments.iter().any(|comment| {
-                    comment.kind == CommentKind::Line
-                        || self.layout_position_starts_line(comment.span.start)
-                        || self.line_breaks(comment.span.end, span.end) != 0
-                });
             let mut source = ModulePrefixSource::Formatted;
             if self.has_suppression {
                 for position in self.suppression_positions(comments, span.end) {
@@ -1865,7 +1424,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 keyword_end,
                 comments,
                 source,
-                promoted,
             })
         } else {
             None
@@ -1897,8 +1455,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 right: mode,
                 enclosing: ContentMode::Formatted,
             },
-            promoted: None,
-            namespace_head: None,
         })
     }
 
@@ -1942,26 +1498,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let gap = Span::new(left_span.end, right_span.start);
-        let comments = self.comments.in_range(gap);
-        let promoted = (!comments.is_empty()
-            && !self.diagnostic_range_is_sensitive(gap)
-            && comments
-                .iter()
-                .all(|&comment| self.comment_roles(comment).is_empty())
-            && comments.iter().any(|comment| {
-                comment.kind == CommentKind::Line
-                    || self.layout_position_starts_line(comment.span.start)
-                    || self.line_breaks(comment.span.end, right_span.start) != 0
-            }))
-        .then_some(gap);
         Ok(ModuleItemContent::Alias {
             left: Some(left),
             right,
             operator,
             modes,
-            promoted,
-            namespace_head: None,
         })
     }
 
@@ -1989,20 +1530,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let Some(prefix) = &prefix {
             self.comments.claim(prefix.comments)?;
-            if prefix.promoted {
-                self.format_comment_run(prefix.comments, CommentRunLayout::Lines, writer)?;
-                writer.hard_line();
-            }
-        }
-        if let ModuleItemContent::Alias {
-            promoted: Some(gap),
-            ..
-        } = &content
-        {
-            let comments = self.comments.between(*gap)?;
-            self.comments.claim(comments)?;
-            self.format_comment_run(comments, CommentRunLayout::Lines, writer)?;
-            writer.hard_line();
         }
         let name_mode = prefix
             .as_ref()
@@ -2012,7 +1539,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if prefix.is_type {
                 writer.text("type");
             }
-            if prefix.promoted || prefix.comments.is_empty() {
+            if prefix.comments.is_empty() {
                 if prefix.is_type {
                     writer.space();
                 }
@@ -2030,11 +1557,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .comments
                     .last()
                     .map_or(prefix.keyword_end, |comment| comment.span.end);
-                let constraint = if name_mode == ContentMode::Verbatim {
-                    self.source_line_constraint(end, prefix.span.end)
-                } else {
-                    self.line_constraint(end, prefix.span.end)
-                };
+                let constraint = self.source_line_constraint(end, prefix.span.end);
                 constraint.write(writer, FlatSeparator::Space, Writer::space);
             }
         }
@@ -2045,24 +1568,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 right,
                 operator,
                 mut modes,
-                namespace_head,
-                promoted: _,
             } => {
-                if let Some(head) = namespace_head {
-                    let comments = self.comments.between(head)?;
-                    self.comments.claim(comments)?;
-                    writer.text("* as ");
-                    self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
-                    if let Some(last) = comments.last() {
-                        self.source_line_constraint(last.span.end, right.span(self).start)
-                            .write(writer, FlatSeparator::Space, Writer::space);
-                    }
-                    return self.format_module_name(right, modes.right, writer);
-                }
                 if name_mode == ContentMode::Verbatim {
                     modes.left = name_mode;
                 }
-                let namespace = left.is_none();
+
                 let end = if let Some(left) = left {
                     self.format_module_name(left, modes.left, writer)?;
                     left.span(self).end
@@ -2070,21 +1580,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.text("*");
                     owner.start + 1
                 };
-                self.format_module_gap_with_directives(
-                    end,
-                    operator.start,
-                    true,
-                    namespace,
-                    writer,
-                )?;
+                self.format_module_gap(end, operator.start, true, writer)?;
                 writer.text("as");
-                self.format_module_gap_with_directives(
-                    operator.end,
-                    right.span(self).start,
-                    true,
-                    namespace,
-                    writer,
-                )?;
+                self.format_module_gap(operator.end, right.span(self).start, true, writer)?;
                 self.format_module_name(right, modes.right, writer)
             }
             ModuleItemContent::Attribute {
@@ -2117,11 +1615,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ),
                 }
                 if let Some(boundary) = boundary {
-                    let rhs_layout = if boundary.rhs_requires_line() {
-                        RhsLayout::BreakAfterOperator
-                    } else {
-                        RhsLayout::NeverBreakAfterOperator
-                    };
+                    let rhs_layout = boundary.compact_rhs_layout();
                     let tail = self.format_operator_right(
                         key.span(self.ast).end,
                         Expr::StringLiteral(value),
@@ -2190,21 +1684,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         space: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_module_gap_with_directives(start, end, space, false, writer)
-    }
-
-    fn format_module_gap_with_directives(
-        &mut self,
-        start: u32,
-        end: u32,
-        space: bool,
-        preserve_directives: bool,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
         let comments = self.comments.between(Span::new(start, end))?;
         let suppressed = self.content_mode(comments) == ContentMode::Verbatim;
         let source = suppressed
-            || preserve_directives && self.has_comment_directive_in(Span::new(start, end))
             || comments
                 .iter()
                 .any(|comment| comment.kind == CommentKind::Line);
@@ -2246,53 +1728,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         keyword: &'static str,
         writer: &mut Writer<'ast>,
     ) -> Result<u32, FormatError> {
-        if self.diagnostic_range_is_sensitive(header) {
-            let comments = self.comments.in_range(header);
-            if let Some(start) = self.find_token(header, comments, keyword) {
-                self.format_module_gap(header.start, start, true, writer)?;
-                writer.text(keyword);
-                return Ok(start + keyword.len() as u32);
-            }
-        }
-        writer.space();
+        let token = self.module_operator(header, keyword)?;
+        self.format_module_gap(header.start, token.start, true, writer)?;
         writer.text(keyword);
-        Ok(header.start)
-    }
-
-    fn prepare_module_namespace_head(
-        &self,
-        content: &mut ModuleItemContent<'ast>,
-        start: u32,
-    ) -> bool {
-        let ModuleItemContent::Alias {
-            left: None,
-            right,
-            namespace_head,
-            ..
-        } = content
-        else {
-            return false;
-        };
-        let right = right.span(self);
-        let span = Span::new(start, right.start);
-        let comments = self.source_comments_in_range(span);
-        if !self.module_comments_relocatable(comments, Span::new(start, right.end)) {
-            return false;
-        }
-        *namespace_head = Some(span);
-        true
-    }
-
-    fn module_comments_relocatable(&self, comments: &[Comment], span: Span) -> bool {
-        !comments.is_empty()
-            && self
-                .comment_binding(comments, span, None)
-                .allows_relocation(None)
-            && !self.lint_line_intersects(span)
-            && !self.has_comment_directive_in(span)
-            && comments
-                .iter()
-                .all(|&comment| !self.comment_is_jsdoc_binding(comment))
+        Ok(token.end)
     }
 
     pub(super) fn format_decorated_export_class(
@@ -2407,18 +1846,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if before_export {
             self.format_module_gap(end, core_start, true, writer)?;
+            self.format_prepared_class(prepared, false, writer)?;
         } else {
             let start = prefix.physical.start;
             let gap = Span::new(end.min(start), start);
             let comments = self.comments.between(gap)?;
-            let boundary = self.prepare_comment_boundary(comments, gap.start, start);
-            self.format_comment_boundary(&boundary, writer)?;
-            boundary
-                .line_constraint()
-                .write(writer, FlatSeparator::Space, Writer::hard_line);
-            self.format_decorators(prefix, DecoratorLayout::Class, core_start, writer)?;
+            if comments.is_empty() {
+                writer.hard_line();
+                self.format_prepared_class(prepared, true, writer)?;
+            } else {
+                let boundary = self.prepare_comment_boundary(comments, gap.start, start);
+                self.format_comment_boundary(&boundary, writer)?;
+                boundary.gap().write_separator(writer);
+                writer.group(false, |writer| {
+                    self.format_decorators(
+                        prefix,
+                        DecoratorLayout::ClassShared,
+                        core_start,
+                        writer,
+                    )?;
+                    self.format_prepared_class(prepared, false, writer)
+                })?;
+            }
         }
-        self.format_prepared_class(prepared, false, writer)?;
         Ok(StatementBoundary::SourceEnd {
             end: native.end,
             has_terminator: false,

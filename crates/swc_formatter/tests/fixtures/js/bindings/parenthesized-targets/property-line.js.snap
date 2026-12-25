@@ -8,5 +8,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  k: a, // tail
+  k: (
+    a // tail
+  ),
 } = b);

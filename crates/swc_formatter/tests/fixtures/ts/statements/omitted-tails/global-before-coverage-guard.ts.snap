@@ -17,4 +17,4 @@ global;
 ---------- Output ----------
 global
 /* c8 ignore next */
-;(item) => consume(item);
+;(item) => consume(item)

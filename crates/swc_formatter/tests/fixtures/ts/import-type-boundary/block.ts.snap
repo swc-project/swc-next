@@ -6,11 +6,10 @@ type T = import("x") /* comment */.A;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = import("x" /* comment */).A;
+type T = import("x") /* comment */.A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type T = import(
-  "x" /* comment */
-).A;
+type T =
+  import("x") /* comment */.A;

@@ -7,12 +7,11 @@ type Subject = Left // outside
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-type Subject = Left & // outside
-{
-  [K in keyof Keys]: number;
-};
+type Subject = Left // outside
+& { [K in keyof Keys]: number };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type Subject = Left & { [K in keyof Keys]: number }; // outside
+type Subject = Left // outside
+& { [K in keyof Keys]: number };

@@ -8,6 +8,8 @@ first = second) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (first = second), });
+    first = second
+  ),
+});

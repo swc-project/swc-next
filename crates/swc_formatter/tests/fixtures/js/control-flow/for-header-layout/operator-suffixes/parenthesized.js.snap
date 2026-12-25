@@ -8,7 +8,11 @@ for ((a = 1, b = 2, c // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 for (
-  a = 1, b = 2, c = 3; // note
+  a = 1,
+    b = 2,
+    c // note
+    =
+      3;
   false;
 ) {}
 
@@ -16,6 +20,10 @@ for (
 {"indentStyle":"tab","lineWidth":80}
 ---------- Output ----------
 for (
-	a = 1, b = 2, c = 3; // note
+	a = 1,
+		b = 2,
+		c // note
+		=
+			3;
 	false;
 ) {}

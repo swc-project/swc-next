@@ -66,9 +66,9 @@ fn superclass_comment_ownership() {
             };
             assert!(matches!(
                 head.heritage.unwrap().comments,
-                SuperclassComments::BeforeBody
+                SuperclassComments::Operand
             ));
-            assert!(!head.layout.grouped());
+            assert!(head.layout.grouped());
         },
     );
 }

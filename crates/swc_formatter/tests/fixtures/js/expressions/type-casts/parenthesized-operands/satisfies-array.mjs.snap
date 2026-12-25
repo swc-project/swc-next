@@ -6,8 +6,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-;/** @satisfies {number} */ [
-  first,
-  second,
-  third,
-] + fourth
+;(
+  /** @satisfies {number} */ [
+    first,
+    second,
+    third,
+  ]
+) + fourth

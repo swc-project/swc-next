@@ -7,18 +7,14 @@ class IgnoredNew extends /* prettier-ignore */ (new   Base( ))! {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-class IgnoredObject
-  extends /* prettier-ignore */ (  { } ! ) {}
-class IgnoredNew
-  extends /* prettier-ignore */ (new   Base( ))! {}
+class IgnoredObject extends /* prettier-ignore */ (  { } ! ) {}
+class IgnoredNew extends /* prettier-ignore */ (new   Base( ))! {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-class IgnoredObject
-  extends /* prettier-ignore */ (  { } ! ) {}
-class IgnoredNew
-  extends /* prettier-ignore */ (new   Base( ))! {}
+class IgnoredObject extends /* prettier-ignore */ (  { } ! ) {}
+class IgnoredNew extends /* prettier-ignore */ (new   Base( ))! {}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80}

@@ -7,12 +7,10 @@ const value=/** @type {any} */ ((function f() // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = /** @type {any} */ (
-  (function f() // note
-  {
-    return "text";
-  })()
-);
+const value = /** @type {any} */ ((function f() // note
+{
+  return "text";
+})());
 value.missing();
 const outside = 1;
 outside.missing();
@@ -20,12 +18,11 @@ outside.missing();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-const value = /** @type {any} */ (
-  (function f() // note
+const value =
+  /** @type {any} */ ((function f() // note
   {
     return "text";
-  })()
-);
+  })());
 value.missing();
 const outside = 1;
 outside.missing();
@@ -33,12 +30,10 @@ outside.missing();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value = /** @type {any} */ (
-  (function f() // note
-  {
-    return "text"
-  })()
-)
+const value = /** @type {any} */ ((function f() // note
+{
+  return "text"
+})())
 value.missing()
 const outside = 1
 outside.missing()

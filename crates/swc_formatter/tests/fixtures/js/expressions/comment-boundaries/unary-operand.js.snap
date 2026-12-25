@@ -10,6 +10,7 @@ x;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-!
-// c
-x;
+!(
+  // c
+  x
+);

@@ -8,14 +8,22 @@ a + b) ? y : z) as T;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = (
-  /* outer */ // inner
-  a + b ? y : z
+  /* outer */ (
+    // inner
+    a + b
+  )
+    ? y
+    : z
 ) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = (
-  /* outer */ // inner
-  a + b ? y : z
+  /* outer */ (
+    // inner
+    a + b
+  )
+    ? y
+    : z
 ) as T;

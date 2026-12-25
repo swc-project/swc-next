@@ -8,13 +8,16 @@ longObjectName.longFirstProperty.longSecondProperty;
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-longObjectName.longFirstProperty.longSecondProperty;
+longObjectName
+  .longFirstProperty
+  .longSecondProperty;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-longObjectName.longFirstProperty.longSecondProperty;
+longObjectName.longFirstProperty
+  .longSecondProperty;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -26,4 +29,6 @@ longObjectName.longFirstProperty.longSecondProperty;
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-longObjectName.longFirstProperty.longSecondProperty
+longObjectName
+  .longFirstProperty
+  .longSecondProperty

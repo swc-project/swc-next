@@ -13,9 +13,7 @@ if (
 ---------- Output ----------
 if (
   // @ts-ignore
-  (
-    () => missing()
-  )
+  () => missing()
 ) {
 }
 
@@ -24,8 +22,6 @@ if (
 ---------- Output ----------
 if (
   // @ts-ignore
-  (
-    () => missing()
-  )
+  () => missing()
 ) {
 }

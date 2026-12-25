@@ -9,6 +9,8 @@ test ? (
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 test
-  ? first // boundary
-    /* prettier-ignore */ /* @ts-expect-error */
-  : third;
+  ? (
+      first // boundary
+    )
+  : /* prettier-ignore */ /* @ts-expect-error */
+    third;

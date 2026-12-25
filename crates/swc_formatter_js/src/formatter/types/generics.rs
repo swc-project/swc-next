@@ -13,8 +13,8 @@ use super::{
     TypeBoundaryTarget, TypeContext, TypeLayout, TypeOutput,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
-    ExpressionTail, PreparedBoundaryComments,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
+    PreparedBoundaryComments,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
@@ -344,16 +344,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let [comment] = boundary.comments() else {
             return prefix;
         };
-        if comment.kind != CommentKind::Line
-            || self.line_breaks(gap.start, comment.span.start) != 0
-            || self.diagnostic_range_is_sensitive(gap)
+        if comment.kind != CommentKind::Line || self.line_breaks(gap.start, comment.span.start) != 0
         {
             return prefix;
         }
-        if self.comment_is_diagnostic_directive(*comment)
-            || !self
-                .source_comments_in_range(Span::new(node.span(self.ast).start, following_start))
-                .is_empty()
+        if !self
+            .source_comments_in_range(Span::new(node.span(self.ast).start, following_start))
+            .is_empty()
         {
             return prefix;
         }
@@ -456,7 +453,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(arguments) = arguments
             && self.has_nested_type_arguments(arguments)
             && self.source_comments_overlapping(node.span(ast)).is_empty()
-            && !self.diagnostic_range_is_sensitive(node.span(ast))
         {
             self.format_type_reference_tree(node, arguments, writer)?;
             return Ok(finish());
@@ -542,16 +538,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     unreachable!("the current reference retains its continuation frame");
                 };
                 writer.end_indent(frame.indent);
-                let (end, closing) = frame
-                    .boundary
-                    .map_or((frame.content.start, None), |boundary| {
-                        (boundary.end, boundary.terminal_close)
-                    });
-                closing
-                    .unwrap_or_else(|| {
-                        DelimitedClose::Source.constraint(self, end, frame.content.end)
-                    })
-                    .write_breakable(writer, FlatSeparator::Empty);
+                writer.soft_line();
                 writer.text(">");
                 writer.end_group(frame.group);
                 continue;
@@ -559,15 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let argument = ast.get_node_in_sub_range(frame.remaining.remove_first());
             let member_span = argument.span(ast);
             let (end, transition) = if let Some(boundary) = frame.boundary.take() {
-                ListLayout::Lines.separator(
-                    boundary.separator,
-                    self.source_separator_constraint(
-                        boundary.end,
-                        member_span.start,
-                        boundary.transition.as_ref(),
-                    ),
-                    writer,
-                );
+                ListLayout::Lines.separator(boundary.separator, writer);
                 (boundary.end, boundary.transition)
             } else {
                 (frame.content.start, None)
@@ -773,10 +752,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Option<TypeAnglePacket<'ast>> {
         let owner = node.source_owner?;
         if comments.is_empty()
-            || self
-                .diagnostic_range_is_sensitive(Span::new(gap.start, node.node.span(self.ast).end))
             || !self
-                .comment_binding(comments, gap, Some(owner.span(self.ast)))
+                .comment_binding(comments, Some(owner.span(self.ast)))
                 .allows_relocation(Some(owner.span(self.ast)))
         {
             return None;
@@ -849,14 +826,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             span
         };
-        let mut sequence = DelimitedSequence::new(self, content, || {
-            let mut members = members.clone().rev();
-            let last = members.next()?.span(ast);
-            let head = members
-                .next()
-                .map_or(content.start, |member| member.span(ast).end);
-            Some((last, head))
-        });
+        let mut sequence = DelimitedSequence::new(content);
         let type_query = matches!(node, TypeList::Arguments(_, TypeArgumentOwner::TypeQuery));
         let separate_angles =
             type_query || matches!(node, TypeList::Arguments(_, TypeArgumentOwner::Heritage));
@@ -891,11 +861,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return None;
                 }
                 // Compact and expanded openings must select the same ignored type.
-                let opening = self.opening_line_constraint(content);
                 let mut moved = node;
-                let changes_own_line = if opening == LineConstraint::SameLine {
-                    false
-                } else {
+                let changes_own_line = {
                     moved.source_owner = None;
                     self.select_type_head_with_attachment(
                         &mut moved,
@@ -905,15 +872,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     moved.source_owner != node.source_owner
                 };
                 // Source comment gaps containing a line force the list to expand.
-                let can_inline = !matches!(opening, LineConstraint::NewLine(_))
-                    && comments.iter().enumerate().all(|(index, comment)| {
-                        let next = comments
-                            .get(index + 1)
-                            .map_or(gap.end, |comment| comment.span.start);
-                        comment.kind != CommentKind::Line
-                            && self.source_line_constraint(comment.span.start, next)
-                                == LineConstraint::SameLine
-                    });
+                let can_inline = comments.iter().enumerate().all(|(index, comment)| {
+                    let next = comments
+                        .get(index + 1)
+                        .map_or(gap.end, |comment| comment.span.start);
+                    comment.kind != CommentKind::Line
+                        && self.source_line_constraint(comment.span.start, next)
+                            == LineConstraint::SameLine
+                });
                 let changes_inline = if can_inline {
                     moved.source_owner = None;
                     self.select_type_head_with_attachment(
@@ -986,11 +952,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let after = Span::new(first_span.end, content.end);
                 let before_comments = self.source_comments_in_range(before);
                 let after_comments = self.source_comments_in_range(after);
-                let unbound_edges = [(before, before_comments), (after, after_comments)]
+                let unbound_edges = [before_comments, after_comments]
                     .into_iter()
-                    .all(|(gap, comments)| {
+                    .all(|comments| {
                         matches!(
-                            self.comment_binding(comments, gap, Some(first_span)),
+                            self.comment_binding(comments, Some(first_span)),
                             CommentBinding::Unbound
                         ) && !comments
                             .iter()
@@ -1134,11 +1100,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && opening_comments.first().is_none_or(|comment| comment.span.start >= first.node.span(ast).start))
                 })
             };
-        let opening_separator = if separate_opening {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
+
         let layout = if hug {
             TypeLayout::Root
         } else {
@@ -1153,17 +1115,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_verbatim_with_comments(gap, comments, writer)?;
                     sequence.finish_opening(gap.end);
                 } else {
-                    self.opening_line_constraint(content).write(
-                        writer,
-                        opening_separator,
-                        |writer| {
-                            if separate_opening {
-                                writer.line();
-                            } else if !hug {
-                                writer.soft_line();
-                            }
-                        },
-                    );
+                    if separate_opening {
+                        writer.line();
+                    } else if !hug {
+                        writer.soft_line();
+                    };
                     if let Some(packet) = first_angle_packet {
                         self.format_type_angle_packet(packet, writer)?;
                         sequence.finish_opening(packet.next_start);
@@ -1197,7 +1153,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         } else {
                             None
                         };
-                        separator.write(self, member_span.start, source_line, writer)?;
+                        separator.write(source_line, writer);
                     }
                     let next = members.peek().map(|member| member.span(ast));
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
@@ -1391,8 +1347,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             *name_mode = ContentMode::Verbatim;
         }
-        let binding = self.comment_binding(comments, span, Some(name_span));
-        if !binding.allows_relocation(Some(name_span)) {
+        let binding = self.comment_binding(comments, Some(name_span));
+        // A comment between modifiers must keep its two neighbours.
+        if !binding.allows_relocation(Some(name_span))
+            || comments.iter().enumerate().any(|(index, comment)| {
+                let end = comments
+                    .get(index + 1)
+                    .map_or(span.end, |next| next.span.start);
+                !self
+                    .source(Span::new(comment.span.end, end))
+                    .chars()
+                    .all(is_source_whitespace)
+            })
+        {
             return PreparedParameterPrefix::Source(span);
         }
         let name_leading = (!comments.is_empty())
@@ -1665,12 +1632,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         last.kind == CommentKind::Block
                             && self.layout_line_starts_line(last.span.start)
                             && after.comments().iter().all(|&comment| {
-                                let roles = self.comment_roles(comment);
-                                CommentRoles::TYPE_CAST.contains(roles)
-                                    && !self.comment_needs_jsdoc_enclosure(comment)
+                                let suppressed = self.has_suppression_in(comment.span);
+                                !suppressed
                             })
-                            && self.line_constraint(last.span.end, node.node.span(self.ast).start)
-                                == LineConstraint::Unconstrained
                     }) =>
             {
                 PreparedBoundaryComments::Preserved(CommentGap::Source(
@@ -1698,13 +1662,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
             }
             let (mut gap, record_head) = match comments {
-                PreparedBoundaryComments::Head { .. }
-                    if node.source_owner.is_none()
-                        && !self.diagnostic_range_is_sensitive(Span::new(
-                            after.source_end(),
-                            node.node.span(self.ast).end,
-                        )) =>
-                {
+                PreparedBoundaryComments::Head { .. } if node.source_owner.is_none() => {
                     // This complete, unbound head enters the actual RHS syntax.
                     // Its opening is paid by that prepared head, not by its old slot.
                     (CommentGap::Source(LineConstraint::Unconstrained), true)

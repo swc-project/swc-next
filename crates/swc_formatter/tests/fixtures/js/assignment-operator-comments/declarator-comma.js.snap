@@ -8,20 +8,20 @@ const a // before value
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const a = // before value
-    1, // after value
+const a // before value
+  = 1, // after value
   b = 2;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-const a = // before value
-    1, // after value
+const a // before value
+  = 1, // after value
   b = 2;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const a = // before value
-    1, // after value
+const a // before value
+  = 1, // after value
   b = 2

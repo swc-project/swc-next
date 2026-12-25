@@ -11,8 +11,11 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    // first
-    a, b
+    (
+      // first
+      a
+    ),
+    b
   );
 }
 
@@ -21,8 +24,11 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    // first
-    a, b
+    (
+      // first
+      a
+    ),
+    b
   );
 }
 
@@ -31,7 +37,10 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    // first
-    a, b
+    (
+      // first
+      a
+    ),
+    b
   )
 }

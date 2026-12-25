@@ -10,7 +10,9 @@ type T = Foo<string, {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-type T = Foo<string, {
+type T = Foo<
+  string,
+  {
     a: 1;
   }
 >;
@@ -19,7 +21,9 @@ type T = Foo<string, {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type T = Foo<string, {
+type T = Foo<
+  string,
+  {
     a: 1
   }
 >

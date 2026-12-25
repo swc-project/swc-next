@@ -8,6 +8,6 @@ const unused = { key /* first */ // second
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const unused = {
-  /* first */ // second
-  key: /*#__PURE__*/ factory(),
+  key: /* first */ // second
+    /*#__PURE__*/ factory(),
 };

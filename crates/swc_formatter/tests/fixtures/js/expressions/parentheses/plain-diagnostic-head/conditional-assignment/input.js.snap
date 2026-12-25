@@ -6,6 +6,8 @@ test ? ( // @ts-expect-error first = second ) : other;---------- Options -
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 test
-  ? // @ts-expect-error
-    (first = second)
+  ? (
+      // @ts-expect-error
+      first = second
+    )
   : other;

@@ -7,13 +7,11 @@ x: Missing[]) {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-function f(
-  .../* @ts-expect-error */
-  x: Missing[]) {}
+function f(.../* @ts-expect-error */ x: Missing[]) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f(
-  .../* @ts-expect-error */
-  x: Missing[]) {}
+  .../* @ts-expect-error */ x: Missing[]
+) {}

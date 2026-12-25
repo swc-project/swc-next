@@ -7,7 +7,7 @@ try {} finally {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* note */
-a: b: try {
+a: b: /* note */
+try {
 } finally {
 }

@@ -7,8 +7,7 @@ pub(super) use head::StatementStart;
 pub(super) use left_shift::ShiftContinuation;
 
 use swc_next_ecma_ast::{
-    Ast, CommentKind, DeclData, Expr, GetSpan, Span, StmtData, TsModuleReferenceData,
-    TsTypeNameData, VariableDeclarator,
+    Ast, DeclData, Expr, Span, StmtData, TsModuleReferenceData, TsTypeNameData, VariableDeclarator,
 };
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
@@ -18,8 +17,7 @@ use super::tails::{
 };
 use super::{
     Formatter, PreparedStatement, StatementItem, StatementMode, StatementPrinting,
-    StatementPunctuation, StatementRetention, StatementSequenceKind, StatementSourceLine,
-    StatementSourceTerminator,
+    StatementPunctuation, StatementRetention, StatementSequenceKind, StatementSourceTerminator,
 };
 use crate::formatter::expressions::{
     CopiedRawOwner, ExpressionContext, ExpressionOpening, ExpressionOutput, ExpressionPosition,
@@ -51,11 +49,6 @@ pub(super) enum FollowingSyntax {
 }
 
 impl FollowingSyntax {
-    fn starts_with_verbatim_angle(self, formatter: &Formatter<'_, '_>) -> bool {
-        matches!(self, Self::ExpressionStatement { expression, printing: StatementPrinting::Suppressed, .. }
-            if formatter.source(expression.span(formatter.ast)).starts_with('<'))
-    }
-
     fn needs_asi_guard(self, formatter: &Formatter<'_, '_>) -> Result<bool, FormatError> {
         self.opens_with(formatter, ExpressionOpening::AsiContinuation)
     }
@@ -75,10 +68,6 @@ impl FollowingSyntax {
         };
         let opens =
             |mode| expression_opens_with(formatter, expression, string_statement, mode, expected);
-        // A trailing separator must work for both spellings of a covered successor.
-        if printing == StatementPrinting::FlatOrSource && opens(printing.fallback_mode())? {
-            return Ok(true);
-        }
         opens(printing.preferred_mode())
     }
 }
@@ -165,30 +154,7 @@ impl StatementPunctuation {
     }
 }
 
-impl PreparedStatement<'_> {
-    pub(super) fn preserve_contextual_opening(
-        &mut self,
-        formatter: &Formatter<'_, '_>,
-        previous: StatementItem,
-        string_statement: StringStatement,
-    ) -> Result<(), FormatError> {
-        let ast = formatter.ast;
-        let Some(expression) = self.item.expression(ast) else {
-            return Ok(());
-        };
-        let Some(expected) = previous.contextual_successor(ast) else {
-            return Ok(());
-        };
-        let opens =
-            |mode| expression_opens_with(formatter, expression, string_statement, mode, expected);
-        // A flat candidate and its source fallback must agree about a separator
-        // that the preceding statement has already emitted.
-        if opens(ContentMode::Formatted).ok() != Some(opens(ContentMode::Verbatim)?) {
-            self.printing = StatementPrinting::SourceLine;
-        }
-        Ok(())
-    }
-}
+impl PreparedStatement<'_> {}
 
 /// An unresolved optional separator follows the terminal body into a compound statement.
 #[derive(Clone, Copy)]
@@ -339,7 +305,6 @@ pub(super) struct StatementGap<'a, 'ast> {
     pub(super) after_next: Option<StatementItem>,
     pub(super) sequence_end: u32,
     pub(super) kind: StatementSequenceKind<'ast>,
-    pub(super) coverage_end: Option<u32>,
 }
 
 pub(super) struct StatementEnding {
@@ -449,7 +414,6 @@ impl<'ast> StatementGap<'_, 'ast> {
         next.effective_printing(
             next.has_verbatim_mode(self.current.annotation_tail.as_ref())
                 || formatter.has_suppression && self.following_tail_is_verbatim(formatter, next),
-            formatter.ast,
         )
     }
 
@@ -473,13 +437,7 @@ impl<'ast> StatementGap<'_, 'ast> {
     }
 
     #[inline]
-    fn retains_terminal_separator(&self, formatter: &Formatter<'ast, '_>) -> bool {
-        if formatter
-            .diagnostic_lines
-            .owns_statement_terminator(self.current.span.end)
-        {
-            return true;
-        }
+    fn retains_terminal_separator(&self) -> bool {
         if self.next.is_some() {
             return false;
         }
@@ -489,15 +447,7 @@ impl<'ast> StatementGap<'_, 'ast> {
                 ..
             } => retain_last_terminator,
             StatementSequenceKind::Program { .. } => false,
-            StatementSequenceKind::Block { .. }
-            | StatementSequenceKind::Function { .. }
-            | StatementSequenceKind::Module
-            | StatementSequenceKind::Static { .. } => {
-                // The closing brace copies its covered gap from the statement's reported end.
-                // Consume the source separator here so that gap begins after the semicolon.
-                self.coverage_end
-                    .is_some_and(|end| formatter.statement_content_end(self.current.item) < end)
-            }
+            _ => false,
         }
     }
 
@@ -506,18 +456,15 @@ impl<'ast> StatementGap<'_, 'ast> {
         &self,
         formatter: &Formatter<'ast, '_>,
         semicolons: Semicolons,
-        source_line: StatementSourceLine,
-        flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
         // Ordinary formatted statements with explicit semicolons need no lookahead.
         if semicolons == Semicolons::Always
             && matches!(self.content, StatementMode::Formatted)
-            && source_line.outgoing.is_none()
             && suppression.is_none()
             && self.current.annotation_tail.is_none()
-            && !self.retains_terminal_separator(formatter)
+            && !self.retains_terminal_separator()
         {
             return Ok(StatementEnding {
                 punctuation: StatementPunctuation::Canonical(Semicolons::Always),
@@ -525,39 +472,19 @@ impl<'ast> StatementGap<'_, 'ast> {
                 source_packet: None,
             });
         }
-        self.resolve_source_or_asi(
-            formatter,
-            semicolons,
-            source_line,
-            flat_source,
-            suppression,
-            shift,
-        )
+        self.resolve_source_or_asi(formatter, semicolons, suppression, shift)
     }
 
     fn resolve_source_or_asi(
         &self,
         formatter: &Formatter<'ast, '_>,
         semicolons: Semicolons,
-        source_line: StatementSourceLine,
-        flat_source: bool,
         suppression: Option<&StatementSuppressionTail>,
         shift: &mut ShiftContinuation,
     ) -> Result<StatementEnding, FormatError> {
         let mode = self.content.content_mode();
         let source = formatter.statement_source_terminator(self.current.span);
-        let source_packet = source_line
-            .outgoing
-            .map(|(span, kind)| StatementSourcePacket {
-                span,
-                following: match kind {
-                    super::StatementSourceGapKind::Lint => LineConstraint::SameLine,
-                    super::StatementSourceGapKind::Coverage => {
-                        formatter.source_line_constraint(span.start, span.end)
-                    }
-                },
-            })
-            .or_else(|| suppression.and_then(|tail| tail.source_packet));
+        let source_packet = suppression.and_then(|tail| tail.source_packet);
         let style = if semicolons == Semicolons::Always
             && matches!(
                 self.content,
@@ -576,24 +503,11 @@ impl<'ast> StatementGap<'_, 'ast> {
             semicolons
         };
         let following = self.following_syntax(formatter, style);
-        let punctuation = if source_line.owns()
-            && (!flat_source || source_line.incoming.is_some() || source_line.outgoing.is_some())
+        let punctuation = if let Some(source) = source
+            && self.retains_terminal_separator()
         {
-            source.map_or(
-                StatementPunctuation::Canonical(Semicolons::AsNeeded),
-                StatementPunctuation::Source,
-            )
-        } else if let Some(source) = source
-            && (self.retains_terminal_separator(formatter)
-                || source_line.has_coverage_gap()
-                    && self.next.is_some_and(|next| {
-                        formatter.source_line_breaks(source.start(), next.span.start) == 0
-                    }))
-        {
-            // A leading guard on a counted line parses as the preceding
-            // statement's terminator. Keep it beside the covered expression.
             StatementPunctuation::Source(source)
-        } else if source_packet.is_some() && !source_line.has_coverage_gap() {
+        } else if source_packet.is_some() {
             StatementPunctuation::SourcePacket
         } else if formatter.has_suppression
             && self.controlled_body_terminates_before_ignore(formatter, following)?
@@ -695,10 +609,6 @@ impl<'ast> StatementGap<'_, 'ast> {
         if let Some(tail) = &self.current.annotation_tail {
             // A guard after this packet would acquire a new empty-statement owner.
             if tail.suppression.current == ContentMode::Verbatim
-                || tail.comments.iter().any(|&comment| {
-                    comment.kind == CommentKind::Block
-                        && formatter.comment_has_target_annotation(comment)
-                })
                 || tail.comments.first().is_some_and(|comment| {
                     formatter.source_line_breaks(self.current.span.end, comment.span.start) == 0
                 })
@@ -712,17 +622,10 @@ impl<'ast> StatementGap<'_, 'ast> {
                 return Ok(true);
             }
         }
-        let Some(following) = following.filter(|_| as_needed) else {
-            return Ok(false);
-        };
-        if mode == ContentMode::Verbatim
-            && self.current.item.raw_type_terminal(formatter.ast) != RawTypeTerminal::Closed
-        {
-            return Ok(true);
-        }
-        // An ignored leading angle must keep its separator outside the copied source.
-        Ok(following.starts_with_verbatim_angle(formatter)
-            && !self.current.item.closes_type_declaration(formatter.ast))
+        Ok(as_needed
+            && following.is_some()
+            && mode == ContentMode::Verbatim
+            && self.current.item.raw_type_terminal(formatter.ast) != RawTypeTerminal::Closed)
     }
 
     fn asi_punctuation(

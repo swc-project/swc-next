@@ -9,10 +9,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 /** @type {number} */ let result;
 result = {
-  /* first */ // second
-  key: /** @type {number} */ (
-    unknownValue
-  ),
+  key: /* first */ // second
+    /** @type {number} */ (
+      unknownValue
+    ),
 };
 
 ---------- Options ----------
@@ -20,6 +20,6 @@ result = {
 ---------- Output ----------
 /** @type {number} */ let result;
 result = {
-  /* first */ // second
-  key: /** @type {number} */ (unknownValue),
+  key: /* first */ // second
+    /** @type {number} */ (unknownValue),
 };

@@ -7,8 +7,7 @@ let a // initializer = [1] // declarator , b;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 let a // initializer
-  =
-    [1] // declarator
+  = [1] // declarator
   ,
   b;
 
@@ -16,8 +15,7 @@ let a // initializer
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 let a // initializer
-  =
-    [1] // declarator
+  = [1] // declarator
   ,
   b;
 
@@ -25,7 +23,6 @@ let a // initializer
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 let a // initializer
-  =
-    [1] // declarator
+  = [1] // declarator
   ,
   b

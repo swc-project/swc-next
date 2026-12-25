@@ -23,11 +23,8 @@ use swc_next_ecma_ast::{
     Stmt, StmtData, SubRange, TsModuleBlock, TsType,
 };
 
-use super::comments::{
-    CommentBinding, CommentRunLayout, ExpressionTail, NodeHead, SourceCommentText,
-};
+use super::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
 use super::comments::{PunctuationDestination, PunctuationTail};
-use super::coverage::{gap_is_covered, ranges_in};
 use super::decorators::StatementDecorators;
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailBoundary,
@@ -45,7 +42,6 @@ pub(super) enum StatementSequenceKind<'ast> {
     Program {
         hashbang_end: Option<u32>,
         has_source_items: bool,
-        header_barrier: Option<Span>,
     },
     Block {
         incoming: Option<IncomingStatement>,
@@ -161,14 +157,12 @@ struct StatementLayout {
     start: ExpressionStart,
     string_statement: StringStatement,
     empty_block: EmptyBlock,
-    control_header: Option<Span>,
     source_candidate: ContinuationBoundary,
     punctuation_destination: PunctuationDestination,
 }
 
 pub(super) struct StatementSequence {
     pub(super) has_content: bool,
-    end: u32,
     closing_gap: Option<LineConstraint>,
     dangling_line: Option<Comment>,
 }
@@ -201,6 +195,18 @@ impl StatementItems {
             .or_else(|| self.body.get_node(ast, 0).map(StatementItem::Statement))
     }
 
+    fn first_nonempty(self, ast: &Ast<'_>) -> Option<StatementItem> {
+        self.directives
+            .get_node(ast, 0)
+            .map(StatementItem::Directive)
+            .or_else(|| {
+                self.body
+                    .iter()
+                    .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)))
+                    .find(|item| item.is_nonempty(ast))
+            })
+    }
+
     fn next(&mut self, ast: &Ast<'_>) -> Option<StatementItem> {
         if !self.directives.is_empty() {
             Some(StatementItem::Directive(
@@ -229,7 +235,6 @@ enum BodySource<'ast> {
         incoming: Option<IncomingStatement>,
         leading: StatementBodyLeading<'ast>,
         empty: EmptyBlock,
-        control_header: Option<Span>,
     },
     Function(
         FunctionBody,
@@ -287,100 +292,25 @@ impl BodySource<'_> {
 }
 
 pub(super) struct FunctionBodyLayout {
-    parameter_lint_owner: Option<Span>,
     pub(super) braces: Option<BracedBodyLayout>,
 }
 
 impl FunctionBodyLayout {
-    pub(super) fn after_parameters(parameter_lint_owner: Option<Span>) -> Self {
-        Self {
-            parameter_lint_owner,
-            braces: None,
-        }
+    pub(super) fn after_parameters() -> Self {
+        Self { braces: None }
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum BracedBodyLayout {
     Verbatim,
-    Empty(LineConstraint),
+    Empty,
     Nonempty(LineConstraint),
 }
 
-#[derive(Clone, Copy, Default)]
-struct StatementSourceLine {
-    incoming: Option<StatementSourceGapKind>,
-    outgoing: Option<(Span, StatementSourceGapKind)>,
-    mode: StatementSourceLineMode,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum StatementSourceLineMode {
-    #[default]
-    Formatted,
-    WholeLintLine,
-    PartialLintLine,
-    Coverage,
-}
-
 #[derive(Clone, Copy)]
-enum StatementSourceGapKind {
-    Lint,
-    Coverage,
-}
-
-impl StatementSourceLine {
-    fn owns(&self) -> bool {
-        self.mode != StatementSourceLineMode::Formatted
-    }
-
-    fn can_format_flat(&self, formatter: &Formatter<'_, '_>, span: Span) -> bool {
-        match self.mode {
-            StatementSourceLineMode::WholeLintLine => true,
-            StatementSourceLineMode::Coverage if formatter.coverage_lines.intersects(span) => {
-                let following = formatter.ast.source()[span.end as usize..]
-                    .trim_start_matches(super::source::is_source_horizontal_whitespace);
-                formatter.layout_position_starts_line(span.start)
-                    && !formatter.source(span).contains(['\r', '\n'])
-                    && (following.is_empty() || following.starts_with(['\r', '\n']))
-            }
-            _ => false,
-        }
-    }
-
-    fn follows_lint_line(&self) -> bool {
-        matches!(self.incoming, Some(StatementSourceGapKind::Lint))
-    }
-
-    fn has_coverage_gap(&self) -> bool {
-        matches!(self.outgoing, Some((_, StatementSourceGapKind::Coverage)))
-    }
-
-    fn coverage_retains_empty(&self) -> bool {
-        self.mode == StatementSourceLineMode::Coverage
-            || matches!(self.incoming, Some(StatementSourceGapKind::Coverage))
-            || self.has_coverage_gap()
-    }
-}
-
-struct StatementBoundaries<'coverage> {
-    lines: Option<StatementLineSources<'coverage>>,
-    code_fence: bool,
-}
-
-#[derive(Clone, Copy)]
-struct StatementLineSources<'coverage> {
-    lint: bool,
-    coverage: &'coverage [Span],
-}
-
-#[derive(Clone, Copy)]
-struct StatementPreparation<'coverage> {
+struct StatementPreparation {
     end: u32,
-    /// Source relationship for the most recently prepared pending item.
-    source_line: StatementSourceLine,
-    line_sources: Option<StatementLineSources<'coverage>>,
-    header_barrier: Option<Span>,
     prologue: DirectivePrologue,
 }
 
@@ -403,15 +333,9 @@ struct PreparedStatement<'ast> {
 }
 
 impl PreparedStatement<'_> {
-    fn effective_printing(&self, protected: bool, ast: &Ast<'_>) -> StatementPrinting {
+    fn effective_printing(&self, protected: bool) -> StatementPrinting {
         if protected {
             StatementPrinting::Suppressed
-        } else if self.printing == StatementPrinting::FlatOrSource
-            && self
-                .prologue
-                .needs_barrier(self.item, ContentMode::Verbatim, ast)
-        {
-            StatementPrinting::SourceLine
         } else {
             self.printing
         }
@@ -451,22 +375,20 @@ impl PreparedStatement<'_> {
 enum StatementPrinting {
     Formatted,
     Suppressed,
-    SourceLine,
-    FlatOrSource,
 }
 
 impl StatementPrinting {
     fn preferred_mode(self) -> ContentMode {
         match self {
-            Self::Formatted | Self::FlatOrSource => ContentMode::Formatted,
-            Self::Suppressed | Self::SourceLine => ContentMode::Verbatim,
+            Self::Formatted => ContentMode::Formatted,
+            Self::Suppressed => ContentMode::Verbatim,
         }
     }
 
     fn fallback_mode(self) -> ContentMode {
         match self {
             Self::Formatted => ContentMode::Formatted,
-            Self::Suppressed | Self::SourceLine | Self::FlatOrSource => ContentMode::Verbatim,
+            Self::Suppressed => ContentMode::Verbatim,
         }
     }
 }
@@ -475,27 +397,15 @@ impl StatementPrinting {
 enum StatementMode {
     Formatted,
     Verbatim(VerbatimContent),
-    SourceLine,
 }
 
 impl StatementMode {
     fn content_mode(self) -> ContentMode {
         match self {
             Self::Formatted => ContentMode::Formatted,
-            Self::Verbatim(_) | Self::SourceLine => ContentMode::Verbatim,
+            Self::Verbatim(_) => ContentMode::Verbatim,
         }
     }
-}
-
-fn statement_body_has_items(
-    ast: &Ast<'_>,
-    directives: Option<SubRange<Directive>>,
-    body: SubRange<Stmt>,
-) -> bool {
-    directives.is_some_and(|directives| !directives.is_empty())
-        || body
-            .iter()
-            .any(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)).is_nonempty(ast))
 }
 
 impl StatementItem {
@@ -891,45 +801,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         kind: StatementSequenceKind<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
-        let has_lint_lines = self.lint_line_intersects(span);
-        self.format_statement_sequence_with_lines(
-            statements,
-            span,
-            kind,
-            has_lint_lines,
-            self.coverage_lines.ranges(span),
-            writer,
-        )
-    }
-
-    /// Coverage is scoped to this sequence, including its closing brace when it has one.
-    fn format_statement_sequence_with_lines(
-        &mut self,
-        statements: StatementItems,
-        span: Span,
-        kind: StatementSequenceKind<'ast>,
-        has_lint_lines: bool,
-        coverage: &[Span],
-        writer: &mut Writer<'ast>,
-    ) -> Result<StatementSequence, FormatError> {
-        let lines = (has_lint_lines || !coverage.is_empty()).then_some(StatementLineSources {
-            lint: has_lint_lines,
-            coverage,
-        });
-        // Only a program can inherit a fence. Keep ordinary statement loops,
-        // including nested blocks inside a fence, free of source boundary checks.
-        let boundaries = StatementBoundaries {
-            lines,
-            code_fence: matches!(kind, StatementSequenceKind::Program { .. })
-                && self.input_origin == InputOrigin::CodeFence,
-        };
+        let code_fence = matches!(kind, StatementSequenceKind::Program { .. })
+            && self.input_origin == InputOrigin::CodeFence;
         if self.range.is_some() {
-            self.write_statement_sequence::<true, true>(statements, span, kind, boundaries, writer)
-        } else if boundaries.lines.is_some() || boundaries.code_fence {
-            self.write_statement_sequence::<false, true>(statements, span, kind, boundaries, writer)
+            self.write_statement_sequence::<true, true>(statements, span, kind, code_fence, writer)
+        } else if code_fence {
+            self.write_statement_sequence::<false, true>(statements, span, kind, code_fence, writer)
         } else {
             self.write_statement_sequence::<false, false>(
-                statements, span, kind, boundaries, writer,
+                statements, span, kind, code_fence, writer,
             )
         }
     }
@@ -939,7 +819,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
-        boundaries: StatementBoundaries<'_>,
+        code_fence: bool,
         outer_writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
@@ -959,14 +839,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let lines = if SOURCE_BOUNDARIES {
-            boundaries.lines
-        } else {
-            None
-        };
-        let has_lint_lines = lines.is_some_and(|lines| lines.lint);
-        let coverage = lines.map_or(&[][..], |lines| lines.coverage);
-        let coverage_end = coverage.last().map(|range| range.end);
         let incoming = match kind {
             StatementSequenceKind::Block { incoming, .. }
             | StatementSequenceKind::Function { incoming, .. }
@@ -992,10 +864,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let typescript_asi = ast.is_ts() && as_needed;
         let mut shift = boundary::ShiftContinuation::default();
         let mut closing_gap = None;
-        let header_barrier = match kind {
-            StatementSequenceKind::Program { header_barrier, .. } => header_barrier,
-            _ => None,
-        };
         let string_statement = kind.string_statement();
         let prologue = match kind {
             StatementSequenceKind::Program { .. }
@@ -1008,27 +876,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous_omitted_gap: Option<Span> = None;
         let mut preparation = StatementPreparation {
             end: hashbang_end.unwrap_or(span.start),
-            source_line: StatementSourceLine::default(),
-            line_sources: lines,
-            header_barrier,
             prologue,
         };
-        let mut pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
-            &mut statements,
-            incoming,
-            &mut preparation,
-        );
+        let mut pending = self.prepare_next_statement(&mut statements, incoming, &mut preparation);
         while let Some(prepared) = pending {
-            let source_line = if SOURCE_BOUNDARIES {
-                preparation.source_line
-            } else {
-                StatementSourceLine::default()
-            };
-            pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
-                &mut statements,
-                incoming,
-                &mut preparation,
-            );
+            pending = self.prepare_next_statement(&mut statements, incoming, &mut preparation);
             if prepared.retention == StatementRetention::OmitEmpty {
                 continue;
             }
@@ -1055,11 +907,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     omitted.map_or(empty.start, |span| span.start),
                     empty.end,
                 ));
-                pending = self.prepare_next_statement::<SOURCE_BOUNDARIES>(
-                    &mut statements,
-                    incoming,
-                    &mut preparation,
-                );
+                pending = self.prepare_next_statement(&mut statements, incoming, &mut preparation);
             }
             let following = pending.as_ref().map(|next| next.span.start);
             let outside_range = range
@@ -1102,7 +950,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     next.printing = StatementPrinting::Suppressed;
                     next.source_gap = tail.following_gap;
                 }
-                if tail.source_packet.is_some() && source_line.outgoing.is_none() {
+                if tail.source_packet.is_some() {
                     // This source gap retains an empty statement between two ignore targets.
                     next.prologue = DirectivePrologue::Closed;
                 }
@@ -1115,29 +963,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || suppression_tail
                     .as_ref()
                     .is_some_and(|tail| tail.modes.current == ContentMode::Verbatim);
-            let printing = prepared.effective_printing(protected, ast);
+            let printing = prepared.effective_printing(protected);
             if RANGE && protected {
                 self.preserve_range_in(statement_span);
             }
             let mode = printing.fallback_mode();
-            let flat_source = printing == StatementPrinting::FlatOrSource;
-            // For a command on a preceding line, the surrounding statement
-            // sequence owns source punctuation along with the counted gaps.
-            let flat_terminator = flat_source
-                && (source_line.mode != StatementSourceLineMode::Coverage
-                    || self.lint_lines.has_coverage_command_in(statement_span));
             if typescript_asi && previous.is_some_and(StatementBoundary::has_terminator) {
                 shift = boundary::ShiftContinuation::default();
             }
-            if typescript_asi
-                && let Some(next) = pending.as_mut()
-                && next.printing == StatementPrinting::FlatOrSource
-            {
-                next.preserve_contextual_opening(self, statement, string_statement)?;
-            }
-            let content = if source_line.owns() {
-                StatementMode::SourceLine
-            } else if mode == ContentMode::Verbatim {
+            let content = if mode == ContentMode::Verbatim {
                 let grammar = suppression_tail
                     .as_ref()
                     .map_or_else(|| self.statement_content(statement), |tail| tail.content);
@@ -1171,7 +1005,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // A fence delimits a lone JSX example at both ends. Count only
             // retained statements so a discarded ASI guard cannot change the next pass.
             let fenced_jsx = SOURCE_BOUNDARIES
-                && boundaries.code_fence
+                && code_fence
                 && first_statement
                 && pending.is_none()
                 && statement.expression(ast).is_some_and(|expression| {
@@ -1187,21 +1021,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 after_next,
                 sequence_end: span.end,
                 kind,
-                coverage_end,
             };
             let semicolons = if fenced_jsx && matches!(content, StatementMode::Formatted) {
                 Semicolons::AsNeeded
             } else {
                 self.options.semicolons
             };
-            let mut ending = gap.resolve(
-                self,
-                semicolons,
-                source_line,
-                flat_terminator,
-                suppression_tail.as_ref(),
-                &mut shift,
-            )?;
+            let mut ending =
+                gap.resolve(self, semicolons, suppression_tail.as_ref(), &mut shift)?;
             let range_separator = match range_end {
                 Some(selection) => gap.resolve_range_end(self, &mut ending, selection)?,
                 None => None,
@@ -1213,7 +1040,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } = ending;
             if mode == ContentMode::Verbatim
                 && statement.empty(ast).is_some()
-                && (protected || source_line.mode != StatementSourceLineMode::Coverage)
                 && let Some(next) = pending.as_mut()
             {
                 // Ignore targets skip empty owners even when an annotation retains one.
@@ -1229,8 +1055,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .first()
                 .map_or(statement_span.start, |comment| comment.span.start);
             let preceding = previous.map(|boundary| {
-                let constraint =
-                    source_gap.unwrap_or_else(|| self.line_constraint(boundary.end(), next_start));
+                let constraint = source_gap.unwrap_or(LineConstraint::Unconstrained);
                 (boundary, constraint)
             });
             let mut start = if fenced_jsx {
@@ -1239,12 +1064,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 boundary::StatementStart::resolve(
                     self,
                     preceding,
-                    source_line,
                     first_statement.then_some(&kind),
                     &prepared,
                     mode,
                     leading,
-                )?
+                )
             };
             if range_start && let Some(previous) = previous {
                 start.after_unformatted(previous);
@@ -1252,19 +1076,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let expression_start = start.expression;
             if let Some((boundary, constraint)) = preceding {
                 let writer = StatementRange::writer(range.as_mut(), outer_writer);
-                // A leading block comment can start on the marker's line and
-                // end on the target's. Its placement does not require an ASI separator.
-                let constraint = if constraint == LineConstraint::Unconstrained
-                    && has_lint_lines
-                    && !leading.is_empty()
-                    && self
-                        .lint_marker_suffix_at(boundary.end().saturating_sub(1))
-                        .is_some_and(|line| next_start < line.end)
-                {
-                    LineConstraint::SameLine
-                } else {
-                    constraint
-                };
                 if start.terminate_previous {
                     writer.text(";");
                 }
@@ -1274,9 +1085,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     FlatSeparator::Space
                 };
-                if !matches!(boundary, StatementBoundary::Hashbang { .. })
-                    && source_line.incoming.is_none()
-                {
+                if !matches!(boundary, StatementBoundary::Hashbang { .. }) {
                     constraint.write(writer, separator, Writer::hard_line);
                 }
                 if constraint == LineConstraint::Unconstrained {
@@ -1323,21 +1132,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )?;
             }
-            let (header, leading) = leading.split_at(start.header_prefix);
-            if let Some(first) = leading.first()
-                && !header.is_empty()
-            {
-                self.format_node_head(
-                    NodeHead {
-                        comments: header,
-                        content_start: first.span.start,
-                        layout: CommentRunLayout::Source,
-                        gap_end: Some(first.span.start),
-                    },
-                    ExpressionStart::None,
-                    writer,
-                )?;
-            }
             let head = NodeHead {
                 comments: leading,
                 content_start: statement_span.start,
@@ -1355,9 +1149,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut printed = match statement {
                 // The surrounding sequence still owns the gaps and comments. A sibling
                 // outside the selection only contributes its original statement boundary.
-                _ if outside_range
-                    || matches!(statement, StatementItem::Directive(_)) && source_line.owns() =>
-                {
+                _ if outside_range => {
                     self.format_node_head(head, expression_start, writer)?;
                     self.format_verbatim(statement_span, writer)?;
                     let boundary = StatementBoundary::SourceEnd {
@@ -1383,12 +1175,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.finish_statement(expression.span(ast).end, None, punctuation, writer)?
                 }
                 StatementItem::Statement(statement) => {
-                    let braced_body = if (!coverage.is_empty()
-                        || first_statement && matches!(kind, StatementSequenceKind::Case { .. }))
+                    let braced_body = if first_statement
+                        && matches!(kind, StatementSequenceKind::Case { .. })
                         && mode == ContentMode::Formatted
                         && let StmtData::BlockStatement(block) = ast.stmt_data(statement)
                     {
-                        let block_coverage = ranges_in(coverage, block.span(ast));
                         let (incoming, has_leading) = match kind {
                             StatementSequenceKind::Case { incoming, .. } if first_statement => {
                                 let incoming = match incoming {
@@ -1402,15 +1193,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             }
                             _ => (None, false),
                         };
-                        if incoming.is_some() || has_leading || !block_coverage.is_empty() {
-                            Some((block, incoming, has_leading, block_coverage))
+                        if incoming.is_some() || has_leading {
+                            Some((block, incoming, has_leading))
                         } else {
                             None
                         }
                     } else {
                         None
                     };
-                    if let Some((block, incoming, has_leading, coverage)) = braced_body {
+                    if let Some((block, incoming, has_leading)) = braced_body {
                         self.format_node_head(head, expression_start, writer)?;
                         // The case has already claimed this packet; the actual
                         // braced body consumes it at its typed statement target.
@@ -1427,10 +1218,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     StatementBodyLeading::empty()
                                 },
                                 empty: EmptyBlock::Expanded,
-                                control_header: None,
                             },
                             mode,
-                            Some(coverage),
                             writer,
                         )?;
                         StatementBoundary::SourceEnd {
@@ -1443,7 +1232,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             start: expression_start,
                             string_statement,
                             empty_block: EmptyBlock::Expanded,
-                            control_header: None,
                             source_candidate,
                             punctuation_destination: if source_packet.is_none()
                                 && annotation_tail.is_none()
@@ -1453,28 +1241,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 PunctuationDestination::Local
                             },
                         };
-                        if flat_source {
-                            self.format_flat_source_statement(
-                                statement,
-                                statement_span,
-                                decorators,
-                                layout,
-                                head,
-                                punctuation,
-                                writer,
-                            )?
-                        } else {
-                            self.format_prepared_statement(
-                                statement,
-                                statement_span,
-                                decorators,
-                                layout,
-                                content,
-                                head,
-                                punctuation,
-                                writer,
-                            )?
-                        }
+                        self.format_prepared_statement(
+                            statement,
+                            statement_span,
+                            decorators,
+                            layout,
+                            content,
+                            head,
+                            punctuation,
+                            writer,
+                        )?
                     }
                 }
             };
@@ -1499,19 +1275,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(packet) = source_packet {
                 let start = packet.span.start.max(printed.boundary.end());
                 let gap = Span::new(start, packet.span.end);
-                if source_line.has_coverage_gap() {
-                    self.format_covered_statement_gap(gap, writer)?;
-                } else {
-                    self.format_verbatim(gap, writer)?;
-                }
+                self.format_verbatim(gap, writer)?;
                 if let Some(next) = pending.as_mut() {
                     next.source_gap = Some(packet.following);
                 }
-                printed.boundary = if source_line.has_coverage_gap() {
-                    printed.boundary.with_end(packet.span.end)
-                } else {
-                    printed.boundary.with_source_packet(packet.span.end)
-                };
+                printed.boundary = printed.boundary.with_source_packet(packet.span.end);
             } else if let Some(tail) = annotation_tail {
                 if printed.boundary.end() < statement_span.end {
                     let comments = self
@@ -1609,36 +1377,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !transferred.is_empty() && !dangling.is_empty() {
             writer.hard_line();
         }
+        self.comments.take(dangling.len());
         if let Some(first) = dangling.first()
-            && matches!(kind, StatementSequenceKind::Block { .. })
-            && coverage_end.is_some_and(|covered_end| end < covered_end)
+            && let Some(boundary) = previous
         {
-            // The closer only sees the gap after these comments. Keep the
-            // counted lines between the last statement and each comment here.
-            let mut start = previous.map_or(first.span.start, StatementBoundary::end);
-            for &comment in dangling {
-                self.format_covered_statement_gap(Span::new(start, comment.span.start), writer)?;
-                self.format_verbatim(comment.span, writer)?;
-                start = comment.span.end;
-            }
-            closing_gap = None;
-        } else {
-            self.comments.take(dangling.len());
-            if let Some(first) = dangling.first()
-                && let Some(boundary) = previous
-            {
-                if matches!(boundary, StatementBoundary::Hashbang { .. }) {
-                    if self.next_line_is_empty(boundary.end(), first.span.start) {
-                        writer.hard_line();
-                    }
-                } else if let Some(gap) = closing_gap.take() {
-                    gap.write(writer, FlatSeparator::Empty, |_| {});
-                } else {
-                    self.comment_gap(boundary.end(), first.span.start, writer);
+            if matches!(boundary, StatementBoundary::Hashbang { .. }) {
+                if self.next_line_is_empty(boundary.end(), first.span.start) {
+                    writer.hard_line();
                 }
+            } else if let Some(gap) = closing_gap.take() {
+                gap.write(writer, FlatSeparator::Empty, |_| {});
+            } else {
+                self.comment_gap(boundary.end(), first.span.start, writer);
             }
-            self.format_comment_run(dangling, layout, writer)?;
         }
+        self.format_comment_run(dangling, layout, writer)?;
         Ok(StatementSequence {
             has_content: !first_statement || !dangling.is_empty() || !transferred.is_empty(),
             closing_gap,
@@ -1647,7 +1400,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .or_else(|| transferred.last())
                 .copied()
                 .filter(|comment| comment.kind == CommentKind::Line),
-            end: dangling.last().map_or(end, |comment| comment.span.end),
         })
     }
 
@@ -1663,10 +1415,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let span = empty.span(self.ast);
             let gap_start = preparation.end;
-            self.advance_statement_source_line(item, span, statements, &mut preparation);
-            if self.empty_statement_retention(span, gap_start, &preparation)
-                != StatementRetention::OmitEmpty
-            {
+            preparation.end = span.end;
+            if self.empty_statement_retention(span, gap_start) != StatementRetention::OmitEmpty {
                 return Some(item);
             }
             // An omitted empty statement preserves the directive prologue state.
@@ -1674,11 +1424,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         None
     }
 
-    fn prepare_next_statement<const SOURCE_LINES: bool>(
+    fn prepare_next_statement(
         &self,
         statements: &mut StatementItems,
         incoming: Option<IncomingStatement>,
-        preparation: &mut StatementPreparation<'_>,
+        preparation: &mut StatementPreparation,
     ) -> Option<PreparedStatement<'ast>> {
         let item = statements.next(self.ast)?;
         let decorators = match item {
@@ -1690,18 +1440,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None => (item.span(self.ast), None),
         };
         let gap_start = preparation.end;
-        if SOURCE_LINES {
-            self.advance_statement_source_line(item, span, *statements, preparation);
-        } else {
-            preparation.end = span.end;
-        }
+        preparation.end = span.end;
         let empty = item.empty(self.ast).is_some();
         let retention = if empty {
-            self.empty_statement_retention(span, gap_start, preparation)
+            self.empty_statement_retention(span, gap_start)
         } else {
             StatementRetention::Keep
         };
-        let annotation_tail = if (self.has_target_annotations || self.has_suppression) && !empty {
+        let annotation_tail = if (self.has_suppression) && !empty {
             self.prepare_statement_annotation_tail(item, span, statements.first(self.ast))
         } else {
             None
@@ -1714,12 +1460,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|target| target.span == span && target.mode == ContentMode::Verbatim)
             {
                 StatementPrinting::Suppressed
-            } else if !SOURCE_LINES || !preparation.source_line.owns() {
-                StatementPrinting::Formatted
-            } else if preparation.source_line.can_format_flat(self, span) {
-                StatementPrinting::FlatOrSource
             } else {
-                StatementPrinting::SourceLine
+                StatementPrinting::Formatted
             },
             source_gap: None,
             annotation_tail,
@@ -1729,127 +1471,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     #[cold]
-    fn empty_statement_retention(
-        &self,
-        span: Span,
-        gap_start: u32,
-        preparation: &StatementPreparation<'_>,
-    ) -> StatementRetention {
+    fn empty_statement_retention(&self, span: Span, gap_start: u32) -> StatementRetention {
         // Only direct statement gaps can contain this owner's leading packet.
         // Descendant comments belong to the preceding child's own sequence.
         let leading = self.source_comments_in_range(Span::new(gap_start, span.start));
-        if preparation.source_line.coverage_retains_empty()
-            || !self
-                .empty_statement_binding(leading, span)
-                .allows_relocation(None)
-            || self.diagnostic_lines.owns_statement_terminator(span.end)
+        if !self
+            .empty_statement_binding(leading, span)
+            .allows_relocation(None)
         {
             StatementRetention::BoundEmpty
-        } else if !preparation.source_line.owns() && preparation.header_barrier != Some(span) {
-            StatementRetention::OmitEmpty
         } else {
-            StatementRetention::Keep
+            StatementRetention::OmitEmpty
         }
-    }
-
-    #[inline(always)]
-    fn advance_statement_source_line(
-        &self,
-        item: StatementItem,
-        span: Span,
-        following: StatementItems,
-        preparation: &mut StatementPreparation<'_>,
-    ) {
-        preparation.end = span.end;
-        // Without line directives the sequence frontier stays empty.
-        if let Some(sources) = &mut preparation.line_sources {
-            self.advance_constrained_statement_line(
-                item,
-                span,
-                following.first(self.ast),
-                sources,
-                &mut preparation.source_line,
-            );
-        }
-    }
-
-    #[cold]
-    fn advance_constrained_statement_line(
-        &self,
-        item: StatementItem,
-        span: Span,
-        following: Option<StatementItem>,
-        sources: &mut StatementLineSources<'_>,
-        source_line: &mut StatementSourceLine,
-    ) {
-        let incoming = source_line.outgoing.map(|(_, kind)| kind);
-        *source_line = StatementSourceLine {
-            incoming,
-            ..StatementSourceLine::default()
-        };
-        if sources.lint {
-            let line = if span.start < span.end {
-                self.lint_line_at(span.end - 1)
-            } else {
-                None
-            };
-            let adjacent = line.and_then(|line| {
-                let next = following?;
-                let start = self.sequence_statement_start(next);
-                (span.end <= start && start < line.end).then_some((
-                    line,
-                    next,
-                    Span::new(span.end, start),
-                ))
-            });
-            let leading_guard = adjacent.is_some_and(|(line, next, gap)| {
-                self.lint_line_expression_guard(item, span, line, next, gap)
-            });
-            source_line.outgoing = adjacent
-                .filter(|_| !leading_guard)
-                .map(|(_, _, gap)| (gap, StatementSourceGapKind::Lint));
-            let whole = line.is_some_and(|line| line.start <= span.start && span.end <= line.end);
-            source_line.mode = if whole
-                && !leading_guard
-                && (source_line.incoming.is_some()
-                    || source_line.outgoing.is_some()
-                    || item.expression(self.ast).is_none())
-            {
-                StatementSourceLineMode::WholeLintLine
-            } else if source_line.follows_lint_line() || source_line.outgoing.is_some() {
-                StatementSourceLineMode::PartialLintLine
-            } else {
-                // An isolated expression's head and suffix own the directive gaps.
-                // Its body and optional punctuation can use the normal syntax layout.
-                StatementSourceLineMode::Formatted
-            };
-        }
-        if !sources.coverage.is_empty() {
-            self.advance_statement_coverage(span, following, &mut sources.coverage, source_line);
-        }
-    }
-
-    /// A leading guard reparses as an empty statement or the previous statement's
-    /// terminator. It does not put the previous statement's code on this line.
-    fn lint_line_expression_guard(
-        &self,
-        item: StatementItem,
-        span: Span,
-        line: Span,
-        next: StatementItem,
-        gap: Span,
-    ) -> bool {
-        let Some(terminator) = self.statement_source_terminator(span) else {
-            return false;
-        };
-        if span.start != terminator.start()
-            && (span.start >= line.start || self.statement_content_end(item) > line.start)
-        {
-            return false;
-        }
-        next.expression(self.ast).is_some()
-            && self.source_position_starts_line(terminator.start())
-            && self.source_content_mode(gap) == ContentMode::Formatted
     }
 
     fn sequence_statement_start(&self, item: StatementItem) -> u32 {
@@ -1859,82 +1492,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map_or_else(|| node.span(self.ast).start, |(span, _)| span.start),
             StatementItem::Directive(node) => node.span(self.ast).start,
         }
-    }
-
-    fn advance_statement_coverage(
-        &self,
-        span: Span,
-        following: Option<StatementItem>,
-        ranges: &mut &[Span],
-        source_line: &mut StatementSourceLine,
-    ) {
-        while let [range, remaining @ ..] = *ranges {
-            if span.start < range.end {
-                break;
-            }
-            *ranges = remaining;
-        }
-        // A child that crosses a counted line boundary owns its internal layout.
-        // A covered signature alone does not make its entire body verbatim.
-        if ranges
-            .first()
-            .is_some_and(|range| range.start <= span.start && span.end <= range.end)
-        {
-            source_line.mode = StatementSourceLineMode::Coverage;
-        }
-        if source_line.outgoing.is_none()
-            && let Some(following) = following
-        {
-            let start = self.sequence_statement_start(following);
-            let preserves_gap = ranges
-                .iter()
-                .find(|range| span.end < range.end)
-                .is_some_and(|range| range.start <= start);
-            if span.end <= start && preserves_gap {
-                source_line.outgoing =
-                    Some((Span::new(span.end, start), StatementSourceGapKind::Coverage));
-            }
-        }
-    }
-
-    fn format_covered_statement_gap(
-        &mut self,
-        gap: Span,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        if self.format_covered_statement_gap_prefix(gap, writer)? {
-            writer.hard_line();
-        }
-        Ok(())
-    }
-
-    fn covered_gap_before_last_line(&self, gap: Span) -> Option<Span> {
-        if let Some((prefix, indent)) = self.source(gap).rsplit_once('\n')
-            && indent
-                .chars()
-                .all(super::source::is_source_horizontal_whitespace)
-        {
-            let end = gap.start + prefix.strip_suffix('\r').unwrap_or(prefix).len() as u32;
-            if self
-                .source_comments_in_range(gap)
-                .last()
-                .is_none_or(|comment| comment.span.end <= end)
-            {
-                return Some(Span::new(gap.start, end));
-            }
-        }
-        None
-    }
-
-    /// Keep counted lines while letting the next owner choose its indentation.
-    fn format_covered_statement_gap_prefix(
-        &mut self,
-        gap: Span,
-        writer: &mut Writer<'ast>,
-    ) -> Result<bool, FormatError> {
-        let prefix = self.covered_gap_before_last_line(gap);
-        self.format_indented_source_gap(prefix.unwrap_or(gap), SourceCommentText::Literal, writer)?;
-        Ok(prefix.is_some())
     }
 
     fn empty_statement_binding(&self, comments: &[Comment], span: Span) -> CommentBinding {
@@ -1948,15 +1505,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return None;
             }
             next_start = comment.span.start;
-            Some(
-                if self.comment_is_jsdoc_binding(comment)
-                    || self.comment_is_optimizer_annotation(comment)
-                {
-                    CommentBinding::BoundTo(span)
-                } else {
-                    CommentBinding::Unbound
-                },
-            )
+            Some(if self.is_jsdoc(comment) {
+                CommentBinding::SourceBound
+            } else {
+                CommentBinding::Unbound
+            })
         }))
     }
 
@@ -1989,85 +1542,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout,
             content,
             head,
-            punctuation,
-            writer,
-        )
-    }
-
-    /// Prefer a flat canonical statement while its covered source line remains intact.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep the prepared statement envelope and its real head together."
-    )]
-    fn format_flat_source_statement(
-        &mut self,
-        statement: Stmt,
-        span: Span,
-        decorators: Option<StatementDecorators>,
-        mut layout: StatementLayout,
-        head: NodeHead<'ast>,
-        punctuation: StatementPunctuation,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PrintedStatement<'ast>, FormatError> {
-        // Expressions own their head together with parentheses and ASI.
-        // Other statements emit the already-claimed head independently.
-        let head = if matches!(
-            self.ast.stmt_data(statement),
-            StmtData::ExpressionStatement(_)
-        ) {
-            head
-        } else {
-            layout.start = self.format_node_head(head, layout.start, writer)?;
-            NodeHead {
-                comments: &[],
-                content_start: span.start,
-                layout: CommentRunLayout::Source,
-                gap_end: None,
-            }
-        };
-        let fallback_head = NodeHead {
-            comments: head.comments,
-            content_start: head.content_start,
-            layout: head.layout,
-            gap_end: head.gap_end,
-        };
-        let formatted = self.try_flat_candidate(
-            writer,
-            |formatter, writer| {
-                formatter.format_prepared_statement(
-                    statement,
-                    span,
-                    decorators,
-                    layout,
-                    StatementMode::Formatted,
-                    head,
-                    punctuation,
-                    writer,
-                )
-            },
-            |printed| printed.pending.is_none() && printed.punctuation_tail.is_none(),
-        );
-        if let Ok((mut printed, true)) = formatted {
-            let end = printed.boundary.end();
-            if end < span.end
-                && self
-                    .source(Span::new(end, span.end))
-                    .trim_matches(is_source_whitespace)
-                    == ";"
-            {
-                // This candidate already decided the terminator. A source-owned
-                // brace gap starts after its original spelling.
-                printed.boundary = printed.boundary.with_end(span.end);
-            }
-            return Ok(printed);
-        }
-        self.format_prepared_statement(
-            statement,
-            span,
-            decorators,
-            layout,
-            StatementMode::SourceLine,
-            fallback_head,
             punctuation,
             writer,
         )
@@ -2111,17 +1585,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_content_mode(mode),
                 writer,
             )?;
-            if matches!(content, StatementMode::SourceLine) {
-                if output.pending.is_some() || output.punctuation_tail.is_some() {
-                    return Err(self.unsupported("covered statement expression tail", statement));
-                }
-                self.format_verbatim(Span::new(expression.span(self.ast).end, span.end), writer)?;
-                return Ok(StatementBoundary::SourceEnd {
-                    end: span.end,
-                    has_terminator: self.statement_source_terminator(span).is_some(),
-                }
-                .into());
-            }
             let punctuation = self.punctuation_for_expression_output(
                 punctuation,
                 layout.source_candidate,
@@ -2148,14 +1611,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
         }
         self.format_node_head(head, layout.start, writer)?;
-        if matches!(content, StatementMode::SourceLine) {
-            self.format_verbatim(span, writer)?;
-            let boundary = StatementBoundary::SourceEnd {
-                end: span.end,
-                has_terminator: self.statement_source_terminator(span).is_some(),
-            };
-            return Ok(self.statement_grammar_boundary(statement, boundary).into());
-        }
         if mode == ContentMode::Formatted
             && let Some(decorators) = decorators
         {
@@ -2299,13 +1754,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ),
             StmtData::LabeledStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_labeled_statement(
-                    node,
-                    punctuation,
-                    layout.source_candidate,
-                    matches!(layout.start, ExpressionStart::StatementBody),
-                    writer,
-                )
+                self.format_labeled_statement(node, punctuation, layout.source_candidate, writer)
             }
             StmtData::WhileStatement(node) if mode == ContentMode::Formatted => {
                 let _scope = self.recursion_scope(node)?;
@@ -2375,10 +1824,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         incoming: None,
                         leading: StatementBodyLeading::empty(),
                         empty: layout.empty_block,
-                        control_header: layout.control_header,
                     },
                     mode,
-                    None,
                     writer,
                 )?;
                 Ok(StatementBoundary::SourceEnd {
@@ -2543,19 +1990,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let comments = self.comments.between(Span::new(content_end, source_end))?;
             self.comments.claim(comments)?;
             self.format_comment_run(comments, CommentRunLayout::SourceAfter(printed_end), writer)?;
-            let last = comments.last().or_else(|| source_comments.last());
-            let end = last.map_or(content_end, |comment| comment.span.end);
-            self.line_constraint(end, terminator.start).write(
-                writer,
-                FlatSeparator::Empty,
-                |writer| {
-                    if self.line_breaks(end, terminator.start) != 0
-                        || last.is_some_and(|comment| comment.kind == CommentKind::Line)
-                    {
-                        writer.hard_line();
-                    }
-                },
-            );
+            // A leading ASI guard parses as the preceding statement's
+            // terminator. Keep the comment gap on either pass.
+            if let Some(&last) = comments.last().or_else(|| source_comments.last()) {
+                self.comment_gap_after_constraint(last, terminator.start)
+                    .write(writer, FlatSeparator::Empty, |_| {});
+            } else if self.line_breaks(content_end, terminator.start) != 0 {
+                writer.hard_line();
+            }
             writer.text(";");
             let boundary = if self.line_breaks(content_end, terminator.start) != 0 {
                 StatementBoundary::SourceTerminator {
@@ -2611,11 +2053,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(in crate::formatter) fn function_body_requires_break(&self, body: FunctionBody) -> bool {
-        statement_body_has_items(
-            self.ast,
-            Some(body.directives(self.ast)),
-            body.body(self.ast),
-        )
+        StatementItems::new(Some(body.directives(self.ast)), body.body(self.ast))
+            .first_nonempty(self.ast)
+            .is_some()
     }
 
     pub(super) fn format_function_body(
@@ -2631,7 +2071,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_braced_body(
             BodySource::Function(body, incoming, leading, layout),
             mode,
-            None,
             writer,
         )
     }
@@ -2664,16 +2103,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if mode == ContentMode::Verbatim {
             return BracedBodyLayout::Verbatim;
         }
-        if !statement_body_has_items(self.ast, directives, body) {
-            let dangling = self.source_comments_in_range(content);
-            if self.content_mode(dangling) == ContentMode::Verbatim {
-                return BracedBodyLayout::Verbatim;
-            }
-            if dangling.is_empty() && leading.comments().is_empty() {
-                return BracedBodyLayout::Empty(self.opening_line_constraint(content));
-            }
+        let items = StatementItems::new(directives, body);
+        if let Some(first) = items.first_nonempty(self.ast) {
+            let gap = Span::new(content.start, first.span(self.ast).start);
+            return BracedBodyLayout::Nonempty(self.child_opening_constraint(gap));
         }
-        BracedBodyLayout::Nonempty(self.opening_line_constraint(content))
+        let dangling = self.source_comments_in_range(content);
+        if self.content_mode(dangling) == ContentMode::Verbatim {
+            BracedBodyLayout::Verbatim
+        } else if dangling.is_empty() && leading.comments().is_empty() {
+            BracedBodyLayout::Empty
+        } else {
+            BracedBodyLayout::Nonempty(LineConstraint::Unconstrained)
+        }
     }
 
     pub(super) fn format_static_block_body(
@@ -2690,7 +2132,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming,
             },
             ContentMode::Formatted,
-            None,
             writer,
         )
     }
@@ -2699,7 +2140,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         mut source: BodySource<'ast>,
         mode: ContentMode,
-        inherited_lines: Option<&[Span]>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if let Some(range) = self.range.as_deref_mut()
@@ -2710,7 +2150,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &mut self.embedded_templates,
                 range.formatted_arguments,
             );
-            self.write_braced_body(source, mode, inherited_lines, &mut block.writer)?;
+            self.write_braced_body(source, mode, &mut block.writer)?;
             self.range.as_mut().unwrap().finish_block(
                 span,
                 block,
@@ -2719,22 +2159,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
             return Ok(());
         }
-        self.write_braced_body(source, mode, inherited_lines, writer)
+        self.write_braced_body(source, mode, writer)
     }
 
     fn write_braced_body(
         &mut self,
         source: BodySource<'ast>,
         mode: ContentMode,
-        inherited_lines: Option<&[Span]>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        let enclosing_header = match source {
-            BodySource::Block { control_header, .. } => control_header,
-            BodySource::Function(_, _, _, ref layout) => layout.parameter_lint_owner,
-            _ => None,
-        };
+
         let (span, directives, body, kind, empty_layout, leading, layout) = match source {
             BodySource::Static {
                 body,
@@ -2784,92 +2219,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ),
         };
         let content = Span::new(span.start + 1, span.end - 1);
-        let (opening, empty) = match layout.unwrap_or_else(|| {
+        let opening = match layout.unwrap_or_else(|| {
             self.prepare_braced_body_layout(content, directives, body, mode, leading)
         }) {
             BracedBodyLayout::Verbatim => return self.format_remaining_verbatim(span, writer),
-            BracedBodyLayout::Empty(opening) => (opening, true),
-            BracedBodyLayout::Nonempty(opening) => (opening, false),
+            BracedBodyLayout::Empty => None,
+            BracedBodyLayout::Nonempty(opening) => Some(opening),
         };
         writer.text("{");
-        if empty {
-            opening.write(writer, FlatSeparator::Empty, |writer| {
-                if matches!(empty_layout, EmptyBlock::Expanded) {
-                    writer.hard_line();
-                }
-            });
-        } else {
-            let coverage = inherited_lines.unwrap_or_else(|| self.coverage_lines.ranges(span));
+        if let Some(opening) = opening {
             let items = StatementItems::new(directives, body);
-            // Share the body's coverage with its statement frontier and brace gaps.
-            let has_lint_lines = self.lint_line_intersects(content);
-            let opening = if opening == LineConstraint::Unconstrained
-                && has_lint_lines
-                && self.lint_brace_owns_line(content.start - 1, span, enclosing_header, || {
-                    items.first(ast).map(|item| item.span(ast))
-                }) {
-                let first = items.first(ast).map_or(content.end, |item| match item {
-                    StatementItem::Statement(node) => self
-                        .statement_decorators(node)
-                        .map_or_else(|| node.span(ast).start, |(span, _)| span.start),
-                    StatementItem::Directive(node) => node.span(ast).start,
-                });
-                self.lint_opening_constraint(content.start, first)
-                    .unwrap_or(opening)
-            } else {
-                opening
-            };
             let _scope = self.anonymous_recursion_scope()?;
             let sequence = writer.indent(|writer| {
-                let source_opening = if coverage.is_empty() {
-                    None
-                } else {
-                    items
-                        .first(ast)
-                        .map(|first| Span::new(content.start, self.sequence_statement_start(first)))
-                        .filter(|&gap| gap_is_covered(coverage, gap))
-                };
-                if let Some(gap) = source_opening {
-                    self.format_covered_statement_gap(gap, writer)?;
-                } else {
-                    opening.write(writer, FlatSeparator::Space, Writer::hard_line);
-                }
-                self.format_statement_sequence_with_lines(
-                    items,
-                    content,
-                    kind,
-                    has_lint_lines,
-                    coverage,
-                    writer,
-                )
+                opening.write(writer, FlatSeparator::Space, Writer::hard_line);
+                self.format_statement_sequence(items, content, kind, writer)
             })?;
-            let closing_gap = Span::new(sequence.end, content.end);
-            // Removing lines before the closer can move a following statement
-            // into an active counted coverage range.
-            if coverage
-                .last()
-                .is_some_and(|range| closing_gap.start < range.end)
-            {
-                self.format_covered_statement_gap(closing_gap, writer)?;
-                writer.text("}");
-                return Ok(());
-            }
-            let closing = sequence.closing_gap.unwrap_or_else(|| {
-                let closing = self.line_constraint(sequence.end, content.end);
-                if closing == LineConstraint::Unconstrained && has_lint_lines {
-                    self.lint_closing_constraint(sequence.end, content.end)
-                        .filter(|_| {
-                            self.lint_brace_owns_line(content.end, span, enclosing_header, || {
-                                body.last()
-                                    .map(|id| ast.get_node_in_sub_range(id).span(ast))
-                            })
-                        })
-                        .unwrap_or(closing)
-                } else {
-                    closing
-                }
-            });
+            let closing = sequence
+                .closing_gap
+                .unwrap_or(LineConstraint::Unconstrained);
             closing.write(writer, FlatSeparator::Space, Writer::hard_line);
+        } else if matches!(empty_layout, EmptyBlock::Expanded) {
+            writer.hard_line();
         }
         writer.text("}");
         Ok(())
@@ -2881,6 +2251,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_braced_body(BodySource::Module(body), mode, None, writer)
+        self.format_braced_body(BodySource::Module(body), mode, writer)
     }
 }

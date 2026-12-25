@@ -13,8 +13,11 @@ declare function check(
 ): void;
 for (
   ;
-  (// @ts-expect-error
-    check("value"));) {}
+  (
+    // @ts-expect-error
+    check("value")
+  );
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -24,8 +27,11 @@ declare function check(
 ): void
 for (
   ;
-  (// @ts-expect-error
-    check("value"));) {}
+  (
+    // @ts-expect-error
+    check("value")
+  );
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -33,8 +39,11 @@ for (
 declare function check(value: number): void;
 for (
   ;
-  (// @ts-expect-error
-    check("value"));) {}
+  (
+    // @ts-expect-error
+    check("value")
+  );
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -42,5 +51,8 @@ for (
 declare function check(value: number): void
 for (
   ;
-  (// @ts-expect-error
-    check("value"));) {}
+  (
+    // @ts-expect-error
+    check("value")
+  );
+) {}

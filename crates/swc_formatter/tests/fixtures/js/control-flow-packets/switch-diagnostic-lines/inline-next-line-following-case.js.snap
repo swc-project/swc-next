@@ -11,8 +11,10 @@ case missingLabel: run();
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ case 1: missingBody();
-  case missingLabel: run();
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody();
+  case missingLabel:
+    run();
 }
 
 ---------- Options ----------
@@ -21,8 +23,10 @@ switch (kind) {
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ case 1: missingBody()
-  case missingLabel: run()
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody()
+  case missingLabel:
+    run()
 }
 
 ---------- Options ----------
@@ -31,8 +35,10 @@ switch (kind) {
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ case 1: missingBody();
-  case missingLabel: run();
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody();
+  case missingLabel:
+    run();
 }
 
 ---------- Options ----------
@@ -41,6 +47,8 @@ switch (kind) {
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ case 1: missingBody()
-  case missingLabel: run()
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody()
+  case missingLabel:
+    run()
 }

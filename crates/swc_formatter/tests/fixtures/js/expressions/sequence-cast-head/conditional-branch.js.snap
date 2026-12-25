@@ -6,4 +6,4 @@ flag ? /* outer */ (/** @type {number} */ (first), second) : fallback;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-flag ? (/* outer */ /** @type {number} */ (first), second) : fallback;
+flag ? /* outer */ (/** @type {number} */ (first), second) : fallback;

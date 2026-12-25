@@ -11,31 +11,45 @@ const result = outer ? next : (
 ---------- Output ----------
 const result = outer
   ? next
-  : /* note */
-    [
-      /* keep hole */,
-      a,
-      b,
-    ];
+  : (
+      /* note */
+      [
+        /* keep hole */,
+        a,
+        b,
+      ]
+    );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const result = outer
   ? next
-  : /* note */
-    [
-      /* keep hole */,
-      a,
-      b,
-    ]
+  : (
+      /* note */
+      [
+        /* keep hole */,
+        a,
+        b,
+      ]
+    )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = outer ? next : /* note */ [/* keep hole */, a, b];
+const result = outer
+  ? next
+  : (
+      /* note */
+      [/* keep hole */, a, b]
+    );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = outer ? next : /* note */ [/* keep hole */, a, b]
+const result = outer
+  ? next
+  : (
+      /* note */
+      [/* keep hole */, a, b]
+    )

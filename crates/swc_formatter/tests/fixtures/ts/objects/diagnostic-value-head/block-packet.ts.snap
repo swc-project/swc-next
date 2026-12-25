@@ -12,9 +12,7 @@ extra /* a */
 ---------- Output ----------
 const object: { known: number } = {
   // @ts-expect-error
-  extra
-
-  : /* a */
+  extra: /* a */
     // B
     missingValue,
 };
@@ -24,9 +22,7 @@ const object: { known: number } = {
 ---------- Output ----------
 const object: { known: number } = {
 	// @ts-expect-error
-	extra
-
-	: /* a */
+	extra: /* a */
 		// B
 		missingValue,
 };

@@ -8,27 +8,35 @@ export default <T,>(node: T): JSDoc | undefined => { // eslint-disable-line no-r
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-export default <T,>(node: T): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+export default <T,>(node: T): JSDoc | undefined => {
+  // eslint-disable-line no-restricted-syntax
   return node;
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-export default <T,>(node: T): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+export default <T,>(node: T): JSDoc | undefined => {
+  // eslint-disable-line no-restricted-syntax
   return node
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-export default <T,>(node: T): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+export default <T,>(
+  node: T,
+): JSDoc | undefined => {
+  // eslint-disable-line no-restricted-syntax
   return node;
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-export default <T,>(node: T): JSDoc | undefined => { // eslint-disable-line no-restricted-syntax
+export default <T,>(
+  node: T,
+): JSDoc | undefined => {
+  // eslint-disable-line no-restricted-syntax
   return node
 }

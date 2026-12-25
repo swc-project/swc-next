@@ -7,11 +7,15 @@ test ? (
 ) /* prettier-ignore */ : third;---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-test ? \u0066irst /* boundary */ /* prettier-ignore */ : third;
+test
+  ? (
+\u0066irst /* boundary */
+) /* prettier-ignore */ : third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":18}
 ---------- Output ----------
 test
-  ? \u0066irst /* boundary */ /* prettier-ignore */
-  : third;
+  ? (
+\u0066irst /* boundary */
+) /* prettier-ignore */ : third;

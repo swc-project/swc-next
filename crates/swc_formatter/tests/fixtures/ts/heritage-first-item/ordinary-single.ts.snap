@@ -8,15 +8,23 @@ First {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-class Subject implements /* head */ First {}
+class Subject
+  implements
+  /* head */
+  First {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class Subject
-  implements /* head */ First {}
+  implements
+  /* head */
+  First {}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":100}
 ---------- Output ----------
-class Subject implements /* head */ First {}
+class Subject
+	implements
+	/* head */
+	First {}

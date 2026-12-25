@@ -9,5 +9,6 @@ function f():
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f():
-// @ts-ignore
-MissingAlpha | MissingBeta {}
+  // @ts-ignore
+  | MissingAlpha
+  | MissingBeta {}

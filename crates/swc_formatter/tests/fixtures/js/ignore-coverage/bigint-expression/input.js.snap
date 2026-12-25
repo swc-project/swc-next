@@ -8,12 +8,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-  1n
-);
+1n);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(// prettier-ignore
-  1n
-)
+1n)

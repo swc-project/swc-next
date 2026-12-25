@@ -8,7 +8,9 @@ last=visible() }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-class Sample extends Parent /* eslint-disable-next-line no-undef */ { first=visible(); other=visible()
-  second=hidden()
+class Sample extends Parent /* eslint-disable-next-line no-undef */ {
+  first = visible();
+  other = visible();
+  second = hidden();
   last = visible();
 }

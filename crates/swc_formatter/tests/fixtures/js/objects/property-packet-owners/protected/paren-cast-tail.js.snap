@@ -9,6 +9,9 @@ y: 1 };
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 x = {
-  k: /** @type {number} */ ((a /* inside */) /* middle */) /* outside */,
+  k: /** @type {number} */ (
+    (a /* inside */) /* middle */
+  ) /* outside */,
   // @ts-ignore
-  y: 1, };
+  y: 1,
+};

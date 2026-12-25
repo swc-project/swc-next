@@ -9,4 +9,6 @@ a; get y() {} }
 ---------- Output ----------
 class A {
   x = // @ts-expect-error
-    a; get y() {} }
+    a
+  get y() {}
+}

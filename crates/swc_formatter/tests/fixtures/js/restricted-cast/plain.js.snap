@@ -11,14 +11,14 @@ function f() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return /* comment */ /** @type {number} */ (first).b;
+  return /* comment */ (/** @type {number} */ (first)).b;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return /* comment */ /** @type {number} */ (
-    first
+  return /* comment */ (
+    /** @type {number} */ (first)
   ).b
 }

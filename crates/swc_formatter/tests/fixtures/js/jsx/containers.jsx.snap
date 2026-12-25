@@ -160,8 +160,9 @@ const logical_ignored = (
 const logical_active = (
   <Box
     data={
-      value &&
-      /* @__PURE__ */ Object.assign({}, props, { marker: "logical active" })
+      value && /* @__PURE__ */ Object.assign({}, props, {
+        marker: "logical active",
+      })
     }
   />
 );
@@ -444,8 +445,7 @@ const logical_active =
   (
     <Box
       data={
-        value &&
-        /* @__PURE__ */ Object.assign(
+        value && /* @__PURE__ */ Object.assign(
           {},
           props,
           {

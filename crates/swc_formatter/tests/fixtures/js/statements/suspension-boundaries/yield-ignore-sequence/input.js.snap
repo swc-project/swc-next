@@ -7,16 +7,14 @@ function* f() { yield (/* prettier-ignore */ first(  ), second(  )); }
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function* f() {
-  yield (/* prettier-ignore */ first(  ), second(  )
-  );
+  yield (/* prettier-ignore */ first(  ), second(  ));
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 function* f() {
-  yield (/* prettier-ignore */ first(  ), second(  )
-  )
+  yield (/* prettier-ignore */ first(  ), second(  ))
 }
 
 ---------- Options ----------

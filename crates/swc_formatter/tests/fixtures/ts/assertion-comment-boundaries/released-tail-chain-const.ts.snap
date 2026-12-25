@@ -10,17 +10,21 @@ x = a + b + (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = (
-  a + b + c
-  // first
-  // second
-) as const;
+x = (a +
+  b +
+  (
+    c
+    // first
+    // second
+  )) as const;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x = (
-  a + b + c
-  // first
-  // second
-) as const;
+x = (a +
+  b +
+  (
+    c
+    // first
+    // second
+  )) as const;

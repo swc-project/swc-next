@@ -10,9 +10,9 @@ class A { constructor(public b
 ---------- Output ----------
 class A {
   constructor(
-    public b =
-      /* note */
-      1,
+    public b
+    /* note */
+    = 1,
   ) {}
 }
 
@@ -21,9 +21,9 @@ class A {
 ---------- Output ----------
 class A {
   constructor(
-    public b =
-      /* note */
-      1,
+    public b
+    /* note */
+    = 1,
   ) {}
 }
 
@@ -32,9 +32,9 @@ class A {
 ---------- Output ----------
 class A {
   constructor(
-    public b =
-      /* note */
-      1
+    public b
+    /* note */
+    = 1
   ) {}
 }
 
@@ -43,8 +43,8 @@ class A {
 ---------- Output ----------
 class A {
   constructor(
-    public b =
-      /* note */
-      1,
+    public b
+    /* note */
+    = 1,
   ) {}
 }

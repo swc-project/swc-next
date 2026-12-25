@@ -10,9 +10,10 @@ class Holder { static probe: unknown=(
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 class Holder {
-  static probe: unknown =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }};
+  static probe: unknown = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+);
   after = 2;
 }
 
@@ -20,9 +21,10 @@ class Holder {
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 class Holder {
-  static probe: unknown =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }}
+  static probe: unknown = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+)
   after = 2
 }
 
@@ -30,9 +32,10 @@ class Holder {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 class Holder {
-  static probe: unknown =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }};
+  static probe: unknown = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+);
   after = 2;
 }
 
@@ -40,8 +43,9 @@ class Holder {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class Holder {
-  static probe: unknown =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }}
+  static probe: unknown = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+)
   after = 2
 }

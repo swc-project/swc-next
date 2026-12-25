@@ -8,17 +8,15 @@ x = (((value
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x =
-  (
-    value
-    // tail
-  )!.member;
+x = (
+  value
+  // tail
+)!.member;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x =
-  (
-    value
-    // tail
-  )!.member;
+x = (
+  value
+  // tail
+)!.member;

@@ -7,7 +7,7 @@ async function f() { for (await /* head */ using resource = acquire(); /* middle
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function f() {
-  for (await using /* head */ resource = acquire() /* middle */ /* tail */; ;)
+  for (await /* head */ using resource = acquire() /* middle */ /* tail */; ;)
     release();
 }
 
@@ -16,8 +16,8 @@ async function f() {
 ---------- Output ----------
 async function f() {
   for (
-    await using /* head */ resource =
-        acquire() /* middle */ /* tail */;
+    await /* head */ using resource =
+      acquire() /* middle */ /* tail */;
     ;
   )
     release();
@@ -28,8 +28,8 @@ async function f() {
 ---------- Output ----------
 async function f() {
   for (
-    await using /* head */ resource =
-        acquire() /* middle */ /* tail */;
+    await /* head */ using resource =
+      acquire() /* middle */ /* tail */;
     ;
   )
     release()

@@ -11,6 +11,8 @@ B extends number = "wrong"> = A;
 ---------- Output ----------
 type T<
   A,
-
   // @ts-expect-error
-  B extends number = "wrong"> = A;
+  B extends
+    number =
+    "wrong",
+> = A;

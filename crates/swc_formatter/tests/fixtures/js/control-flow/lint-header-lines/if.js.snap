@@ -10,7 +10,13 @@ if (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-if (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
+if (
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  )
+) {
   work();
 }
 
@@ -18,6 +24,12 @@ if (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-if (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
+if (
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  )
+) {
   work()
 }

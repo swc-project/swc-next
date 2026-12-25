@@ -9,7 +9,7 @@ result = { key
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 result = {
-  key:
-    /* first */ // second
-    value,
+  key
+  /* first */ // second
+  : value,
 };

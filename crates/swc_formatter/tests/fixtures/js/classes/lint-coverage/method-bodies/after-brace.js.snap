@@ -12,7 +12,11 @@ class Entry {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class Entry {
-  update(first, second) /* header */ { // eslint-disable-line class-methods-use-this
+  update(
+    first,
+    second,
+  ) /* header */ {
+    // eslint-disable-line class-methods-use-this
     /* body */
     if (first) {
       run(second);
@@ -24,7 +28,11 @@ class Entry {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class Entry {
-  update(first, second) /* header */ { // eslint-disable-line class-methods-use-this
+  update(
+    first,
+    second,
+  ) /* header */ {
+    // eslint-disable-line class-methods-use-this
     /* body */
     if (first) {
       run(second)

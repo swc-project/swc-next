@@ -11,8 +11,12 @@ switch (readState(legacyValue,
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-switch (readState(legacyValue,
-  misspelledValue)) {
+switch (
+  readState(
+    legacyValue,
+    misspelledValue,
+  )
+) {
   default:
     break;
 }
@@ -21,8 +25,12 @@ switch (readState(legacyValue,
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-switch (readState(legacyValue,
-  misspelledValue)) {
+switch (
+  readState(
+    legacyValue,
+    misspelledValue,
+  )
+) {
   default:
     break
 }
@@ -31,8 +39,7 @@ switch (readState(legacyValue,
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-switch (readState(legacyValue,
-  misspelledValue)) {
+switch (readState(legacyValue, misspelledValue)) {
   default:
     break;
 }
@@ -41,8 +48,7 @@ switch (readState(legacyValue,
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-switch (readState(legacyValue,
-  misspelledValue)) {
+switch (readState(legacyValue, misspelledValue)) {
   default:
     break
 }

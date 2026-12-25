@@ -9,29 +9,33 @@ finally { missing(); }
 ---------- Output ----------
 try {
   present();
-} /* eslint-disable-next-line no-undef */
-finally { missing(); }
+} /* eslint-disable-next-line no-undef */ finally {
+  missing();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 try {
   present()
-} /* eslint-disable-next-line no-undef */
-finally { missing() }
+} /* eslint-disable-next-line no-undef */ finally {
+  missing()
+}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 try {
 	present();
-} /* eslint-disable-next-line no-undef */
-finally { missing(); }
+} /* eslint-disable-next-line no-undef */ finally {
+	missing();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 try {
   present()
-} /* eslint-disable-next-line no-undef */
-finally { missing() }
+} /* eslint-disable-next-line no-undef */ finally {
+  missing()
+}

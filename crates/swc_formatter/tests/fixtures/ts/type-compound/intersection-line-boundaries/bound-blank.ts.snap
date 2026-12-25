@@ -10,7 +10,10 @@ type T = (A
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = A
-// c
+type T = (
+  A
+  // c
+) &
 
-/* @ts-ignore */ & B;
+  /* @ts-ignore */
+  B;

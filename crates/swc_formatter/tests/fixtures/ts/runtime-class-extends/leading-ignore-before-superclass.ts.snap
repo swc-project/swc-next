@@ -17,5 +17,4 @@ class Derived extends /* prettier-ignore */ ns . Base<number> {}
 ---------- Output ----------
 class Base<T> {}
 const ns = { Base };
-class Derived
-  extends /* prettier-ignore */ ns . Base<number> {}
+class Derived extends /* prettier-ignore */ ns . Base<number> {}

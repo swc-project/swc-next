@@ -8,7 +8,8 @@ class Baz extends Bar { /* eslint-disable-line no-unused-vars */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-class Baz extends Bar { /* eslint-disable-line no-unused-vars */
+class Baz extends Bar {
+  /* eslint-disable-line no-unused-vars */
   method() {
     return 1;
   }
@@ -17,7 +18,8 @@ class Baz extends Bar { /* eslint-disable-line no-unused-vars */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-class Baz extends Bar { /* eslint-disable-line no-unused-vars */
+class Baz extends Bar {
+  /* eslint-disable-line no-unused-vars */
   method() {
     return 1
   }
@@ -26,7 +28,8 @@ class Baz extends Bar { /* eslint-disable-line no-unused-vars */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-class Baz extends Bar { /* eslint-disable-line no-unused-vars */
+class Baz extends Bar {
+  /* eslint-disable-line no-unused-vars */
   method() {
     return 1;
   }
@@ -35,7 +38,8 @@ class Baz extends Bar { /* eslint-disable-line no-unused-vars */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-class Baz extends Bar { /* eslint-disable-line no-unused-vars */
+class Baz extends Bar {
+  /* eslint-disable-line no-unused-vars */
   method() {
     return 1
   }

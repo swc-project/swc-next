@@ -12,7 +12,13 @@ config = {
 ---------- Output ----------
 config = {
   // eslint-disable-next-line no-prototype-builtins
-  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),
+  k: someObject.hasOwnProperty(
+    someKeyName,
+    anotherKeyName,
+    thirdArgument,
+    fourthArgument,
+    fifth,
+  ),
   z: 1,
 };
 
@@ -21,6 +27,12 @@ config = {
 ---------- Output ----------
 config = {
   // eslint-disable-next-line no-prototype-builtins
-  k: someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth),
+  k: someObject.hasOwnProperty(
+    someKeyName,
+    anotherKeyName,
+    thirdArgument,
+    fourthArgument,
+    fifth
+  ),
   z: 1
 }

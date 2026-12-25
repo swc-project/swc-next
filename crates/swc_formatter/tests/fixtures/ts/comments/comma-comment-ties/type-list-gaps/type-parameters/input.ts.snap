@@ -10,7 +10,7 @@ Last> = First;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T<
-  First /* block */,
+  First, /* block */
   // line
   Last,
 > = First;
@@ -19,7 +19,7 @@ type T<
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 type T<
-  First /* block */,
+  First, /* block */
   // line
   Last
 > = First;

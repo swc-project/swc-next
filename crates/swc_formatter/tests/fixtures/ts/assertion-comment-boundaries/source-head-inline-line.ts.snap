@@ -10,7 +10,10 @@ a + (val // tt
 ---------- Output ----------
 (
   // outer
-  a + val // tt
+  a +
+  (
+    val // tt
+  )
 ) satisfies Type;
 
 ---------- Options ----------
@@ -18,5 +21,8 @@ a + (val // tt
 ---------- Output ----------
 (
   // outer
-  a + val // tt
+  a +
+  (
+    val // tt
+  )
 ) satisfies Type;

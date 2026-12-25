@@ -26,16 +26,15 @@ mod unary;
 
 use self::chains::FluentChainEligibility;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrayExpression, ArrowFunctionExpression, Ast, CallExpression, Expr,
-    ExprData, FormalParameterItemData, FormalParameterPatternData, GetSpan, IdentifierReference,
-    ObjectExpression, SequenceExpression, Span, TsType, UnaryOperator, UpdateOperator,
+    Argument, ArgumentData, ArrowFunctionExpression, Ast, CallExpression, Expr, ExprData,
+    FormalParameterItemData, FormalParameterPatternData, GetSpan, IdentifierReference,
+    SequenceExpression, Span, TsType, UnaryOperator, UpdateOperator,
 };
 use swc_next_ecma_parser::{TokenReader, TokenTag};
 
 pub(in crate::formatter) use self::for_initializer::ForInitializerGrammar;
 pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
 
-use self::arrays::{ArrayArgumentArity, RecordedArrayArgument};
 use self::assignment::AssignmentParent;
 use self::binary::{BinaryLayout, BinaryLike, BinaryOperatorKind, OperandSide};
 use self::conditional::{ConditionalChain, ConditionalEnvelope};
@@ -51,7 +50,7 @@ use super::suppression::ContentMode;
 use crate::formatter::comments::{PunctuationDestination, PunctuationTail};
 use crate::{
     FormatError,
-    document::{BodyOpening, Fragment, GroupId, Writer},
+    document::{Fragment, GroupId, Writer},
 };
 
 /// A collection owns the groups for both renderings of its argument.
@@ -353,26 +352,6 @@ pub(super) enum OperandIndent {
     CallArgument,
 }
 
-/// Optional breaks for a complete expression belong to its actual source line.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ExpressionLayout {
-    Normal,
-    Flat,
-}
-
-impl ExpressionLayout {
-    pub(super) fn write<'a, T>(
-        self,
-        writer: &mut Writer<'a>,
-        write: impl FnOnce(&mut Writer<'a>) -> T,
-    ) -> T {
-        match self {
-            Self::Normal => write(writer),
-            Self::Flat => writer.flat(write),
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum JsxCallbackContext {
     Ordinary,
@@ -453,8 +432,6 @@ pub(super) struct ExpressionContext<'ast> {
     head_placement: HeadPlacement<'ast>,
     tail_owner: TailOwner,
     operand_indent: OperandIndent,
-    /// The actual operator left a Line suffix before this lexical head.
-    body_opening: BodyOpening,
     protected_head_start: Option<u32>,
     ignored_parentheses_closing: Option<Span>,
     emitted_head_binding: EmittedHeadBinding,
@@ -639,7 +616,6 @@ impl<'ast> ExpressionContext<'ast> {
             call_argument_owner: CallArgumentOwner::Ordinary,
             tail_boundary: TailBoundary::Separated,
             punctuation_destination: PunctuationDestination::Local,
-            body_opening: BodyOpening::Plain,
         }
     }
 
@@ -691,7 +667,6 @@ impl<'ast> ExpressionContext<'ast> {
     }
 
     pub(super) fn inside_parentheses(mut self) -> Self {
-        self.body_opening = BodyOpening::Plain;
         self.parentheses_owner = ParenthesesOwner::Parent;
         self.head_placement = HeadPlacement::default();
         self.source_parentheses_tail = None;
@@ -699,11 +674,6 @@ impl<'ast> ExpressionContext<'ast> {
         self.protected_head_start = None;
         self.emitted_head_binding = EmittedHeadBinding::Pending;
         self.punctuation_destination = PunctuationDestination::Local;
-        self
-    }
-
-    fn with_body_opening(mut self, opening: BodyOpening) -> Self {
-        self.body_opening = opening;
         self
     }
 
@@ -812,30 +782,6 @@ impl CopiedRawOwner {
 
     pub(super) fn has_open_type_end(self, ast: &Ast<'_>) -> bool {
         self.terminal(ast) != super::types::RawTypeTerminal::Closed
-    }
-}
-
-/// Closing parentheses on the same covered line can expose the same last
-/// operand after formatting. Every other token ends that association.
-#[derive(Clone, Copy)]
-pub(super) struct CoveredItemEnd {
-    line: Span,
-    endpoints: Span,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ExpressionLineContext {
-    Unconstrained,
-    SourceLines,
-    CoveredItem(CoveredItemEnd),
-}
-
-impl ExpressionLineContext {
-    fn covered_item(self) -> Option<CoveredItemEnd> {
-        match self {
-            Self::CoveredItem(end) => Some(end),
-            Self::Unconstrained | Self::SourceLines => None,
-        }
     }
 }
 
@@ -1497,10 +1443,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn copied_expression_has_declaration_head(&self, mut data: ExprData) -> bool {
+    fn copied_expression_has_declaration_head(&self, data: ExprData) -> bool {
+        matches!(
+            self.source_expression_head(data),
+            ExprData::Function(_) | ExprData::Class(_)
+        )
+    }
+
+    /// Follow the leftmost source operand, stopping at an explicit parenthesis.
+    fn source_expression_head(&self, mut data: ExprData) -> ExprData {
         loop {
-            let next = match self.source_chain_head(data) {
-                ExprData::Function(_) | ExprData::Class(_) => return true,
+            data = self.source_chain_head(data);
+            let next = match data {
                 ExprData::BinaryExpression(node) => node.left(self.ast),
                 ExprData::LogicalExpression(node) => node.left(self.ast),
                 ExprData::ConditionalExpression(node) => node.test(self.ast),
@@ -1508,14 +1462,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let swc_next_ecma_ast::AssignmentTargetData::SimpleAssignmentTarget(target) =
                         self.ast.assignment_target_data(node.left(self.ast))
                     else {
-                        return false;
+                        return data;
                     };
                     targets::SimpleTarget::new(self.ast, target).expression()
                 }
                 ExprData::UpdateExpression(node) if !node.prefix(self.ast) => {
                     targets::SimpleTarget::new(self.ast, node.argument(self.ast)).expression()
                 }
-                _ => return false,
+                _ => return data,
             };
             data = self.ast.expr_data(next);
         }
@@ -1921,6 +1875,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.ast.assignment_target_data(node.left(self.ast)),
                 swc_next_ecma_ast::AssignmentTargetData::ObjectAssignmentTarget(_)
             ),
+            // An optional pair immediately after JSDoc would introduce a new cast.
+            (ExpressionPosition::SequenceMember, ExprData::AssignmentExpression(node))
+                if self.has_leading_jsdoc(node.span(self.ast).start) =>
+            {
+                false
+            }
             (position, ExprData::AssignmentExpression(_)) => !matches!(
                 position,
                 ExpressionPosition::Statement(_)
@@ -1980,52 +1940,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ) => true,
             _ => false,
         })
-    }
-
-    #[inline]
-    fn expression_layout(&self, expression: Expr) -> ExpressionLayout {
-        if matches!(
-            self.expression_line_context,
-            ExpressionLineContext::Unconstrained
-        ) {
-            return ExpressionLayout::Normal;
-        }
-        self.expression_layout_on_source_lines(expression)
-    }
-
-    #[inline(never)]
-    fn expression_layout_on_source_lines(&self, expression: Expr) -> ExpressionLayout {
-        let span = expression.span(self.ast);
-        // A next-line marker before a terminal expression cannot follow the
-        // last token when breaking the value. Keep an eligible value on its line.
-        if self
-            .expression_line_context
-            .covered_item()
-            .is_some_and(|covered| {
-                covered.line.start <= span.start
-                    && covered.endpoints.start <= span.end
-                    && span.end <= covered.endpoints.end
-                    && self.lint_next_line_covers(covered.endpoints.end - 1)
-            })
-            // Keep the complete chain eligible for grouping. Flattening only
-            // its last call would attach it to a different group on reparse.
-            && !matches!(
-                self.fluent_chain_shape(self.ast.expr_data(expression)),
-                FluentChainEligibility::Fluent
-            )
-        {
-            return ExpressionLayout::Flat;
-        }
-        if self
-            .coverage_lines
-            .covers_single_line(self.ast.source(), span)
-            || self.diagnostic_line_is_sensitive(span.start)
-                && self.line_breaks(span.start, span.end) == 0
-        {
-            ExpressionLayout::Flat
-        } else {
-            ExpressionLayout::Normal
-        }
     }
 
     fn verbatim_expression_is_parenthesized(
@@ -2131,20 +2045,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let _scope = self.recursion_scope(expression)?;
         match data {
             ExprData::JsxElement(node) => {
-                self.format_jsx_expression(
-                    node.span(self.ast),
-                    context,
-                    writer,
-                    |formatter, writer| formatter.format_jsx_element(node, writer),
-                )?;
+                self.format_jsx_expression(context, writer, |formatter, writer| {
+                    formatter.format_jsx_element(node, writer)
+                })?;
             }
             ExprData::JsxFragment(node) => {
-                self.format_jsx_expression(
-                    node.span(self.ast),
-                    context,
-                    writer,
-                    |formatter, writer| formatter.format_jsx_fragment(node, writer),
-                )?;
+                self.format_jsx_expression(context, writer, |formatter, writer| {
+                    formatter.format_jsx_fragment(node, writer)
+                })?;
             }
 
             ExprData::TemplateLiteral(template) => {
@@ -2229,12 +2137,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::ArrowFunctionExpression(arrow) => {
                 return self.format_arrow(arrow, context, arrows::ArrowFrame::Expression, writer);
             }
-            ExprData::ArrayExpression(array) => {
-                self.format_array(array, context.body_opening, writer)?
-            }
-            ExprData::ObjectExpression(object) => {
-                self.format_object(object, context.body_opening, writer)?
-            }
+            ExprData::ArrayExpression(array) => self.format_array(array, writer)?,
+            ExprData::ObjectExpression(object) => self.format_object(object, writer)?,
             ExprData::NewExpression(constructor) => {
                 return self
                     .format_new(constructor, context, writer)
@@ -2244,7 +2148,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let eligibility = if context.member_chain_layout == MemberChainLayout::Local {
                     FluentChainEligibility::Unqualified
                 } else {
-                    self.fluent_chain_eligibility(data, context, self.expression_layout(expression))
+                    self.fluent_chain_eligibility(data, context)
                 };
                 match eligibility {
                     FluentChainEligibility::Fluent => {
@@ -2275,11 +2179,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     CallArgumentOwner::DecoratedFunction(owner) if owner == call)
                     && !chains::atomic_chain_head(self.ast.expr_data(call.callee(self.ast)))
                     && matches!(
-                        self.fluent_chain_eligibility(
-                            data,
-                            context,
-                            self.expression_layout(expression)
-                        ),
+                        self.fluent_chain_eligibility(data, context,),
                         FluentChainEligibility::Fluent
                     )
                     && !self.call_has_multiline_template_frame(call, &context)?
@@ -2335,80 +2235,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => return Err(self.unsupported("expression", expression)),
         }
         Ok(ExpressionOutput::closed(None))
-    }
-    fn record_object_argument(
-        &mut self,
-        expression: Expr,
-        object: ObjectExpression,
-        writer: &mut Writer<'ast>,
-    ) -> Result<RecordedCollection<'ast>, FormatError> {
-        let layout = self.expression_layout(expression);
-        match layout {
-            ExpressionLayout::Flat => {
-                let (normal, ()) = writer.record_with_value(|writer| {
-                    layout.write(writer, |writer| {
-                        self.format_object(object, BodyOpening::Plain, writer)
-                    })
-                })?;
-                Ok(RecordedCollection::fixed(normal))
-            }
-            ExpressionLayout::Normal => self.record_object(object, writer),
-        }
-    }
-
-    fn record_array_argument(
-        &mut self,
-        expression: Expr,
-        array: ArrayExpression,
-        arity: ArrayArgumentArity,
-        writer: &mut Writer<'ast>,
-    ) -> Result<RecordedArrayArgument<'ast>, FormatError> {
-        let layout = self.expression_layout(expression);
-        match layout {
-            ExpressionLayout::Flat => {
-                let (normal, ()) = writer.record_with_value(|writer| {
-                    layout.write(writer, |writer| {
-                        self.format_array(array, BodyOpening::Plain, writer)
-                    })
-                })?;
-                Ok(RecordedArrayArgument::Selected(RecordedCollection::fixed(
-                    normal,
-                )))
-            }
-            ExpressionLayout::Normal => self.record_array(array, arity, writer),
-        }
-    }
-
-    pub(super) fn with_covered_item_end<T>(
-        &mut self,
-        end: u32,
-        terminal_line: Option<Span>,
-        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
-    ) -> Result<T, FormatError> {
-        match terminal_line {
-            Some(line) => self.format_covered_item_end(end, line, write),
-            None => write(self),
-        }
-    }
-
-    #[cold]
-    fn format_covered_item_end<T>(
-        &mut self,
-        end: u32,
-        line: Span,
-        write: impl FnOnce(&mut Self) -> Result<T, FormatError>,
-    ) -> Result<T, FormatError> {
-        let prefix = self
-            .source(Span::new(line.start, end))
-            .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
-        let endpoints = Span::new(line.start + prefix.len() as u32, end);
-        let previous = std::mem::replace(
-            &mut self.expression_line_context,
-            ExpressionLineContext::CoveredItem(CoveredItemEnd { line, endpoints }),
-        );
-        let result = write(self);
-        self.expression_line_context = previous;
-        result
     }
 
     fn format_argument_value(

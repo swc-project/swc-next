@@ -9,7 +9,6 @@ use super::{
 };
 use crate::formatter::comments::PunctuationDestination;
 use crate::formatter::comments::{CommentRunLayout, NodeHead};
-use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -43,7 +42,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.await_argument_starts_with(outer.argument(self.ast), expression)
             });
         let span = expression.span(self.ast);
-        let lines = receiver.then(|| self.receiver_parentheses_constraints(span));
         let outer = self.enclosing_await.replace(expression);
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("await");
@@ -54,13 +52,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        let result = if let Some((opening, closing)) = lines {
+        let result = if receiver {
             let mut write = |writer: &mut Writer<'ast>| {
                 let tail = writer.indent(|writer| {
-                    opening.write_breakable(writer, FlatSeparator::Empty);
+                    writer.soft_line();
                     write(writer)
                 })?;
-                closing.write_breakable(writer, FlatSeparator::Empty);
+                writer.soft_line();
                 Ok(tail)
             };
             if shares_group {
@@ -182,11 +180,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = argument.span(self.ast);
         let leading = self.comments.between(Span::new(keyword_end, span.start))?;
         let mode = self.content_mode(leading);
-        let first = leading
-            .first()
-            .map_or(span.start, |comment| comment.span.start);
-        self.line_constraint(keyword_end, first)
-            .write(writer, FlatSeparator::Space, Writer::space);
+        writer.space();
         self.comments.claim(leading)?;
         self.format_expression_with_leading_comments_and_raw_end(
             argument,

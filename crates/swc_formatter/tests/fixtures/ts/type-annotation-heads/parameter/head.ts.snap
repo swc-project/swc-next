@@ -9,6 +9,5 @@ function f(x:
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f(
-  x: /* note */
-  A[],
+  x: /* note */ A[],
 ): void {}

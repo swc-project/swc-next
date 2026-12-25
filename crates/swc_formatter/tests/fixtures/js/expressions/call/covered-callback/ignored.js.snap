@@ -13,7 +13,9 @@ run(
   /* prettier-ignore */ () => {
     inspect(  value  )
     // eslint-disable-next-line no-undef
-}, [missing]);
+},
+  [missing],
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -22,7 +24,9 @@ run(
   /* prettier-ignore */ () => {
     inspect(  value  )
     // eslint-disable-next-line no-undef
-}, [missing]);
+},
+  [missing],
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -31,4 +35,6 @@ run(
   /* prettier-ignore */ () => {
     inspect(  value  )
     // eslint-disable-next-line no-undef
-}, [missing])
+},
+  [missing],
+)

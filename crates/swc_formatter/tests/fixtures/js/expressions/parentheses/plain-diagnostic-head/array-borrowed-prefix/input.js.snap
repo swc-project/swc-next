@@ -11,7 +11,9 @@ first = second
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  /* ordinary */
-  // @ts-ignore
-  (first = second),
+  (
+    /* ordinary */
+    // @ts-ignore
+    first = second
+  ),
 ];

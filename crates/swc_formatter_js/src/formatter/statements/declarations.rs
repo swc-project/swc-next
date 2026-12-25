@@ -34,20 +34,18 @@ impl DeclarationLeading {
 pub(in crate::formatter) struct DeclarationKeyword {
     pub(in crate::formatter) span: Span,
     incoming: Option<DeclarationLeading>,
-    name_prefix_start: u32,
 }
 
 impl DeclarationKeyword {
     pub(super) fn for_name(span: Span, name: BindingIdentifier, mode: ContentMode) -> Self {
         Self {
             span,
-            name_prefix_start: span.end,
             incoming: (mode == ContentMode::Verbatim).then_some(DeclarationLeading::Name(name)),
         }
     }
 
     pub(in crate::formatter) fn name_prefix_start(self) -> u32 {
-        self.name_prefix_start
+        self.span.end
     }
 
     pub(in crate::formatter) fn suppresses_name(self, name: BindingIdentifier) -> bool {
@@ -68,7 +66,6 @@ impl DeclarationKeyword {
 }
 
 enum DeclarationPrefix<'ast> {
-    Name,
     Source(Span),
     Formatted(CommentBoundary<'ast>),
 }
@@ -94,7 +91,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .iter()
                 .all(|comment| comment.kind == CommentKind::Block)
             || !matches!(
-                self.comment_binding(comments, declaration, Some(content)),
+                self.comment_binding(comments, Some(content)),
                 CommentBinding::Unbound
             )
         {
@@ -179,15 +176,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &comments[..comments.partition_point(|comment| comment.span.end <= keyword_start)];
         let suppressed = self.content_mode(prefix_comments) == ContentMode::Verbatim;
         let keyword_end = keyword_start + keyword.len() as u32;
-        let head_span = Span::new(start, following_span.start);
-        let name_prefix = !prefix_comments.is_empty()
-            && !matches!(following, DeclarationLeading::Global(_))
-            && self
-                .comment_binding(comments, head_span, None)
-                .allows_relocation(None);
-        let prefix = if name_prefix {
-            DeclarationPrefix::Name
-        } else if suppressed {
+
+        let prefix = if suppressed {
             DeclarationPrefix::Source(prefix_span)
         } else {
             DeclarationPrefix::Formatted(self.prepare_comment_boundary(
@@ -199,7 +189,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(AmbientDeclarationHead {
             keyword: DeclarationKeyword {
                 span: Span::new(keyword_start, keyword_end),
-                name_prefix_start: if name_prefix { start } else { keyword_end },
                 incoming: suppressed.then_some(following),
             },
             prefix,
@@ -213,10 +202,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         writer.text("declare");
         match &head.prefix {
-            DeclarationPrefix::Name => {
-                writer.space();
-                Ok(())
-            }
             DeclarationPrefix::Source(span) => self.format_remaining_verbatim(*span, writer),
             DeclarationPrefix::Formatted(boundary) => {
                 let boundary = boundary.pending(&self.comments);

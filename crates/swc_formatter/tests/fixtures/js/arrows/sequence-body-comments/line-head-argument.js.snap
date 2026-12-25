@@ -10,7 +10,10 @@ b), c));
 f(
   a,
   () => (
-    // first value
-    b, c
+    (
+      // first value
+      b
+    ),
+    c
   ),
 );

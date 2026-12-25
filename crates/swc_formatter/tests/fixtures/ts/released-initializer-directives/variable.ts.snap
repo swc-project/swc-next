@@ -9,27 +9,31 @@ const value = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-const value =
+const value = (
   /* prettier-ignore */
-  read(  key  );
+  read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const value =
+const value = (
   /* prettier-ignore */
   read(  key  )
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value =
+const value = (
   /* prettier-ignore */
-  read(  key  );
+  read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value =
+const value = (
   /* prettier-ignore */
   read(  key  )
+)

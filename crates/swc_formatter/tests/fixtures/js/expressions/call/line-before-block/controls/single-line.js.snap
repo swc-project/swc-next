@@ -8,6 +8,6 @@ f(first // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  first // @ts-ignore
-  , /* c */ second,
+  first, // @ts-ignore
+  /* c */ second,
 );

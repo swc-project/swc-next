@@ -6,4 +6,5 @@ other(); for (/* eslint-disable-line no-undef */; test; update) body();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-other(); for (/* eslint-disable-line no-undef */; test; update) body();
+other();
+for ( /* eslint-disable-line no-undef */; test; update) body();

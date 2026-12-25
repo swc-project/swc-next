@@ -6,17 +6,17 @@ callee((arg /* tail */) /* prettier-ignore */, next);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-callee(arg /* tail */ /* prettier-ignore */, next);
+callee((arg /* tail */) /* prettier-ignore */, next);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-callee(arg /* tail */ /* prettier-ignore */, next)
+callee((arg /* tail */) /* prettier-ignore */, next)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 callee(
-  arg /* tail */ /* prettier-ignore */,
+  (arg /* tail */) /* prettier-ignore */,
   next,
 );

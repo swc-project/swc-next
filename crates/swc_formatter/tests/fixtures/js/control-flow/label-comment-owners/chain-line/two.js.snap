@@ -8,14 +8,14 @@ while (ready) step();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// c
-outer: inner: while (ready) step();
+outer: inner: // c
+while (ready) step();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-// c
-outer: inner: while (
+outer: inner: // c
+while (
   ready
 )
   step();

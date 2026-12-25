@@ -6,6 +6,6 @@ declare function f<T> /* c */ (a: T): void;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-declare function f<T>(
-  /* c */ a: T,
+declare function f<T> /* c */(
+  a: T,
 ): void;

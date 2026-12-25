@@ -8,27 +8,23 @@ call
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-call
-/* note */
-?.()
+call?.
+/* note */()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-call
-/* note */
-?.();
+call?.
+/* note */();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-call
-/* note */
-?.()
+call?.
+/* note */()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-call
-/* note */
-?.();
+call?.
+/* note */();

@@ -12,18 +12,14 @@ type T = TaggedEnum<
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-type T = TaggedEnum<
-  {
-    a: 1;
-  }
->;
+type T = TaggedEnum<{
+  a: 1;
+}>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type T = TaggedEnum<
-  {
-    a: 1
-  }
->
+type T = TaggedEnum<{
+  a: 1
+}>

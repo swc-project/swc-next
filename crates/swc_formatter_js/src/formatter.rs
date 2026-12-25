@@ -15,9 +15,8 @@ mod bindings;
 mod candidates;
 mod classes;
 mod comments;
-mod coverage;
+
 mod decorators;
-mod diagnostics;
 mod embedded_templates;
 mod es5_identifier;
 mod expressions;
@@ -26,7 +25,6 @@ mod functions;
 mod heritage;
 mod jsx;
 mod line_layout;
-mod lint_lines;
 mod lists;
 mod literals;
 mod member_separator;
@@ -46,7 +44,7 @@ mod variables;
 
 use std::cell::Cell;
 
-use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Program, Span, StmtData};
+use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Span, StmtData};
 use swc_next_formatter_host::InputOrigin;
 
 use self::candidates::SourceObjectObservation;
@@ -70,39 +68,19 @@ pub(crate) struct Formatter<'ast, 'host> {
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
     comments: CommentCursor<'ast>,
-    diagnostic_lines: diagnostics::DiagnosticLines,
-    lint_lines: lint_lines::LintLineCoverage,
-    coverage_lines: coverage::CoverageLines<'ast>,
-    external_opening_owners: expressions::parentheses::SourceOpenings,
+    suppressions: &'ast [Span],
+
     jsx_verbatim_attributes: std::cell::OnceCell<Vec<Span>>,
-    jsx_terminal_suffixes: std::cell::OnceCell<Vec<Span>>,
+    has_jsdoc: bool,
     has_suppression: bool,
-    has_target_annotations: bool,
-    has_type_casts: bool,
-    has_jsdoc_enclosures: std::cell::OnceCell<bool>,
-    has_file_directives: bool,
+
     enclosing_await: Option<AwaitExpression>,
     for_initializer_span: Option<Span>,
     comparison_lists: Vec<expressions::comparisons::ComparisonList>,
-    label_chain_head: Option<LabelChainHead>,
-    /// Actual final delimiter in the current diagnostic formatting scope.
-    terminal_close: Option<u32>,
-    expression_line_context: expressions::ExpressionLineContext,
+
     source_object_observation: SourceObjectObservation,
     signature_return_body: types::callable::SignatureReturnBody<'ast>,
     recursion: &'ast RecursionState,
-}
-
-#[derive(Clone, Copy)]
-struct LabelChainHead {
-    span: Span,
-    retain_headers: bool,
-}
-
-impl LabelChainHead {
-    fn contains(self, start: u32) -> bool {
-        self.span.start <= start && start < self.span.end
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -199,21 +177,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Self {
         let FileCommentAnalysis {
             annotated_templates,
-            lint_lines,
-            coverage_lines,
-            diagnostic_lines,
-            has_type_casts,
-            has_target_annotations,
-            has_file_directives,
+            suppressions,
+            has_jsdoc,
         } = FileCommentAnalysis::new(ast, allocator, embedded_templates.is_some());
-        let has_suppression = lint_lines.has_suppressions();
-        let terminal_close = diagnostic_lines.document_close(ast.source());
-        let expression_line_context = if diagnostic_lines.is_empty() && coverage_lines.is_empty() {
-            expressions::ExpressionLineContext::Unconstrained
-        } else {
-            expressions::ExpressionLineContext::SourceLines
-        };
-        let mut formatter = Self {
+        let has_suppression = !suppressions.is_empty();
+
+        Self {
             ast,
             allocator,
             options,
@@ -225,23 +194,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             annotated_templates,
             template_host: None,
             comments: CommentCursor::new(ast.comments()),
-            diagnostic_lines,
-            lint_lines,
-            coverage_lines,
-            external_opening_owners: Default::default(),
+            suppressions,
+            has_jsdoc,
+
             jsx_verbatim_attributes: std::cell::OnceCell::new(),
-            jsx_terminal_suffixes: std::cell::OnceCell::new(),
             has_suppression,
-            has_target_annotations,
-            has_type_casts,
-            has_jsdoc_enclosures: std::cell::OnceCell::new(),
-            has_file_directives,
+
             enclosing_await: None,
             for_initializer_span: None,
             comparison_lists: Vec::new(),
-            label_chain_head: None,
-            terminal_close,
-            expression_line_context,
+
             source_object_observation: SourceObjectObservation::Inactive,
             signature_return_body: types::callable::SignatureReturnBody::Off,
             recursion: allocator.alloc(RecursionState {
@@ -250,43 +212,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node: None,
                 }),
             }),
-        };
-        formatter.external_opening_owners = formatter.prepare_external_opening_owners();
-        formatter
-    }
-
-    fn program_header_barrier(&self, program: Program) -> Option<Span> {
-        let ast = self.ast;
-        if !self.has_file_directives || !program.directives(ast).is_empty() {
-            return None;
         }
-        let mut statements = program.body(ast).iter();
-        let first = ast.get_node_in_sub_range(statements.next()?);
-        let StmtData::EmptyStatement(empty) = ast.stmt_data(first) else {
-            return None;
-        };
-        let barrier = empty.span(ast);
-        let end = statements
-            .map(|id| ast.get_node_in_sub_range(id))
-            .find(|&statement| !matches!(ast.stmt_data(statement), StmtData::EmptyStatement(_)))
-            .map_or(ast.source().len() as u32, |statement| {
-                statement.span(ast).start
-            });
-        let comments = self
-            .comments
-            .in_range(Span::new(program.span(ast).start, end));
-        let before = comments.partition_point(|comment| comment.span.end <= barrier.start);
-        let original = comments[..before]
-            .iter()
-            .rev()
-            .find_map(|&comment| self.comment_checking_mode(comment))?;
-        let formatted = comments[before..]
-            .iter()
-            .rev()
-            .find_map(|&comment| self.comment_checking_mode(comment))
-            .unwrap_or(original);
-        // Newly active annotations may not override an existing header binding.
-        (formatted != original).then_some(barrier)
     }
 
     // A host can place a guest at any column and reprint its Doc. Keep
@@ -332,7 +258,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             program.span(ast),
             StatementSequenceKind::Program {
                 hashbang_end: hashbang.map(|node| node.span(ast).end),
-                header_barrier: self.program_header_barrier(program),
                 has_source_items: !program.body(ast).is_empty()
                     || !program.directives(ast).is_empty(),
             },

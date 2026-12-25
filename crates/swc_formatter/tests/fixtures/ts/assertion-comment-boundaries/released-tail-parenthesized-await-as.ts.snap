@@ -11,18 +11,18 @@ async function g() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function g() {
-  x = (
-    await a
+  x = (await (
+    a
     // c
-  ) as T;
+  )) as T;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function g() {
-  x = (
-    await a
+  x = (await (
+    a
     // c
-  ) as T;
+  )) as T;
 }

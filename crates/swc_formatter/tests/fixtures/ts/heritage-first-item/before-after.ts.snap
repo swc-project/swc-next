@@ -13,8 +13,10 @@ First, Second {}
 class Subject
   extends Base
   // before
-  // head
-  implements First, Second {}
+  implements
+    // head
+    First,
+    Second {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -22,8 +24,8 @@ class Subject
 class Subject
   extends Base
   // before
-  // head
   implements
+    // head
     First,
     Second {}
 
@@ -33,5 +35,7 @@ class Subject
 class Subject
 	extends Base
 	// before
-	// head
-	implements First, Second {}
+	implements
+		// head
+		First,
+		Second {}

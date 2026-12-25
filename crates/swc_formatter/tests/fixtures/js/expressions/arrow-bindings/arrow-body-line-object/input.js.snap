@@ -9,20 +9,23 @@ value => (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(value) =>
+(value) => (
   // body
-  ({ value });
+  { value }
+);
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-value =>
+value => (
   // body
-  ({ value })
+  { value }
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(value) =>
+(value) => (
   // body
-  ({ value });
+  { value }
+);

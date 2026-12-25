@@ -11,16 +11,18 @@ function settings() {
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 function settings() {
-  const current =
+  const current = (
     cachedSettings ||
-    readCurrentSettings() /* c8 ignore next */;
+    readCurrentSettings() /* c8 ignore next */
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
 ---------- Output ----------
 function settings() {
-  const current =
+  const current = (
     cachedSettings ||
-    readCurrentSettings() /* c8 ignore next */;
+    readCurrentSettings() /* c8 ignore next */
+  )
 }

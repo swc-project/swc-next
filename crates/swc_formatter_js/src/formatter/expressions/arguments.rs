@@ -9,16 +9,11 @@ use super::{
     AccessKind, ArgumentValueOwner, ExpressionContext, ExpressionOutput, ExpressionPosition,
     Formatter, JsxCallbackContext, OperandIndent,
 };
-use crate::formatter::comments::{
-    CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
-    SourceSeparatorTransition,
-};
-use crate::formatter::coverage::gap_is_covered;
-use crate::formatter::diagnostics::TerminalCloseBoundary;
+use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem,
-    RuntimeItemProtection, Separator, TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ItemBoundary, ItemHead, ItemOpening, ListLayout, PreparedItem,
+    Separator, TrailingCommaPolicy,
 };
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
@@ -46,46 +41,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         following: FollowingItem,
         span: Span,
         trailing_comma: bool,
-        transition: Option<SourceSeparatorTransition>,
+        previous: Option<&ItemBoundary>,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedItem, FormatError> {
-        self.prepare_call_argument_item_with_policy(
-            item_span,
-            following,
-            span,
-            CallArgumentPolicy {
-                trailing_comma,
-                protect_runtime_items: true,
-                source_head: false,
-            },
-            transition,
-            writer,
-        )
-    }
-
-    fn prepare_call_argument_item_with_policy(
-        &mut self,
-        item_span: Span,
-        following: FollowingItem,
-        span: Span,
-        policy: CallArgumentPolicy,
-        transition: Option<SourceSeparatorTransition>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedItem, FormatError> {
-        let head = if policy.source_head {
-            CommentRunLayout::Source
-        } else {
-            CommentRunLayout::GroupedLeading(item_span.start)
-        };
         self.prepare_delimited_item_with_comments(
             item_span,
             following,
             span,
-            TrailingCommaPolicy::optional(policy.trailing_comma),
+            TrailingCommaPolicy::optional(trailing_comma),
             ItemOpening {
-                head,
-                separator_transition: transition,
-                protect_lint_lines: policy.protect_runtime_items,
+                head: if previous.is_none() {
+                    ItemHead::First
+                } else {
+                    ItemHead::Grouped
+                },
+                separator_transition: previous.and_then(|boundary| boundary.transition),
                 layout: ListLayout::Lines,
             },
             writer,
@@ -93,17 +63,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 }
 
-/// An actual source argument list and its borrowed pre-opener comment owner.
+/// The prefix ends at the opening parenthesis. Only the list owns its contents.
 pub(super) struct SourceArguments<'ast> {
     arguments: SubRange<Argument>,
     first: Option<SourceFirstArgument>,
     delimiters: Span,
-    closing: TerminalCloseBoundary,
     pub(super) callee: Expr,
     pub(super) call: Option<CallExpression>,
     callee_span: Span,
     type_arguments: Option<ExpressionTypeArguments<'ast>>,
-    source_opening: Option<SourceArgumentOpening>,
+    optional_operator: Option<Span>,
     prefix: SourceArgumentPrefix<'ast>,
     prefix_mode: ContentMode,
     pub(super) callee_mode: ContentMode,
@@ -133,50 +102,28 @@ pub(super) enum TemplateArgumentLayout {
 #[derive(Clone, Copy)]
 struct SourceFirstArgument {
     node: Argument,
+    /// An inline directive before `(` can bind the opener to the raw argument.
+    opening: Option<Span>,
     mode: ContentMode,
 }
 
 /// The ordinary and selected layouts share the same source boundaries for each slot.
-struct ArgumentListLayout<'a> {
+struct ArgumentListLayout {
     content: Span,
     first_mode: ContentMode,
     frame: CallArgumentFrame,
     trailing_comma: bool,
-    protect_runtime_items: bool,
-    covered_ranges: &'a [Span],
-}
-
-#[derive(Clone, Copy)]
-struct CallArgumentPolicy {
-    trailing_comma: bool,
-    protect_runtime_items: bool,
-    source_head: bool,
-}
-
-/// Source-owned gaps for one argument. Ordinary calls have no covered slots.
-#[derive(Clone, Copy, Default)]
-struct ArgumentSlotLines {
-    head: bool,
-    separator: bool,
-    following: bool,
-}
-
-struct CoveredCallArguments {
-    opening: Option<Span>,
-    closing: Option<Span>,
-    blocks_selection: bool,
 }
 
 struct SelectedArgumentSequence {
-    protect_runtime_items: bool,
     arguments: SubRange<Argument>,
+    first: Argument,
     content: Span,
 }
 
 struct ArgumentHead {
     first_mode: ContentMode,
-    source_opening: Option<SourceArgumentOpening>,
-    covered_opening: Option<LineConstraint>,
+    source_opening: Option<Span>,
     ordinary_group: ArgumentGroup,
     /// Ordinary and selected layouts consume the same prepared list closer.
     closing: DelimitedClose,
@@ -184,12 +131,6 @@ struct ArgumentHead {
     independent_callback: Option<ArrowFunctionExpression>,
     constructor: bool,
     binary_indent: OperandIndent,
-}
-
-#[derive(Clone, Copy)]
-struct SourceArgumentOpening {
-    span: Span,
-    following: LineConstraint,
 }
 
 #[derive(Clone, Copy)]
@@ -205,9 +146,7 @@ pub(super) enum CallArgumentFrame {
 
 #[derive(Clone, Copy)]
 pub(super) enum CallFrameRole {
-    Module {
-        commented_first: bool,
-    },
+    Module,
     TestCallback(TestCallback),
     TestWrapper {
         expression: Expr,
@@ -228,20 +167,6 @@ impl CallArgumentFrame {
 
     fn is_fixed(self) -> bool {
         matches!(self, Self::Fixed { .. })
-    }
-
-    fn with_borrowed_argument_prefix(self) -> Self {
-        match self {
-            Self::Fixed {
-                role:
-                    CallFrameRole::Module {
-                        commented_first: true,
-                    },
-                ..
-            } => self,
-            Self::Fixed { .. } => Self::Ordinary,
-            _ => self,
-        }
     }
 
     fn independent_callback(self) -> Option<ArrowFunctionExpression> {
@@ -268,28 +193,6 @@ impl CallArgumentFrame {
                 ..
             } => Some(callback),
             _ => None,
-        }
-    }
-
-    fn separator(self, separator: Separator, constraint: LineConstraint, writer: &mut Writer<'_>) {
-        match self {
-            Self::Ordinary | Self::DecoratedFunction(_) => {
-                // The resolved boundary, rather than the source gap alone,
-                // decides whether an empty separator actually reaches the group.
-                if matches!(separator, Separator::EmptyLine)
-                    && matches!(constraint, LineConstraint::Unconstrained)
-                {
-                    writer.break_parent();
-                }
-                ListLayout::Lines.separator(separator, constraint, writer)
-            }
-            Self::Fixed { .. } => match separator {
-                Separator::Source(source) => {
-                    source.write_breakable(writer, FlatSeparator::Space);
-                }
-                Separator::OwnLineComment | Separator::TrailingLine => writer.hard_line(),
-                _ => constraint.write(writer, FlatSeparator::Space, Writer::space),
-            },
         }
     }
 }
@@ -329,17 +232,10 @@ impl<'ast> SourceArguments<'ast> {
         {
             return None;
         }
-        let comments = match &self.prefix {
-            SourceArgumentPrefix::Empty { comments, .. } => *comments,
-            SourceArgumentPrefix::Direct(prefix) if prefix.comments().is_empty() => {
-                prefix.comments()
-            }
-            SourceArgumentPrefix::Optional { before, after, .. }
-                if before.is_empty() && after.comments().is_empty() =>
-            {
-                after.comments()
-            }
-            _ => return None,
+        let comments = match self.prefix {
+            SourceArgumentPrefix::Clear => &[][..],
+            SourceArgumentPrefix::EmptyCallHead(comments) => comments,
+            SourceArgumentPrefix::Commented => return None,
         };
         Some(NodeHead {
             comments,
@@ -352,19 +248,7 @@ impl<'ast> SourceArguments<'ast> {
     /// Move the prepared packet without claiming it; the chain keeps its source order.
     pub(super) fn take_empty_call_head(&mut self) -> Option<NodeHead<'ast>> {
         let head = self.empty_call_head()?;
-        let operator = match self.prefix {
-            SourceArgumentPrefix::Empty { operator, .. } => operator,
-            SourceArgumentPrefix::Optional { operator, .. } => Some(operator),
-            SourceArgumentPrefix::Direct(_) => None,
-        };
-        self.prefix = match operator {
-            Some(operator) => SourceArgumentPrefix::Optional {
-                operator,
-                before: &[],
-                after: ArgumentPrefix::Outside(&[]),
-            },
-            None => SourceArgumentPrefix::Direct(ArgumentPrefix::Outside(&[])),
-        };
+        self.prefix = SourceArgumentPrefix::Clear;
         Some(head)
     }
 
@@ -377,16 +261,10 @@ impl<'ast> SourceArguments<'ast> {
         if let Some(types) = &self.type_arguments {
             return types.access;
         }
-        match self.prefix {
-            SourceArgumentPrefix::Direct(_) => AccessKind::Ordinary,
-            SourceArgumentPrefix::Optional { .. } => AccessKind::Optional,
-            SourceArgumentPrefix::Empty { operator, .. } => {
-                if operator.is_some() {
-                    AccessKind::Optional
-                } else {
-                    AccessKind::Ordinary
-                }
-            }
+        if self.optional_operator.is_some() {
+            AccessKind::Optional
+        } else {
+            AccessKind::Ordinary
         }
     }
 
@@ -411,22 +289,11 @@ impl<'ast> SourceArguments<'ast> {
     }
 
     pub(super) fn has_outside_prefix(&self) -> bool {
-        if self
-            .type_arguments
-            .as_ref()
-            .is_some_and(ExpressionTypeArguments::has_comments)
-        {
-            return true;
-        }
-        match &self.prefix {
-            SourceArgumentPrefix::Direct(prefix) => {
-                !prefix.belongs_to_arguments() && !prefix.comments().is_empty()
-            }
-            SourceArgumentPrefix::Optional { before, after, .. } => {
-                !before.is_empty() || !after.belongs_to_arguments() && !after.comments().is_empty()
-            }
-            SourceArgumentPrefix::Empty { .. } => true,
-        }
+        self.prefix.has_comments()
+            || self
+                .type_arguments
+                .as_ref()
+                .is_some_and(ExpressionTypeArguments::has_comments)
     }
 
     pub(super) fn callee_head(&self) -> CallCallee {
@@ -512,58 +379,16 @@ pub(super) struct FormattedArguments<'ast> {
     pub(super) has_outside_prefix: bool,
 }
 
-enum ArgumentPrefix<'ast> {
-    Outside(&'ast [Comment]),
-    Arguments(&'ast [Comment]),
-}
-
-impl<'ast> ArgumentPrefix<'ast> {
-    fn comments(&self) -> &'ast [Comment] {
-        match self {
-            Self::Outside(comments) | Self::Arguments(comments) => comments,
-        }
-    }
-
-    fn belongs_to_arguments(&self) -> bool {
-        matches!(self, Self::Arguments(_))
-    }
-
-    fn can_relocate(
-        comments: &[Comment],
-        binding: CommentBinding,
-        target: Option<Span>,
-        starts_line: impl Fn(u32) -> bool,
-    ) -> bool {
-        binding.allows_relocation(target)
-            && comments.iter().all(|comment| {
-                comment.kind != CommentKind::Line
-                    || matches!(binding, CommentBinding::Unbound) && starts_line(comment.span.start)
-            })
-    }
-}
-
 enum SourceArgumentPrefix<'ast> {
-    Direct(ArgumentPrefix<'ast>),
-    Optional {
-        operator: Span,
-        before: &'ast [Comment],
-        after: ArgumentPrefix<'ast>,
-    },
-    Empty {
-        operator: Option<Span>,
-        comments: &'ast [Comment],
-    },
+    Clear,
+    Commented,
+    /// An empty call in a chain can print the prefix with the call operation.
+    EmptyCallHead(&'ast [Comment]),
 }
 
 impl SourceArgumentPrefix<'_> {
     fn has_comments(&self) -> bool {
-        match self {
-            Self::Direct(prefix) => !prefix.comments().is_empty(),
-            Self::Optional { before, after, .. } => {
-                !before.is_empty() || !after.comments().is_empty()
-            }
-            Self::Empty { .. } => true,
-        }
+        !matches!(self, Self::Clear)
     }
 }
 
@@ -588,8 +413,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.prepare_source_arguments(arguments, callee, end, AccessKind::Ordinary, Some(types))
     }
 
-    /// The enclosing chain has already proved that this argument boundary is
-    /// comment- and diagnostic-clear. Preserve the actual source token geometry.
     pub(super) fn source_clear_argument_opening(
         &self,
         arguments: SubRange<Argument>,
@@ -609,20 +432,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    /// A packet moves into an empty call only if that prefix can own it again.
-    pub(super) fn empty_call_prefix_can_relocate(
-        &self,
-        callee: Expr,
-        opening: u32,
-        comments: &[Comment],
-    ) -> bool {
-        let callee_start = callee.span(self.ast).start;
-        let start = comments
-            .first()
-            .map_or(callee_start, |comment| callee_start.min(comment.span.start));
-        self.comment_binding(comments, Span::new(start, opening + 1), None)
-            .allows_relocation(None)
-            && self.source_cast_head(callee).is_none()
+    /// A chain can share an empty call's prefix only when the comments are unbound.
+    pub(super) fn empty_call_prefix_can_relocate(&self, comments: &[Comment]) -> bool {
+        self.comment_binding(comments, None).allows_relocation(None)
     }
 
     fn source_optional_argument_opening(
@@ -651,6 +463,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map_or(callee_span.end, |types| types.node.span(ast).end);
         let mut first = arguments.iter().next().map(|id| SourceFirstArgument {
             node: ast.get_node_in_sub_range(id),
+            opening: None,
             mode: ContentMode::Formatted,
         });
         let first_span = first.map(|argument| argument.node.span(ast));
@@ -667,58 +480,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         let prefix_count = boundary_comments.partition_point(|comment| comment.span.end <= opening);
-        let prefix_comments = &boundary_comments[..prefix_count];
-        let (prefix, mut callee_mode) = match operator {
-            None => {
-                let span = Span::new(prefix_start, opening);
-                let (prefix, mode) = self.argument_prefix(first.as_mut(), span, prefix_comments);
-                (SourceArgumentPrefix::Direct(prefix), mode)
-            }
-            Some(operator) => {
-                let before_count =
-                    prefix_comments.partition_point(|comment| comment.span.end <= operator.start);
-                let (before, after) = prefix_comments.split_at(before_count);
-                let before_span = Span::new(prefix_start, operator.start);
-                self.prepare_first_argument_suppression(first.as_mut(), before, operator.start);
-                let before_mode = self.trailing_content_mode(before_span, false);
-                let after_span = Span::new(operator.end, opening);
-                let (after, after_mode) = self.argument_prefix(first.as_mut(), after_span, after);
-                let mode = if before_mode == ContentMode::Verbatim
-                    || after_mode == ContentMode::Verbatim
-                {
-                    ContentMode::Verbatim
-                } else {
-                    ContentMode::Formatted
-                };
-                let prefix = SourceArgumentPrefix::Optional {
-                    operator,
-                    before,
-                    after,
-                };
-                (prefix, mode)
-            }
-        };
-        let mut prefix =
-            if first.is_none() && prefix.has_comments() && callee_mode == ContentMode::Formatted {
-                let comments = prefix_comments;
-                if !comments.is_empty()
+        let (prefix_comments, inside) = boundary_comments.split_at(prefix_count);
+        let mut callee_mode = self.prepare_argument_suppression(
+            first.as_mut(),
+            Span::new(prefix_start, opening),
+            operator,
+            prefix_comments,
+            inside,
+        );
+        let prefix = match prefix_comments.last() {
+            None => SourceArgumentPrefix::Clear,
+            Some(last)
+                if first.is_none()
+                    && callee_mode == ContentMode::Formatted
+                    && operator.is_none_or(|op| last.span.end <= op.start)
                     && self.empty_call_prefix_can_relocate(
-                        callee,
-                        opening,
                         self.source_comments_in_range(Span::new(callee_span.start, opening)),
-                    )
-                {
-                    SourceArgumentPrefix::Empty { operator, comments }
-                } else {
-                    prefix
-                }
-            } else {
-                prefix
-            };
-        // The packet after the angle list can protect that list independently
-        // of the mode selected for its callee.
+                    ) =>
+            {
+                SourceArgumentPrefix::EmptyCallHead(prefix_comments)
+            }
+            Some(_) => SourceArgumentPrefix::Commented,
+        };
+        // Only the prefix before `(` can protect the type arguments. The
+        // argument list resolves directives inside its own delimiters.
         let prefix_mode = callee_mode;
-        let mut source_opening = None;
         if let Some(types) = &mut type_arguments {
             let empty_prefix_mode = if first.is_none() && self.has_suppression {
                 self.content_mode(prefix_comments)
@@ -728,71 +514,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if callee_mode == ContentMode::Verbatim || empty_prefix_mode == ContentMode::Verbatim {
                 types.mode = ContentMode::Verbatim;
             }
-            if self.has_suppression
-                && let Some(first) = &mut first
-            {
-                let inside = &boundary_comments[prefix_count..];
-                let mut trailing_types = false;
-                for position in self.suppression_positions(inside, gap.end) {
-                    match position {
-                        SuppressionPosition::EndOfLine => {
-                            types.mode = ContentMode::Verbatim;
-                            trailing_types = true;
-                        }
-                        SuppressionPosition::OwnLine | SuppressionPosition::Inline => {
-                            first.mode = ContentMode::Verbatim;
-                        }
-                    }
-                }
-                if trailing_types && let Some(last) = inside.last() {
-                    // The actual angle owner precedes this end-of-line packet.
-                    // Carry only the opener and leading comments; argument values
-                    // and their selected layouts keep their independent modes.
-                    source_opening = Some(SourceArgumentOpening {
-                        span: Span::new(opening, last.span.end),
-                        following: self.source_line_constraint(last.span.end, gap.end),
-                    });
-                }
-            }
             callee_mode = types.callee_mode;
         }
-        if source_opening.is_some() {
-            // The retained opener starts at the source `(`. Its exterior
-            // prefix must be consumed before either argument layout emits it.
-            let exterior = match &mut prefix {
-                SourceArgumentPrefix::Direct(prefix) => Some(prefix),
-                SourceArgumentPrefix::Optional { after, .. } => Some(after),
-                SourceArgumentPrefix::Empty { .. } => None,
-            };
-            if let Some(prefix) = exterior {
-                *prefix = ArgumentPrefix::Outside(prefix.comments());
-            }
-        }
-        let content = Span::new(opening + 1, end - 1);
-        let closing = self.terminal_close_boundary(content, || {
-            let mut arguments = arguments.iter().rev();
-            let last: Argument = ast.get_node_in_sub_range(arguments.next()?);
-            let head_start = arguments.next().map_or(content.start, |id| {
-                let argument: Argument = ast.get_node_in_sub_range(id);
-                argument.span(ast).end
-            });
-            Some((self.terminal_argument_content_span(last), head_start))
-        });
         let mut list = SourceArguments {
             arguments,
             first,
             delimiters: Span::new(opening, end),
-            closing,
             callee,
             call: None,
             callee_span,
             type_arguments,
-            source_opening,
+            optional_operator: operator,
             prefix,
             prefix_mode,
             callee_mode,
             call_mode: if first.is_none() {
-                self.content_mode(&boundary_comments[prefix_count..])
+                self.content_mode(inside)
             } else {
                 ContentMode::Formatted
             },
@@ -900,100 +637,66 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn argument_prefix(
+    fn prepare_argument_suppression(
         &self,
-        first: Option<&mut SourceFirstArgument>,
+        mut first: Option<&mut SourceFirstArgument>,
         span: Span,
-        comments: &'ast [Comment],
-    ) -> (ArgumentPrefix<'ast>, ContentMode) {
+        operator: Option<Span>,
+        comments: &[Comment],
+        inside: &[Comment],
+    ) -> ContentMode {
+        if comments.is_empty() || !self.has_suppression {
+            return ContentMode::Formatted;
+        }
+        let mut callee_mode = ContentMode::Formatted;
+        let (start, comments) = if let Some(operator) = operator {
+            let split = comments.partition_point(|comment| comment.span.end <= operator.start);
+            let (before, after) = comments.split_at(split);
+            if let Some(first) = first.as_mut()
+                && self
+                    .suppression_positions(before, operator.start)
+                    .any(|position| matches!(position, SuppressionPosition::OwnLine))
+            {
+                first.mode = ContentMode::Verbatim;
+            }
+            callee_mode = self.trailing_content_mode(Span::new(span.start, operator.start), false);
+            (operator.end, after)
+        } else {
+            (span.start, comments)
+        };
         if comments.is_empty() {
-            return (ArgumentPrefix::Outside(comments), ContentMode::Formatted);
+            return callee_mode;
         }
         let Some(first) = first else {
-            return (
-                ArgumentPrefix::Outside(comments),
-                self.trailing_content_mode(span, false),
-            );
+            return if callee_mode == ContentMode::Verbatim {
+                callee_mode
+            } else {
+                self.trailing_content_mode(Span::new(start, span.end), false)
+            };
         };
-        let first_span = first.node.span(self.ast);
-        let last_line_break = if self.has_suppression {
-            self.source(Span::new(span.start, first_span.start))
-                .rfind(['\n', '\r', '\u{2028}', '\u{2029}'])
-                .map(|offset| span.start + offset as u32)
-        } else {
-            None
-        };
-        let mut callee_mode = ContentMode::Formatted;
-        let mut first_mode = ContentMode::Formatted;
+        let first_start = first.node.span(self.ast).start;
+        let last_line_break = self
+            .source(Span::new(start, first_start))
+            .rfind(['\n', '\r', '\u{2028}', '\u{2029}'])
+            .map(|offset| start + offset as u32);
         for (run, position) in self.suppressed_comment_runs(comments, span.end) {
-            // The complete opening gap decides the target before relocation.
-            // A same-line marker followed by a source line break trails the callee,
-            // including when the break is inside the argument opening packet.
-            if !matches!(position, SuppressionPosition::OwnLine)
-                && last_line_break.is_some_and(|end| run[run.len() - 1].span.end <= end)
-            {
+            // A line break after an inline directive, even after the opener,
+            // makes the callee its target on the next pass.
+            if matches!(position, SuppressionPosition::OwnLine) {
+                first.mode = ContentMode::Verbatim;
+            } else if last_line_break.is_some_and(|end| run[run.len() - 1].span.end <= end) {
                 callee_mode = ContentMode::Verbatim;
             } else {
-                first_mode = ContentMode::Verbatim;
-            }
-        }
-        if first_mode == ContentMode::Verbatim {
-            first.mode = first_mode;
-        }
-        let target = self.has_suppression.then_some(first_span);
-        let boundary = Span::new(span.start, span.end + 1);
-        let binding = if first_mode == ContentMode::Verbatim {
-            // An opaque argument carries the complete annotation packet with it.
-            // Line directives still retain their source boundary.
-            let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-                let roles = self.comment_roles(comment);
-                if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
-                    CommentBinding::SourceBound
-                } else if roles.is_empty() {
-                    CommentBinding::Unbound
+                first.mode = ContentMode::Verbatim;
+                let end = if inside.is_empty() {
+                    span.end + 1
                 } else {
-                    CommentBinding::BoundTo(first_span)
-                }
-            });
-            if self.diagnostic_range_is_sensitive(boundary) {
-                CommentBinding::SourceBound
-            } else {
-                binding
+                    first_start
+                };
+                first.opening = Some(Span::new(span.end, end));
             }
-        } else {
-            self.comment_binding(comments, boundary, target)
-        };
-        let prefix = if callee_mode == ContentMode::Formatted
-            && ArgumentPrefix::can_relocate(comments, binding, target, |start| {
-                self.layout_line_starts_line(start)
-            }) {
-            ArgumentPrefix::Arguments(comments)
-        } else {
-            ArgumentPrefix::Outside(comments)
-        };
-        (prefix, callee_mode)
-    }
-
-    fn prepare_first_argument_suppression(
-        &self,
-        first: Option<&mut SourceFirstArgument>,
-        comments: &[Comment],
-        following_start: u32,
-    ) {
-        if !self.has_suppression {
-            return;
         }
-        let Some(first) = first else {
-            return;
-        };
-        // Relocation and consumption are separate: an own-line marker before
-        // the opener still targets this actual argument when it stays outside.
-        if self
-            .suppression_positions(comments, following_start)
-            .any(|position| matches!(position, SuppressionPosition::OwnLine))
-        {
-            first.mode = ContentMode::Verbatim;
-        }
+        callee_mode
     }
 
     pub(super) fn format_empty_argument_prefix(
@@ -1006,7 +709,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous_end = source_end;
         let mut pending_line = false;
         for comment in comments {
-            let own_line = if self.comment_roles(*comment).is_empty() {
+            let own_line = if !self.has_suppression_in(comment.span) {
                 self.layout_position_starts_line(comment.span.start)
             } else {
                 self.source_position_starts_line(comment.span.start)
@@ -1043,10 +746,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(first) = list.first else {
             return CallArgumentFrame::Ordinary;
         };
-        if list.source_opening.is_some()
-            || list.callee_mode != ContentMode::Formatted
-            || first.mode != ContentMode::Formatted
-        {
+        if list.callee_mode != ContentMode::Formatted || first.mode != ContentMode::Formatted {
             return CallArgumentFrame::Ordinary;
         }
         let ast = self.ast;
@@ -1088,7 +788,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let multiline = self
             .template_raw_parts(template)
             .any(|raw| raw.contains(['\r', '\n']));
-        if !multiline || self.diagnostic_range_is_sensitive(content) {
+        if !multiline {
             return TemplateArgumentLayout::Ordinary;
         }
         if self.source_has_comment_in_range(Span::new(content.start, span.start))
@@ -1103,8 +803,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Only the list boundaries belong to the call frame. Comments inside an
     /// argument (including a callback body) remain that expression's concern.
     fn argument_boundaries_allow_fixed_frame(&self, list: &SourceArguments<'ast>) -> bool {
-        if list.source_opening.is_some()
-            || list.callee_mode != ContentMode::Formatted
+        if list.callee_mode != ContentMode::Formatted
             || list
                 .first
                 .is_some_and(|first| first.mode != ContentMode::Formatted)
@@ -1137,19 +836,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(first) = list.first else {
             return CallArgumentFrame::Ordinary;
         };
-        if list.source_opening.is_some()
-            || list.callee_mode == ContentMode::Verbatim
-            || first.mode == ContentMode::Verbatim
-        {
+        if list.callee_mode == ContentMode::Verbatim || first.mode == ContentMode::Verbatim {
             return CallArgumentFrame::Ordinary;
         }
         let ast = self.ast;
         if !commented_first {
-            if matches!(&list.prefix, SourceArgumentPrefix::Direct(prefix)
-            if prefix.belongs_to_arguments() && !prefix.comments().is_empty())
-            {
-                return CallArgumentFrame::Ordinary;
-            }
             let span = first.node.span(ast);
             if self.source_has_comment_in_range(Span::new(list.delimiters.start + 1, span.start)) {
                 return CallArgumentFrame::Ordinary;
@@ -1183,7 +874,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         CallArgumentFrame::Fixed {
-            role: CallFrameRole::Module { commented_first },
+            role: CallFrameRole::Module,
             closing,
         }
     }
@@ -1221,7 +912,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = self.source_comments_in_range(Span::new(opening, start));
         comments.iter().all(|&comment| {
             comment.kind == CommentKind::Block
-                && self.comment_roles(comment).is_empty()
+                && !self.has_suppression_in(comment.span)
                 && self.line_breaks(comment.span.start, comment.span.end) == 0
         }) && comments
             .last()
@@ -1239,17 +930,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         (list.type_arguments.is_none()
             && first.mode == ContentMode::Formatted
             && list.callee_mode == ContentMode::Formatted
-            && list.source_opening.is_none()
             && !list.has_outside_prefix()
             && self.call_span_is_source_clear(Span::new(
                 list.callee_span.end,
                 list.delimiters.start + 1,
             ))
             && self.call_span_is_source_clear(Span::new(span.end, list.delimiters.end - 1))
-            && self.embed_argument_head_is_inline(list.delimiters.start + 1, span.start)
-            && self.coverage_lines.ranges(list.delimiters).is_empty()
-            && !self.has_line_directive_in(list.delimiters)
-            && !self.diagnostic_range_is_sensitive(list.delimiters))
+            && self.embed_argument_head_is_inline(list.delimiters.start + 1, span.start))
         .then_some((template, span))
     }
 
@@ -1283,14 +970,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             let (head, ()) = writer.record_with_value(|w| {
                 self.format_list_item_opening(
-                    gap,
                     span,
                     leading,
                     None,
                     ItemOpening {
-                        head: CommentRunLayout::GroupedLeading(span.start),
+                        head: ItemHead::First,
                         separator_transition: None,
-                        protect_lint_lines: false,
                         layout: ListLayout::Lines,
                     },
                     w,
@@ -1369,6 +1054,75 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.with_comparison_list(items, end, format)
     }
 
+    fn format_argument_prefix(
+        &mut self,
+        list: &SourceArguments<'ast>,
+        tail: Option<ExpressionTail<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let opening = list.delimiters.start;
+        let mut has_comments = tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
+        let source_end = if let Some(types) = &list.type_arguments {
+            has_comments |= types.has_comments();
+            self.format_expression_type_arguments(types, tail, writer)?;
+            types.node.span(self.ast).end
+        } else {
+            tail.as_ref()
+                .map_or(list.callee_span.end, |tail| tail.source_end)
+        };
+
+        if matches!(list.prefix, SourceArgumentPrefix::EmptyCallHead(_)) {
+            let comments = self
+                .comments
+                .claim_between(Span::new(source_end, opening))?;
+            self.format_empty_argument_prefix(
+                comments,
+                list.optional_operator,
+                source_end,
+                writer,
+            )?;
+            if list.optional_operator.is_some() {
+                writer.text("?.");
+            }
+            return Ok(has_comments || !comments.is_empty());
+        }
+
+        let start = if let Some(operator) = list.optional_operator {
+            has_comments |=
+                self.format_call_gap(Span::new(source_end, operator.start), false, writer)?;
+            writer.text("?.");
+            operator.end
+        } else {
+            source_end
+        };
+        let protect_callee = list.first.is_some() && list.prefix_mode == ContentMode::Verbatim;
+        has_comments |= self.format_call_gap(Span::new(start, opening), protect_callee, writer)?;
+        Ok(has_comments)
+    }
+
+    /// Emit only pending comments between the tokens of a call prefix.
+    pub(super) fn format_call_gap(
+        &mut self,
+        gap: Span,
+        protect_callee: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let comments = self.comments.between(gap)?;
+        if comments.is_empty() {
+            return Ok(false);
+        }
+        let boundary = self.prepare_comment_boundary(comments, gap.start, gap.end);
+        self.format_comment_boundary(&boundary, writer)?;
+        if protect_callee && self.content_mode(comments) == ContentMode::Verbatim {
+            writer.hard_line();
+        } else {
+            boundary
+                .line_constraint()
+                .write(writer, FlatSeparator::Empty, |_| {});
+        }
+        Ok(true)
+    }
+
     fn format_source_argument_list(
         &mut self,
         list: &SourceArguments<'ast>,
@@ -1377,257 +1131,64 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<FormattedArguments<'ast>, FormatError> {
         let ast = self.ast;
+        let has_outside_prefix = self.format_argument_prefix(list, tail, writer)?;
         let SourceArguments {
             arguments,
             first,
             delimiters,
-            closing,
-            callee_span,
             callee_mode,
             call_mode,
             prefix_mode,
-            ref type_arguments,
-            source_opening,
-            ref prefix,
             group,
-            mut frame,
+            frame,
             jsx_call,
             binary_indent,
             constructor,
             allow_composition,
             ..
         } = *list;
-        let first_mode = first.map_or(ContentMode::Formatted, |argument| argument.mode);
-        let opening = delimiters.start;
-        let write_prefix = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-            let mut has_outside_prefix = false;
-            let (prefix_start, tail) = if let Some(types) = type_arguments {
-                // The angle owner prints this pending tail before its opener.
-                has_outside_prefix = types.has_comments()
-                    || tail.as_ref().is_some_and(|tail| !tail.comments.is_empty());
-                let end = types.node.span(ast).end;
-                formatter.format_expression_type_arguments(types, tail, writer)?;
-                (end, None)
-            } else {
-                (callee_span.end, tail)
-            };
-            let source_end = tail.as_ref().map_or(prefix_start, |tail| tail.source_end);
-            let content_start = match prefix {
-                SourceArgumentPrefix::Empty { operator, comments } => {
-                    let comments = if tail.is_some() {
-                        formatter.comments.between(Span::new(source_end, opening))?
-                    } else {
-                        *comments
-                    };
-                    has_outside_prefix |= !comments.is_empty();
-                    formatter.comments.claim(comments)?;
-                    formatter
-                        .format_empty_argument_prefix(comments, *operator, source_end, writer)?;
-                    if operator.is_some() {
-                        writer.text("?.");
-                    }
-                    opening + 1
-                }
-                SourceArgumentPrefix::Direct(prefix) => {
-                    let before = formatter.comments.between(Span::new(source_end, opening))?;
-                    if before.is_empty() && tail.is_none() {
-                        if source_end != opening {
-                            let gap = if first.is_none()
-                                && formatter.has_line_directive_in(Span::new(
-                                    opening + 1,
-                                    delimiters.end - 1,
-                                )) {
-                                formatter.token_gap_constraint(source_end, opening)
-                            } else {
-                                formatter.line_constraint(source_end, opening)
-                            };
-                            gap.write(writer, FlatSeparator::Empty, |_| {});
-                        }
-                        return Ok((opening + 1, has_outside_prefix));
-                    }
-                    let prefix_belongs_to_arguments = prefix.belongs_to_arguments();
-                    let move_tail = first.is_some()
-                        && (prefix.comments().is_empty() || prefix_belongs_to_arguments)
-                        && tail.as_ref().is_some_and(|tail| {
-                            let binding = formatter.comment_binding(
-                                tail.comments,
-                                Span::new(source_end, opening + 1),
-                                None,
-                            );
-                            // The formatter's visual line placement ignores
-                            // indentation that will disappear with the source pair.
-                            ArgumentPrefix::can_relocate(tail.comments, binding, None, |start| {
-                                formatter.layout_position_starts_line(start)
-                            })
-                        });
-                    let outside_count = if move_tail {
-                        // A borrowed callee tail becomes part of the first argument
-                        // boundary, including for frames that require it to be clear.
-                        frame = frame.with_borrowed_argument_prefix();
-                        0
-                    } else if prefix_belongs_to_arguments {
-                        tail.as_ref().map_or(0, |tail| tail.comments.len())
-                    } else {
-                        before.len()
-                    };
-                    let (outside, inside) = before.split_at(outside_count);
-                    has_outside_prefix |= !outside.is_empty();
-                    let boundary = formatter.prepare_comment_boundary(outside, source_end, opening);
-                    formatter.format_comment_boundary(&boundary, writer)?;
-                    if prefix_mode == ContentMode::Verbatim
-                        && formatter.content_mode(outside) == ContentMode::Verbatim
-                        && (first.is_some() || !formatter.diagnostic_line_is_covered(opening))
-                    {
-                        // A line break keeps this marker attached to the callee.
-                        // With no first argument to receive it, the opener can
-                        // stay on a covered source line with the rest of the call.
-                        writer.hard_line();
-                    } else {
-                        boundary
-                            .line_constraint()
-                            .write(writer, FlatSeparator::Empty, |_| {});
-                    }
-                    if inside.is_empty() {
-                        opening + 1
-                    } else if move_tail {
-                        source_end
-                    } else {
-                        prefix_start
-                    }
-                }
-                SourceArgumentPrefix::Optional {
-                    operator,
-                    before,
-                    after,
-                } => {
-                    let before = if tail.is_some() {
-                        formatter
-                            .comments
-                            .between(Span::new(source_end, operator.start))?
-                    } else {
-                        *before
-                    };
-                    has_outside_prefix |= !before.is_empty();
-                    let boundary =
-                        formatter.prepare_comment_boundary(before, source_end, operator.start);
-                    formatter.format_comment_boundary(&boundary, writer)?;
-                    boundary
-                        .line_constraint()
-                        .write(writer, FlatSeparator::Empty, |_| {});
-                    writer.text("?.");
-                    if after.belongs_to_arguments() {
-                        operator.end
-                    } else {
-                        let after = after.comments();
-                        has_outside_prefix |= !after.is_empty();
-                        let boundary =
-                            formatter.prepare_comment_boundary(after, operator.end, opening);
-                        formatter.format_comment_boundary(&boundary, writer)?;
-                        if first.is_some()
-                            && prefix_mode == ContentMode::Verbatim
-                            && formatter.content_mode(after) == ContentMode::Verbatim
-                        {
-                            writer.hard_line();
-                        } else {
-                            boundary
-                                .line_constraint()
-                                .write(writer, FlatSeparator::Empty, |_| {});
-                        }
-                        opening + 1
-                    }
-                }
-            };
-            Ok::<_, FormatError>((content_start, has_outside_prefix))
-        };
-        let (content_start, has_outside_prefix) = write_prefix(self, writer)?;
-        let content_start = source_opening.map_or(content_start, |opening| opening.span.end);
+        let source_opening = first.and_then(|first| first.opening);
+        let content_start = source_opening.map_or(delimiters.start + 1, |opening| opening.end);
         let content = Span::new(content_start, delimiters.end - 1);
-        if first.is_none() {
+        let Some(first) = first else {
             if call_mode == ContentMode::Verbatim {
                 self.format_verbatim(delimiters, writer)?;
-                return Ok(FormattedArguments {
-                    tail: None,
-                    has_outside_prefix,
-                });
+            } else {
+                let comments = self.comments.claim_between(content)?;
+                if comments.is_empty() {
+                    writer.text("()");
+                } else {
+                    group.write(false, writer, |writer| {
+                        writer.text("(");
+                        self.format_empty_list_comments(content, comments, writer)?;
+                        writer.text(")");
+                        Ok::<_, FormatError>(())
+                    })?;
+                }
             }
-            let comments = self.comments.between(content)?;
-            if comments.is_empty() {
-                writer.text("(");
-                writer.text(")");
-                return Ok(FormattedArguments {
-                    tail: None,
-                    has_outside_prefix,
-                });
-            }
-            if content.start == opening + 1 && self.has_line_directive_in(content) {
-                self.comments.claim(comments)?;
-                group.write(false, writer, |writer| {
-                    writer.text("(");
-                    self.format_empty_list_comments(content, comments, writer)?;
-                    writer.text(")");
-                    Ok::<_, FormatError>(())
-                })?;
-                return Ok(FormattedArguments {
-                    tail: None,
-                    has_outside_prefix,
-                });
-            }
-        }
-        let (lint, covered_opening) = if self.has_lint_line_directives()
-            && let Some(argument) = first
-        {
-            self.runtime_call_lint(
-                Span::new(content.start.min(opening), delimiters.end),
-                content,
-                callee_span.end,
-                source_opening
-                    .is_none()
-                    .then(|| Span::new(opening + 1, argument.node.span(ast).start)),
-            )
-        } else {
-            Default::default()
+            return Ok(FormattedArguments {
+                tail: None,
+                has_outside_prefix,
+            });
         };
-        let protect_runtime_items = lint.protect_items;
-        let ranges = self.coverage_lines.ranges(delimiters);
-        let covered;
-        let coverage = if ranges.is_empty() {
-            None
-        } else {
-            let content = Span::new(
-                source_opening.map_or(opening + 1, |opening| opening.span.end),
-                content.end,
-            );
-            covered = self.covered_call_arguments(ranges, content, arguments);
-            Some(&covered)
-        };
+        let first_mode = first.mode;
         let fixed_frame = frame.is_fixed();
         // An emitted empty separator expands the actual call group below.
         let expand =
             !fixed_frame && allow_composition && self.arguments_are_function_composition(arguments);
-        let closing = if let Some(gap) = coverage.and_then(|lines| lines.closing) {
-            DelimitedClose::Fixed(self.source_line_constraint(gap.start, gap.end))
-        } else if fixed_frame || source_opening.is_some() || callee_mode != ContentMode::Formatted {
-            DelimitedClose::Source
-        } else {
-            DelimitedClose::Terminal(closing)
-        };
+        let closing = DelimitedClose::Source;
         let hugs_collection = || {
             source_opening.is_none()
                 && arguments.len() == 1
-                && first.is_some_and(|argument| match ast.argument_data(argument.node) {
+                && match ast.argument_data(first.node) {
                     ArgumentData::Expr(expression) => {
                         self.sole_collection_argument_can_hug(expression)
                     }
                     ArgumentData::SpreadElement(_) => false,
-                })
+                }
                 && !self.source_has_comment_in_range(content)
-                && !self.diagnostic_range_is_sensitive(content)
         };
-        let can_select =
-            !fixed_frame && !expand && coverage.is_none_or(|lines| !lines.blocks_selection);
-        // A sole collection already hugs a covered opener in its ordinary frame.
-        let covered_hug = (can_select && covered_opening.is_some()).then(hugs_collection);
-        let can_select = can_select && covered_hug != Some(true);
+        let can_select = !fixed_frame && !expand;
         let formatted = first_mode == ContentMode::Formatted
             && callee_mode == ContentMode::Formatted
             && prefix_mode == ContentMode::Formatted;
@@ -1637,46 +1198,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // Protected content keeps its ordinary hugging layout before considering
         // a selected argument. Unprotected content tries selection first.
-        let hugged = selected.is_none()
-            && (fixed_frame || covered_hug.unwrap_or_else(hugs_collection))
-            && coverage.is_none_or(|lines| lines.opening.is_none() && lines.closing.is_none());
+        let hugged = selected.is_none() && (fixed_frame || hugs_collection());
         if can_select && !formatted && !hugged {
             selected = self.select_argument_layout(arguments);
         }
         if let Some(selected) = selected {
-            let write = |formatter: &mut Self, covered_opening| {
-                formatter.format_selected_arguments(
-                    SelectedArgumentSequence {
-                        arguments,
-                        content,
-                        protect_runtime_items,
-                    },
-                    ArgumentHead {
-                        first_mode,
-                        source_opening,
-                        covered_opening,
-                        ordinary_group: group,
-                        closing,
-                        jsx_call,
-                        independent_callback: frame.independent_callback(),
-                        constructor,
-                        binary_indent,
-                    },
-                    selected,
-                    recording
-                        .as_deref_mut()
-                        .map(|recording| &mut recording.facts),
-                    writer,
-                )
-            };
-            match covered_opening {
-                Some(constraint) => {
-                    self.with_lint_continuation(callee_span.end, opening, |formatter, released| {
-                        write(formatter, (!released).then_some(constraint))
-                    })
-                }
-                None => write(self, None),
-            }?;
+            self.format_selected_arguments(
+                SelectedArgumentSequence {
+                    arguments,
+                    first: first.node,
+                    content,
+                },
+                ArgumentHead {
+                    first_mode,
+                    source_opening,
+                    ordinary_group: group,
+                    closing,
+                    jsx_call,
+                    independent_callback: frame.independent_callback(),
+                    constructor,
+                    binary_indent,
+                },
+                selected,
+                recording
+                    .as_deref_mut()
+                    .map(|recording| &mut recording.facts),
+                writer,
+            )?;
             return Ok(FormattedArguments {
                 tail: None,
                 has_outside_prefix,
@@ -1687,26 +1235,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             first_mode,
             frame,
             trailing_comma: !hugged && self.options.trailing_commas == TrailingCommas::All,
-            protect_runtime_items,
-            covered_ranges: ranges,
         };
         let tail = group.write(expand, writer, |writer| {
             if let Some(opening) = source_opening {
-                self.format_verbatim(opening.span, writer)?;
+                self.format_verbatim(opening, writer)?;
             } else {
                 writer.text("(");
             }
             let mut write_items = |writer: &mut Writer<'ast>| {
-                if let Some(gap) = coverage.and_then(|lines| lines.opening) {
-                    self.write_coverage_gap(gap, FlatSeparator::Empty, writer);
-                } else if !hugged && (first.is_some() || !self.comments.in_range(content).is_empty()) {
-                    if let Some(opening) = source_opening {
-                        opening
-                            .following
-                            .write_breakable(writer, FlatSeparator::Empty);
-                    } else {
-                        self.write_list_opening(content, covered_opening, writer);
-                    }
+                if !hugged && source_opening.is_none() {
+                    self.write_list_opening(Span::new(content.start, first.node.span(ast).start), writer);
                 }
                 let mut arguments = arguments
                     .iter()
@@ -1714,25 +1252,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .peekable();
                 let mut previous = None;
                 while let Some(argument) = arguments.next() {
-                    let (item, terminal_line) = self.prepare_argument_slot(
+                    let item = self.prepare_argument_slot(
                         argument,
                         arguments.peek().copied(),
                         previous,
                         &layout,
                         writer,
                     )?;
-                    let output = self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
+                    let output = {
                         if let Some(callback) = frame.test_callback()
-                            && callback.argument == argument && item.mode == ContentMode::Formatted
+                            && callback.argument == argument
+                            && item.mode == ContentMode::Formatted
                         {
                             if let Some(recording) = recording.as_deref_mut() {
                                 recording.facts.has_function = true;
                             }
-                            formatter.format_test_callback(callback, jsx_call, writer)
+                            self.format_test_callback(callback, jsx_call, writer)
                         } else if let Some((wrapper_expression, wrapper)) = frame.angular_wrapper()
                             && matches!(ast.argument_data(argument), ArgumentData::Expr(expression) if expression == wrapper_expression)
                         {
-                            formatter.format_expression_output(
+                            self.format_expression_output(
                                 wrapper_expression,
                                 ExpressionContext::at(ExpressionPosition::Nested)
                                     .with_content_mode(item.mode)
@@ -1743,7 +1282,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && recording.facts.breaks != ArgumentBreaks::Independent
                         {
                             let facts = &mut recording.facts;
-                            if recording.last_argument == LastArgumentObservation::SourceObject && arguments.peek().is_none()
+                            if recording.last_argument == LastArgumentObservation::SourceObject
+                                && arguments.peek().is_none()
                                 && facts.breaks == ArgumentBreaks::ByWidth
                             {
                                 // Independent breaks matter only alongside a source-expanded
@@ -1754,7 +1294,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     )
                                 };
                                 let ((output, intrinsic), expanded) =
-                                    formatter.observe_source_object_expansion(|formatter| {
+                                    self.observe_source_object_expansion(|formatter| {
                                         writer.write_with_intrinsic_lines(|writer| write(formatter, writer))
                                     })?;
                                 if expanded && !intrinsic {
@@ -1762,14 +1302,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 }
                                 Ok(output)
                             } else {
-                                let (value, output) = formatter.record_argument_with_chain_facts(
+                                let (value, output) = self.record_argument_with_chain_facts(
                                     argument, item.mode, binary_indent, jsx_call, Some(facts), writer,
                                 )?;
                                 writer.write_fragment(value);
                                 Ok(output)
                             }
                         } else {
-                            formatter.format_argument_with_context(
+                            self.format_argument_with_context(
                                 argument,
                                 item.mode,
                                 binary_indent,
@@ -1778,32 +1318,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 writer,
                             )
                         }
-                    })?;
+                    }?;
                     previous = Some(self.finish_delimited_item_with_closing(item, output.pending, closing, writer)?);
                 }
                 let end = previous.map_or(content.start, |boundary| boundary.end);
-                let end = self.format_argument_dangling(Span::new(end, content.end), writer)?;
-                Ok((end, previous.and_then(|boundary| boundary.terminal_close)))
+                self.format_argument_dangling(Span::new(end, content.end), writer)
             };
-            let (end, terminal_close) = if hugged {
-                write_items(writer)?
+            if hugged {
+                write_items(writer)?;
             } else {
-                writer.indent(write_items)?
-            };
-            if let Some(gap) = coverage.and_then(|lines| lines.closing) {
-                self.write_coverage_gap(gap, FlatSeparator::Empty, writer);
-            } else {
-                if !hugged && (first.is_some() || end != content.start) {
-                    terminal_close.unwrap_or_else(|| closing.constraint(self, end, content.end))
-                        .write_breakable(writer, FlatSeparator::Empty);
-                }
-                if let CallArgumentFrame::Fixed { closing, .. } = frame {
-                    let closing = match closing {
-                        LineConstraint::Unconstrained => terminal_close.unwrap_or(closing),
-                        _ => closing,
-                    };
-                    closing.write(writer, FlatSeparator::Empty, |_| {});
-                }
+                writer.indent(write_items)?;
+                closing.constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
+            }
+            if let CallArgumentFrame::Fixed { closing, .. } = frame {
+                closing.write(writer, FlatSeparator::Empty, |_| {});
             }
             writer.text(")");
             Ok(None)
@@ -1820,159 +1349,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             has_outside_prefix,
         })
     }
-    #[cold]
-    fn covered_call_arguments(
-        &self,
-        coverage: &'ast [Span],
-        content: Span,
-        arguments: SubRange<Argument>,
-    ) -> CoveredCallArguments {
-        let ast = self.ast;
-        let first = arguments.first().map_or(content.end, |id| {
-            let first: Argument = ast.get_node_in_sub_range(id);
-            first.span(ast).start
-        });
-        let opening = gap_is_covered(coverage, Span::new(content.start - 1, first)).then(|| {
-            let next = self
-                .source_comments_in_range(Span::new(content.start, first))
-                .first()
-                .map_or(first, |comment| comment.span.start);
-            Span::new(content.start, next)
-        });
-        let closing = arguments.last().and_then(|id| {
-            let last: Argument = ast.get_node_in_sub_range(id);
-            let end = last.span(ast).end;
-            gap_is_covered(coverage, Span::new(end - 1, content.end)).then(|| {
-                let previous = self
-                    .source_comments_in_range(Span::new(end, content.end))
-                    .last()
-                    .map_or(end, |comment| comment.span.end);
-                Span::new(previous, content.end)
-            })
-        });
-        let blocks_selection = opening.is_some()
-            || closing.is_some()
-            || self.coverage_reaches_call_separator(coverage, arguments);
-        CoveredCallArguments {
-            opening,
-            closing,
-            blocks_selection,
-        }
-    }
-
-    #[cold]
-    fn covered_argument_slot_lines(
-        &self,
-        coverage: &[Span],
-        span: Span,
-        following: Option<Span>,
-        end: u32,
-    ) -> ArgumentSlotLines {
-        let leading = Span::new(end.saturating_sub(1), span.start);
-        let head = gap_is_covered(coverage, leading);
-        let separator = head
-            && self
-                .comments
-                .in_range(Span::new(end, span.start))
-                .first()
-                .is_none_or(|first| {
-                    gap_is_covered(coverage, Span::new(leading.start, first.span.start))
-                });
-        let following = following
-            .is_some_and(|next| gap_is_covered(coverage, Span::new(span.end - 1, next.start)));
-        ArgumentSlotLines {
-            head,
-            separator,
-            following,
-        }
-    }
-
-    #[cold]
-    fn coverage_reaches_call_separator(
-        &self,
-        coverage: &[Span],
-        arguments: SubRange<Argument>,
-    ) -> bool {
-        let ast = self.ast;
-        let mut arguments = arguments
-            .iter()
-            .map(|id| {
-                let argument: Argument = ast.get_node_in_sub_range(id);
-                argument.span(ast)
-            })
-            .peekable();
-        coverage.iter().any(|range| {
-            while arguments
-                .next_if(|argument| argument.end <= range.start)
-                .is_some()
-            {}
-            // An interior marker belongs to the value and leaves list candidates available.
-            arguments
-                .peek()
-                .is_none_or(|argument| range.start <= argument.start || argument.end <= range.end)
-        })
-    }
 
     fn prepare_argument_slot(
         &mut self,
         argument: Argument,
         following: Option<Argument>,
         previous: Option<ItemBoundary>,
-        layout: &ArgumentListLayout<'_>,
+        layout: &ArgumentListLayout,
         writer: &mut Writer<'ast>,
-    ) -> Result<(PreparedItem, Option<Span>), FormatError> {
+    ) -> Result<PreparedItem, FormatError> {
         let span = argument.span(self.ast);
         let following = following.map(|argument| argument.span(self.ast));
         let frame = layout.frame;
         let end = previous.map_or(layout.content.start, |boundary| boundary.end);
-        let lines = if layout.covered_ranges.is_empty() {
-            ArgumentSlotLines::default()
-        } else {
-            self.covered_argument_slot_lines(layout.covered_ranges, span, following, end)
-        };
         let empty_line_after = following
             .filter(|_| !frame.is_fixed())
             .map(|next| self.call_argument_has_empty_line_after(Span::new(span.end, next.start)));
         if let Some(previous) = previous {
-            let leading = self.comments.between(Span::new(end, span.start))?;
-            let next = leading
-                .first()
-                .map_or(span.start, |comment| comment.span.start);
-            let separator = if matches!(frame, CallArgumentFrame::Fixed { .. })
-                && (matches!(previous.separator, Separator::EmptyLine)
-                    && leading
-                        .iter()
-                        .any(|comment| comment.kind == CommentKind::Line)
-                    || leading.first().is_some_and(|comment| {
-                        self.layout_position_starts_line(comment.span.start)
-                    }) && leading
-                        .last()
-                        .is_some_and(|comment| self.line_breaks(comment.span.end, span.start) != 0))
-            {
-                Separator::OwnLineComment
+            if frame.is_fixed() {
+                let gap = Span::new(end, span.start);
+                self.fixed_argument_separator(previous.separator, gap)?
+                    .write_fixed(writer);
             } else {
-                previous.separator
-            };
-            if lines.separator {
-                self.write_coverage_gap(Span::new(end, next), FlatSeparator::Space, writer);
-            } else {
-                frame.separator(
-                    separator,
-                    self.source_separator_constraint(end, next, previous.transition.as_ref()),
-                    writer,
-                );
+                previous.separator.write_grouped(writer);
             }
         }
-        let mut item = self.prepare_call_argument_item_with_policy(
+        let mut item = self.prepare_call_argument_item(
             span,
             following.map_or(FollowingItem::End, FollowingItem::Node),
             Span::new(end, layout.content.end),
-            CallArgumentPolicy {
-                trailing_comma: layout.trailing_comma,
-                protect_runtime_items: layout.protect_runtime_items,
-                source_head: lines.head,
-            },
-            previous.and_then(|boundary| boundary.transition),
+            layout.trailing_comma,
+            previous.as_ref(),
             writer,
         )?;
         if let Some(empty_line) = empty_line_after {
@@ -1986,24 +1393,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else if layout.first_mode == ContentMode::Verbatim {
             item.set_leading_mode(layout.first_mode);
         }
-        let terminal_line = if layout.protect_runtime_items {
-            // A token contained on the covered line has no internal layout to protect.
-            let protection = match self.ast.argument_data(argument) {
-                ArgumentData::Expr(expression)
-                    if super::is_single_token_value(self.ast.expr_data(expression)) =>
-                {
-                    RuntimeItemProtection::Separator
-                }
-                _ => RuntimeItemProtection::ContainedOperand,
-            };
-            self.protect_runtime_item(&mut item, protection)
-        } else {
-            None
+        Ok(item)
+    }
+
+    fn fixed_argument_separator(
+        &self,
+        separator: Separator,
+        gap: Span,
+    ) -> Result<Separator, FormatError> {
+        let leading = self.comments.between(gap)?;
+        let (Some(first), Some(last)) = (leading.first(), leading.last()) else {
+            return Ok(separator);
         };
-        if lines.following {
-            item.retain_coverage_gap();
+        let line_after_blank = matches!(separator, Separator::EmptyLine)
+            && leading
+                .iter()
+                .any(|comment| comment.kind == CommentKind::Line);
+        let own_line = self.layout_position_starts_line(first.span.start)
+            && self.line_breaks(last.span.end, gap.end) != 0;
+        if line_after_blank || own_line {
+            return Ok(Separator::HardLine);
         }
-        Ok((item, terminal_line))
+        Ok(separator)
     }
 
     /// Inline comments belong to the argument's final line; an own-line packet ends it.
@@ -2028,38 +1439,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     /// Inline blocks after the comma may stay with the following argument.
-    /// Effective trailing ignore targets are already excluded by the item's mode;
-    /// mandatory line breaks are checked on the recorded fragments.
     fn first_callback_has_boundary_comments(&self, item: &PreparedItem) -> bool {
-        if self.source_has_comment_in_range(item.leading_gap()) {
-            return true;
-        }
-        let gap = item.trailing_gap();
-        let comments = self.source_comments_in_range(gap);
-        let Some(comment) = comments.first() else {
-            return false;
-        };
-        let comma = self.find_comma(gap, comments);
-        comma.is_none_or(|comma| comment.span.start < comma)
+        self.source_has_comment_in_range(item.leading_gap()) || item.has_trailing_comments(self)
     }
 
     pub(super) fn format_argument_dangling(
         &mut self,
         span: Span,
         writer: &mut Writer<'ast>,
-    ) -> Result<u32, FormatError> {
+    ) -> Result<(), FormatError> {
         let dangling = self.comments.claim_between(span)?;
-        let Some(last) = dangling.last() else {
-            return Ok(span.start);
-        };
-        if dangling
-            .iter()
-            .any(|comment| comment.kind == CommentKind::Line)
-        {
+        if dangling.iter().any(|&c| self.comment_ends_line(c)) {
             writer.break_parent();
         }
-        self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-        Ok(last.span.end)
+        self.format_comment_run(dangling, CommentRunLayout::Lines, writer)
     }
 }
 
@@ -2094,39 +1487,6 @@ mod tests {
     use crate::formatter::line_layout::LineConstraint;
     use crate::formatter::suppression::ContentMode;
     use crate::formatter::test_support::with_first_expression;
-
-    #[test]
-    fn covered_terminal_comments() {
-        let context = ExpressionContext::at(ExpressionPosition::Nested);
-        with_call_claims("// @ts-ignore\nrun<T>(value /* tail */);", |f, call| {
-            let list = f.source_call(call, &context).unwrap();
-            let end = list.first.unwrap().node.span(f.ast).end;
-            assert!(matches!(
-                f.terminal_close_constraint(list.closing, end),
-                LineConstraint::SameLine
-            ));
-        });
-
-        with_call_claims("// @ts-ignore\nrun<T>(value);", |f, call| {
-            let list = f.source_call(call, &context).unwrap();
-            let end = list.first.unwrap().node.span(f.ast).end;
-            assert!(matches!(
-                f.terminal_close_constraint(list.closing, end),
-                LineConstraint::Unconstrained
-            ));
-        });
-    }
-
-    #[test]
-    fn terminal_argument_diagnostic_head() {
-        let source = "run<T>((// @ts-ignore\nvalue));";
-        with_call_claims(source, |f, call| {
-            let item = f
-                .ast
-                .get_node_in_sub_range(call.arguments(f.ast).first().unwrap());
-            assert_eq!(f.source(f.terminal_argument_content_span(item)), "value");
-        });
-    }
 
     fn assert_call_frame(source: &str, check: impl Fn(CallArgumentFrame) -> bool) {
         let context = ExpressionContext::at(ExpressionPosition::Statement(StringStatement::Bare));
@@ -2187,7 +1547,7 @@ mod tests {
             matches!(
                 frame,
                 CallArgumentFrame::Fixed {
-                    role: CallFrameRole::Module { .. },
+                    role: CallFrameRole::Module,
                     closing: LineConstraint::NewLine(_)
                 }
             )
@@ -2197,7 +1557,7 @@ mod tests {
             matches!(
                 frame,
                 CallArgumentFrame::Fixed {
-                    role: CallFrameRole::Module { .. },
+                    role: CallFrameRole::Module,
                     ..
                 }
             )

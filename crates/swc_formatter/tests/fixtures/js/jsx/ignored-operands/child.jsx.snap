@@ -7,7 +7,7 @@ const view = <div>{.../* prettier-ignore */ factory ( { first:1,second:  2 } )}<
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const view = (
-  <div>{/* prettier-ignore */ ...factory ( { first:1,second:  2 } )}</div>
+  <div>{.../* prettier-ignore */ factory ( { first:1,second:  2 } )}</div>
 );
 
 ---------- Options ----------
@@ -16,7 +16,7 @@ const view = (
 const view = (
   <div>
     {
-      /* prettier-ignore */ ...factory ( { first:1,second:  2 } )
+      .../* prettier-ignore */ factory ( { first:1,second:  2 } )
     }
   </div>
 );

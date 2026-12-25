@@ -17,32 +17,26 @@ left || /** @satisfies {number} */ (right)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-left ||
-  /** @satisfies {number} */ (right);
+left || /** @satisfies {number} */
+  (right);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-left ||
-  /** @satisfies {number} */ (
-    right
-  );
+left || /** @satisfies {number} */
+  (right);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-left ||
-  /** @satisfies {number} */ (
-    right
-  );
+left || /** @satisfies {number} */
+  (right);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-left ||
-	/** @satisfies {number} */ (
-		right
-	);
+left || /** @satisfies {number} */
+	(right);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

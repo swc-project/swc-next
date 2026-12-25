@@ -31,7 +31,8 @@ target =
 ---------- Output ----------
 target =
   // @ts-expect-error
-  first + second;
+  first +
+  second;
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}

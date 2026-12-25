@@ -13,7 +13,10 @@ const view = (
   <Panel
     value={(value: number) =>
       // @ts-ignore
-      consumeString(value)} />);
+      consumeString(value)
+    }
+  />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
@@ -25,7 +28,10 @@ const view = (
   <Panel
     value={(value: number) =>
       // @ts-ignore
-      consumeString(value)} />);
+      consumeString(value)
+    }
+  />
+);
 
 ---------- Options ----------
 {"bracketSameLine":true,"indentStyle":"space","lineWidth":40}
@@ -37,4 +43,7 @@ const view = (
   <Panel
     value={(value: number) =>
       // @ts-ignore
-      consumeString(value)} />);
+      consumeString(value)
+    }
+  />
+);

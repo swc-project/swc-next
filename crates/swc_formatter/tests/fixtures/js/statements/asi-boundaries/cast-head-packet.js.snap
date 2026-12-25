@@ -11,8 +11,9 @@ while (condition);
 ---------- Output ----------
 while (condition);
 
+;
 /* ordinary prefix */
-;/** @type {Function} */ (receiver)()
+/** @type {Function} */ (receiver)()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

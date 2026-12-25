@@ -18,7 +18,8 @@ const flags = [
       return item.enabled;
     }) &&
     // eslint-disable-next-line no-undef
-    missing),
+    missing
+  ),
 ];
 
 ---------- Options ----------
@@ -30,7 +31,8 @@ const flags = [
       return item.enabled
     }) &&
     // eslint-disable-next-line no-undef
-    missing),
+    missing
+  ),
 ]
 
 ---------- Options ----------
@@ -42,7 +44,8 @@ const flags = [
       return item.enabled;
     }) &&
     // eslint-disable-next-line no-undef
-    missing),
+    missing
+  ),
 ];
 
 ---------- Options ----------
@@ -54,5 +57,6 @@ const flags = [
       return item.enabled
     }) &&
     // eslint-disable-next-line no-undef
-    missing),
+    missing
+  ),
 ]

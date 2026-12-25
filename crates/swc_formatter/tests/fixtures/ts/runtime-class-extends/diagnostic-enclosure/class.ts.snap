@@ -9,7 +9,11 @@ MissingBaseFactory(unknownValue)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-Implementation = class extends
-// @ts-expect-error
-MissingBaseFactory(unknownValue)
-{};
+Implementation = class
+  extends
+  // @ts-expect-error
+  (
+    MissingBaseFactory(
+      unknownValue,
+    )
+  ) {};

@@ -16,20 +16,17 @@ first /* left */ + /* right */ second
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-first /* left */ +
-  /* right */ second;
+first /* left */ + /* right */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-first /* left */ +
-  /* right */ second;
+first /* left */ + /* right */ second;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-first /* left */ +
-	/* right */ second;
+first /* left */ + /* right */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

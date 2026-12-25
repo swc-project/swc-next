@@ -8,13 +8,15 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-a; // tail
-/** @type {x} */
+(
+  a // tail
+); /** @type {x} */
 b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a // tail
-/** @type {x} */
+;(
+  a // tail
+) /** @type {x} */
 b

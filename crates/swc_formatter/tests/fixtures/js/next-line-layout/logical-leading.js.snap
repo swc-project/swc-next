@@ -11,8 +11,9 @@ const ok = featureFlag
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = featureFlag
-  && isAuthenticationEnabled &&
+const ok =
+  featureFlag &&
+  isAuthenticationEnabled &&
   hasAccessToSelectedResource &&
   hasPermissionToEditSettings;
 
@@ -20,8 +21,9 @@ const ok = featureFlag
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = featureFlag
-  && isAuthenticationEnabled &&
+const ok =
+  featureFlag &&
+  isAuthenticationEnabled &&
   hasAccessToSelectedResource &&
   hasPermissionToEditSettings
 
@@ -29,8 +31,9 @@ const ok = featureFlag
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = featureFlag
-  && isAuthenticationEnabled &&
+const ok =
+  featureFlag &&
+  isAuthenticationEnabled &&
   hasAccessToSelectedResource &&
   hasPermissionToEditSettings;
 
@@ -38,7 +41,8 @@ const ok = featureFlag
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = featureFlag
-  && isAuthenticationEnabled &&
+const ok =
+  featureFlag &&
+  isAuthenticationEnabled &&
   hasAccessToSelectedResource &&
   hasPermissionToEditSettings

@@ -10,8 +10,7 @@ use super::{
 use crate::formatter::expressions::arrays::{ArrayArgumentArity, RecordedArrayArgument};
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
-    RecordedCollection,
+    ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, RecordedCollection,
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::PreparedItem;
@@ -28,13 +27,11 @@ use swc_next_ecma_ast::{
 
 pub(super) struct SelectedObject {
     argument: Argument,
-    expression: Expr,
     object: ObjectExpression,
 }
 
 pub(super) struct SelectedArray {
     argument: Argument,
-    expression: Expr,
     array: ArrayExpression,
     arity: ArrayArgumentArity,
 }
@@ -185,23 +182,12 @@ impl<'a> RecordedArgument<'a> {
             RecordedValue::Collection(value) => GroupedValue::Collection(value),
             RecordedValue::TypeWrapped(value) => GroupedValue::TypeWrapped(value),
             RecordedValue::Callback(RecordedCallback {
-                signature,
+                signature, body, ..
+            }) => GroupedValue::Callback {
+                signature: signature?,
                 body,
-                normal,
-                layout,
-            }) => {
-                if layout == ExpressionLayout::Flat
-                    && let Some(normal) = normal.try_flat()
-                {
-                    GroupedValue::Ordinary(normal)
-                } else {
-                    GroupedValue::Callback {
-                        signature: signature?,
-                        body,
-                        suffix: self.suffix,
-                    }
-                }
-            }
+                suffix: self.suffix,
+            },
         };
         Some(GroupedArgument {
             prefix,
@@ -320,7 +306,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Some(SelectedArgument::FinalObject(SelectedObject {
                     argument,
-                    expression,
                     object,
                 }))
             }
@@ -344,7 +329,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Some(SelectedArgument::FinalArray(SelectedArray {
                     argument,
-                    expression,
                     array,
                     arity: if arguments.len() == 1 {
                         ArrayArgumentArity::Single
@@ -636,26 +620,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let SelectedArgumentSequence {
             arguments,
+            first,
             content,
-            protect_runtime_items,
         } = sequence;
         let source_opening = head
             .source_opening
-            .map(|opening| {
-                writer.record_with_value(|writer| self.format_verbatim(opening.span, writer))
-            })
+            .map(|opening| writer.record_with_value(|writer| self.format_verbatim(opening, writer)))
             .transpose()?
             .map(|(fragment, ())| fragment);
         let selected_argument = selected.argument();
         let mut selected = Some(selected);
         let mut policy = None;
         let (opening, ()) = writer.record_with_value(|writer| {
-            if let Some(opening) = head.source_opening {
-                opening
-                    .following
-                    .write_breakable(writer, FlatSeparator::Empty);
-            } else {
-                self.write_list_opening(content, head.covered_opening, writer);
+            if head.source_opening.is_none() {
+                self.write_list_opening(Span::new(content.start, first.span(ast).start), writer);
             }
             Ok::<_, FormatError>(())
         })?;
@@ -672,12 +650,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             content,
             first_mode: head.first_mode,
             frame: CallArgumentFrame::Ordinary,
-            covered_ranges: &[],
             trailing_comma: self.options.trailing_commas == TrailingCommas::All,
-            protect_runtime_items,
         };
         while let Some(argument) = arguments.next() {
-            let (prefix, (item, terminal_line)) = writer.record_with_value(|writer| {
+            let (prefix, item) = writer.record_with_value(|writer| {
                 self.prepare_argument_slot(
                     argument,
                     arguments.peek().copied(),
@@ -725,23 +701,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             (value, output)
                         }
                         SelectedArgument::FinalObject(selected) => {
-                            let object = formatter.record_object_argument(
-                                selected.expression,
-                                selected.object,
-                                writer,
-                            )?;
+                            let object = formatter.record_object(selected.object, writer)?;
                             (
                                 RecordedValue::Collection(object),
                                 ExpressionOutput::closed(None),
                             )
                         }
                         SelectedArgument::FinalArray(selected) => {
-                            match formatter.record_array_argument(
-                                selected.expression,
-                                selected.array,
-                                selected.arity,
-                                writer,
-                            )? {
+                            match formatter.record_array(selected.array, selected.arity, writer)? {
                                 RecordedArrayArgument::Selected(array) => (
                                     RecordedValue::Collection(array),
                                     ExpressionOutput::closed(None),
@@ -765,9 +732,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     })
                 };
-                let record_value = |formatter: &mut Self| {
-                    formatter.with_covered_item_end(item.item_end(), terminal_line, record)
-                };
+                let record_value = |formatter: &mut Self| record(formatter);
                 let (value, output) = if let Some(facts) = facts
                     && facts.breaks != ArgumentBreaks::Independent
                 {
@@ -781,17 +746,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 policy = value.grouping_policy();
                 (value, output)
             } else {
-                let (value, output) =
-                    self.with_covered_item_end(item.item_end(), terminal_line, |formatter| {
-                        formatter.record_argument_with_chain_facts(
-                            argument,
-                            item.mode,
-                            head.binary_indent,
-                            head.jsx_call,
-                            argument_facts.as_deref_mut(),
-                            writer,
-                        )
-                    })?;
+                let (value, output) = {
+                    self.record_argument_with_chain_facts(
+                        argument,
+                        item.mode,
+                        head.binary_indent,
+                        head.jsx_call,
+                        argument_facts.as_deref_mut(),
+                        writer,
+                    )
+                }?;
                 (RecordedValue::Ordinary(value), output)
             };
             let (suffix, boundary) = writer.record_with_value(|writer| {
@@ -806,10 +770,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let (closing, ()) = writer.record_with_value(|writer| {
             let end = previous.map_or(content.start, |boundary| boundary.end);
-            let end = self.format_argument_dangling(Span::new(end, content.end), writer)?;
-            previous
-                .and_then(|boundary| boundary.terminal_close)
-                .unwrap_or_else(|| head.closing.constraint(self, end, content.end))
+            self.format_argument_dangling(Span::new(end, content.end), writer)?;
+            head.closing
+                .constraint()
                 .write_breakable(writer, FlatSeparator::Empty);
             Ok::<_, FormatError>(())
         })?;
@@ -825,9 +788,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && recorded.iter().any(|item| match item.value {
                 RecordedValue::Ordinary(value) => value.preferred_breaks(),
                 RecordedValue::Callback(RecordedCallback {
-                    signature: None,
-                    layout: ExpressionLayout::Normal,
-                    ..
+                    signature: None, ..
                 }) => true,
                 _ => false,
             });

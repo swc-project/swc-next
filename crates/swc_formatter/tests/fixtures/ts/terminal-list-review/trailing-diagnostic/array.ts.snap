@@ -8,7 +8,7 @@ const items = ["first", "second", /* @ts-ignore */];
 ---------- Output ----------
 const items = [
   "first",
-  "second", /* @ts-ignore */
+  "second" /* @ts-ignore */,
 ];
 
 ---------- Options ----------

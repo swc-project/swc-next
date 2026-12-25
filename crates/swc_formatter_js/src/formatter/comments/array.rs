@@ -158,7 +158,7 @@ impl Formatter<'_, '_> {
         run: &mut Option<SourceCommentRun>,
         prefix: &mut Option<SourceCommentPrefix>,
     ) -> Option<PreparedLineFact> {
-        let mut ordinary = self.comment_roles(comment).is_empty();
+        let mut ordinary = !self.has_suppression_in(comment.span);
         if let Some(previous) = prefix
             && self
                 .source(Span::new(previous.previous.span.end, comment.span.start))

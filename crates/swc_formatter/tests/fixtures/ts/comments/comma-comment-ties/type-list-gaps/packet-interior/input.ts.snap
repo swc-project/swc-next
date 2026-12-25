@@ -11,7 +11,7 @@ B>;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = Box<
-  A /* left */,
+  A, /* left */
   /* one */
 
   /* two */ // line

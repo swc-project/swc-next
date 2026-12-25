@@ -8,5 +8,4 @@ const {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":58}
 ---------- Output ----------
-const { /* eslint-disable-next-line no-undef */ } =
-  missing;
+const {/* eslint-disable-next-line no-undef */} = missing;

@@ -7,11 +7,9 @@ foo({ /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-foo({ /* eslint-disable-line no-undef */
-}).bar(missing);
+foo({/* eslint-disable-line no-undef */}).bar(missing);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-foo({ /* eslint-disable-line no-undef */
-}).bar(missing)
+foo({/* eslint-disable-line no-undef */}).bar(missing)

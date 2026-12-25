@@ -9,7 +9,7 @@ value });
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  /* outside */
-  // after
-  [key /* inside */]: value,
+  [key /* inside */]: /* outside */
+    // after
+    value,
 });

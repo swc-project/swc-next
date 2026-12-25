@@ -7,7 +7,11 @@ take(/* first */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-take(/* first */ /* second */ value, other);
+take(
+  /* first */
+  /* second */ value,
+  other,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
@@ -21,4 +25,8 @@ take(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-take(/* first */ /* second */ value, other)
+take(
+  /* first */
+  /* second */ value,
+  other,
+)

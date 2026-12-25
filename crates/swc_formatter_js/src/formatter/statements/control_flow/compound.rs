@@ -5,7 +5,6 @@ mod switch;
 
 use super::{ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole};
 use crate::formatter::comments::CommentRunLayout;
-use crate::formatter::coverage::gap_is_covered;
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{
     BodySource, EmptyBlock, Formatter, IncomingStatement, PrintedStatement, StatementBodyLeading,
@@ -19,7 +18,6 @@ use swc_next_ecma_ast::{BlockStatement, Comment, CommentKind, GetSpan, Span, Wit
 enum GapLayout {
     Formatted,
     Source,
-    LintLines,
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +42,6 @@ struct CompoundBlock<'ast> {
     mode: ContentMode,
     incoming: Option<IncomingStatement>,
     empty: EmptyBlock,
-    control_header: Option<Span>,
     leading: StatementBodyLeading<'ast>,
 }
 
@@ -55,7 +52,6 @@ impl CompoundBlock<'_> {
             mode: ContentMode::Formatted,
             incoming: None,
             empty,
-            control_header: None,
             leading: StatementBodyLeading::empty(),
         }
     }
@@ -125,22 +121,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 CommentRunLayout::SourceAfter(gap.span.start),
                 writer,
             )?;
-            let end = gap
+
+            if gap
                 .comments
                 .last()
-                .map_or(gap.span.start, |comment| comment.span.end);
-            self.line_constraint(end, gap.span.end)
-                .write(writer, flat, |writer| {
-                    if gap
-                        .comments
-                        .last()
-                        .is_some_and(|comment| comment.kind == CommentKind::Line)
-                    {
-                        writer.hard_line();
-                    } else {
-                        default(writer);
-                    }
-                });
+                .is_some_and(|comment| comment.kind == CommentKind::Line)
+            {
+                writer.hard_line();
+            } else {
+                default(writer);
+            };
         }
         Ok(())
     }
@@ -179,68 +169,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn block_leading_start(&self, gap: CompoundGap<'ast>) -> Option<usize> {
-        gap.comments
-            .iter()
-            .enumerate()
-            .position(|(index, comment)| {
-                let next = gap
-                    .comments
-                    .get(index + 1)
-                    .map_or(gap.span.end, |next| next.span.start);
-                comment.kind == CommentKind::Line
-                    || self.layout_position_starts_line(comment.span.start)
-                    || self.line_breaks(comment.span.end, next) != 0
-            })
-    }
-
-    fn transfer_block_leading(
-        &self,
-        gap: &mut CompoundGap<'ast>,
-        body: &mut CompoundBlock<'ast>,
-        coverage: &[Span],
-    ) -> bool {
-        let Some(start) = self.block_leading_start(*gap) else {
-            return false;
-        };
-        if gap.retains_source()
-            || body.mode == ContentMode::Verbatim
-            || !body.leading.comments().is_empty()
-            || !self
-                .comment_binding(gap.comments, gap.span, None)
-                .allows_relocation(None)
-        {
-            return false;
-        }
-        let target = body
-            .node
-            .body(self.ast)
-            .iter()
-            .map(|id| self.ast.get_node_in_sub_range(id))
-            .find(|&node| StatementItem::Statement(node).is_nonempty(self.ast));
-        let span = body.node.span(self.ast);
-        if !coverage.is_empty() {
-            let target_start = target.map_or(span.end - 1, |node| {
-                self.sequence_statement_start(StatementItem::Statement(node))
-            });
-            // A source-owned opening prints before the target's leading comments.
-            // Keep exterior comments outside that opening to preserve source order.
-            if gap_is_covered(coverage, Span::new(span.start + 1, target_start)) {
-                return false;
-            }
-        }
-        if target.is_none()
-            && self.has_suppression
-            && self.source_content_mode(Span::new(span.start + 1, span.end - 1))
-                == ContentMode::Verbatim
-        {
-            return false;
-        }
-        body.leading = StatementBodyLeading::new(&gap.comments[start..], target);
-        gap.comments = &gap.comments[..start];
-        true
-    }
-
     fn format_compound_block_part(
         &mut self,
         body: CompoundBlock<'ast>,
@@ -252,10 +180,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 incoming: body.incoming,
                 leading: body.leading,
                 empty: body.empty,
-                control_header: body.control_header,
             },
             body.mode,
-            None,
             writer,
         )
     }

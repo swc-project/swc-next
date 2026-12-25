@@ -13,9 +13,10 @@ function configure(
 ---------- Output ----------
 function configure(
   enabled,
-  delta = -
-  // eslint-disable-next-line comma-dangle
-  getDelta(),
+  delta = -(
+    // eslint-disable-next-line comma-dangle
+    getDelta()
+  ),
 ) {}
 
 ---------- Options ----------
@@ -23,9 +24,10 @@ function configure(
 ---------- Output ----------
 function configure(
   enabled,
-  delta = -
-  // eslint-disable-next-line comma-dangle
-  getDelta(),
+  delta = -(
+    // eslint-disable-next-line comma-dangle
+    getDelta()
+  ),
 ) {}
 
 ---------- Options ----------
@@ -33,9 +35,10 @@ function configure(
 ---------- Output ----------
 function configure(
   enabled,
-  delta = -
-  // eslint-disable-next-line comma-dangle
-  getDelta(),
+  delta = -(
+    // eslint-disable-next-line comma-dangle
+    getDelta()
+  ),
 ) {}
 
 ---------- Options ----------
@@ -43,7 +46,8 @@ function configure(
 ---------- Output ----------
 function configure(
   enabled,
-  delta = -
-  // eslint-disable-next-line comma-dangle
-  getDelta(),
+  delta = -(
+    // eslint-disable-next-line comma-dangle
+    getDelta()
+  ),
 ) {}

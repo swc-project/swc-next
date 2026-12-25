@@ -10,8 +10,7 @@ let make = /* first */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let make =
-  /* first */
+let make = /* first */
 
   // create
 
@@ -20,8 +19,7 @@ let make =
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-let make =
-  /* first */
+let make = /* first */
 
   // create
 
@@ -30,8 +28,7 @@ let make =
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-let make =
-  /* first */
+let make = /* first */
 
   // create
 

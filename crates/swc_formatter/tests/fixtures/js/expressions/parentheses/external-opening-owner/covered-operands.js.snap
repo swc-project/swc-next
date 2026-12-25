@@ -8,12 +8,12 @@ target = // @ts-expect-error
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 target = // @ts-expect-error
-  (longMissingFirst + longMissingSecond
-  );
+  longMissingFirst +
+  longMissingSecond;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 target = // @ts-expect-error
-  (longMissingFirst + longMissingSecond
-  )
+  longMissingFirst +
+  longMissingSecond

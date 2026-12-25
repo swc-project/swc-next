@@ -11,4 +11,6 @@ missing; } }
 class C {
   static /* header */ {
     // @ts-ignore
-    missing; } }
+    missing;
+  }
+}

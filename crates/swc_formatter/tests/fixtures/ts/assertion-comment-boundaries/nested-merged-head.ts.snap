@@ -7,13 +7,19 @@ b).p) as T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x =
-  /* outer */ // inner
-  b.p as T;
+x = (
+  /* outer */ (
+    // inner
+    b
+  ).p
+) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x =
-  /* outer */ // inner
-  b.p as T;
+x = (
+  /* outer */ (
+    // inner
+    b
+  ).p
+) as T;

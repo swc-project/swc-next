@@ -7,7 +7,7 @@ const view = <Box {.../* prettier-ignore */ factory ( { first:1,second:  2 }, [3
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const view = (
-  <Box {/* prettier-ignore */ ...factory ( { first:1,second:  2 }, [3,4] )} />
+  <Box {.../* prettier-ignore */ factory ( { first:1,second:  2 }, [3,4] )} />
 );
 
 ---------- Options ----------
@@ -16,7 +16,7 @@ const view = (
 const view = (
   <Box
     {
-      /* prettier-ignore */ ...factory ( { first:1,second:  2 }, [3,4] )
+      .../* prettier-ignore */ factory ( { first:1,second:  2 }, [3,4] )
     }
   />
 );

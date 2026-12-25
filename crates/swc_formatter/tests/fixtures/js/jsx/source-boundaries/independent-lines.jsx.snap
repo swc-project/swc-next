@@ -9,7 +9,11 @@ coveredSecond}</MissingPanel>;
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {
+      // @ts-expect-error
       coveredSecond
     }
   </MissingPanel>
@@ -19,7 +23,11 @@ const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {
+      // @ts-expect-error
       coveredSecond
     }
   </MissingPanel>
@@ -29,7 +37,11 @@ const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {
+      // @ts-expect-error
       coveredSecond
     }
   </MissingPanel>
@@ -39,17 +51,28 @@ const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
-			coveredSecond
-		}
-	</MissingPanel>
-)
+const value0 =
+	(
+		<MissingPanel>
+			{
+				coveredFirst
+			}
+			{
+				// @ts-expect-error
+				coveredSecond
+			}
+		</MissingPanel>
+	)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
 ---------- Output ----------
 // @ts-expect-error
-const value0 = (<MissingPanel>{coveredFirst}{// @ts-expect-error
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {
+      // @ts-expect-error
       coveredSecond
     }
   </MissingPanel>

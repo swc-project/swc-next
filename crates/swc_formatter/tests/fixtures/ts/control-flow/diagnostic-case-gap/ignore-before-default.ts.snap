@@ -10,7 +10,8 @@ switch (0 as number) { case 1 : break ; /* @ts-ignore */ default :
 ---------- Output ----------
 switch (0 as number) {
   case 1:
-    break; /* @ts-ignore */ default:
+    break
+  /* @ts-ignore */ default:
     missing()
 }
 
@@ -19,6 +20,7 @@ switch (0 as number) {
 ---------- Output ----------
 switch (0 as number) {
   case 1:
-    break; /* @ts-ignore */ default:
+    break;
+  /* @ts-ignore */ default:
     missing();
 }

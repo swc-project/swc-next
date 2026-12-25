@@ -8,6 +8,7 @@ type T = (A
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = A
-// c
- & /* prettier-ignore */ (B  |  C);
+type T = (
+  A
+  // c
+) & /* prettier-ignore */ (B  |  C);

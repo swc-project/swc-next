@@ -10,7 +10,8 @@ type T = F<A, B // @ts-ignore
 type T = F<
   A,
   B // @ts-ignore
-  /* d */>;
+  /* d */
+>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -18,7 +19,8 @@ type T = F<
 type T = F<
   A,
   B // @ts-ignore
-  /* d */>;
+  /* d */
+>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -26,4 +28,5 @@ type T = F<
 type T = F<
   A,
   B // @ts-ignore
-  /* d */>
+  /* d */
+>

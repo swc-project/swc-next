@@ -8,22 +8,25 @@ w = (/** @type {T} */ (a)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-w = /** @type {T} */ (a)
-// t
-`x`;
+w = (
+  /** @type {T} */ (a)
+  // t
+)`x`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-w = /** @type {T} */ (
-  a
-)
-// t
-`x`
+w = (
+  /** @type {T} */ (
+    a
+  )
+  // t
+)`x`
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
-w = /** @type {T} */ (a)
-// t
-`x`;
+w = (
+  /** @type {T} */ (a)
+  // t
+)`x`;

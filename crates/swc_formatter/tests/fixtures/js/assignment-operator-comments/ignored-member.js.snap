@@ -8,23 +8,20 @@ let value = /* explanation */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let value =
-  /* explanation */
+let value = /* explanation */
   // prettier-ignore
   factory   (  input  ).value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-let value =
-  /* explanation */
+let value = /* explanation */
   // prettier-ignore
   factory   (  input  ).value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-let value =
-  /* explanation */
+let value = /* explanation */
   // prettier-ignore
   factory   (  input  ).value

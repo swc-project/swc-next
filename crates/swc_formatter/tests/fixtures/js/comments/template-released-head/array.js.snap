@@ -9,6 +9,8 @@ const x = `${(
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const x = `${
-  // value
-  [a]
+  (
+    // value
+    [a]
+  )
 }`;

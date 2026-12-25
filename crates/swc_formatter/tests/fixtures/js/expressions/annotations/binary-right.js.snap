@@ -6,32 +6,38 @@ fourth - (first /* @__PURE__ */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-fourth - first; /* @__PURE__ */
+fourth - (first /* @__PURE__ */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-fourth - first /* @__PURE__ */
+fourth - (first /* @__PURE__ */)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 fourth -
-  first; /* @__PURE__ */
+  (
+    first /* @__PURE__ */
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 fourth -
-  first; /* @__PURE__ */
+  (
+    first /* @__PURE__ */
+  );
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 fourth -
-	first; /* @__PURE__ */
+	(
+		first /* @__PURE__ */
+	);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-fourth - first; /* @__PURE__ */
+fourth - (first /* @__PURE__ */);

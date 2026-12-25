@@ -16,7 +16,8 @@ interface Logger {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 interface Logger {
-  log( // Write a message
+  log(
+    // Write a message
     // Include optional context
     ...args: string[]
   ): void;

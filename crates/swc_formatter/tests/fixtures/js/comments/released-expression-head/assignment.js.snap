@@ -8,5 +8,9 @@ x = (// value
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x =
-  // value
-  a + b + c;
+  (
+    // value
+    a
+  ) +
+  b +
+  c;

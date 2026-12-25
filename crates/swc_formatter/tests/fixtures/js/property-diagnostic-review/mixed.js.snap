@@ -8,22 +8,28 @@ foo(1)) };
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     /* note */ // @ts-ignore
-    foo(1), };
+    foo(1)
+  ),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     /* note */ // @ts-ignore
-    foo(1), };
+    foo(1)
+  ),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     /* note */ // @ts-ignore
-    foo(1), };
+    foo(1)
+  ),
+};

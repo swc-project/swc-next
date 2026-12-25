@@ -14,19 +14,31 @@ connect(firstArgument, secondArgument, thirdArgument)(outer);
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)(outer);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)(outer);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)(outer);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -38,7 +50,11 @@ connect(firstArgument, secondArgument, thirdArgument)(outer)
 {"indentStyle":"tab","indentWidth":4,"lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+	firstArgument,
+	secondArgument,
+	thirdArgument,
+)(outer);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
@@ -50,16 +66,28 @@ connect(firstArgument, secondArgument, thirdArgument)(outer);
 {"indentStyle":"space","lineWidth":30,"trailingCommas":"none"}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument
+)(outer);
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)(outer);
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 // @ts-expect-error
-connect(firstArgument, secondArgument, thirdArgument)(outer);
+connect(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)(outer);

@@ -15,13 +15,26 @@ const value2=<MissingPanel> 
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {" "}
+    hello world café
+    &amp;{" "}
+    {coveredText}{" "}
+    tail words{" "}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;
+const value1 = (
+  <MissingPanel>  café
+    &amp;{" "}
+    {coveredLiteral}​</MissingPanel>
+);
 
 // @ts-ignore
-const value2 = (<MissingPanel> 
+const value2 = (
+  <MissingPanel> 
     café &amp;{" "}
     {
       uncoveredLiteral
@@ -32,13 +45,23 @@ const value2 = (<MissingPanel> 
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {" "}
+    hello world café &amp; {coveredText}{" "}
+    tail words{" "}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;
+const value1 = (
+  <MissingPanel>  café &amp;{" "}
+    {coveredLiteral}​</MissingPanel>
+);
 
 // @ts-ignore
-const value2 = (<MissingPanel> 
+const value2 = (
+  <MissingPanel> 
     café &amp; {
       uncoveredLiteral
     }​</MissingPanel>
@@ -48,13 +71,16 @@ const value2 = (<MissingPanel> 
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>;
+const value0 = (
+  <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>
+);
 
 // @ts-ignore
 const value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;
 
 // @ts-ignore
-const value2 = (<MissingPanel> 
+const value2 = (
+  <MissingPanel> 
     café &amp; {uncoveredLiteral}​</MissingPanel>
 );
 
@@ -62,19 +88,42 @@ const value2 = (<MissingPanel> 
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel> hello world café &amp; {coveredText} tail words </MissingPanel>
+const value0 =
+	(
+		<MissingPanel>
+			{" "}
+			hello
+			world
+			café
+			&amp;{" "}
+			{
+				coveredText
+			}{" "}
+			tail
+			words{" "}
+		</MissingPanel>
+	)
 
 // @ts-ignore
-const value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>
+const value1 =
+	(
+		<MissingPanel>  café
+			&amp;{" "}
+			{
+				coveredLiteral
+			}​</MissingPanel>
+	)
 
 // @ts-ignore
-const value2 = (<MissingPanel> 
-		café
-		&amp;{" "}
-		{
-			uncoveredLiteral
-		}​</MissingPanel>
-)
+const value2 =
+	(
+		<MissingPanel> 
+			café
+			&amp;{" "}
+			{
+				uncoveredLiteral
+			}​</MissingPanel>
+	)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
@@ -86,6 +135,7 @@ const value0 = <MissingPanel> hello world café &amp; {coveredText} tail words <
 const value1 = <MissingPanel>  café &amp; {coveredLiteral}​</MissingPanel>;
 
 // @ts-ignore
-const value2 = (<MissingPanel> 
+const value2 = (
+  <MissingPanel> 
     café &amp; {uncoveredLiteral}​</MissingPanel>
 );

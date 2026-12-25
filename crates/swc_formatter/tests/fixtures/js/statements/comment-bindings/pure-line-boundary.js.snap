@@ -9,9 +9,9 @@ call()
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-call()
+call();
 /* ordinary */
-; // #__PURE__
+// #__PURE__
 (() => call())();
 
 ---------- Options ----------
@@ -19,15 +19,15 @@ call()
 ---------- Output ----------
 call()
 /* ordinary */
-; // #__PURE__
-(() => call())()
+// #__PURE__
+;(() => call())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-call()
+call();
 /* ordinary */
-; // #__PURE__
+// #__PURE__
 (() => call())();
 
 ---------- Options ----------
@@ -35,5 +35,5 @@ call()
 ---------- Output ----------
 call()
 /* ordinary */
-; // #__PURE__
-(() => call())()
+// #__PURE__
+;(() => call())()

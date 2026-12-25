@@ -5,5 +5,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 !// @ts-ignore ( /** @type {number} */ (first) );---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-! // @ts-ignore
-/** @type {number} */ (first);
+!(
+  // @ts-ignore
+  (/** @type {number} */ (first))
+);

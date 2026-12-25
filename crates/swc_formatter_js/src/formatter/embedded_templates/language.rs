@@ -158,15 +158,12 @@ impl<'a> Formatter<'a, '_> {
         language: TemplateLanguage,
     ) -> bool {
         let ast = self.ast;
-        let span = template.span(ast);
-        !self.diagnostic_range_is_sensitive(span)
-            && !self.lint_line_intersects(span)
-            && self.coverage_lines.ranges(span).is_empty()
-            && template.quasis(ast).iter().all(|id| {
-                let q = ast.get_node_in_sub_range(id);
-                !q.is_cooked_undefined(ast)
-                    && (!language.uses_cooked() || ast.get_wtf8(q.cooked(ast)).as_str().is_some())
-            })
+
+        template.quasis(ast).iter().all(|id| {
+            let q = ast.get_node_in_sub_range(id);
+            !q.is_cooked_undefined(ast)
+                && (!language.uses_cooked() || ast.get_wtf8(q.cooked(ast)).as_str().is_some())
+        })
     }
 }
 

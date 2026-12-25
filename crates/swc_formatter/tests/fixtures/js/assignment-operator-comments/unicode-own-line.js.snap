@@ -9,8 +9,7 @@ var a // first  // second
 ---------- Output ----------
 var a // first
   // second
-  =
-  1,
+  = 1,
   b;
 
 ---------- Options ----------
@@ -18,8 +17,7 @@ var a // first
 ---------- Output ----------
 var a // first
   // second
-  =
-  1,
+  = 1,
   b;
 
 ---------- Options ----------
@@ -27,6 +25,5 @@ var a // first
 ---------- Output ----------
 var a // first
   // second
-  =
-  1,
+  = 1,
   b

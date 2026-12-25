@@ -10,6 +10,7 @@ enum E {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 enum E {
-  A = 1, // before value
+  A = // before value
+    1,
   /* next member */ B,
 }

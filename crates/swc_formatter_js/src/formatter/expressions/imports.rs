@@ -8,8 +8,7 @@ use super::arguments::TemplateArgumentLayout;
 use super::arrows::ArrowLayout;
 use super::parentheses::ExpressionContent;
 use super::{ExpressionContext, ExpressionPosition, Formatter, RecordedCollection};
-use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::line_layout::FlatSeparator;
+use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::lists::{FollowingItem, ItemBoundary, ListLayout};
 use crate::formatter::suppression::ContentMode;
 use crate::{
@@ -20,15 +19,16 @@ use crate::{
 pub(in crate::formatter) struct ImportArguments {
     pub(in crate::formatter) source: Expr,
     pub(in crate::formatter) options: Option<Expr>,
-    pub(in crate::formatter) content: Span,
+    pub(in crate::formatter) keyword_end: u32,
+    pub(in crate::formatter) modifier: Option<&'static str>,
+    pub(in crate::formatter) closing: u32,
     pub(in crate::formatter) last_mode: ContentMode,
 }
 
-/// Selects the real opening token and which side owns comments before it.
-pub(in crate::formatter) struct ImportOpening<'ast> {
-    pub(in crate::formatter) token: u32,
-    pub(in crate::formatter) retained_prefix: Option<&'ast [Comment]>,
-    pub(in crate::formatter) content_start: u32,
+/// The full source prefix determines suppression even after its comments are claimed.
+struct ImportOpening<'ast> {
+    token: u32,
+    prefix: &'ast [Comment],
 }
 
 struct ImportSlot {
@@ -51,27 +51,11 @@ fn flat_import_fragment(fragment: Fragment<'_>) -> Option<FlatFragment<'_>> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(in crate::formatter) fn import_opening(
-        &self,
-        keyword_end: u32,
-        source: Span,
-    ) -> Option<ImportOpening<'ast>> {
+    fn import_opening(&self, keyword_end: u32, source: Span) -> Option<ImportOpening<'ast>> {
         let gap = Span::new(keyword_end, source.start);
-        let comments = self.source_comments_in_range(gap);
-        let token = self.find_token(gap, comments, "(")?;
+        let (token, comments) = self.source_delimiter(gap, b'(')?;
         let prefix = &comments[..comments.partition_point(|comment| comment.span.end <= token)];
-        let target = self.has_suppression.then_some(source);
-        let binding = self.comment_binding(prefix, Span::new(keyword_end, token + 1), target);
-        let movable = binding.allows_relocation(target);
-        Some(ImportOpening {
-            token,
-            retained_prefix: (!movable).then_some(prefix),
-            content_start: if movable && !prefix.is_empty() {
-                keyword_end
-            } else {
-                token + 1
-            },
-        })
+        Some(ImportOpening { token, prefix })
     }
 
     pub(super) fn format_import_expression(
@@ -83,12 +67,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = node.span(ast);
         let keyword_end = span.start + 6;
         let source = node.source(ast);
-        let source_span = source.span(ast);
         let options = node.options(ast);
-        let opening = self
-            .import_opening(keyword_end, source_span)
-            .ok_or_else(|| self.unsupported("import opening boundary", node))?;
-        let prefix_span = Span::new(keyword_end, opening.token);
         let modifier = if node.sync(ast) {
             Some("sync")
         } else {
@@ -98,42 +77,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None => None,
             }
         };
-        let modifier_tokens = if let Some(prefix) = opening.retained_prefix {
-            modifier
-                .map(|name| {
-                    let dot = self
-                        .find_token(prefix_span, prefix, ".")
-                        .ok_or_else(|| self.unsupported("import phase dot boundary", node))?;
-                    let start = self
-                        .find_token(Span::new(dot + 1, opening.token), prefix, name)
-                        .ok_or_else(|| self.unsupported("import phase keyword boundary", node))?;
-                    Ok::<_, FormatError>((dot, Span::new(start, start + name.len() as u32)))
-                })
-                .transpose()?
-        } else {
-            None
-        };
         writer.text("import");
-        if let Some(name) = modifier {
-            if let Some((dot, token)) = modifier_tokens {
-                self.format_source_token_gap(keyword_end, dot, false, writer)?;
-                writer.text(".");
-                self.format_source_token_gap(dot + 1, token.start, false, writer)?;
-                writer.text(name);
-                self.format_source_token_gap(token.end, opening.token, false, writer)?;
-            } else {
-                writer.text(".");
-                writer.text(name);
-            }
-        } else if opening.retained_prefix.is_some() {
-            self.format_source_token_gap(keyword_end, opening.token, false, writer)?;
-        }
-        let content = Span::new(opening.content_start, span.end - 1);
         self.format_import_arguments(
             ImportArguments {
                 source,
                 options,
-                content,
+                keyword_end,
+                modifier,
+                closing: span.end - 1,
                 last_mode: ContentMode::Formatted,
             },
             writer,
@@ -141,26 +92,62 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(None)
     }
 
+    fn format_import_prefix(
+        &mut self,
+        keyword_end: u32,
+        modifier: Option<&'static str>,
+        opening: ImportOpening<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if opening.prefix.is_empty() {
+            if let Some(name) = modifier {
+                writer.text(".");
+                writer.text(name);
+            }
+            return Ok(());
+        }
+        let start = if let Some(name) = modifier {
+            let gap = Span::new(keyword_end, opening.token);
+            let dot = self
+                .find_token(gap, opening.prefix, ".")
+                .ok_or_else(|| FormatError::unsupported("import phase dot boundary", None, gap))?;
+            let phase = Span::new(dot + 1, opening.token);
+            let start = self
+                .find_token(phase, opening.prefix, name)
+                .ok_or_else(|| {
+                    FormatError::unsupported("import phase keyword boundary", None, phase)
+                })?;
+            self.format_call_gap(Span::new(keyword_end, dot), false, writer)?;
+            writer.text(".");
+            self.format_call_gap(Span::new(dot + 1, start), false, writer)?;
+            writer.text(name);
+            start + name.len() as u32
+        } else {
+            keyword_end
+        };
+        self.format_call_gap(Span::new(start, opening.token), false, writer)?;
+        Ok(())
+    }
+
     pub(in crate::formatter) fn format_import_arguments(
         &mut self,
         arguments: ImportArguments,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        self.format_import_arguments_with_trailing(arguments, None, writer)
-    }
-
-    pub(in crate::formatter) fn format_import_arguments_with_trailing(
-        &mut self,
-        arguments: ImportArguments,
-        trailing: Option<&CommentBoundary<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
         let ImportArguments {
             source,
             options,
-            content,
+            keyword_end,
+            modifier,
+            closing,
             last_mode,
         } = arguments;
+        let opening = self
+            .import_opening(keyword_end, source.span(self.ast))
+            .ok_or_else(|| self.unsupported("import opening boundary", source))?;
+        let content = Span::new(opening.token + 1, closing);
+        let source_mode = self.content_mode(opening.prefix);
+        self.format_import_prefix(keyword_end, modifier, opening, writer)?;
         let source = self.prepare_import_slot(source);
         let options = options.map(|expression| self.prepare_import_slot(expression));
         let source_span = source.span;
@@ -175,7 +162,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || matches!(source.content.data, ExprData::ObjectExpression(_))
                 || expand
                 || last_mode == ContentMode::Verbatim
-                || self.diagnostic_range_is_sensitive(content)
             {
                 return None;
             }
@@ -192,24 +178,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let options = match (selected, options) {
             (Some(object), Some(option)) => {
                 return self.format_selected_import_arguments(
-                    source, option, object, content, trailing, writer,
+                    source,
+                    option,
+                    object,
+                    content,
+                    source_mode,
+                    writer,
                 );
             }
             (_, options) => options,
         };
         let hugged = options.is_none()
-            && trailing.is_none()
             && (matches!(source.content.data, ExprData::StringLiteral(_))
                 && self.comments.in_range(content).is_empty()
-                && !self.diagnostic_range_is_sensitive(content)
                 || self.template_argument_layout(source.expression, content)
                     == TemplateArgumentLayout::Multiline);
         writer.group(!hugged && expand, |writer| {
             writer.text("(");
             let write_items = |writer: &mut Writer<'ast>| {
                 if !hugged {
-                    self.opening_line_constraint(content)
-                        .write_breakable(writer, FlatSeparator::Empty);
+                    self.write_list_opening(Span::new(content.start, source.span.start), writer);
                 }
                 let mut expressions = [Some(source), options].into_iter().flatten().peekable();
                 let mut previous: Option<ItemBoundary> = None;
@@ -217,20 +205,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let item_span = expression.span;
                     let end = previous.map_or(content.start, |boundary| boundary.end);
                     if let Some(boundary) = previous {
-                        let next = self
-                            .comments
-                            .between(Span::new(end, item_span.start))?
-                            .first()
-                            .map_or(item_span.start, |comment| comment.span.start);
-                        ListLayout::Lines.separator(
-                            boundary.separator,
-                            self.source_separator_constraint(
-                                end,
-                                next,
-                                boundary.transition.as_ref(),
-                            ),
-                            writer,
-                        );
+                        ListLayout::Lines.separator(boundary.separator, writer);
                     }
                     let following = expressions
                         .peek()
@@ -240,11 +215,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         following,
                         Span::new(end, content.end),
                         false,
-                        previous.and_then(|boundary| boundary.transition),
+                        previous.as_ref(),
                         writer,
                     )?;
-                    if let Some(boundary) = previous {
-                        item.set_leading_mode(boundary.following_mode);
+                    if let Some(previous) = previous {
+                        item.set_leading_mode(previous.following_mode);
+                    } else if source_mode == ContentMode::Verbatim {
+                        item.set_leading_mode(source_mode);
                     }
                     if expressions.peek().is_none() && last_mode == ContentMode::Verbatim {
                         item.set_leading_mode(last_mode);
@@ -253,19 +230,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     previous = Some(self.finish_delimited_item(item, tail, writer)?);
                 }
                 let end = previous.map_or(content.start, |boundary| boundary.end);
-                let end = self.format_argument_dangling(Span::new(end, content.end), writer)?;
-                if let Some(trailing) = trailing {
-                    self.format_comment_boundary(trailing, writer)?;
-                }
-                Ok(end)
+                self.format_argument_dangling(Span::new(end, content.end), writer)?;
+                Ok::<_, FormatError>(())
             };
-            let end = if hugged {
-                write_items(writer)?
+            if hugged {
+                write_items(writer)?;
             } else {
-                writer.indent(write_items)?
-            };
-            if !hugged {
-                self.format_import_arguments_closing_gap(end, content.end, trailing, writer);
+                writer.indent(write_items)?;
+                writer.soft_line();
             }
             writer.text(")");
             Ok(())
@@ -311,13 +283,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         options: ImportSlot,
         object: ObjectExpression,
         content: Span,
-        trailing: Option<&CommentBoundary<'ast>>,
+        source_mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let (prefix, item) = writer.record_with_value(|writer| {
-            self.opening_line_constraint(content)
-                .write_breakable(writer, FlatSeparator::Empty);
-            let item = self.prepare_call_argument_item(
+            self.write_list_opening(Span::new(content.start, source.span.start), writer);
+            let mut item = self.prepare_call_argument_item(
                 source.span,
                 FollowingItem::Node(options.span),
                 content,
@@ -325,24 +296,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 None,
                 writer,
             )?;
+            if source_mode == ContentMode::Verbatim {
+                item.set_leading_mode(source_mode);
+            }
             let tail = self.format_import_slot(source, item.mode, writer)?;
             let boundary = self.finish_delimited_item(item, tail, writer)?;
-            let next = self
-                .comments
-                .between(Span::new(boundary.end, options.span.start))?
-                .first()
-                .map_or(options.span.start, |comment| comment.span.start);
-            ListLayout::Lines.separator(
-                boundary.separator,
-                self.source_separator_constraint(boundary.end, next, boundary.transition.as_ref()),
-                writer,
-            );
+            ListLayout::Lines.separator(boundary.separator, writer);
             let mut item = self.prepare_call_argument_item(
                 options.span,
                 FollowingItem::End,
                 Span::new(boundary.end, content.end),
                 false,
-                boundary.transition,
+                Some(&boundary),
                 writer,
             )?;
             item.set_leading_mode(boundary.following_mode);
@@ -352,11 +317,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !self.argument_has_boundary_comments(&item)
         {
             (
-                RecordedImportOptions::Selected(self.record_object_argument(
-                    options.expression,
-                    object,
-                    writer,
-                )?),
+                RecordedImportOptions::Selected(self.record_object(object, writer)?),
                 None,
             )
         } else {
@@ -367,12 +328,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (suffix, ()) = writer.record_with_value(|writer| {
             let boundary =
                 writer.indent(|writer| self.finish_delimited_item(item, tail, writer))?;
-            let end =
-                self.format_argument_dangling(Span::new(boundary.end, content.end), writer)?;
-            if let Some(trailing) = trailing {
-                writer.indent(|writer| self.format_comment_boundary(trailing, writer))?;
-            }
-            self.format_import_arguments_closing_gap(end, content.end, trailing, writer);
+            self.format_argument_dangling(Span::new(boundary.end, content.end), writer)?;
+            writer.soft_line();
             Ok::<_, FormatError>(())
         })?;
         let normal = match value {
@@ -401,23 +358,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         Ok(())
     }
-
-    fn format_import_arguments_closing_gap(
-        &self,
-        end: u32,
-        closing: u32,
-        trailing: Option<&CommentBoundary<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) {
-        if let Some(trailing) = trailing {
-            trailing
-                .line_constraint()
-                .write_breakable(writer, FlatSeparator::Empty);
-        } else {
-            self.line_constraint(end, closing)
-                .write_breakable(writer, FlatSeparator::Empty);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -437,7 +377,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let opening = f.import_opening(keyword + 6, span).unwrap();
                 assert_eq!(opening.token, source.rfind('(').unwrap() as u32);
-                assert_eq!(opening.content_start, keyword + 6);
+                assert_eq!(opening.prefix, &comments[..1]);
                 let mut writer = Writer::new(f.allocator);
                 f.format_expression(
                     expression,

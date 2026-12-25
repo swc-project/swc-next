@@ -94,7 +94,8 @@ type Grammar = {
 };
 type Value = number;
 // @ts-expect-error -- incompatible value remains active
-const invalid: Value = "wrong";
+const invalid: Value =
+  "wrong";
 type LongAliasName =
   | string
   | number
@@ -139,7 +140,8 @@ type Grammar =
 type Value =
   number
 // @ts-expect-error -- incompatible value remains active
-const invalid: Value = "wrong"
+const invalid: Value =
+  "wrong"
 type LongAliasName =
   | string
   | number
@@ -182,7 +184,8 @@ type Grammar = {
 };
 type Value = number;
 // @ts-expect-error -- incompatible value remains active
-const invalid: Value = "wrong";
+const invalid: Value =
+	"wrong";
 type LongAliasName =
 	| string
 	| number

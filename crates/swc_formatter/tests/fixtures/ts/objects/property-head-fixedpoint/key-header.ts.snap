@@ -12,7 +12,9 @@ first = second) });
 let first: number;
 let second: string;
 ({
-  /* h */ // header
-  [key /* key */]:
-    // @ts-ignore
-    (first = second), });
+  [key /* key */]: /* h */ // header
+    (
+      // @ts-ignore
+      first = second
+    ),
+});

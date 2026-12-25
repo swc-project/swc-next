@@ -16,8 +16,9 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   );
 }
 
@@ -29,8 +30,9 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   )
 }
 
@@ -42,8 +44,9 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   );
 }
 
@@ -55,8 +58,9 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   )
 }
 
@@ -68,8 +72,9 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   );
 }
 
@@ -81,7 +86,8 @@ function amount() {
     rate(
       current +
         /* c8 ignore next */
-        fallback + bias) +
-    extra
+        fallback +
+        bias,
+    ) + extra
   )
 }

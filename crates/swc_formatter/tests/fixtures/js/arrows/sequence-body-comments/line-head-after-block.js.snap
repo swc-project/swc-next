@@ -8,6 +8,9 @@ a), b);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const f = () => /* body */ (
-  // first value
-  a, b
+  (
+    // first value
+    a
+  ),
+  b
 );

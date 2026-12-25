@@ -8,9 +8,12 @@ f((// @ts-expect-error
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 f(
-  // @ts-expect-error
-  ((object.missing
-    /* tail */
+  (
+    // @ts-expect-error
+    (
+      object.missing
+      /* tail */
+    ),
+    unknown
   ),
-  unknown),
 );

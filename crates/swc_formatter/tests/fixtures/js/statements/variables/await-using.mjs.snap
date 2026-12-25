@@ -6,21 +6,21 @@ await /*note*/ using resource=createResource();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1}
 ---------- Output ----------
-await using /*note*/ resource =
-    createResource();
+await /*note*/ using resource =
+  createResource();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-await using /*note*/ resource =
-    createResource()
+await /*note*/ using resource =
+  createResource()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-await using /*note*/ resource = createResource();
+await /*note*/ using resource = createResource();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-await using /*note*/ resource = createResource()
+await /*note*/ using resource = createResource()

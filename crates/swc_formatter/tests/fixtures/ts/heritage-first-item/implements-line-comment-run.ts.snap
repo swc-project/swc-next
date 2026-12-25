@@ -11,21 +11,21 @@ B{}
 ---------- Output ----------
 class A // c
   // c2
-  // d
-  implements B {}
+  implements // d
+  B {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class A // c
   // c2
-  // d
-  implements B {}
+  implements // d
+  B {}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":100}
 ---------- Output ----------
 class A // c
 	// c2
-	// d
-	implements B {}
+	implements // d
+	B {}

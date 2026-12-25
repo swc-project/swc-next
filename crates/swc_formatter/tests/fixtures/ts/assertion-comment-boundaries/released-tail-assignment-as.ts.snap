@@ -8,15 +8,15 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(
-  x = value
+(x = (
+  value
   /* tail */
-) as T;
+)) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(
-  x = value
+(x = (
+  value
   /* tail */
-) as T;
+)) as T;

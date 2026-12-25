@@ -9,14 +9,14 @@ const first: number = "wrong", second: string = (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-const first: number = "wrong", second: string = (
-    1
-  );
+const first: number =
+    "wrong",
+  second: string = 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const first: number = "wrong", second: string = (
-    1
-  )
+const first: number =
+    "wrong",
+  second: string = 1

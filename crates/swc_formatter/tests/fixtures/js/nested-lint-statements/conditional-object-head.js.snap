@@ -9,34 +9,30 @@ const flags = { enabled: legacyFeature ?
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const flags = { enabled: legacyFeature ?
-        true
-      : false,
+const flags = {
+  enabled: legacyFeature
+    ? true
+    : false,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const flags = { enabled: legacyFeature ?
-        true
-      : false,
+const flags = {
+  enabled: legacyFeature
+    ? true
+    : false,
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const flags = { enabled: legacyFeature ?
-      true
-    : false,
-};
+const flags = { enabled: legacyFeature ? true : false };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const flags = { enabled: legacyFeature ?
-      true
-    : false,
-}
+const flags = { enabled: legacyFeature ? true : false }

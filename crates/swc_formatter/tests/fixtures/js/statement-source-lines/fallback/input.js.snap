@@ -8,6 +8,9 @@ last();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-if (condition) { /* inside */ first(); second(); } // eslint-disable-line no-undef
+if (condition) {
+  /* inside */ first();
+  second();
+} // eslint-disable-line no-undef
 // after
 last();

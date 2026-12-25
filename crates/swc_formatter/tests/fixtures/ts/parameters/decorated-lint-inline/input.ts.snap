@@ -6,4 +6,11 @@ class C { constructor(@a /* eslint-disable-line no-undef */ @b private x?: strin
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60}
 ---------- Output ----------
-class C { constructor(@a /* eslint-disable-line no-undef */ @b private x?: string | null) {} }
+class C {
+  constructor(
+    @a
+    /* eslint-disable-line no-undef */
+    @b
+    private x?: string | null,
+  ) {}
+}

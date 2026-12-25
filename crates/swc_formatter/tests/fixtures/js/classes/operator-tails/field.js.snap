@@ -11,6 +11,6 @@ class C {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  value = 1; // note
-  // tail
+  value // note
+  = 1; // tail
 }

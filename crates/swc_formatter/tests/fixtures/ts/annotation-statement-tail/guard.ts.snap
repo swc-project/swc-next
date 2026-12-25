@@ -8,9 +8,9 @@ before();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-before();
+before()
 // @__PURE__
-(function () {
+;(function () {
   effect()
 })()
 

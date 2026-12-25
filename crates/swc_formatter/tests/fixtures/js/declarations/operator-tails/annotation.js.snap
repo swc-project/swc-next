@@ -8,6 +8,8 @@ after();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-value = 1; // note
-/*#__PURE__*/
+(
+  value = // note
+    1 /*#__PURE__*/
+);
 after();

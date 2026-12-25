@@ -7,11 +7,19 @@ condition ? /*#__PURE__*/ effect()
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-condition ? /*#__PURE__*/ effect() : /* comment */ <Item />;
+condition ? (
+  /*#__PURE__*/ effect()
+)
+/* comment */ : (
+  <Item />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-condition ? /*#__PURE__*/ effect() : (
-  /* comment */ <Item />
+condition ? (
+  /*#__PURE__*/ effect()
+)
+/* comment */ : (
+  <Item />
 );

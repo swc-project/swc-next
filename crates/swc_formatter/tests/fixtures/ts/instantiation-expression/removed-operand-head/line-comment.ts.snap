@@ -7,5 +7,7 @@ f)<number>;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let o = //c
-  f<number>;
+let o = (
+  //c
+  f
+)<number>;

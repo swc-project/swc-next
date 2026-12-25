@@ -11,15 +11,13 @@ type T = TaggedEnum</* note */ {
 ---------- Output ----------
 // @ts-expect-error
 type T = TaggedEnum</* note */ {
-    a: 1;
-  }
->;
+  a: 1;
+}>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
 type T = TaggedEnum</* note */ {
-    a: 1
-  }
->
+  a: 1
+}>

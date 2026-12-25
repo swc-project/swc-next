@@ -7,16 +7,14 @@ async function f() { return await (/* prettier-ignore */ /** @type {number} */ (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function f() {
-  return await (/* prettier-ignore */ /** @type {number} */ (first(  ))
-  );
+  return await (/* prettier-ignore */ /** @type {number} */ (first(  )));
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 async function f() {
-  return await (/* prettier-ignore */ /** @type {number} */ (first(  ))
-  )
+  return await (/* prettier-ignore */ /** @type {number} */ (first(  )))
 }
 
 ---------- Options ----------

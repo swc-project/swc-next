@@ -10,7 +10,9 @@ catch ({ unused = fallback() }) { present(); }
 try {
   present();
 } // eslint-disable-next-line no-unused-vars
-catch ({ unused = fallback() }) { present(); }
+catch ({ unused = fallback() }) {
+  present();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -18,7 +20,11 @@ catch ({ unused = fallback() }) { present(); }
 try {
   present()
 } // eslint-disable-next-line no-unused-vars
-catch ({ unused = fallback() }) { present() }
+catch ({
+  unused = fallback(),
+}) {
+  present()
+}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
@@ -26,7 +32,9 @@ catch ({ unused = fallback() }) { present() }
 try {
 	present();
 } // eslint-disable-next-line no-unused-vars
-catch ({ unused = fallback() }) { present(); }
+catch ({ unused = fallback() }) {
+	present();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
@@ -34,4 +42,8 @@ catch ({ unused = fallback() }) { present(); }
 try {
   present()
 } // eslint-disable-next-line no-unused-vars
-catch ({ unused = fallback() }) { present() }
+catch ({
+  unused = fallback(),
+}) {
+  present()
+}

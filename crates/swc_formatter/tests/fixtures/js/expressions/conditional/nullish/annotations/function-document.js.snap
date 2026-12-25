@@ -7,10 +7,9 @@ condition ? /*#__PURE__*/ (/** @param {number} value */ function(value) { return
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 condition
-  ? (
-      /*#__PURE__*/ /** @param {number} value */ function (value) {
+  ? /*#__PURE__*/ ((
+      /** @param {number} value */ function (value) {
         return value;
-      } ?? fallback
-    )
+      }
+    ) ?? fallback)
   : fallback;
-

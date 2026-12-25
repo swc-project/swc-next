@@ -8,27 +8,34 @@ a  +b : c;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/** @type {number} */ (1) /* tail */
-  ? /* prettier-ignore */
+(/** @type {number} */ (1) /* tail */)
+  ?
+    /* prettier-ignore */
     a  +b
   : c;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":18}
 ---------- Output ----------
-/** @type {number} */ (
-  1
-) /* tail */
-  ? /* prettier-ignore */
+(
+  /** @type {number} */ (
+    1
+  ) /* tail */
+)
+  ?
+    /* prettier-ignore */
     a  +b
   : c;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
 ---------- Output ----------
-;/** @type {number} */ (
-  1
-) /* tail */
-  ? /* prettier-ignore */
+;(
+  /** @type {number} */ (
+    1
+  ) /* tail */
+)
+  ?
+    /* prettier-ignore */
     a  +b
   : c

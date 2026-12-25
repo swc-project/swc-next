@@ -9,8 +9,7 @@ value });
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  /* first */
-  key:
+  key: /* first */
     // second
     value,
 });

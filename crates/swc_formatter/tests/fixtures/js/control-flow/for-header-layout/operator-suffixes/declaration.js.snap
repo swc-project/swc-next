@@ -9,8 +9,9 @@ for (let a = 1, b = // operator
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 for (
-  let a = 1, b = 2; // operator
-  // value
+  let a = 1,
+    b = // operator
+      2; // value
   false;
 ) {}
 
@@ -18,7 +19,8 @@ for (
 {"indentStyle":"tab","lineWidth":80}
 ---------- Output ----------
 for (
-	let a = 1, b = 2; // operator
-	// value
+	let a = 1,
+		b = // operator
+			2; // value
 	false;
 ) {}

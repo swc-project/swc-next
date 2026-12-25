@@ -10,13 +10,15 @@ left + (right /* block */ // tail
 ---------- Output ----------
 target = (// prettier-ignore
 left +
-  right /* block */ // tail
-)
+  (
+    right /* block */ // tail
+  ))
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 target = (// prettier-ignore
 left +
-  right /* block */ // tail
-);
+  (
+    right /* block */ // tail
+  ));

@@ -8,6 +8,10 @@ f((// test
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  // test
-  a ? b : c,
+  (
+    // test
+    a
+  )
+    ? b
+    : c,
 );

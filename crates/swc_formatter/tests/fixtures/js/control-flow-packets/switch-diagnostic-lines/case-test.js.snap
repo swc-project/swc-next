@@ -12,8 +12,7 @@ switch (value) {
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 switch (value) {
-  case /* eslint-disable-next-line no-undef */
-    missing:
+  case /* eslint-disable-next-line no-undef */ missing:
     run(3);
   default:
     fallback(2);
@@ -23,8 +22,7 @@ switch (value) {
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (value) {
-  case /* eslint-disable-next-line no-undef */
-    missing:
+  case /* eslint-disable-next-line no-undef */ missing:
     run(3)
   default:
     fallback(2)
@@ -34,8 +32,7 @@ switch (value) {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (value) {
-  case /* eslint-disable-next-line no-undef */
-    missing:
+  case /* eslint-disable-next-line no-undef */ missing:
     run(3);
   default:
     fallback(2);
@@ -45,8 +42,7 @@ switch (value) {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (value) {
-  case /* eslint-disable-next-line no-undef */
-    missing:
+  case /* eslint-disable-next-line no-undef */ missing:
     run(3)
   default:
     fallback(2)

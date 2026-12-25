@@ -39,7 +39,9 @@ function create() {
         "ready",
         function* () {
           // eslint-disable-next-line no-console
-          console.log("working");
+          console.log(
+            "working",
+          );
           resolve();
         },
       ),
@@ -61,7 +63,9 @@ function create() {
         "ready",
         function* () {
           // eslint-disable-next-line no-console
-          console.log("working")
+          console.log(
+            "working",
+          )
           resolve()
         },
       ),

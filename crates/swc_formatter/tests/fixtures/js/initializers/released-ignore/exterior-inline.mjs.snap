@@ -8,9 +8,13 @@ const a = /* fallback */ (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const a = /* fallback */ /* prettier-ignore */ read(  key  );
+const a = /* fallback */ (
+  /* prettier-ignore */ read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const a = /* fallback */ /* prettier-ignore */ read(  key  )
+const a = /* fallback */ (
+  /* prettier-ignore */ read(  key  )
+)

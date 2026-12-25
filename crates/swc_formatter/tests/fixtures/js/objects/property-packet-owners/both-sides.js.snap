@@ -10,8 +10,8 @@ value });
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // after
-  key:
-    /* before */
+  key
+  /* before */
+  : // after
     value,
 });

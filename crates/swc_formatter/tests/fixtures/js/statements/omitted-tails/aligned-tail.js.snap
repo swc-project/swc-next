@@ -17,14 +17,16 @@ a(); /**
  *//**
  * second
  */
+;
 b();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a() /**
+a(); /**
  * first
  *//**
  * second
  */
+;
 b()

@@ -10,7 +10,7 @@ target
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 let target;
-target =
-  /* own left */
-  /** @type {number} */ // right
+target
+/* own left */
+= /** @type {number} */ // right
   ("bad");

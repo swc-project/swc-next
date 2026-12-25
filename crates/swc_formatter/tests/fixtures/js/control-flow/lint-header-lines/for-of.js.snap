@@ -10,7 +10,11 @@ for (const item of target.hasOwnProperty(firstArgument, secondArgument, thirdArg
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-for (const item of target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
+for (const item of target.hasOwnProperty(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)) {
   work();
 }
 
@@ -18,6 +22,10 @@ for (const item of target.hasOwnProperty(firstArgument, secondArgument, thirdArg
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-for (const item of target.hasOwnProperty(firstArgument, secondArgument, thirdArgument)) {
+for (const item of target.hasOwnProperty(
+  firstArgument,
+  secondArgument,
+  thirdArgument,
+)) {
   work()
 }

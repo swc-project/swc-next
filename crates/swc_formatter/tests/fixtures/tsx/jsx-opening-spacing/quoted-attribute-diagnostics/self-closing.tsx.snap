@@ -12,15 +12,11 @@ declare function C(props: { known?: string }): any;
 ---------- Output ----------
 declare function C(props: { known?: string }): any;
 // @ts-expect-error
-<C
-  extra="x"
-/>;
+<C extra="x" />;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 declare function C(props: { known?: string }): any
 // @ts-expect-error
-<C
-  extra="x"
-/>
+<C extra="x" />

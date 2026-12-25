@@ -12,7 +12,8 @@ function f() {
 function f() {
   (
     source as // @ts-ignore
-    number).value;
+      number
+  ).value;
 }
 
 ---------- Options ----------
@@ -21,5 +22,6 @@ function f() {
 function f() {
   (
     source as // @ts-ignore
-    number).value;
+      number
+  ).value;
 }

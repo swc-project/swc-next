@@ -11,5 +11,5 @@ const x = c ? (
 ---------- Output ----------
 const x = c ? (
   <div>t</div>
-) : // after
-null;
+  // after
+) : null;

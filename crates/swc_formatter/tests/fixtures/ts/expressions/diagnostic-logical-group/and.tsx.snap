@@ -6,11 +6,15 @@ x = a && (/* @ts-expect-error */ b && <C />);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = a && /* @ts-expect-error */ (b && <C />);
+x = a && (/* @ts-expect-error */ b && <C />);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x =
   a &&
-  /* @ts-expect-error */ (b && <C />);
+  (
+    /* @ts-expect-error */ b && (
+      <C />
+    )
+  );

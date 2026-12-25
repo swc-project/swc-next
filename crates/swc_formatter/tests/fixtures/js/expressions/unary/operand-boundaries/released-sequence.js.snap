@@ -7,28 +7,28 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 !(
+  first,
   (
-    first,
-    second
-  ) /* tail */
+    second /* tail */
+  )
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 !(
+  first,
   (
-    first,
-    second
-  ) /* tail */
+    second /* tail */
+  )
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-!((first, second) /* tail */);
+!(first, (second /* tail */));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-!((first, second) /* tail */)
+!(first, (second /* tail */))

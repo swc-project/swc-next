@@ -10,7 +10,6 @@ e
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-e
+e &
   // c
-  &
   bb;

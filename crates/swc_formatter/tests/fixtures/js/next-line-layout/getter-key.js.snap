@@ -10,8 +10,9 @@ class C { get x
 ---------- Output ----------
 class C {
   get x
-  /* eslint-disable-next-line no-undef */
-  () { return missing; }
+  /* eslint-disable-next-line no-undef */() {
+    return missing;
+  }
 }
 
 ---------- Options ----------
@@ -19,8 +20,9 @@ class C {
 ---------- Output ----------
 class C {
   get x
-  /* eslint-disable-next-line no-undef */
-  () { return missing }
+  /* eslint-disable-next-line no-undef */() {
+    return missing
+  }
 }
 
 ---------- Options ----------
@@ -28,8 +30,9 @@ class C {
 ---------- Output ----------
 class C {
   get x
-  /* eslint-disable-next-line no-undef */
-  () { return missing; }
+  /* eslint-disable-next-line no-undef */() {
+    return missing;
+  }
 }
 
 ---------- Options ----------
@@ -37,6 +40,7 @@ class C {
 ---------- Output ----------
 class C {
   get x
-  /* eslint-disable-next-line no-undef */
-  () { return missing }
+  /* eslint-disable-next-line no-undef */() {
+    return missing
+  }
 }

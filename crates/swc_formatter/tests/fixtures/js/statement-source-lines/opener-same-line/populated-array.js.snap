@@ -8,13 +8,15 @@ items = [ // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-items = [ // eslint-disable-line no-undef
+items = [
+  // eslint-disable-line no-undef
   1,
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-items = [ // eslint-disable-line no-undef
+items = [
+  // eslint-disable-line no-undef
   1,
 ]

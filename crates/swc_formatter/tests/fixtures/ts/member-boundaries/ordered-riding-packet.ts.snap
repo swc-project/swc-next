@@ -8,26 +8,30 @@ string; }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 interface I {
-  value: string; /* first */ // second
+  value: /* first */ // second
+  string;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 interface I {
-  value: string; /* first */ // second
+  value: /* first */ // second
+  string;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 interface I {
-  value: string /* first */ // second
+  value: /* first */ // second
+  string
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 interface I {
-	value: string; /* first */ // second
+	value: /* first */ // second
+	string;
 }

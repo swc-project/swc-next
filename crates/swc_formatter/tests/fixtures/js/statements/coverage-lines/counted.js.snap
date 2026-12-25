@@ -13,9 +13,7 @@ finish(  result );
 ---------- Output ----------
 /* c8 ignore next 4 */
 
-
-register(
-  defaultPlugin);
+register(defaultPlugin);
 finish(result);
 
 ---------- Options ----------
@@ -23,9 +21,7 @@ finish(result);
 ---------- Output ----------
 /* c8 ignore next 4 */
 
-
-register(
-  defaultPlugin);
+register(defaultPlugin)
 finish(result)
 
 ---------- Options ----------
@@ -33,9 +29,9 @@ finish(result)
 ---------- Output ----------
 /* c8 ignore next 4 */
 
-
 register(
-  defaultPlugin);
+  defaultPlugin,
+);
 finish(
   result,
 );
@@ -45,7 +41,5 @@ finish(
 ---------- Output ----------
 /* c8 ignore next 4 */
 
-
-register(
-  defaultPlugin);
+register(defaultPlugin);
 finish(result);

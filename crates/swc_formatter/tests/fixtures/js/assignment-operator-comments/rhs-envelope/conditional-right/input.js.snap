@@ -9,8 +9,9 @@ first ? second : third];---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 [
-  (target ??= // right
-    /* own left */
+  (target
+  /* own left */
+  ??= // right
     first
       ? second
       : third),
@@ -20,8 +21,9 @@ first ? second : third];---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 [
-  (target ??= // right
-    /* own left */
+  (target
+  /* own left */
+  ??= // right
     first ? second : third),
 ];
 
@@ -29,8 +31,9 @@ first ? second : third];---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  (target ??= // right
-    /* own left */
+  (target
+  /* own left */
+  ??= // right
     first
       ? second
       : third),

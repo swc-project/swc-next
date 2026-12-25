@@ -9,7 +9,7 @@ function* g() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function* g() {
-  x = (/* outer */ yield other && value /* tail */) as T;
+  x = (/* outer */ yield other && (value /* tail */)) as T;
 }
 
 ---------- Options ----------
@@ -19,7 +19,9 @@ function* g() {
   x = (
     /* outer */ yield (
       other &&
-      value /* tail */
+      (
+        value /* tail */
+      )
     )
   ) as T;
 }

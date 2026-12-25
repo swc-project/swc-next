@@ -12,22 +12,22 @@ type Combined = A /*one*/ & /*two*/ B & C;
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type Combined =
-  A /*one*/ &
-    /*two*/ B &
+  A /*one*/ & /*two*/
+    B &
     C;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 type Combined =
-  A /*one*/ &
-    /*two*/ B &
+  A /*one*/ & /*two*/
+    B &
     C
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
 ---------- Output ----------
 type Combined =
-	A /*one*/ &
-		/*two*/ B &
+	A /*one*/ & /*two*/
+		B &
 		C;

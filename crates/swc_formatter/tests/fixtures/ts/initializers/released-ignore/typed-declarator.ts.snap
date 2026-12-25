@@ -9,13 +9,15 @@ const value: number = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value: number =
+const value: number = (
   /* prettier-ignore */
-  read(  key  );
+  read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value: number =
+const value: number = (
   /* prettier-ignore */
   read(  key  )
+)

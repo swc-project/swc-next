@@ -8,7 +8,6 @@ user) {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-function unpack(
+function unpack({ a, b } =
   /* note */
-  { a, b } = user,
-) {}
+  user) {}

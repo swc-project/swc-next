@@ -8,7 +8,14 @@ for (index = 0, length = collection.length; index < length; index += 1) { // esl
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-for (index = 0, length = collection.length; index < length; index += 1) { // eslint-disable-line no-plusplus
+for (
+  index = 0,
+    length =
+      collection.length;
+  index < length;
+  index += 1
+) {
+  // eslint-disable-line no-plusplus
   visit(
     collection[index],
   );
@@ -17,7 +24,14 @@ for (index = 0, length = collection.length; index < length; index += 1) { // esl
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-for (index = 0, length = collection.length; index < length; index += 1) { // eslint-disable-line no-plusplus
+for (
+  index = 0,
+    length =
+      collection.length;
+  index < length;
+  index += 1
+) {
+  // eslint-disable-line no-plusplus
   visit(
     collection[index],
   )
@@ -26,13 +40,15 @@ for (index = 0, length = collection.length; index < length; index += 1) { // esl
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-for (index = 0, length = collection.length; index < length; index += 1) { // eslint-disable-line no-plusplus
+for (index = 0, length = collection.length; index < length; index += 1) {
+  // eslint-disable-line no-plusplus
   visit(collection[index]);
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (index = 0, length = collection.length; index < length; index += 1) { // eslint-disable-line no-plusplus
+for (index = 0, length = collection.length; index < length; index += 1) {
+  // eslint-disable-line no-plusplus
   visit(collection[index])
 }

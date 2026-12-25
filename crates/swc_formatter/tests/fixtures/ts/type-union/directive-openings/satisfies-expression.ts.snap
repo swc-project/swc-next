@@ -13,7 +13,6 @@ const value = missing satisfies
 ---------- Output ----------
 // @ts-expect-error
 const value = missing satisfies
-
   | FirstLongTypeName<WithGeneric>
   | SecondLongTypeName<WithGeneric>
   | Third;
@@ -23,7 +22,6 @@ const value = missing satisfies
 ---------- Output ----------
 // @ts-expect-error
 const value = missing satisfies
-
   | FirstLongTypeName<WithGeneric>
   | SecondLongTypeName<WithGeneric>
   | Third
@@ -33,7 +31,6 @@ const value = missing satisfies
 ---------- Output ----------
 // @ts-expect-error
 const value = missing satisfies
-
 	| FirstLongTypeName<WithGeneric>
 	| SecondLongTypeName<WithGeneric>
 	| Third;
@@ -43,7 +40,6 @@ const value = missing satisfies
 ---------- Output ----------
 // @ts-expect-error
 const value = missing satisfies
-
 	| FirstLongTypeName<WithGeneric>
 	| SecondLongTypeName<WithGeneric>
 	| Third

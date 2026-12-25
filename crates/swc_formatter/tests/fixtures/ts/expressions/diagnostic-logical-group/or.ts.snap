@@ -6,11 +6,14 @@ x = a || (/* @ts-ignore */ b || c);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = a || /* @ts-ignore */ (b || c);
+x = a || (/* @ts-ignore */ b || c);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x =
   a ||
-  /* @ts-ignore */ (b || c);
+  (
+    /* @ts-ignore */ b ||
+    c
+  );

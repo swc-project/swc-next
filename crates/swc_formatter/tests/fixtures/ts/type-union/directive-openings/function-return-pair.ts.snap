@@ -18,12 +18,11 @@ function f(
 function f(
   a: A,
   // @ts-expect-error
-):
-  (
-    | First
-    | Second
-    // fallback
-  ) {
+): (
+  | First
+  | Second
+  // fallback
+) {
   return a;
 }
 
@@ -33,12 +32,11 @@ function f(
 function f(
   a: A,
   // @ts-expect-error
-):
-  (
-    | First
-    | Second
-    // fallback
-  ) {
+): (
+  | First
+  | Second
+  // fallback
+) {
   return a
 }
 
@@ -48,12 +46,11 @@ function f(
 function f(
 	a: A,
 	// @ts-expect-error
-):
-	(
-		| First
-		| Second
-		// fallback
-	) {
+): (
+	| First
+	| Second
+	// fallback
+) {
 	return a;
 }
 
@@ -63,11 +60,10 @@ function f(
 function f(
 	a: A,
 	// @ts-expect-error
-):
-	(
-		| First
-		| Second
-		// fallback
-	) {
+): (
+	| First
+	| Second
+	// fallback
+) {
 	return a
 }

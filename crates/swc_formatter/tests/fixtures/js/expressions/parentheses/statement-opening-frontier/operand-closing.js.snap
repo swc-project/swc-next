@@ -8,13 +8,17 @@ first + second); third;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-target =
+target = (
   // @ts-expect-error
-  first + second; third
+  first + second
+)
+third
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-target =
+target = (
   // @ts-expect-error
-  first + second; third;
+  first + second
+);
+third;

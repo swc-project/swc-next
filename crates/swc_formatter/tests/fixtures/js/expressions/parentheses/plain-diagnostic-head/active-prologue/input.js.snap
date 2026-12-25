@@ -12,6 +12,8 @@ first = second
 ---------- Output ----------
 "use strict";
 [
-  // @ts-ignore
-  (first = second),
+  (
+    // @ts-ignore
+    first = second
+  ),
 ];

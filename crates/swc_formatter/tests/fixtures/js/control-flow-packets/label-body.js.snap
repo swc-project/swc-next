@@ -7,5 +7,5 @@ f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* note */
-label: f();
+label: /* note */
+f();

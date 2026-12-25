@@ -8,14 +8,16 @@ const {value = /* own */
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const {
-  value = /* own */
-  (!left)(arg),
+  value =
+    /* own */
+    (!left)(arg),
 } = source;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const {
-  value = /* own */
-  (!left)(arg),
+  value =
+    /* own */
+    (!left)(arg),
 } = source

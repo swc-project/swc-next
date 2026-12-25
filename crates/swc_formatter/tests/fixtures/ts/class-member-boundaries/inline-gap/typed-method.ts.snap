@@ -9,4 +9,6 @@ Missing; g(): void }
 ---------- Output ----------
 class A {
   f(): // @ts-ignore
-  Missing; g(): void }
+  Missing
+  g(): void
+}

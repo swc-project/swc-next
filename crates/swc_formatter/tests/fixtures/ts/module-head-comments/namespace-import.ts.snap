@@ -6,4 +6,4 @@ import * /* note */ as name from "module";
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-import * as /* note */ name from "module";
+import * /* note */ as name from "module";

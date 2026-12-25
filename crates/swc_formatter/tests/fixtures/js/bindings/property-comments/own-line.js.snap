@@ -9,8 +9,7 @@ const { key: // property
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const {
-  // property
-  key:
+  key: // property
     // describes the local binding
     value,
 } = source;
@@ -19,8 +18,7 @@ const {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const {
-  // property
-  key:
+  key: // property
     // describes the local binding
     value,
 } = source

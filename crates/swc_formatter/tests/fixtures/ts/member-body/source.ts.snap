@@ -24,11 +24,15 @@ type Ignored = {
 };
 interface Coverage {
   // @ts-expect-error
-  value: Missing; sameLine: Other;
+  value: Missing;
+  sameLine: Other;
   uncovered: Unknown;
 }
 // @ts-expect-error
-interface Covered { /* leading */ value: Missing; sameLine: Other }
+interface Covered {
+  /* leading */ value: Missing;
+  sameLine: Other;
+}
 type EmptyCoverage = {/* @ts-expect-error */};
 
 ---------- Options ----------
@@ -41,10 +45,15 @@ type Ignored = {
 }
 interface Coverage {
   // @ts-expect-error
-  value: Missing; sameLine: Other
+  value: Missing
+  sameLine: Other
   uncovered: Unknown
 }
 // @ts-expect-error
-interface Covered {/* leading */ value: Missing; sameLine: Other}
+interface Covered {
+  /* leading */ value: Missing
+  sameLine: Other
+}
 type EmptyCoverage = {
-  /* @ts-expect-error */}
+  /* @ts-expect-error */
+}

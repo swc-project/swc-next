@@ -60,17 +60,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("[");
             let closing = writer.indent(|writer| {
                 if empty_dangling.is_some() {
-                    self.opening_line_constraint(content)
-                        .write_breakable(writer, FlatSeparator::Empty);
+                    FlatSeparator::Empty.write_breakable(writer);
                 }
-                let mut sequence = DelimitedSequence::new(self, content, || {
-                    let mut elements = elements.iter().rev();
-                    let last = ast.get_node_in_sub_range(elements.next()?).span(ast);
-                    let head = elements.next().map_or(content.start, |id| {
-                        ast.get_node_in_sub_range(id).span(ast).end
-                    });
-                    Some((last, head))
-                });
+                let mut sequence = DelimitedSequence::new(content);
                 let mut elements = elements
                     .iter()
                     .map(|id| ast.get_node_in_sub_range(id))
@@ -102,12 +94,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )?
                         }
                         (Some(separator), _) => {
-                            separator.write(self, span.start, source_line, writer)?;
+                            separator.write(source_line, writer);
                             false
                         }
                         (None, _) => {
                             source_line
-                                .unwrap_or_else(|| self.opening_line_constraint(content))
+                                .unwrap_or(LineConstraint::Unconstrained)
                                 .write_breakable(writer, FlatSeparator::Empty);
                             false
                         }
@@ -333,8 +325,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let source = label_mode == ContentMode::Verbatim
             || type_node.source_owner.is_some()
-            || node.optional(ast)
-                && (!comments.is_empty() || self.diagnostic_range_is_sensitive(gap));
+            || node.optional(ast) && (!comments.is_empty());
         let layout = if source {
             TypeBoundaryLayout::Source(gap)
         } else {

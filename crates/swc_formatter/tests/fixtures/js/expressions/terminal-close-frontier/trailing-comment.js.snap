@@ -11,7 +11,8 @@ second); // )
 call(
   first,
   // @ts-ignore
-  second); // )
+  second,
+); // )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -19,4 +20,5 @@ call(
 call(
   first,
   // @ts-ignore
-  second) // )
+  second,
+) // )

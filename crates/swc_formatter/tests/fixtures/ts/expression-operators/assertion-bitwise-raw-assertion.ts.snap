@@ -6,22 +6,22 @@ left << ((/* prettier-ignore */ <T> /value/));
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << /* prettier-ignore */ ((<T> /value/));
+left << ((/* prettier-ignore */ <T> /value/));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  /* prettier-ignore */ ((<T> /value/));
+  ((/* prettier-ignore */ <T> /value/));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 left <<
-  /* prettier-ignore */ ((<T> /value/))
+  ((/* prettier-ignore */ <T> /value/))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	/* prettier-ignore */ ((<T> /value/));
+	((/* prettier-ignore */ <T> /value/));

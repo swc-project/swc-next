@@ -161,13 +161,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
             }
-            prefix = Some(
-                if generic.is_none() && !matches!(preceding, Some(SignaturePreceding::Key(_))) {
-                    self.prepare_bodyless_parameter_gap(&mut parameters, gap, source)?
-                } else {
-                    self.prepare_type_gap(gap, source)
-                },
-            );
+            prefix = Some(self.prepare_type_gap(gap, source));
             generic_prefix = None;
         }
         let mut generics = generic
@@ -203,11 +197,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     node: generic,
                     mode: generic_mode,
                     prefix: generic_prefix,
-                    following: if matches!(preceding, Some(SignaturePreceding::Key(_))) {
-                        self.prepare_type_gap(gap, source)
-                    } else {
-                        self.prepare_bodyless_parameter_gap(&mut parameters, gap, source)?
-                    },
+                    following: self.prepare_type_gap(gap, source),
                 })
             })
             .transpose()?;

@@ -16,5 +16,6 @@ const value = 1;
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = 1
+;
 // eslint-disable-next-line no-unused-expressions
-;/** @type {number} */ (value) + 1
+/** @type {number} */ (value) + 1

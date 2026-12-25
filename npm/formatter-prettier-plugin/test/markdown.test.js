@@ -190,14 +190,14 @@ test("Prettier's debug check accepts Markdown spacing changes", async () => {
   assert.deepEqual(before.ast, after.ast);
 });
 
-test("prints the deferred assignment comment once in a JavaScript fence", async () => {
+test("keeps the comment with the initializer in a JavaScript fence", async () => {
   const source = "```js\nfor (var x = // note\n(a in b) in xs) f(x);\n```\n";
   const result = await formatWithPlugin(source, {
     plugins: [markdown, javascript],
   });
   assert.equal(
     result,
-    "```js\nfor (var x = (a in b) in xs)\n  // note\n  f(x);\n```\n",
+    "```js\nfor (var x = // note\n  (a in b) in xs)\n  f(x);\n```\n",
   );
 });
 

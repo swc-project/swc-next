@@ -8,47 +8,40 @@ first    +second);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (// prettier-ignore
-  first    +second
-);
+first    +second);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(// prettier-ignore
-  first    +second
-)
+first    +second)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-  first    +second
-);
+first    +second);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 (// prettier-ignore
-  first    +second
-);
+first    +second);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-	first    +second
-);
+first    +second);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
 (// prettier-ignore
-  first    +second
-);
+first    +second);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 (// prettier-ignore
-  first    +second
-);
+first    +second);

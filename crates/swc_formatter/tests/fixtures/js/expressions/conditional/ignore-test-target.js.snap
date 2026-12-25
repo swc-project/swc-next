@@ -21,8 +21,7 @@ function f() {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f() {
-  return (/* prettier-ignore */ value( 1,  2 )
-  )
+  return (/* prettier-ignore */ value( 1,  2 ))
     ? 1
     : 2;
 }
@@ -31,8 +30,7 @@ function f() {
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 function f() {
-  return (/* prettier-ignore */ value( 1,  2 )
-  )
+  return (/* prettier-ignore */ value( 1,  2 ))
     ? 1
     : 2;
 }
@@ -41,8 +39,7 @@ function f() {
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 function f() {
-    return (/* prettier-ignore */ value( 1,  2 )
-    )
+    return (/* prettier-ignore */ value( 1,  2 ))
         ? 1
         : 2;
 }
@@ -51,8 +48,7 @@ function f() {
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 function f() {
-	return (/* prettier-ignore */ value( 1,  2 )
-	)
+	return (/* prettier-ignore */ value( 1,  2 ))
 		? 1
 		: 2;
 }
@@ -61,8 +57,7 @@ function f() {
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
 function f() {
- return (/* prettier-ignore */ value( 1,  2 )
- )
+ return (/* prettier-ignore */ value( 1,  2 ))
   ? 1
   : 2;
 }

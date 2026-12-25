@@ -18,8 +18,7 @@ function covered() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function uncovered() {
-  const result = /* c8 ignore next */
-    missing.get("key").value;
+  const result = /* c8 ignore next */ missing.get("key").value;
   return result;
 }
 
@@ -34,7 +33,8 @@ function covered() {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function uncovered() {
-  const result = /* c8 ignore next */
+  const result =
+    /* c8 ignore next */
     missing.get("key").value;
   return result;
 }
@@ -50,8 +50,7 @@ function covered() {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function uncovered() {
-  const result = /* c8 ignore next */
-    missing.get("key").value
+  const result = /* c8 ignore next */ missing.get("key").value
   return result
 }
 

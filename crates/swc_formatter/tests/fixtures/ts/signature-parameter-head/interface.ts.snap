@@ -7,5 +7,5 @@ interface I { m<T> /* c */ (a: T): void; }
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 interface I {
-  m<T>(/* c */ a: T): void;
+  m<T> /* c */(a: T): void;
 }

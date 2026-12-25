@@ -20,31 +20,37 @@ target = first + second
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-target = first + second;
+target =
+  first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 // @ts-expect-error
-target = first + second;
+target =
+  first +
+  second;
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-target = first + second;
+target =
+    first + second;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-target = first + second;
+target =
+	first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-target = first + second;
+target =
+ first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

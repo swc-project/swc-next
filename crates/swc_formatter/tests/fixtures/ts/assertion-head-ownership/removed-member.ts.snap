@@ -6,28 +6,31 @@ left << <T>((/* head */ receiver).property);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << (<T>/* head */ receiver.property);
+left << ((<T>(/* head */ receiver).property));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  (<
-    T
-  >/* head */ receiver.property);
+  ((<T>(
+    /* head */ receiver
+  ).property));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 left <<
-  (<
+  ((<
     T
-  >/* head */ receiver.property)
+  >(
+    /* head */ receiver
+  )
+    .property))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	(<
-		T
-	>/* head */ receiver.property);
+	((<T>(
+		/* head */ receiver
+	).property));

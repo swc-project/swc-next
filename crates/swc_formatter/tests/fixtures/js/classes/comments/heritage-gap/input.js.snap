@@ -10,13 +10,17 @@ class C extends
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C
+  extends
   /* note */
-  extends (Base + Other) {}
+
+  (Base + Other) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 class C
+  extends
   /* note */
-  extends (Base +
+
+  (Base +
     Other) {}

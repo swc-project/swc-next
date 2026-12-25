@@ -33,8 +33,7 @@ function throwDownloadError() {
 ---------- Output ----------
 function throwDownloadError() {
   throw (
-    cachedErrorFromPreviousDownloadAttempt ||
-    makeErrorForCurrentDownloadAttempt() /* c8 ignore next */
+    cachedErrorFromPreviousDownloadAttempt || makeErrorForCurrentDownloadAttempt() /* c8 ignore next */
   );
 }
 
@@ -43,7 +42,6 @@ function throwDownloadError() {
 ---------- Output ----------
 function throwDownloadError() {
   throw (
-    cachedErrorFromPreviousDownloadAttempt ||
-    makeErrorForCurrentDownloadAttempt() /* c8 ignore next */
+    cachedErrorFromPreviousDownloadAttempt || makeErrorForCurrentDownloadAttempt() /* c8 ignore next */
   )
 }

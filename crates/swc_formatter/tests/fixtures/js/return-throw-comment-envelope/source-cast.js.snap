@@ -12,7 +12,7 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    /** @type {number} */ ("x")
+    (/** @type {number} */ ("x"))
       // result member
       .toFixed()
   );
@@ -23,7 +23,7 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    /** @type {number} */ ("x")
+    (/** @type {number} */ ("x"))
       // result member
       .toFixed()
   );
@@ -34,7 +34,7 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    /** @type {number} */ ("x")
+    (/** @type {number} */ ("x"))
       // result member
       .toFixed()
   )

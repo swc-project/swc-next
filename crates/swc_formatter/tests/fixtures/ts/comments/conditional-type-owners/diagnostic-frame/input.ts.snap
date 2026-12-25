@@ -10,4 +10,6 @@ type T = string extends
 ---------- Output ----------
 type T = string extends
 // @ts-ignore
-/* prettier-ignore */ ( Missing |  number ) ? 1 : 2;
+/* prettier-ignore */ Missing |  number
+  ? 1
+  : 2;

@@ -10,14 +10,18 @@ missing
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 test
-  ? // @ts-ignore
-    missing
+  ? (
+      // @ts-ignore
+      missing
+    )
   : other;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 test
-  ? // @ts-ignore
-    missing
+  ? (
+      // @ts-ignore
+      missing
+    )
   : other

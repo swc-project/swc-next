@@ -489,12 +489,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = &comments[..count];
         let suppression = if before_empty {
             let current = self.content_mode(comments);
-            if current == ContentMode::Formatted
-                && (!self.has_target_annotations
-                    || !comments
-                        .iter()
-                        .any(|&comment| self.comment_has_target_annotation(comment)))
-            {
+            if current == ContentMode::Formatted {
                 return None;
             }
             StatementTailModes {
@@ -508,25 +503,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let previous_ignore = before_empty || suppression.current == ContentMode::Verbatim;
         // Following-owned ignore packets and block annotations stay with the
         // next statement's head, so its ASI guard precedes the entire packet.
-        if !previous_ignore
-            && (suppression.following == ContentMode::Verbatim
-                || comments
-                    .iter()
-                    .all(|comment| comment.kind == CommentKind::Block)
-                || !comments
-                    .iter()
-                    .any(|&comment| self.comment_is_optimizer_annotation(comment)))
-        {
-            return None;
-        }
-
-        if !previous_ignore
-            && let StatementItem::Statement(statement) = following
-            && let StmtData::ExpressionStatement(statement) = self.ast.stmt_data(statement)
-            && let Some(cast) = self.source_cast_head_owner(statement.expression(self.ast))
-            && comments.contains(&cast.annotation)
-        {
-            // The complete following cast head owns its annotation packet.
+        if !previous_ignore {
             return None;
         }
 

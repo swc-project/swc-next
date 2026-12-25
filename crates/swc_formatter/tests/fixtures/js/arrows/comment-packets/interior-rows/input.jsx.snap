@@ -10,7 +10,8 @@ const f = () => /* a */ (
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const f = () => (
-  /* a */ /* b */
+  /* a */
+  /* b */
   /* c */
   <Panel />
 );

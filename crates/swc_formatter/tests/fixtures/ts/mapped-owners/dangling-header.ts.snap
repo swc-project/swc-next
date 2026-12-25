@@ -6,17 +6,13 @@ type M<T> = { readonly /* a */ /* b */ [K in keyof T]: T[K] };
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type M<T> = {
-  /* a */
-  /* b */ readonly [K in keyof T]: T[K];
-};
+type M<T> = { readonly /* a */ /* b */ [K in keyof T]: T[K] };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}
 ---------- Output ----------
 type M<T> = {
-  /* a */
-  /* b */ readonly [
+  readonly /* a */ /* b */ [
     K in keyof T
   ]: T[K];
 };
@@ -25,9 +21,7 @@ type M<T> = {
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
 ---------- Output ----------
 type M<T> = {
-  /* a */
-  /* b */
-  readonly [
+  readonly /* a */ /* b */ [
     K in keyof T
   ]: T[K]
 }

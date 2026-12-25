@@ -72,6 +72,15 @@ pub(super) enum SuppressionPosition {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    pub(super) fn has_suppression_in(&self, span: Span) -> bool {
+        let first = self
+            .suppressions
+            .partition_point(|marker| marker.start < span.start);
+        self.suppressions
+            .get(first)
+            .is_some_and(|marker| marker.end <= span.end)
+    }
+
     #[inline]
     pub(super) fn suppression_position(
         &self,
@@ -293,7 +302,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.source_line_constraint(source_end, gap.end)
             }
             DelimitedFollowing::Node | DelimitedFollowing::ModuleSpecifier => {
-                self.line_constraint(source_end, gap.end)
+                LineConstraint::Unconstrained
             }
             DelimitedFollowing::End => LineConstraint::Unconstrained,
         };

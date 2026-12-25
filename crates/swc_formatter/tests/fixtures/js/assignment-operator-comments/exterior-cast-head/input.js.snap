@@ -7,6 +7,4 @@ target = /* @ts-expect-error */ (
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target =
-  /* @ts-expect-error */
-  /** @type {number} */ (first);
+target = /* @ts-expect-error */ (/** @type {number} */ (first));

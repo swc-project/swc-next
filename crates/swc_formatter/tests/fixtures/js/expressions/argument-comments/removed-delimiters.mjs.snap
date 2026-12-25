@@ -28,20 +28,26 @@ invoke((
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 invoke(
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
   /* outer */
 );
 
 [
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
   /* outer */
 ];
 
 invoke(
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
 
   /* outer */
 );
@@ -50,20 +56,26 @@ invoke(
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 invoke(
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
   /* outer */
 );
 
 [
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
   /* outer */
 ];
 
 invoke(
-  value,
-  /* inner */
+  (
+    value
+    /* inner */
+  ),
 
   /* outer */
 );
@@ -72,20 +84,26 @@ invoke(
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 invoke(
-  value
-  /* inner */
+  (
+    value
+    /* inner */
+  )
   /* outer */
 )
 
 ;[
-  value
-  /* inner */
+  (
+    value
+    /* inner */
+  )
   /* outer */
 ]
 
 invoke(
-  value
-  /* inner */
+  (
+    value
+    /* inner */
+  )
 
   /* outer */
 )

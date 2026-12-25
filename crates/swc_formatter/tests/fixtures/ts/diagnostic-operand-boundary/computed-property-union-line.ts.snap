@@ -15,8 +15,7 @@ interface RecordShape {
 interface RecordShape {
   readonly field: string;
   /* @ts-expect-error */
-  readonly ["field"]:
-    Promise<string> | Promise<number>;
+  readonly ["field"]: Promise<string> | Promise<number>;
 }
 
 ---------- Options ----------

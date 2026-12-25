@@ -13,38 +13,42 @@ enum Entry {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 enum Entry {
-  Item =
+  Item = (
     /* note */
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 enum Entry {
-  Item =
+  Item = (
     /* note */
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 enum Entry {
-  Item =
+  Item = (
     /* note */
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 enum Entry {
-  Item =
+  Item = (
     /* note */
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 }

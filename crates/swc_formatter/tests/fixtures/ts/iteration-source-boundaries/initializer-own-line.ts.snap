@@ -10,9 +10,10 @@ for (let value = (
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 for (
-  let value =
-    /* prettier-ignore */
-    pick(  key  );
+  let value = (
+  /* prettier-ignore */
+  pick(  key  )
+);
   ready;
   advance()
 )
@@ -22,9 +23,10 @@ for (
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  let value =
-    /* prettier-ignore */
-    pick(  key  );
+  let value = (
+  /* prettier-ignore */
+  pick(  key  )
+);
   ready;
   advance()
 )
@@ -34,9 +36,10 @@ for (
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 for (
-  let value =
-    /* prettier-ignore */
-    pick(  key  );
+  let value = (
+  /* prettier-ignore */
+  pick(  key  )
+);
   ready;
   advance()
 )
@@ -46,9 +49,10 @@ for (
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  let value =
-    /* prettier-ignore */
-    pick(  key  );
+  let value = (
+  /* prettier-ignore */
+  pick(  key  )
+);
   ready;
   advance()
 )

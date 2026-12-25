@@ -9,9 +9,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -19,9 +21,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -29,9 +33,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -39,9 +45,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -49,9 +57,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -59,9 +69,11 @@ second,,,third];
 ---------- Output ----------
 ;[
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ]
 
 ---------- Options ----------
@@ -69,9 +81,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third
+  ,
+  third
 ];
 
 ---------- Options ----------
@@ -79,9 +93,11 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];
 
 ---------- Options ----------
@@ -89,9 +105,11 @@ second,,,third];
 ---------- Output ----------
 [
 	first,
+	, // @ts-ignore
+	second,
 	,
-	// @ts-ignore
-	second, , , third,
+	,
+	third,
 ];
 
 ---------- Options ----------
@@ -99,7 +117,9 @@ second,,,third];
 ---------- Output ----------
 [
   first,
+  , // @ts-ignore
+  second,
   ,
-  // @ts-ignore
-  second, , , third,
+  ,
+  third,
 ];

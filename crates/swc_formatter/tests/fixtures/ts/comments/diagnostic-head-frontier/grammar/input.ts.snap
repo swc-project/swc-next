@@ -9,11 +9,15 @@ first + second);
 ---------- Output ----------
 +(
   // @ts-expect-error
-  first + second);
+  first +
+  second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
 ;+(
   // @ts-expect-error
-  first + second)
+  first +
+  second
+)

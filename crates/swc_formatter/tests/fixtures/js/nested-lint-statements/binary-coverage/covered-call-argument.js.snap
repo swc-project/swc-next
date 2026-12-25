@@ -10,7 +10,9 @@ const result = calculate(first,
 {"indentStyle":"space","lineWidth":28,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
+const result =
+  calculate(
+    first,
     secondArgument,
     thirdArgument,
   ) + tailValue;
@@ -19,7 +21,9 @@ const result = calculate(first,
 {"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
+const result =
+  calculate(
+    first,
     secondArgument,
     thirdArgument,
   ) + tailValue
@@ -28,7 +32,9 @@ const result = calculate(first,
 {"indentStyle":"space","lineWidth":29,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
+const result =
+  calculate(
+    first,
     secondArgument,
     thirdArgument,
   ) + tailValue;
@@ -37,7 +43,9 @@ const result = calculate(first,
 {"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
+const result =
+  calculate(
+    first,
     secondArgument,
     thirdArgument,
   ) + tailValue
@@ -46,16 +54,10 @@ const result = calculate(first,
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
-    secondArgument,
-    thirdArgument,
-  ) + tailValue;
+const result = calculate(first, secondArgument, thirdArgument) + tailValue;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const result = calculate(first,
-    secondArgument,
-    thirdArgument,
-  ) + tailValue
+const result = calculate(first, secondArgument, thirdArgument) + tailValue

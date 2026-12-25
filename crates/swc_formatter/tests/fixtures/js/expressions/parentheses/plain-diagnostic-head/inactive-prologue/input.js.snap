@@ -10,6 +10,8 @@ first = second;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-ignore
-("use strict");
+(
+  // @ts-ignore
+  "use strict"
+);
 first = second;

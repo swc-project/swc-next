@@ -11,7 +11,8 @@ export { /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore
 function value() {}
 export {
   /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore
-  value };
+  value,
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -19,7 +20,8 @@ export {
 function value() {}
 export {
   /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore
-  value };
+  value,
+};
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":20,"quoteStyle":"single","semicolons":"as-needed"}
@@ -27,4 +29,5 @@ export {
 function value() {}
 export {
   /* @ts-ignore */ /* eslint-disable-next-line semi */ // prettier-ignore
-  value}
+  value,
+}

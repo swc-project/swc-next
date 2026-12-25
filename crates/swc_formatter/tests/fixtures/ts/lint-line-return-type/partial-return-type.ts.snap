@@ -12,7 +12,8 @@ export default (
 ---------- Output ----------
 export default (
   node: Node,
-): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => {
+  // eslint-disable-line no-restricted-syntax
   return node;
 };
 
@@ -21,7 +22,8 @@ export default (
 ---------- Output ----------
 export default (
   node: Node,
-): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => {
+  // eslint-disable-line no-restricted-syntax
   return node
 }
 
@@ -30,7 +32,10 @@ export default (
 ---------- Output ----------
 export default (
   node: Node,
-): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+):
+  | ExtremelyLongFirstReturnType
+  | ExtremelyLongSecondReturnType => {
+  // eslint-disable-line no-restricted-syntax
   return node;
 };
 
@@ -39,6 +44,9 @@ export default (
 ---------- Output ----------
 export default (
   node: Node,
-): ExtremelyLongFirstReturnType | ExtremelyLongSecondReturnType => { // eslint-disable-line no-restricted-syntax
+):
+  | ExtremelyLongFirstReturnType
+  | ExtremelyLongSecondReturnType => {
+  // eslint-disable-line no-restricted-syntax
   return node
 }

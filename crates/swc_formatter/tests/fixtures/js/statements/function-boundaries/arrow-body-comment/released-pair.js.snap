@@ -7,21 +7,25 @@ const make = () => (/* note */ read(a, b));
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const make = () =>
-  /* note */ read(
-    a,
-    b,
+  (
+    /* note */ read(
+      a,
+      b,
+    )
   );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const make = () =>
-  /* note */ read(
-    a,
-    b,
+  (
+    /* note */ read(
+      a,
+      b,
+    )
   )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const make = () => /* note */ read(a, b);
+const make = () => (/* note */ read(a, b));

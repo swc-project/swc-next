@@ -11,8 +11,11 @@ switch (kind) { case 0: break; /* eslint-disable-next-line no-undef */ default: 
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,
-      missingTarget);
+  /* eslint-disable-next-line no-undef */ default:
+    registry.lookup(
+      missingFirstArgument,
+      missingTarget,
+    );
 }
 
 ---------- Options ----------
@@ -21,8 +24,11 @@ switch (kind) {
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,
-      missingTarget)
+  /* eslint-disable-next-line no-undef */ default:
+    registry.lookup(
+      missingFirstArgument,
+      missingTarget,
+    )
 }
 
 ---------- Options ----------
@@ -31,8 +37,8 @@ switch (kind) {
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,
-      missingTarget);
+  /* eslint-disable-next-line no-undef */ default:
+    registry.lookup(missingFirstArgument, missingTarget);
 }
 
 ---------- Options ----------
@@ -41,6 +47,6 @@ switch (kind) {
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ default: registry.lookup(missingFirstArgument,
-      missingTarget)
+  /* eslint-disable-next-line no-undef */ default:
+    registry.lookup(missingFirstArgument, missingTarget)
 }

@@ -5,6 +5,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 (/** @type {any} */ (aFunction.b).c()).c.d();---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/** @type {any} */ (
-  aFunction.b
-).c().c.d();
+(
+  /** @type {any} */ (
+    aFunction.b
+  ).c()
+).c.d();

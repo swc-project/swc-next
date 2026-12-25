@@ -12,7 +12,9 @@ try {
 ---------- Output ----------
 try {
   work();
-} catch (error) { if (enabled) // eslint-disable-line no-undef
+} catch (error) {
+  if (enabled)
+    // eslint-disable-line no-undef
     report(error);
 }
 
@@ -21,7 +23,9 @@ try {
 ---------- Output ----------
 try {
   work()
-} catch (error) { if (enabled) // eslint-disable-line no-undef
+} catch (error) {
+  if (enabled)
+    // eslint-disable-line no-undef
     report(error)
 }
 
@@ -30,7 +34,9 @@ try {
 ---------- Output ----------
 try {
   work();
-} catch (error) { if (enabled) // eslint-disable-line no-undef
+} catch (error) {
+  if (enabled)
+    // eslint-disable-line no-undef
     report(error);
 }
 
@@ -39,6 +45,8 @@ try {
 ---------- Output ----------
 try {
   work()
-} catch (error) { if (enabled) // eslint-disable-line no-undef
+} catch (error) {
+  if (enabled)
+    // eslint-disable-line no-undef
     report(error)
 }

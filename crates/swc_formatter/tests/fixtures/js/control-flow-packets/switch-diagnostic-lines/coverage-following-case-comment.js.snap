@@ -28,10 +28,10 @@ switch (x) {
 switch (x) {
   case 0:
     /* c8 ignore next 4 */
-    work();
+    work()
   case 1:
     // explanation
-    finish();
+    finish()
 }
 
 ---------- Options ----------
@@ -52,8 +52,8 @@ switch (x) {
 switch (x) {
   case 0:
     /* c8 ignore next 4 */
-    work();
+    work()
   case 1:
     // explanation
-    finish();
+    finish()
 }

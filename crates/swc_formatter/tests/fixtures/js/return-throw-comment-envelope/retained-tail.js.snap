@@ -14,7 +14,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @__PURE__ */ make()
+    (
+      /* @__PURE__ */ make()
       // operand tail
     )
       // result member
@@ -27,7 +28,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @__PURE__ */ make()
+    (
+      /* @__PURE__ */ make()
       // operand tail
     )
       // result member
@@ -40,7 +42,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @__PURE__ */ make()
+    (
+      /* @__PURE__ */ make()
       // operand tail
     )
       // result member

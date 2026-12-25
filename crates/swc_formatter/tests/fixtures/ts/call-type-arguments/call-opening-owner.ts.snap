@@ -6,32 +6,32 @@ result = fn<number>(// prettier-ignore
  invoke( 1 ));---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = fn<number>(// prettier-ignore
-  invoke(1),
+result = fn<number>(
+  // prettier-ignore
+  invoke( 1 ),
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
-  fn<number>(// prettier-ignore
-    invoke(1),
-  );
+result = fn<number>(
+  // prettier-ignore
+  invoke( 1 ),
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 result =
-  fn<number>(// prettier-ignore
-    invoke(
-      1,
-    ),
+  fn<number>(
+    // prettier-ignore
+    invoke( 1 ),
   )
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
-result =
-	fn<number>(// prettier-ignore
-		invoke(1),
-	);
+result = fn<number>(
+	// prettier-ignore
+	invoke( 1 ),
+);

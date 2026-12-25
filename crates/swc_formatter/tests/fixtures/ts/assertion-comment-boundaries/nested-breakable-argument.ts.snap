@@ -13,8 +13,11 @@ function* g() {
 function* g() {
   x = (
     /* outer */ yield (
-      other && value
-      // tail
+      other &&
+      (
+        value
+        // tail
+      )
     )
   ) as T;
 }
@@ -25,8 +28,11 @@ function* g() {
 function* g() {
   x = (
     /* outer */ yield (
-      other && value
-      // tail
+      other &&
+      (
+        value
+        // tail
+      )
     )
   ) as T;
 }

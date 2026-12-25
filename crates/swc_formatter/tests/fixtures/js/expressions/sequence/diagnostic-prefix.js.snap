@@ -26,7 +26,8 @@ first, second;
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 // @ts-expect-error
-(first, second);
+(first,
+  second);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}

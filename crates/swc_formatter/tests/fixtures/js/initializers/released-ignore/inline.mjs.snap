@@ -8,9 +8,13 @@ const value = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value = /* prettier-ignore */ read(  key  );
+const value = (
+  /* prettier-ignore */ read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value = /* prettier-ignore */ read(  key  )
+const value = (
+  /* prettier-ignore */ read(  key  )
+)

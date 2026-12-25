@@ -19,15 +19,13 @@ for (const item of
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-restricted-syntax
-for (const x of
-  items) {
+for (const x of items) {
   work(x);
 }
 
 // eslint-disable-next-line no-restricted-syntax
-for (const item of
-  // Eligibility depends on the environment
-  getItems(aaa, bbb)) {
+for (const item of // Eligibility depends on the environment
+getItems(aaa, bbb)) {
   work(item);
 }
 
@@ -35,15 +33,13 @@ for (const item of
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-restricted-syntax
-for (const x of
-  items) {
+for (const x of items) {
   work(x)
 }
 
 // eslint-disable-next-line no-restricted-syntax
-for (const item of
-  // Eligibility depends on the environment
-  getItems(aaa, bbb)) {
+for (const item of // Eligibility depends on the environment
+getItems(aaa, bbb)) {
   work(item)
 }
 
@@ -51,15 +47,13 @@ for (const item of
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-restricted-syntax
-for (const x of
-  items) {
+for (const x of items) {
   work(x);
 }
 
 // eslint-disable-next-line no-restricted-syntax
-for (const item of
-  // Eligibility depends on the environment
-  getItems(aaa, bbb)) {
+for (const item of // Eligibility depends on the environment
+getItems(aaa, bbb)) {
   work(item);
 }
 
@@ -67,14 +61,12 @@ for (const item of
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-restricted-syntax
-for (const x of
-  items) {
+for (const x of items) {
   work(x)
 }
 
 // eslint-disable-next-line no-restricted-syntax
-for (const item of
-  // Eligibility depends on the environment
-  getItems(aaa, bbb)) {
+for (const item of // Eligibility depends on the environment
+getItems(aaa, bbb)) {
   work(item)
 }

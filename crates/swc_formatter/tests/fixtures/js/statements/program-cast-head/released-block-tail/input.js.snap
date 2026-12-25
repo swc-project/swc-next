@@ -11,9 +11,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-check
-/** @type {number} */ ("x")
-  ? /* tail */
-    /* prettier-ignore */
+(
+  /** @type {number} */ ("x")
+  /* tail */
+)
+  ? /* prettier-ignore */
     a  +b
   : c;
 
@@ -21,11 +23,13 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":18}
 ---------- Output ----------
 // @ts-check
-/** @type {number} */ (
-  "x"
+(
+  /** @type {number} */ (
+    "x"
+  )
+  /* tail */
 )
-  ? /* tail */
-    /* prettier-ignore */
+  ? /* prettier-ignore */
     a  +b
   : c;
 
@@ -33,10 +37,12 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-check
-;/** @type {number} */ (
-  "x"
+;(
+  /** @type {number} */ (
+    "x"
+  )
+  /* tail */
 )
-  ? /* tail */
-    /* prettier-ignore */
+  ? /* prettier-ignore */
     a  +b
   : c

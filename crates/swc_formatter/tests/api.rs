@@ -1477,7 +1477,7 @@ fn member_statement_boundaries() {
     let output = check("import alias = require;\n(v /* @__PURE__ */) /* prettier-ignore */.x=1;");
     assert_eq!(
         output,
-        "import alias = require\nv /* @__PURE__ */ /* prettier-ignore */.x = 1\n"
+        "import alias = require;\n(v /* @__PURE__ */) /* prettier-ignore */.x = 1\n"
     );
 
     let output = check("type T = abstract;\nnew Service().value;");
@@ -1507,13 +1507,13 @@ fn member_statement_boundaries() {
     let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ .x;");
     assert_eq!(
         output,
-        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */.x\n"
+        "type T = abstract\n(new Box() /* @__PURE__ */) /* prettier-ignore */.x\n"
     );
 
     let output = check("type T = abstract;\n(new Box() /* @__PURE__ */) /* prettier-ignore */ ();");
     assert_eq!(
         output,
-        "type T = abstract;\nnew Box() /* @__PURE__ */ /* prettier-ignore */\n()\n"
+        "type T = abstract\n(new Box() /* @__PURE__ */) /* prettier-ignore */()\n"
     );
 
     let output = check("type Factory = abstract;\nnew Service()\n  // prettier-ignore\n  .field;");
@@ -1572,7 +1572,7 @@ fn comparison_arguments() {
     let output = format_ts_as_needed("send((a < b), c > (/* prettier-ignore */ threshold));");
     assert_eq!(
         output,
-        "send((a < b), c > /* prettier-ignore */ threshold)\n"
+        "send((a < b), c > (/* prettier-ignore */ threshold))\n"
     );
 
     let output = format_ts_as_needed("send((a < b), c > (value) // prettier-ignore\n);");
@@ -1754,19 +1754,19 @@ fn operand_statement_boundaries() {
     let output = check("type T = abstract;\n(new Db().x /*#__PURE__*/) /* prettier-ignore */ + 1;");
     assert_eq!(
         output,
-        "type T = abstract;\nnew Db().x /*#__PURE__*/ /* prettier-ignore */ + 1\n"
+        "type T = abstract\n(new Db().x /*#__PURE__*/) /* prettier-ignore */ + 1\n"
     );
 
     let output = check("type T = abstract;\n(new Db().tag /*#__PURE__*/) // prettier-ignore\n`q`;");
     assert_eq!(
         output,
-        "type T = abstract;\nnew Db().tag /*#__PURE__*/ // prettier-ignore\n`q`\n"
+        "type T = abstract\n(new Db().tag /*#__PURE__*/) // prettier-ignore\n`q`\n"
     );
 
     let output = check("type T = abstract;\n(new Db().id /*#__PURE__*/) // prettier-ignore\n<T>;");
     assert_eq!(
         output,
-        "type T = abstract;\nnew Db().id /*#__PURE__*/ // prettier-ignore\n<T>\n"
+        "type T = abstract\n(new Db().id /*#__PURE__*/) // prettier-ignore\n<T>\n"
     );
 
     let output = check("type T = abstract;\n(new Db().tag) // prettier-ignore\n`q`;");
@@ -1778,26 +1778,26 @@ fn operand_statement_boundaries() {
     let output = check("import alias = require;\n(// @ts-ignore\nvalue) && other;");
     assert_eq!(
         output,
-        "import alias = require;\n(// @ts-ignore\n  value) && other\n"
+        "import alias = require;\n(\n  // @ts-ignore\n  value\n) && other\n"
     );
 
     let output = check("import alias = require;\n(// @ts-expect-error\ntag)`q`;");
     assert_eq!(
         output,
-        "import alias = require;\n(// @ts-expect-error\n  tag)`q`\n"
+        "import alias = require;\n(\n  // @ts-expect-error\n  tag\n)`q`\n"
     );
 
     let output = check("import alias = require;\n(// @ts-ignore\nfn)<T>;");
     assert_eq!(
         output,
-        "import alias = require;\n(// @ts-ignore\n  fn)<T>\n"
+        "import alias = require;\n(\n  // @ts-ignore\n  fn\n)<T>\n"
     );
 
     // Without the separator, TypeScript parses require("pkg") followed by unary +suffix.
     let output = check("import alias = require;\n(// @ts-ignore\n\"pkg\") // note\n+ suffix;");
     assert_eq!(
         output,
-        "import alias = require;\n(// @ts-ignore\n  \"pkg\") // note\n  +\n  suffix\n"
+        "import alias = require;\n(\n  // @ts-ignore\n  \"pkg\"\n) // note\n  +\n  suffix\n"
     );
 
     let output = check("import alias = require;\n(fn)<T>;");
@@ -1881,10 +1881,10 @@ fn instantiation_operand_comments() {
         assert!(output.contains("((\n      // note\n      fn\n    )<X>)"));
 
         let output = check("c > (// @ts-expect-error\nfn) // prettier-ignore\n<X>;");
-        assert!(output.contains("((// @ts-expect-error\n    fn) // prettier-ignore\n<X>)"));
+        assert!(output.contains("((// @ts-expect-error\nfn) // prettier-ignore\n<X>)"));
 
         let output = check("const r = (// note\nfn)<X>;");
-        assert!(output.contains("// note\n  fn<X>"));
+        assert!(output.contains("(\n  // note\n  fn\n)<X>"));
     }
 }
 
@@ -1904,7 +1904,7 @@ fn suppressed_function_receivers() {
     );
 
     let output = check("const r = (/* prettier-ignore */ (fn))(1);");
-    assert_eq!(output, "const r = (/* prettier-ignore */ fn)(1)\n");
+    assert_eq!(output, "const r = (/* prettier-ignore */ (fn))(1)\n");
 }
 
 #[test]
@@ -1920,7 +1920,7 @@ fn export_default_expressions() {
     let output = fmt("export default ((class {}) /*#__PURE__*/) // prettier-ignore\n`q`;");
     assert_eq!(
         output,
-        "export default (class {} /*#__PURE__*/ // prettier-ignore\n`q`)\n"
+        "export default ((class {}) /*#__PURE__*/) // prettier-ignore\n`q`\n"
     );
 
     let output =
@@ -1938,7 +1938,7 @@ fn export_default_expressions() {
 }
 
 #[test]
-fn lint_directive_layout() {
+fn trailing_comment_layout() {
     use swc_next_formatter_js::TrailingCommas;
 
     let parser = ParserOptions {
@@ -1946,7 +1946,7 @@ fn lint_directive_layout() {
         ..ParserOptions::default()
     };
     let source = "load(\n  first,\n  // eslint-disable-next-line comma-dangle\n  last,);";
-    let renamed = source.replace("comma-dangle", "another-rule");
+    let renamed = source.replace("eslint-disable-next-line", "ordinary comment follows");
     for trailing_commas in [TrailingCommas::All, TrailingCommas::None] {
         let options = FormatOptions {
             trailing_commas,
@@ -1954,7 +1954,10 @@ fn lint_directive_layout() {
         };
         let output = format_checked(source, parser, options);
         let control = format_checked(&renamed, parser, options);
-        assert_eq!(output.replace("comma-dangle", "another-rule"), control);
+        assert_eq!(
+            output.replace("eslint-disable-next-line", "ordinary comment follows"),
+            control
+        );
         let tail = if trailing_commas == TrailingCommas::All {
             "  last,\n);\n"
         } else {
@@ -1967,28 +1970,37 @@ fn lint_directive_layout() {
             parser,
             options,
         );
-        let mut lines = output
-            .lines()
-            .skip_while(|line| !line.contains("eslint-disable-next-line"));
-        assert!(lines.next().is_some());
-        assert_eq!(lines.next(), Some(");"));
+        let control = format_checked(
+            "load(value /* ordinary comment follows */\n);",
+            parser,
+            options,
+        );
+        assert_eq!(
+            output.replace("eslint-disable-next-line", "ordinary comment follows"),
+            control
+        );
     }
 }
 
 #[test]
-fn empty_call_diagnostic_coverage() {
+fn empty_call_comments() {
     let check = format_ts_as_needed;
-
-    let output = check(
-        "function f(factory: () => {}) { return (// @ts-expect-error\nfactory) /* prettier-ignore */ ().missing; }",
+    let input = "function f(factory: () => {}) { return (// @ts-expect-error\nfactory) /* prettier-ignore */ ().missing; }";
+    let control = input.replace("@ts-expect-error", "ordinary comment");
+    assert_eq!(
+        check(input).replace("@ts-expect-error", "ordinary comment"),
+        check(&control)
     );
-    assert!(output.contains("// @ts-expect-error\n    factory /* prettier-ignore */().missing"));
 
-    let output = check("function* f() { yield (// @ts-ignore\nfn) /* prettier-ignore */ (); }");
-    assert!(output.contains("// @ts-ignore\n    fn /* prettier-ignore */()"));
+    let input = "function* f() { yield (// @ts-ignore\nfn) /* prettier-ignore */ (); }";
+    let control = input.replace("@ts-ignore", "a comment!");
+    assert_eq!(
+        check(input).replace("@ts-ignore", "a comment!"),
+        check(&control)
+    );
 
     let output = check("fn /* prettier-ignore */ ();");
-    assert_eq!(output, "fn /* prettier-ignore */\n()\n");
+    assert_eq!(output, "fn /* prettier-ignore */()\n");
 }
 
 #[test]
@@ -2013,7 +2025,7 @@ fn ignored_operand_optimizer_comments() {
     let output = check("const v = (fn /* @__PURE__ */) // prettier-ignore\n<Kind>;");
     assert_eq!(
         output,
-        "const v = fn /* @__PURE__ */ // prettier-ignore\n<Kind>\n"
+        "const v = (fn /* @__PURE__ */) // prettier-ignore\n<Kind>\n"
     );
 }
 
@@ -2085,60 +2097,69 @@ fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 
     let output = check("function* total() { yield (\n// subtotal\n1 + 2\n) + 3; }");
-    assert!(output.contains("yield (\n    // subtotal\n    1 + 2 + 3\n  )"));
+    assert_eq!(
+        output,
+        "function* total() {\n  yield (\n    (\n      // subtotal\n      1 + 2\n    ) + 3\n  )\n}\n"
+    );
 
     let output = check("function f() { return (\n// fallback\na || b\n) || c; }");
-    assert!(output.contains("return (\n    // fallback\n    a || b || c\n  )"));
+    assert_eq!(
+        output,
+        "function f() {\n  return (\n    (\n      // fallback\n      a || b\n    ) || c\n  )\n}\n"
+    );
 
     let output = check("function f() { throw (\n// fallback\na || b\n) || c; }");
-    assert!(output.contains("throw (\n    // fallback\n    a || b || c\n  )"));
+    assert_eq!(
+        output,
+        "function f() {\n  throw (\n    (\n      // fallback\n      a || b\n    ) || c\n  )\n}\n"
+    );
 
     let output = check("function f() { return (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
     assert_eq!(
         output,
-        "function f() {\n  return (\n    // @ts-ignore\n    tag // prettier-ignore\n`q`\n  )\n}\n"
+        "function f() {\n  return (// @ts-ignore\ntag) // prettier-ignore\n`q`\n}\n"
     );
 
     let output = check("function f() { throw (// @ts-ignore\nx) /* prettier-ignore */ ? a : b; }");
     assert_eq!(
         output,
-        "function f() {\n  throw (\n    // @ts-ignore\n    x /* prettier-ignore */ ? a : b) }\n"
+        "function f() {\n  throw (// @ts-ignore\nx) /* prettier-ignore */\n    ? a\n    : b\n}\n"
     );
 
     let output = check("function* f() { yield (// @ts-ignore\nx) /* prettier-ignore */ + 1; }");
     assert_eq!(
         output,
-        "function* f() {\n  yield (\n    // @ts-ignore\n    x /* prettier-ignore */ + 1) }\n"
+        "function* f() {\n  yield (\n    (// @ts-ignore\nx) /* prettier-ignore */ + 1\n  )\n}\n"
     );
 
     let output = check("function f() { return (// @ts-ignore\ntag)`q`; }");
     assert_eq!(
         output,
-        "function f() {\n  return (// @ts-ignore\n    tag)`q` }\n"
+        "function f() {\n  return (\n    // @ts-ignore\n    tag\n  )`q`\n}\n"
     );
 
     let output = check("function* f() { yield* (// @ts-ignore\ntag) // prettier-ignore\n`q`; }");
     assert_eq!(
         output,
-        "function* f() {\n  yield* // @ts-ignore\n  tag // prettier-ignore\n`q`\n}\n"
+        "function* f() {\n  yield* (// @ts-ignore\ntag) // prettier-ignore\n`q`\n}\n"
     );
 
     let output = check("function f() { return (get() // tail\n) /* lookup */ .name; }");
     assert_eq!(
         output,
-        "function f() {\n  return (\n    get() // tail\n      /* lookup */\n      .name\n  )\n}\n"
+        "function f() {\n  return (\n    get() // tail\n  ) /* lookup */.name\n}\n"
     );
 
     let output = check("function f() { throw (x // tail\n) // lookup\n.name; }");
     assert_eq!(
         output,
-        "function f() {\n  throw (\n    x // tail\n      // lookup\n      .name\n  )\n}\n"
+        "function f() {\n  throw (\n    x // tail\n  ) // lookup\n  .name\n}\n"
     );
 
     let output = check("function f() { return (x /* tail */) /* lookup */ .name; }");
     assert_eq!(
         output,
-        "function f() {\n  return x /* tail */ /* lookup */.name\n}\n"
+        "function f() {\n  return (x /* tail */) /* lookup */.name\n}\n"
     );
 }
 
@@ -2177,9 +2198,14 @@ fn comment_token_boundaries() {
             let output = format_checked(&input, parser, options);
             assert_order(&output, &["// before", "/* block */", "&&"]);
 
-            let input = format!("a{line}// before\n&& b;");
+            let input = format!("a{line}// note\n&& b;");
             let output = format_checked(&input, parser, options);
-            assert_order(&output, &["// before", "&&"]);
+            if line == "\n" {
+                assert_order(&output, &["a", "&&", "// note", "b"]);
+            } else {
+                // Unicode line separators do not start a new visual line.
+                assert_order(&output, &["a", "// note", "&&", "b"]);
+            }
 
             let input = format!("a{line}< // after\nb;");
             let output = format_checked(&input, parser, options);

@@ -6,22 +6,19 @@ const f = (/*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () { effec
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const f =
-  (/*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (
-      function () {
-        effect();
-      }
-    )
-  );
+const f = (
+  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {
+    effect();
+  })
+);
 f();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const f = (/*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (
-    function () {
-      effect();
-    }
-  )
+const f = (
+  /*#__NO_SIDE_EFFECTS__*/ /** @type {Function} */ (function () {
+    effect();
+  })
 );
 f();

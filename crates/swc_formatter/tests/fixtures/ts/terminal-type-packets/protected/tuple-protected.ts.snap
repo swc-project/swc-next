@@ -8,26 +8,30 @@ type T = [A, /* prettier-ignore */ B // @ts-ignore
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type T = [
-  A, /* prettier-ignore */ B // @ts-ignore
-  , /* d */];
+  A, /* prettier-ignore */ B, // @ts-ignore
+  /* d */
+];
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 type T = [
-	A, /* prettier-ignore */ B // @ts-ignore
-	, /* d */];
+	A, /* prettier-ignore */ B, // @ts-ignore
+	/* d */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = [
-  A, /* prettier-ignore */ B // @ts-ignore
-  , /* d */];
+  A, /* prettier-ignore */ B, // @ts-ignore
+  /* d */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 type T = [
-  A, /* prettier-ignore */ B // @ts-ignore
-  , /* d */]
+  A, /* prettier-ignore */ B, // @ts-ignore
+  /* d */
+]

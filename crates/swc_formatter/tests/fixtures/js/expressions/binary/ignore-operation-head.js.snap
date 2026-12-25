@@ -22,8 +22,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* prettier-ignore */ value( 1,  2 )
-    ) + 3
+    (/* prettier-ignore */ value( 1,  2 )) +
+    3
   );
 }
 
@@ -32,8 +32,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* prettier-ignore */ value( 1,  2 )
-    ) + 3
+    (/* prettier-ignore */ value( 1,  2 )) +
+    3
   );
 }
 
@@ -42,8 +42,8 @@ function f() {
 ---------- Output ----------
 function f() {
 	return (
-		(/* prettier-ignore */ value( 1,  2 )
-		) + 3
+		(/* prettier-ignore */ value( 1,  2 )) +
+		3
 	);
 }
 

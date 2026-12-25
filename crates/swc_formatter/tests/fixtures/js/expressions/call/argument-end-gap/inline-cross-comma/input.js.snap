@@ -9,7 +9,7 @@ b);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  a /* first */ /* second */,
+  a, /* first */ /* second */
 
   b,
 );

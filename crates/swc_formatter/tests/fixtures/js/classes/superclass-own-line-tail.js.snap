@@ -35,8 +35,8 @@ const Example = class
 
 class Ignored
   extends (/* prettier-ignore */ pkg . Base
-    // superclass
-  ) {}
+// superclass
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -58,8 +58,8 @@ const Example = class
 
 class Ignored
   extends (/* prettier-ignore */ pkg . Base
-    // superclass
-  ) {}
+// superclass
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -81,8 +81,8 @@ const Example = class
 
 class Ignored
   extends (/* prettier-ignore */ pkg . Base
-    // superclass
-  ) {}
+// superclass
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -104,8 +104,8 @@ const Example = class
 
 class Ignored
   extends (/* prettier-ignore */ pkg . Base
-    // superclass
-  ) {}
+// superclass
+) {}
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":2,"lineWidth":20}
@@ -127,8 +127,8 @@ const Example = class
 
 class Ignored
 	extends (/* prettier-ignore */ pkg . Base
-		// superclass
-	) {}
+// superclass
+) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteProperties":"preserve","semicolons":"as-needed"}
@@ -150,5 +150,5 @@ const Example = class
 
 class Ignored
   extends (/* prettier-ignore */ pkg . Base
-    // superclass
-  ) {}
+// superclass
+) {}

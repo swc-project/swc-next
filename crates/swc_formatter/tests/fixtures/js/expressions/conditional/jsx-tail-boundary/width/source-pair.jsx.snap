@@ -7,13 +7,19 @@ condition ? (<Item />)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-condition ? <Item /> : /* comment */ next();
+condition ? (
+  <Item />
+)
+/* comment */ : (
+  next()
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 condition ? (
   <Item />
-) : (
-  /* comment */ next()
+)
+/* comment */ : (
+  next()
 );

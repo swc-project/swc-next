@@ -12,5 +12,6 @@ do /* first */ /* second */ {} while (false);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":32,"semicolons":"as-needed"}
 ---------- Output ----------
-do /* first */ /* second */
-{} while (false)
+do /* first */ /* second */ {} while (
+  false
+)

@@ -10,32 +10,38 @@ const config = {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 const config = {
-  [missingKey]:
+  [missingKey]: (
     /* eslint-disable-next-line no-undef */
-    injectedValue,
+    injectedValue
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const config = {
-  [missingKey]:
+  [missingKey]: (
     /* eslint-disable-next-line no-undef */
-    injectedValue,
+    injectedValue
+  ),
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const config = {
-  [missingKey]: /* eslint-disable-next-line no-undef */
-  injectedValue,
+  [missingKey]: (
+    /* eslint-disable-next-line no-undef */
+    injectedValue
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const config = {
-  [missingKey]: /* eslint-disable-next-line no-undef */
-  injectedValue,
+  [missingKey]: (
+    /* eslint-disable-next-line no-undef */
+    injectedValue
+  ),
 }

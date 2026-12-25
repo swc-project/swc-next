@@ -12,8 +12,10 @@ async function g() {
 ---------- Output ----------
 async function g() {
   x = (
-    /* head */ await value
-    // tail
+    /* head */ await (
+      value
+      // tail
+    )
   ) as T;
 }
 
@@ -22,7 +24,9 @@ async function g() {
 ---------- Output ----------
 async function g() {
   x = (
-    /* head */ await value
-    // tail
+    /* head */ await (
+      value
+      // tail
+    )
   ) as T;
 }

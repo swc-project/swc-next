@@ -20,33 +20,40 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-/** @type {number} */ (first, third);
+/** @type {number} */ (
+  first, third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 // @ts-ignore
-/** @type {number} */ (first, third);
+/** @type {number} */ (
+  first,
+  third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;
-// @ts-ignore
+;// @ts-ignore
 /** @type {number} */ (first, third)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-;
-// @ts-ignore
-/** @type {number} */ (first, third)
+;// @ts-ignore
+/** @type {number} */ (
+  first, third
+)
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-/** @type {number} */ (first, third);
+/** @type {number} */ (
+	first, third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

@@ -6,8 +6,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(/* prettier-ignore */ new Ctor
-).method(first());
+(/* prettier-ignore */ new Ctor)
+  .method(first());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -17,5 +17,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-;(/* prettier-ignore */ new Ctor
-).method(first())
+;(/* prettier-ignore */ new Ctor)
+  .method(first())

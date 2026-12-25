@@ -12,15 +12,11 @@ fn
 ---------- Output ----------
 declare const fn: number;
 // @ts-expect-error
-const value = (
-  fn
-)();
+const value = fn();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 declare const fn: number
 // @ts-expect-error
-const value = (
-  fn
-)()
+const value = fn()

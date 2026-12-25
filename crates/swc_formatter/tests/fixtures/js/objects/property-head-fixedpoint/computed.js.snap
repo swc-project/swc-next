@@ -11,7 +11,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ({
   // @ts-ignore
-  [b]
-  : /* a */ // l
+  [b]: /* a */ // l
     1,
 });

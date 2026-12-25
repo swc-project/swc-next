@@ -27,10 +27,7 @@ use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::suppression::{
     ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
 };
-use crate::{
-    FormatError,
-    document::{BodyOpening, GroupRequest, Writer},
-};
+use crate::{FormatError, document::Writer};
 
 struct MemberKey<'ast> {
     node: PropertyKey,
@@ -55,7 +52,6 @@ struct PropertyMember<'ast> {
     optional_before: Option<TypeGap<'ast>>,
     annotation: Option<(PreparedType, PropertyAnnotationPrefix<'ast>)>,
     ending: Option<TypeGap<'ast>>,
-    riding: Option<ExpressionTail<'ast>>,
 }
 
 enum PropertyAnnotationPrefix<'ast> {
@@ -65,6 +61,13 @@ enum PropertyAnnotationPrefix<'ast> {
         before: CommentBoundary<'ast>,
         after: CommentBoundary<'ast>,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PropertyTypeComments {
+    Ordinary,
+    ColonLine,
+    OwnLine,
 }
 
 #[derive(Clone, Copy)]
@@ -221,12 +224,6 @@ pub(super) struct IncomingTypeMember {
     pub(super) mode: ContentMode,
 }
 
-#[derive(Default)]
-pub(super) struct TypeMemberBodyIncoming {
-    pub(super) member: Option<IncomingTypeMember>,
-    pub(super) opening: BodyOpening,
-}
-
 #[derive(Clone, Copy)]
 enum MemberGapRole {
     Between(Option<Span>),
@@ -299,17 +296,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: TsTypeLiteral,
         layout: TypeLayout,
-        opening: BodyOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         self.format_type_member_body_with_layout(
             node.span(self.ast),
             node.members(self.ast),
             TypeMemberBodyKind::Literal,
-            TypeMemberBodyIncoming {
-                opening,
-                ..TypeMemberBodyIncoming::default()
-            },
+            None,
             layout,
             writer,
         )?;
@@ -321,7 +314,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         members: SubRange<TsTypeElement>,
         kind: TypeMemberBodyKind,
-        incoming: TypeMemberBodyIncoming,
+        incoming: Option<IncomingTypeMember>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.format_type_member_body_with_layout(
@@ -339,15 +332,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         members: SubRange<TsTypeElement>,
         kind: TypeMemberBodyKind,
-        incoming: TypeMemberBodyIncoming,
+        incoming: Option<IncomingTypeMember>,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        let TypeMemberBodyIncoming {
-            member: incoming,
-            opening,
-        } = incoming;
         let content = Span::new(span.start + 1, span.end - 1);
         let quoting = self.property_group_quoting(|| {
             members.iter().any(|id| {
@@ -390,7 +379,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let boundary =
                 self.prepare_comment_boundary(source_comments, content.start, content.end);
             let can_relocate = self
-                .comment_binding(source_comments, content, None)
+                .comment_binding(source_comments, None)
                 .allows_relocation(None);
             let comment_layout = if can_relocate {
                 CommentRunLayout::Lines
@@ -404,35 +393,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut write = |writer: &mut Writer<'ast>| {
                 writer.text("{");
                 let pending = boundary.pending(&self.comments);
-                if let Some(first_comment) = pending.first_comment_start() {
+                if let Some(_first_comment) = pending.first_comment_start() {
                     writer.indent(|writer| {
-                        self.line_constraint(pending.source_end(), first_comment)
-                            .write(writer, FlatSeparator::Empty, |writer| {
-                                if expanded {
-                                    writer.hard_line();
-                                } else {
-                                    writer.soft_line();
-                                }
-                            });
-                        self.format_comment_boundary_with_layout(&pending, comment_layout, writer)
-                    })?;
-                }
-                boundary
-                    .line_constraint()
-                    .write(writer, FlatSeparator::Empty, |writer| {
                         if expanded {
                             writer.hard_line();
                         } else {
                             writer.soft_line();
-                        }
-                    });
+                        };
+                        self.format_comment_boundary_with_layout(&pending, comment_layout, writer)
+                    })?;
+                }
+                let closing = if can_relocate {
+                    LineConstraint::Unconstrained
+                } else {
+                    boundary.line_constraint()
+                };
+                closing.write(writer, FlatSeparator::Empty, |writer| {
+                    if expanded {
+                        writer.hard_line();
+                    } else {
+                        writer.soft_line();
+                    }
+                });
                 writer.text("}");
                 Ok(())
             };
             return if layout == TypeLayout::SignatureParameter {
                 write(writer)
             } else {
-                opening.group(writer, GroupRequest::from(expanded), None, write)
+                writer.group(expanded, write)
             };
         };
         let first_start = first.span(ast).start;
@@ -448,8 +437,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let closing = writer.indent(|writer| {
                 self.format_member_opening(
                     self.comments.pending_suffix(leading_comments),
-                    content.start,
-                    first_start,
+                    leading_span,
                     kind,
                     writer,
                 )?;
@@ -479,9 +467,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         self.prepare_member_gap(gap_span, role)
                     };
-                    // The prepared key can remain verbatim even when its member is
-                    // formatted. Its actual printed kind determines contextual tokens;
-                    // diagnostic-covered members can also require a same-line separator.
                     let required_separator = if !source
                         && MemberSeparator::needs_requirement(self.options.semicolons)
                     {
@@ -511,9 +496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         // line even when their enclosing body has expanded.
                         required
                             || next.is_some()
-                                && (self.line_constraint(gap_span.start, gap_span.end)
-                                    == LineConstraint::SameLine
-                                    || matches!(&gap, MemberGap::Source(gap)
+                                && (matches!(&gap, MemberGap::Source(gap)
                                         if self.source_line_breaks(gap.following.start, gap.following.end) == 0)
                                     || matches!(
                                         &gap,
@@ -545,18 +528,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         0
                     };
-                    let after_separator = match &prepared.content {
-                        MemberContent::Property(property) => property
-                            .riding
-                            .as_ref()
-                            .map(|packet| (self.comments.pending_suffix(packet.comments), packet.source_end)),
-                        _ => None,
-                    };
                     let mut tail = self.format_type_member(prepared, quoting, continuation_width, writer)?;
-                    let adjacency = after_separator.map_or_else(
-                        || PreparedCommentAdjacency::after_tail(tail.as_ref()),
-                        |(comments, _)| PreparedCommentAdjacency::after_comments(comments),
-                    );
+                    let adjacency = PreparedCommentAdjacency::after_tail(tail.as_ref());
                     if let MemberGap::Source(source_gap) = &mut gap
                         && let Some(before) = source_gap.before_separator.take()
                     {
@@ -581,13 +554,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     separator.write(writer);
                     self.format_expression_tail(tail, writer)?;
-                    if let Some((comments, end)) = after_separator {
-                        self.format_comment_run(
-                            comments,
-                            CommentRunLayout::SourceAfter(end),
-                            writer,
-                        )?;
-                    }
                     let Some(following) = next else {
                         return match gap {
                             MemberGap::Source(source) => {
@@ -629,43 +595,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if layout == TypeLayout::SignatureParameter {
             write(writer)
         } else {
-            opening.group(writer, GroupRequest::from(expanded), None, write)
+            writer.group(expanded, write)
         }
     }
 
     fn format_member_opening(
         &mut self,
         comments: &'ast [Comment],
-        start: u32,
-        next_start: u32,
+        gap: Span,
         kind: TypeMemberBodyKind,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let spaced = self.options.bracket_spacing;
-        let leading_start = comments
-            .first()
-            .map_or(next_start, |comment| comment.span.start);
-        let flat = FlatSeparator::space_if(spaced);
-        let opening = if comments.is_empty() {
-            self.line_constraint(start, leading_start)
-        } else {
-            self.token_gap_constraint(start, leading_start)
-        };
-        opening.write(writer, flat, |writer| {
-            if matches!(kind, TypeMemberBodyKind::Interface) {
-                writer.hard_line();
-            } else {
-                flat.write_breakable(writer);
-            }
-        });
+        let flat = FlatSeparator::space_if(self.options.bracket_spacing);
+        self.child_opening_constraint(gap)
+            .write(writer, FlatSeparator::Space, |writer| {
+                if matches!(kind, TypeMemberBodyKind::Interface) {
+                    writer.hard_line();
+                } else {
+                    flat.write_breakable(writer);
+                }
+            });
         if let Some(last) = comments.last() {
             self.comments.claim(comments)?;
             self.format_comment_run(comments, CommentRunLayout::Source, writer)?;
-            self.line_constraint(last.span.end, next_start).write(
-                writer,
-                FlatSeparator::Space,
-                |writer| self.comment_gap_after(*last, next_start, writer),
-            );
+            self.comment_gap_after(*last, gap.end, writer);
         }
         Ok(())
     }
@@ -675,16 +628,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let separator = role
             .separator()
             .filter(|separator| gap.start <= separator.start && separator.end <= gap.end);
-        let same_line_directive = matches!(role, MemberGapRole::Between(_))
-            && separator.is_some_and(|separator| {
-                comments.iter().any(|&comment| {
-                    comment.span.end <= separator.start
-                        && self.comment_is_diagnostic_directive(comment)
-                        && self.line_constraint(comment.span.end, gap.end)
-                            == LineConstraint::SameLine
-                })
-            });
-        if same_line_directive || self.content_mode(comments) == ContentMode::Verbatim {
+
+        if self.content_mode(comments) == ContentMode::Verbatim {
             let (before_separator, following) = match separator {
                 Some(separator) => {
                     let count =
@@ -692,10 +637,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let before = &comments[..count];
                     let before_separator = (!before.is_empty()).then(|| {
                         let prefix = Span::new(gap.start, separator.start);
-                        if !self
-                            .comment_binding(before, prefix, None)
-                            .allows_relocation(None)
-                        {
+                        if !self.comment_binding(before, None).allows_relocation(None) {
                             TypeGap::Source(prefix)
                         } else {
                             TypeGap::Formatted(self.prepare_comment_boundary(
@@ -772,14 +714,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if matches!(role, MemberGapRole::Between(_))
                     && self.next_line_is_empty(trailing.end(), leading_start)
                 {
-                    self.line_constraint(trailing.end(), leading_start).write(
-                        writer,
-                        flat,
-                        |writer| {
-                            writer.hard_line();
-                            writer.hard_line();
-                        },
-                    );
+                    {
+                        writer.hard_line();
+                        writer.hard_line();
+                    };
                 } else {
                     trailing.line_constraint().write(writer, flat, |writer| {
                         if matches!(kind, TypeMemberBodyKind::Interface) {
@@ -792,11 +730,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if let Some(last) = leading.last() {
                     self.comments.claim(leading)?;
                     self.format_comment_run(leading, CommentRunLayout::Source, writer)?;
-                    self.line_constraint(last.span.end, next_start).write(
-                        writer,
-                        FlatSeparator::Space,
-                        |writer| self.comment_gap_after(*last, next_start, writer),
-                    );
+                    self.comment_gap_after(*last, next_start, writer);
                 }
                 Ok(())
             }
@@ -1032,9 +966,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if comments.is_empty() {
                 return None;
             }
-            let bound = !self
-                .comment_binding(comments, gap, None)
-                .allows_relocation(None);
+            let bound = !self.comment_binding(comments, None).allows_relocation(None);
             let retained = match &content {
                 MemberContent::Signature(signature) if signature.result.is_some() => {
                     bound
@@ -1171,7 +1103,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         content_end: u32,
     ) -> Result<PropertyMember<'ast>, FormatError> {
         let ast = self.ast;
-        let mut riding = None;
         let mut optional_before = None;
         let annotation = node
             .type_annotation(ast)
@@ -1215,38 +1146,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 let type_node = self.normalize_type_head(type_node)?;
-                let can_relocate = key.mode == ContentMode::Formatted
-                    && type_node.source_owner.is_none()
-                    && after.last().is_some_and(|comment| {
-                        comment.kind == CommentKind::Line
-                            && self.line_breaks(colon + 1, comment.span.start) == 0
-                    })
-                    && self
-                        .source_comments_in_range(type_node.node.span(ast))
-                        .is_empty()
-                    && self
-                        .comment_binding(after, Span::new(colon + 1, gap.end), None)
-                        .allows_relocation(None);
-                let type_node = if can_relocate {
-                    self.normalize_property_type_head(type_node)?
-                } else {
-                    type_node
-                };
-                let after = if can_relocate
-                    && !matches!(
-                        type_node.data,
-                        TsTypeData::TsUnionType(_)
-                            | TsTypeData::TsIntersectionType(_)
-                            | TsTypeData::TsParenthesizedType(_)
-                    ) {
-                    riding = Some(ExpressionTail {
-                        source_end: colon + 1,
-                        comments: after,
-                    });
-                    &[][..]
-                } else {
-                    after
-                };
                 let prefix = if key.mode == ContentMode::Verbatim {
                     PropertyAnnotationPrefix::SourceKey(gap)
                 } else if type_node.source_owner.is_some() {
@@ -1301,27 +1200,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             optional_before,
             annotation,
             ending,
-            riding,
         })
-    }
-
-    fn normalize_property_type_head(
-        &self,
-        mut node: PreparedType,
-    ) -> Result<PreparedType, FormatError> {
-        while let TsTypeData::TsParenthesizedType(parentheses) = node.data {
-            let pair = self.prepare_type_parentheses(
-                parentheses,
-                node.source_owner,
-                node.source_head,
-                TypeContext::Root,
-            );
-            if pair.retained {
-                break;
-            }
-            node = self.normalize_type_head(pair.child)?;
-        }
-        Ok(node)
     }
 
     fn prepare_signature_member(
@@ -1376,7 +1255,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head_comments = self.source_comments_in_range(head_gap);
         let head_source = self.content_mode(head_comments) == ContentMode::Verbatim
             || !self
-                .comment_binding(head_comments, head_gap, None)
+                .comment_binding(head_comments, None)
                 .allows_relocation(None);
         if head_source {
             for (_, position) in self.suppressed_comment_runs(head_comments, head_end) {
@@ -1401,39 +1280,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let mut optional_before = None;
-        let mut prefix_gap = head_gap;
-        if optional && !head_source {
+        let (optional_before, prefix_gap) = if optional && !head_source {
             let marker = self
                 .find_token(head_gap, head_comments, "?")
                 .ok_or_else(|| self.unsupported("type method optional marker", node))?;
-            let after = Span::new(marker + 1, head_gap.end);
-            let relocate = head_end == parameter_span.start
-                && self.prepare_incoming_parameter_head(&mut parameters, after)?;
-            if !parameters.has_parameters() && head_end == parameter_span.start {
-                optional_before = Some(self.prepare_type_gap(head_gap, false));
-                prefix_gap = Span::new(head_gap.end, head_gap.end);
-            } else {
-                optional_before =
-                    Some(self.prepare_type_gap(Span::new(head_gap.start, marker), false));
-                prefix_gap = if relocate {
-                    Span::new(after.end, after.end)
-                } else {
-                    after
-                };
-            }
-        } else if construct
-            && !head_source
-            && head_end == parameter_span.start
-            && self.prepare_incoming_parameter_head(&mut parameters, head_gap)?
-        {
-            prefix_gap = Span::new(head_gap.end, head_gap.end);
-        }
-        let prefix = if !construct && head_end == parameter_span.start {
-            self.prepare_bodyless_parameter_gap(&mut parameters, prefix_gap, head_source)?
+            (
+                Some(self.prepare_type_gap(Span::new(head_gap.start, marker), false)),
+                Span::new(marker + 1, head_gap.end),
+            )
         } else {
-            self.prepare_type_gap(prefix_gap, head_source)
+            (None, head_gap)
         };
+        let prefix = self.prepare_type_gap(prefix_gap, head_source);
         let mut generics = parts
             .generics
             .map(|generic| {
@@ -1462,17 +1320,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     }
                 }
-                let following = if construct {
-                    self.prepare_type_gap(gap, source)
-                } else {
-                    self.prepare_bodyless_parameter_gap(&mut parameters, gap, source)?
-                };
+                let following = self.prepare_type_gap(gap, source);
                 Ok((generic, generic_mode, following))
             })
             .transpose()?;
-        if matches!(owner, MemberSignatureOwner::Method(_)) {
-            self.prepare_parameter_opening_line(&mut parameters)?;
-        }
         let result = parts.result.map(|annotation| {
             let eol_target = if parameters.has_parameters() {
                 SignatureReturnEolTarget::Parameter
@@ -1912,36 +1763,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                     writer.text(":");
-                    if let Some(packet) = property.riding {
-                        self.comments.claim_pending(packet.comments)?;
-                    }
-                    if let Some(opening) =
-                        self.union_opening_line(node, after.gap(), after.comments())
-                    {
-                        return self
-                            .format_union_on_opening_line(
-                                node,
-                                TypeContext::Root,
-                                None,
-                                opening,
-                                writer,
-                            )
-                            .map(|output| output.pending);
-                    }
-                    let after = after.pending(&self.comments);
-                    if let Some(callable) = CallableType::from_data(node.data) {
-                        self.format_type_comment_gap(&after, FlatSeparator::Space, writer)?;
-                        return self
-                            .format_callable_type(callable, continuation_width, writer)
-                            .map(|output| output.pending);
-                    }
-                    self.format_prepared_type_after_comments(
-                        node,
-                        TypeContext::Root,
-                        &after,
-                        TypeLayout::Root,
-                        writer,
-                    )
+                    self.format_property_type(node, after, continuation_width, writer)
                 }
             }
         } else {
@@ -1952,6 +1774,104 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text("?");
             }
             Ok(None)
+        }
+    }
+
+    fn property_type_comments(
+        &self,
+        node: PreparedType,
+        after: &CommentBoundary<'ast>,
+    ) -> PropertyTypeComments {
+        let comments = after.comments();
+        if !self.child_has_line_comment_prefix(comments) {
+            return PropertyTypeComments::Ordinary;
+        }
+        let start = node.node.span(self.ast).start;
+        let prefix = self.inline_comment_prefix(comments, after.source_end());
+        if node.source_owner.is_some()
+            || self.has_suppression_in(Span::new(after.source_end(), start))
+            || prefix.len() != comments.len()
+            || self.line_breaks(after.end(), start) != 1
+        {
+            return PropertyTypeComments::OwnLine;
+        }
+        // Decide from the surviving head. A list or an exposed inner comment
+        // carries its own introduction on the continuation line.
+        let head = self.type_attachment_head(node.node);
+        if head.union
+            || matches!(
+                self.ast.ts_type_data(head.node),
+                TsTypeData::TsTypeLiteral(_)
+                    | TsTypeData::TsTupleType(_)
+                    | TsTypeData::TsMappedType(_)
+            )
+            || self.source_has_comment_in_range(Span::new(start, head.node.span(self.ast).start))
+        {
+            PropertyTypeComments::OwnLine
+        } else {
+            PropertyTypeComments::ColonLine
+        }
+    }
+
+    fn format_property_type(
+        &mut self,
+        node: PreparedType,
+        after: CommentBoundary<'ast>,
+        continuation_width: usize,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        if let Some(opening) = self.union_opening_line(node, after.gap(), after.comments()) {
+            return self
+                .format_union_on_opening_line(node, TypeContext::Root, None, opening, writer)
+                .map(|output| output.pending);
+        }
+        let placement = self.property_type_comments(node, &after);
+        let after = after.pending(&self.comments);
+        let callable = CallableType::from_data(node.data);
+        if placement == PropertyTypeComments::Ordinary && callable.is_none() {
+            return self.format_prepared_type_after_comments(
+                node,
+                TypeContext::Root,
+                &after,
+                TypeLayout::Root,
+                writer,
+            );
+        }
+        let mut write = |writer: &mut Writer<'ast>| {
+            match placement {
+                PropertyTypeComments::Ordinary => {
+                    self.format_type_comment_gap(&after, FlatSeparator::Space, writer)?;
+                }
+                PropertyTypeComments::ColonLine => {
+                    self.format_operator_line_comments(after.comments(), writer)?;
+                    writer.hard_line();
+                }
+                PropertyTypeComments::OwnLine => {
+                    writer.hard_line();
+                    let start = node.node.span(self.ast).start;
+                    self.format_comment_boundary_with_layout(
+                        &after,
+                        CommentRunLayout::Leading(start),
+                        writer,
+                    )?;
+                }
+            }
+            if let Some(callable) = callable {
+                return self
+                    .format_callable_type(callable, continuation_width, writer)
+                    .map(|output| output.pending);
+            }
+            self.format_prepared_type_with_layout(
+                node,
+                TypeContext::Root,
+                TypeLayout::CallerIndented,
+                writer,
+            )
+        };
+        if placement == PropertyTypeComments::OwnLine {
+            writer.indent(write)
+        } else {
+            write(writer)
         }
     }
 
@@ -1990,11 +1910,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 while let Some(node) = members.next() {
                     let span = node.span(ast);
                     if following_mode.is_some() {
-                        ListLayout::Lines.separator(
-                            separator,
-                            self.source_separator_constraint(end, span.start, transition.as_ref()),
-                            writer,
-                        );
+                        ListLayout::Lines.separator(separator, writer);
                     } else {
                         let content = Span::new(index.opening + 1, index.closing);
                         let opening = if index.source_head.is_some() {
@@ -2005,7 +1921,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .map_or(span.start, |comment| comment.span.start);
                             self.source_line_constraint(content.start, next)
                         } else {
-                            self.opening_line_constraint(content)
+                            LineConstraint::Unconstrained
                         };
                         opening.write_breakable(writer, FlatSeparator::Empty);
                     }

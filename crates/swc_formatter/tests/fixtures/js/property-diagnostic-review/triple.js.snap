@@ -10,28 +10,46 @@ c = d))) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (a = (// @ts-expect-error
-      b = (// @ts-ignore
-        c = d))), });
+    a = (
+      // @ts-expect-error
+      b = (
+        // @ts-ignore
+        c = d
+      )
+    )
+  ),
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (a = (// @ts-expect-error
-      b = (// @ts-ignore
-        c = d))), });
+    a = (
+      // @ts-expect-error
+      b = (
+        // @ts-ignore
+        c = d
+      )
+    )
+  ),
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (a = (// @ts-expect-error
-      b = (// @ts-ignore
-        c = d))), });
+    a = (
+      // @ts-expect-error
+      b = (
+        // @ts-ignore
+        c = d
+      )
+    )
+  ),
+});

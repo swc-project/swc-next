@@ -3,9 +3,7 @@
 use std::iter::{Peekable, Take};
 use std::vec::IntoIter;
 
-use swc_next_ecma_ast::{
-    CallExpression, Expr, ExprData, GetSpan, IdentifierName, ParenthesizedExpression, Span,
-};
+use swc_next_ecma_ast::{CallExpression, Expr, ExprData, GetSpan, IdentifierName, Span};
 
 use super::arguments::{
     ArgumentGroup, ChainArgumentFacts, LastArgumentObservation, SourceArguments,
@@ -18,8 +16,8 @@ use super::parentheses::{
 };
 use super::typescript::SourceNonNull;
 use super::{
-    AccessKind, ExpressionContext, ExpressionHeadStep, ExpressionLayout, ExpressionOutput,
-    ExpressionPosition, ExpressionStart, Formatter, MemberChainLayout, MemberLayout,
+    AccessKind, ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition,
+    ExpressionStart, Formatter, MemberChainLayout, MemberLayout,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -187,7 +185,6 @@ pub(in crate::formatter) struct PreparedChain<'ast> {
     context: ExpressionContext<'ast>,
     head: Expr,
     head_context: ExpressionContext<'ast>,
-    cast_head: Option<ParenthesizedExpression>,
     prepared_head: Option<PreparedChainHead<'ast>>,
     operation_head: Option<(CallExpression, NodeHead<'ast>)>,
     parts: Vec<ChainPart<'ast>>,
@@ -573,13 +570,10 @@ impl<'ast> ChainGroups<'ast> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    /// Bare lookups with a single compact callee retain their local call frame.
-    /// Source wrappers and grammar or diagnostic barriers keep their own rules.
     pub(super) fn fluent_chain_eligibility(
         &self,
         data: ExprData,
         context: ExpressionContext<'ast>,
-        layout: ExpressionLayout,
     ) -> FluentChainEligibility {
         if context.member_chain_layout == MemberChainLayout::Local
             || context.content_mode != ContentMode::Formatted
@@ -588,7 +582,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context.position,
                 ExpressionPosition::NewCallee | ExpressionPosition::MemberAssignmentObject
             )
-            || layout == ExpressionLayout::Flat
         {
             return FluentChainEligibility::Unqualified;
         }
@@ -665,9 +658,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         covered_span: Span,
         candidate_owner: Option<CallExpression>,
     ) -> Option<RhsCallChainOwnership> {
-        if self.diagnostic_range_is_sensitive(covered_span) {
-            return None;
-        }
         let mut comments = self.source_comments_overlapping(covered_span);
         let mut current = Expr::CallExpression(call);
         let mut context = ExpressionContext::at(ExpressionPosition::Nested);
@@ -1128,7 +1118,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context,
             head: current,
             head_context: current_context,
-            cast_head: self.source_cast_head(current),
             prepared_head: prepared_head.then(|| {
                 let content = head_content.unwrap_or_else(|| ExpressionContent {
                     expression: current,
@@ -1267,14 +1256,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .comments
                 .first()
                 .is_some_and(|comment| comment.span.start < argument.span(self.ast).start)
-            || self.diagnostic_range_is_sensitive(argument.span(self.ast))
             || self.expression_is_parenthesized(content.data, context)
             || !matches!(
-                self.fluent_chain_eligibility(
-                    content.data,
-                    context,
-                    self.expression_layout(argument),
-                ),
+                self.fluent_chain_eligibility(content.data, context,),
                 FluentChainEligibility::Fluent
             )
         {
@@ -1295,13 +1279,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             parts.push(ChainPart::Parentheses(removed, context.position));
         }
         let mut chain = self.prepare_chain(content.expression, context, parts, None)?;
-        // These printers retain local source frames and do not split call suffixes.
-        if chain.cast_head.is_none()
-            && !(matches!(content.data, ExprData::MemberExpression(_)) && chain.calls <= 1)
-        {
+        if !self.chain_uses_local_layout(&chain) {
             self.prepare_chain_call_head(&mut chain);
         }
         Ok(Some(chain))
+    }
+
+    // A short chain ending in a lookup keeps its local frame and never splits the call suffix.
+    fn chain_uses_local_layout(&self, chain: &PreparedChain<'_>) -> bool {
+        chain.calls <= 1
+            && matches!(
+                self.ast.expr_data(chain.expression),
+                ExprData::MemberExpression(_)
+            )
     }
 
     fn prepare_chain_call_head(&self, chain: &mut PreparedChain<'ast>) {
@@ -1349,8 +1339,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return;
             };
             let comments = self.comments.in_range(Span::new(first, head.content_start));
-            if !self.empty_call_prefix_can_relocate(arguments.callee, head.content_start, comments)
-            {
+            if !self.empty_call_prefix_can_relocate(comments) {
                 return;
             }
             let Some(mut head) = arguments.take_empty_call_head() else {
@@ -1397,7 +1386,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mut chain: PreparedChain<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let expression = chain.expression;
         if let Some(head) = chain.prepared_head.as_mut()
             && matches!(head.leading_owner, ChainLeadingOwner::Chain)
         {
@@ -1419,23 +1407,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head.has_comments = false;
             chain.set_expression_start(start);
         }
-        let terminal_member = matches!(
-            self.ast.expr_data(expression),
-            ExprData::MemberExpression(_)
-        );
-        // The local path consumes the prepared sources without any choice Docs.
-        // Cast-owned heads keep their actual protected source parentheses.
-        if chain.cast_head.is_some() || terminal_member && chain.calls <= 1 {
+        if self.chain_uses_local_layout(&chain) {
             return self.format_local_chain(chain, writer);
         }
         // The head stays on the targeted line. Each later call can move with
         // its group, even when an earlier callback expands only at print time.
-        if chain.groups > 1 && self.has_lint_line_directives() {
-            let head = chain.head.span(self.ast);
-            return self.with_lint_continuation(head.start + 1, head.end, |formatter, _| {
-                formatter.format_grouped_chain(chain, writer)
-            });
-        }
         self.format_grouped_chain(chain, writer)
     }
 
@@ -2042,10 +2018,10 @@ mod tests {
                     let (chain, head) = formatter
                         .prepare_assertion_chain(content, context, start, CommentBinding::Unbound)
                         .unwrap();
-                    assert!(chain.prepared_head.unwrap().has_comments);
+                    assert!(!chain.prepared_head.unwrap().has_comments);
                     assert_eq!(head.head.comments.len(), expected_pending);
                 };
-                check(formatter, 1);
+                check(formatter, 0);
                 formatter.comments.claim(ast.comments()).unwrap();
                 check(formatter, 0);
             },

@@ -10,8 +10,8 @@ foo(  1,2 ) };
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 result = {
-  /* first */ // second
-  key:
+  key /* first */ // second
+  :
     // prettier-ignore
     foo(  1,2 ),
 };

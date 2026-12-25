@@ -11,9 +11,7 @@ function f() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  throw /* @ts-ignore */ (
-    /** @type {number} */ (first)
-  )();
+  throw /* @ts-ignore */ (/** @type {number} */ (first))();
 }
 
 ---------- Options ----------

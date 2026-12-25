@@ -11,8 +11,7 @@ const field:
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const field:
-  StringField | NumberField | BooleanField = value;
+const field: StringField | NumberField | BooleanField = value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}

@@ -8,7 +8,7 @@ use super::compound::{PendingTypeHead, PreparedTypeContent, PreparedUnion};
 use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
-    SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput,
+    SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
@@ -302,7 +302,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             consequent,
             alternate,
             head,
-            mut question,
+            question,
             mut colon,
             ..
         } = body;
@@ -361,8 +361,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                 )?;
                 self.format_expression_tail(output.pending, writer)?;
-                let extends =
-                    self.format_conditional_type_extends(head, extends, &mut question, writer)?;
+                let extends = self.format_conditional_type_extends(head, extends, writer)?;
                 self.format_expression_tail(extends.pending, writer)
             };
             if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
@@ -453,13 +452,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = before.comments();
         if comments.is_empty()
             || comments.iter().any(|&comment| {
-                comment.kind != CommentKind::Block
-                    || !self.comment_roles(comment).is_empty()
-                    || self.comment_is_jsdoc_binding(comment)
+                comment.kind != CommentKind::Block || self.has_suppression_in(comment.span)
             })
             || self.source_line_breaks(before.source_end(), after.source_end()) != 0
-            || self
-                .diagnostic_range_is_sensitive(Span::new(before.source_end(), after.source_end()))
         {
             return None;
         }
@@ -487,7 +482,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         };
         let operator_span = Span::new(operator, operator + token.len() as u32);
-        let source = if comments.is_empty() && !self.diagnostic_range_is_sensitive(gap) {
+        let source = if comments.is_empty() {
             None
         } else {
             let layout = self.conditional_type_source_layout(
@@ -589,10 +584,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return ConditionalTypeLayout::Preceding { packet, after };
                 }
                 source = true;
-                if selected.preceding() {
+                if selected.contains(TypeSuppressionTarget::PRECEDING) {
                     left.source_owner = Some(left.node);
                 }
-                if !selected.following() {
+                if !selected.contains(TypeSuppressionTarget::FOLLOWING) {
                     continue;
                 }
                 // Conditional operands keep their whole attachment target,
@@ -605,14 +600,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suppressed_head = self.prepare_suppressed_type_head(
                     *right,
                     &attachment,
-                    gap,
                     before,
                     after,
                     SuppressedTypeHeadRole::ConditionalExtends,
                 );
             }
         }
-        let binding = self.comment_binding(comments, gap, Some(right.node.span(self.ast)));
+        let binding = self.comment_binding(comments, Some(right.node.span(self.ast)));
         if let Some(head) = suppressed_head {
             ConditionalTypeLayout::Suppressed(head)
         } else if source || !matches!(binding, CommentBinding::Unbound) {
@@ -638,12 +632,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 opening,
             }
         } else {
-            let (before, after) = match separator {
-                ConditionalTypeSeparator::Extends => (before, after),
-                ConditionalTypeSeparator::Question | ConditionalTypeSeparator::Colon => {
-                    self.split_separator_comments(comments, split, gap.start, Some(gap.end))
-                }
-            };
+            // Branch operators separate distinct children. Keep each comment
+            // on its source side, just as for the extends keyword.
             ConditionalTypeLayout::Formatted {
                 before: self.prepare_comment_boundary(before, gap.start, operator_span.start),
                 after: self.prepare_comment_boundary(after, operator_span.end, gap.end),
@@ -784,7 +774,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         boundary: ConditionalTypeBoundary<'ast>,
         node: PreparedType,
-        question: &mut ConditionalTypeBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let layout = match boundary.source.as_deref() {
@@ -864,7 +853,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let span = node.node.span(self.ast);
         let layout = self.continuation_type_layout(span, layout);
+        // A protected type already owns its delimiters. An extra pair would
+        // become part of the protected source on the next pass.
         let wrap = self.options.experimental_ternaries
+            && node.source_owner.is_none()
+            && node.source_head.is_none()
             && !matches!(
                 type_without_parentheses(node.data, self.ast),
                 TsTypeData::TsConditionalType(_) | TsTypeData::TsMappedType(_)
@@ -882,39 +875,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !wrap {
             return print(self, writer);
         }
-        let tail = match question.source.as_deref_mut() {
-            Some(ConditionalTypeLayout::Formatted { before, .. })
-                if before
-                    .comments()
-                    .first()
-                    .is_some_and(|first| self.line_breaks(span.end, first.span.start) == 0)
-                    && before
-                        .comments()
-                        .iter()
-                        .all(|&comment| self.comment_roles(comment).is_empty())
-                    && !self.diagnostic_range_is_sensitive(Span::new(span.end, before.end())) =>
-            {
-                let adjacent = CommentBoundary::adjacent(before.end());
-                Some(std::mem::replace(before, adjacent))
-            }
-            _ => None,
-        };
         writer.group(false, |writer| {
-            parentheses_on_break(writer, |writer| {
-                let output = print(self, writer)?;
-                if let Some(tail) = tail {
-                    self.format_expression_tail(output.pending, writer)?;
-                    self.format_comment_boundary(&tail.pending(&self.comments), writer)?;
-                    if tail.comments().iter().any(|comment| {
-                        comment.kind == CommentKind::Line
-                            || self.line_breaks(comment.span.start, comment.span.end) != 0
-                    }) {
-                        writer.break_parent();
-                    }
-                    return Ok(TypeOutput::closed());
-                }
-                Ok(output)
-            })
+            parentheses_on_break(writer, |writer| print(self, writer))
         })
     }
 }

@@ -8,12 +8,10 @@ f  )(a);
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-  f
-)(a);
+f  )(a);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(// prettier-ignore
-  f
-)(a)
+f  )(a)

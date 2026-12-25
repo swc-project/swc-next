@@ -9,9 +9,10 @@ class C { @(a
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  @a
-  // note
-  /* block */
+  @(
+    a
+    // note
+  ) /* block */
   m() {}
 }
 
@@ -19,8 +20,9 @@ class C {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class C {
-  @a
-  // note
-  /* block */
+  @(
+    a
+    // note
+  ) /* block */
   m() {}
 }

@@ -8,14 +8,16 @@ second + third];
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  first /* @ts-ignore */,
-  second + third,
+  first, /* @ts-ignore */
+  second +
+    third,
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"always"}
 ---------- Output ----------
 [
-  first /* @ts-ignore */,
-  second + third,
+  first, /* @ts-ignore */
+  second +
+    third,
 ];

@@ -13,7 +13,9 @@ switch (value) {
 switch (value) {
   case 0:
     // eslint-disable-next-line no-undef
-    { missing(); }
+    {
+      missing();
+    }
 }
 
 ---------- Options ----------
@@ -22,7 +24,9 @@ switch (value) {
 switch (value) {
   case 0:
     // eslint-disable-next-line no-undef
-    { missing() }
+    {
+      missing()
+    }
 }
 
 ---------- Options ----------
@@ -31,7 +35,9 @@ switch (value) {
 switch (value) {
   case 0:
     // eslint-disable-next-line no-undef
-    { missing(); }
+    {
+      missing();
+    }
 }
 
 ---------- Options ----------
@@ -40,5 +46,7 @@ switch (value) {
 switch (value) {
   case 0:
     // eslint-disable-next-line no-undef
-    { missing() }
+    {
+      missing()
+    }
 }

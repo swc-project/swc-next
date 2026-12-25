@@ -16,7 +16,9 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(), allowed: readAllowed(),
+    fallback:
+      readFallback(),
+    allowed: readAllowed(),
     enabled: true,
   };
   return config;
@@ -28,7 +30,9 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(), allowed: readAllowed(),
+    fallback:
+      readFallback(),
+    allowed: readAllowed(),
     enabled: true,
   }
   return config
@@ -40,7 +44,8 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(), allowed: readAllowed(),
+    fallback: readFallback(),
+    allowed: readAllowed(),
     enabled: true,
   };
   return config;
@@ -52,7 +57,8 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(), allowed: readAllowed(),
+    fallback: readFallback(),
+    allowed: readAllowed(),
     enabled: true,
   }
   return config
