@@ -10,6 +10,7 @@ Mismatched: 17/1513
 Known mismatches: 17/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
+Migration from Prettier: 1/1513 changed (0.07%)
 Cases compared after fence alignment: 1513/1513
 Fence alignment differences: 0/1513
 Unsupported cases: 2

@@ -1,6 +1,6 @@
 //! JSON, JSONC and JSON.stringify formatting against Prettier's JSON suite.
 
-use std::{env, fs};
+use std::{env, fs, range::Range};
 
 use swc_next_formatter::json::{
     self, FormatOptions, JsonDocumentProducer, SourceKind, SyntaxOptions,
@@ -25,6 +25,10 @@ impl Results {
         kind: SourceKind,
         debug: bool,
     ) -> Result<(), String> {
+        let Some(expected) = case.expected(id) else {
+            self.exclude(id, "unstable Prettier output", debug);
+            return Ok(());
+        };
         let range = FixtureRange::take(&mut case.options)?.byte_range(source)?;
         let options = format_options(&case.options, source)?.js;
         let options = FormatOptions {
@@ -36,80 +40,62 @@ impl Results {
                 ..Default::default()
             },
         };
-        self.tested += 1;
-        let is_range = range.is_some();
         let actual = match format_selection(
             source,
             range,
             || json::format(source, kind, options),
             |range| json::format_range(source, range, kind, options),
         ) {
-            Ok(output) => output,
-            Err(json::FormatRangeError::Format(error)) => {
-                // Prettier accepts some non-standard syntax even under its JSON parser.
-                self.rejected.push(id.into());
-                if debug {
-                    println!("[{}] {id}: {error}", case.parser);
-                }
-                return Ok(());
+            Ok(output) => {
+                check_document_printer(source, range, kind, options, &output)?;
+                Ok(output)
             }
+            // Prettier accepts some non-standard syntax under its JSON parser.
+            Err(json::FormatRangeError::Format(error)) => Err(error),
             Err(error) => return Err(error.to_string()),
         };
-        // Whole-source range Docs include the BOM and final newline, just
-        // like the text API. Check both printers with the same source context.
-        let session = FormatSession::new(options.layout);
-        let doc = session
-            .produce_range(
-                &JsonDocumentProducer::new(kind),
-                source,
-                range.unwrap_or_else(|| (0..source.len() as u32).into()),
-                &options.syntax,
-            )
-            .map_err(|error| format!("{id}: {error}"))?;
-        let mut printed = source.to_owned();
-        if let Some(doc) = doc {
-            let range = doc.source_range();
-            printed.replace_range(
-                range.start as usize..range.end as usize,
-                &doc.print(options.layout),
-            );
-        }
-        if printed != actual {
-            print_text_diff(&printed, &actual);
-            return Err(format!("{id}: JSON text and document printers disagree"));
-        }
-        // A range leaves the rest of the file untouched and may shift the
-        // requested offsets. Only whole documents have a second-pass check.
-        let difference = if is_range {
-            None
-        } else {
-            self.idempotence_checks += 1;
-            match json::format(&actual, kind, options) {
-                Ok(output) if output == actual => None,
-                Ok(output) => Some(output),
-                Err(error) => Some(error.to_string()),
-            }
-        };
-        let expected = case.expected();
-        if actual == expected && difference.is_none() {
-            self.passed += 1;
-            return Ok(());
-        }
-        if actual != expected {
-            self.mismatched.push(id.into());
-        }
-        if difference.is_some() {
-            self.unstable.push(id.into());
-        }
-        if debug {
-            println!("[{}] {id}", case.parser);
-            print_text_diff(&expected, &actual);
-            if let Some(replay) = difference {
-                println!("--- Second pass\n{replay}");
-            }
-        }
-        Ok(())
+        self.check_output(
+            id.to_string(),
+            actual,
+            &expected,
+            |input| json::format(input, kind, options),
+            range.is_some(),
+            debug,
+        )
     }
+}
+
+fn check_document_printer(
+    source: &str,
+    range: Option<Range<u32>>,
+    kind: SourceKind,
+    options: FormatOptions,
+    actual: &str,
+) -> Result<(), String> {
+    // Whole-source range Docs include the BOM and final newline, just
+    // like the text API. Check both printers with the same source context.
+    let session = FormatSession::new(options.layout);
+    let doc = session
+        .produce_range(
+            &JsonDocumentProducer::new(kind),
+            source,
+            range.unwrap_or_else(|| (0..source.len() as u32).into()),
+            &options.syntax,
+        )
+        .map_err(|error| error.to_string())?;
+    let mut printed = source.to_owned();
+    if let Some(doc) = doc {
+        let range = doc.source_range();
+        printed.replace_range(
+            range.start as usize..range.end as usize,
+            &doc.print(options.layout),
+        );
+    }
+    if printed != actual {
+        print_text_diff(&printed, actual);
+        return Err("JSON text and document printers disagree".into());
+    }
+    Ok(())
 }
 
 /// The parsers share a fixture tree. A single file can have different reference

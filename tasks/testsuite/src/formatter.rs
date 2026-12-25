@@ -30,6 +30,7 @@ mod markup;
 mod options;
 mod prettier;
 mod range;
+mod replay;
 mod snapshot;
 mod yaml;
 
@@ -44,6 +45,7 @@ use embedded::EmbedHost;
 use options::{format_options, unsupported_option_names};
 use range::{FixtureRange, bound_literal, extract_markers, strip_snapshot_gutter};
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
+use replay::{Migration, Replay, Replays};
 use serde_json::Value;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
@@ -212,6 +214,7 @@ struct Discovery {
     cases: Vec<FormatCase>,
     ignored_files: usize,
     unsupported_specs: Vec<String>,
+    unstable_snapshots: Vec<String>,
     structural_errors: Vec<String>,
 }
 
@@ -224,8 +227,7 @@ struct CaseResult {
     ast_debug_diff: Option<(String, String)>,
     ast_parity: Option<bool>,
     ast_error: Option<String>,
-    idempotent: Option<bool>,
-    second_pass_error: bool,
+    replays: Replays,
 }
 
 impl CaseResult {
@@ -233,7 +235,7 @@ impl CaseResult {
         matches!(self.status, CaseStatus::Matched | CaseStatus::Mismatched)
             && self.ast_parity == Some(true)
             && self.ast_error.is_none()
-            && self.idempotent.unwrap_or(self.is_range)
+            && self.replays.idempotent().unwrap_or(self.is_range)
     }
 }
 
@@ -373,6 +375,7 @@ fn discover_cases(
         cases: Vec::new(),
         ignored_files: 0,
         unsupported_specs: Vec::new(),
+        unstable_snapshots: Vec::new(),
         structural_errors: Vec::new(),
     };
 
@@ -409,6 +412,7 @@ fn discover_cases(
 }
 
 fn validate_fixture_version(suite_root: &Path, errors: &mut Vec<String>) {
+    snapshot::stable::validate(errors);
     let package_path = suite_root.join("package.json");
     let package_source = match fs::read_to_string(&package_path) {
         Ok(source) => source,
@@ -590,14 +594,27 @@ fn discover_directory(
                     continue;
                 }
             };
-            let expected = find_output_from_snapshots(&snapshots, &file_name, &header);
             let options_label = display_options(&header);
-            if expected.is_none() && !expected_parser_error {
-                discovery.structural_errors.push(format!(
-                    "snapshot section missing for {relative_path} with {options_label}"
-                ));
-                continue;
-            }
+            let expected = match find_output_from_snapshots(&snapshots, &file_name, &header) {
+                Some((suffix, first)) => {
+                    let key = format!("{relative_path} {suffix}");
+                    let Some(output) = snapshot::stable::output(&key, first) else {
+                        if filter.is_some() {
+                            println!("Excluded: {key} (unstable Prettier output)");
+                        }
+                        discovery.unstable_snapshots.push(key);
+                        continue;
+                    };
+                    Some(output)
+                }
+                None if expected_parser_error => None,
+                None => {
+                    discovery.structural_errors.push(format!(
+                        "snapshot section missing for {relative_path} with {options_label}"
+                    ));
+                    continue;
+                }
+            };
             discovery.cases.push(FormatCase {
                 parser_options,
                 relative_path: relative_path.clone(),
@@ -624,24 +641,51 @@ fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
         ast_debug_diff: None,
         ast_parity: None,
         ast_error: None,
-        idempotent: None,
-        second_pass_error: false,
+        replays: Replays::default(),
     };
     let formatted = match format_source(case, embeds) {
-        Ok(formatted) => formatted,
+        Ok(formatted) => Ok(formatted),
         Err(FormatSourceError::Harness(error)) => {
             return failure(CaseStatus::StructuralError(error));
         }
         Err(FormatSourceError::Formatter(error)) => {
-            return failure(classify_format_error(error, case.expected_parser_error));
+            let status = classify_format_error(error, case.expected_parser_error);
+            if matches!(status, CaseStatus::ExpectedParserError(_)) {
+                return failure(status);
+            }
+            Err(status)
         }
     };
-
+    let expected = case.expected.as_deref();
+    let replays = if is_range {
+        Replays::default()
+    } else {
+        let actual = formatted.as_ref().ok().map(|output| output.text.as_str());
+        match Replays::check(actual, expected, |input| {
+            let options = format_options(&case.options, input)?;
+            match embeds.format(case, input, None, &options) {
+                Ok(text) => Ok(Replay::compare(input, &text)),
+                Err(FormatSourceError::Formatter(_)) => Ok(Replay::Rejected),
+                Err(FormatSourceError::Harness(error)) => Err(error),
+            }
+        }) {
+            Ok(replays) => replays,
+            Err(error) => return failure(CaseStatus::StructuralError(error)),
+        }
+    };
     let FormattedSource {
         text: actual,
         ast,
         output_invariants,
-    } = formatted;
+    } = match formatted {
+        Ok(formatted) => formatted,
+        Err(status) => {
+            return CaseResult {
+                replays,
+                ..failure(status)
+            };
+        }
+    };
     let (ast_parity, ast_error, ast_debug_diff) = match ast {
         Ok(ast) => {
             let parity = ast == actual;
@@ -650,22 +694,6 @@ fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
         }
         Err(error) => (None, Some(error), None),
     };
-    // Replay whole-file requests. A range is relative to its original input.
-    let second = (!is_range).then(|| {
-        format_options(&case.options, &actual)
-            .map_err(FormatSourceError::Harness)
-            .and_then(|options| embeds.format(case, &actual, None, &options))
-    });
-    if let Some(Err(FormatSourceError::Harness(error))) = second {
-        return failure(CaseStatus::StructuralError(error));
-    }
-    let idempotent = second
-        .as_ref()
-        .map(|result| result.as_ref().is_ok_and(|text| text == &actual));
-    let second_pass_error = second.is_some_and(|result| result.is_err());
-    let expected = case.expected.as_deref();
-    let visualize_eol = expected.is_some_and(|text| text.contains("LF>") || text.contains("<CR"));
-    let actual = replace_escape_and_eol(&actual, visualize_eol);
     let matched = expected == Some(actual.as_str());
     let invariant_failed = output_invariants.is_err();
     let status = match output_invariants {
@@ -690,8 +718,7 @@ fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
         ast_debug_diff,
         ast_parity,
         ast_error,
-        idempotent,
-        second_pass_error,
+        replays,
     }
 }
 
@@ -722,8 +749,7 @@ fn run_case_catching_panic(case: &FormatCase, debug: bool, embeds: &EmbedHost) -
             ast_debug_diff: None,
             ast_parity: None,
             ast_error: None,
-            idempotent: None,
-            second_pass_error: false,
+            replays: Replays::default(),
         },
     }
 }
@@ -890,8 +916,10 @@ fn build_report(
             is_comparison_result(result) && matches!(result.status, CaseStatus::Mismatched)
         })
         .count();
+    let mut migration = Migration::default();
     let mut known_divergences = BTreeMap::<&str, Vec<&CaseResult>>::new();
     for result in results {
+        migration.record(&result.replays);
         if let Some(reason) = KNOWN_DIVERGENCES.reason_for(result) {
             known_divergences.entry(reason).or_default().push(result);
         }
@@ -912,11 +940,11 @@ fn build_report(
         .count();
     let not_idempotent = results
         .iter()
-        .filter(|result| is_comparison_result(result) && result.idempotent == Some(false))
+        .filter(|result| is_comparison_result(result) && result.replays.idempotent() == Some(false))
         .count();
     let idempotence_checks = results
         .iter()
-        .filter(|result| result.idempotent.is_some())
+        .filter(|result| result.replays.swc.is_some())
         .count();
     let ast_compared = results
         .iter()
@@ -979,6 +1007,7 @@ fn build_report(
         "Not idempotent: {not_idempotent}/{idempotence_checks}"
     )
     .unwrap();
+    migration.write_report(&mut report);
     writeln!(report, "Ignored files: {}", discovery.ignored_files).unwrap();
     writeln!(report, "Parse errors: {parse_errors}/{total}").unwrap();
     writeln!(report, "Expected parser errors: {expected_parser_errors}").unwrap();
@@ -1058,10 +1087,10 @@ fn build_report(
         if result.ast_error.is_some() {
             failure.ast_errors += 1;
         }
-        if result.idempotent == Some(false) {
+        if result.replays.idempotent() == Some(false) {
             failure.not_idempotent += 1;
         }
-        failure.idempotence_checks += usize::from(result.idempotent.is_some());
+        failure.idempotence_checks += usize::from(result.replays.swc.is_some());
     }
 
     if !failures.is_empty() {
@@ -1111,6 +1140,13 @@ fn build_report(
         }
     }
 
+    if !discovery.unstable_snapshots.is_empty() {
+        report.push_str("\n# Excluded unstable Prettier outputs\n\n");
+        for key in &discovery.unstable_snapshots {
+            writeln!(report, "- {key}").unwrap();
+        }
+    }
+
     if !discovery.unsupported_specs.is_empty() {
         report.push_str("\n# Unsupported option sets\n\n");
         for spec in &discovery.unsupported_specs {
@@ -1154,6 +1190,9 @@ fn print_debug_results(results: &[CaseResult]) {
             }
             CaseStatus::Panic(message) => println!("Panic: {message}"),
         }
+        if let Some(replay) = result.replays.prettier {
+            println!("Prettier output: {replay:?}");
+        }
         match result.ast_parity {
             Some(true) => println!("AST entry-point parity matched"),
             Some(false) => {
@@ -1167,8 +1206,8 @@ fn print_debug_results(results: &[CaseResult]) {
                 }
             }
         }
-        if result.idempotent == Some(false) {
-            if result.second_pass_error {
+        if result.replays.idempotent() == Some(false) {
+            if result.replays.swc == Some(Replay::Rejected) {
                 println!("Not idempotent: second pass failed to format");
             } else {
                 println!("Not idempotent: second pass differs");
@@ -1208,11 +1247,11 @@ fn display_options(options: &SnapshotOptions) -> String {
         .join(", ")
 }
 
-fn find_output_from_snapshots(
-    snapshot: &str,
+fn find_output_from_snapshots<'a>(
+    snapshot: &'a str,
     file_name: &str,
     snapshot_options: &SnapshotOptions,
-) -> Option<String> {
+) -> Option<(&'a str, String)> {
     let export_prefix = format!("exports[`{file_name} ");
     let mut search_from = 0;
     while let Some(relative_start) = snapshot[search_from..].find(&export_prefix) {
@@ -1222,7 +1261,8 @@ fn find_output_from_snapshots(
         let block_end = block_start + export_prefix.len() + block_length;
         let block = &snapshot[block_start..block_end];
         if let Some(output) = find_output_in_snapshot_block(block, snapshot_options) {
-            return Some(output);
+            let (suffix, _) = after_start.split_once("`] = `")?;
+            return Some((suffix, output));
         }
         search_from = block_end;
     }
@@ -1284,32 +1324,10 @@ fn find_output_in_snapshot_block(
     let output_end_marker =
         "\n================================================================================";
     let output_ended = expected[output_started..].rfind(output_end_marker)? + output_started;
-    Some(expected[output_started..output_ended].to_string())
-}
-
-fn replace_escape_and_eol(input: &str, visualize_eol: bool) -> String {
-    let input = input
-        .replace('\\', "\\\\")
-        .replace('`', "\\`")
-        .replace("${", "\\${");
-    if !visualize_eol {
-        return input;
-    }
-
-    let mut chars = input.chars();
-    let mut result = String::new();
-    while let Some(character) = chars.next() {
-        match character {
-            '\n' => result.push_str("<LF>\n"),
-            '\r' if chars.clone().next() == Some('\n') => {
-                chars.next();
-                result.push_str("<CRLF>\n");
-            }
-            '\r' => result.push_str("<CR>\n"),
-            _ => result.push(character),
-        }
-    }
-    result
+    Some(snapshot::decode_text(
+        &expected[output_started..output_ended],
+        snapshot_options.contains_key("endOfLine"),
+    ))
 }
 
 fn parse_spec(source: &str) -> Result<Vec<SpecCall>, String> {

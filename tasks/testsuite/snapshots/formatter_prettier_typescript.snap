@@ -3,18 +3,19 @@ formatter * prettier 3.10.1 * typescript
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 698
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 785/807 (97.27%)
-Snapshot matched: 785/807
+Passed: 784/807 (97.15%)
+Snapshot matched: 784/807
 Range snapshots matched: 7/7
 AST parity: 807/807
 AST mismatched: 0/807
 AST format errors: 0/807
-Mismatched: 22/807
+Mismatched: 23/807
 Known mismatches: 13/807
-Unclassified mismatches: 9/807
+Unclassified mismatches: 10/807
 Format errors: 0/807
 Panicked: 0/807
 Not idempotent: 0/800
+Migration from Prettier: 6/800 changed (0.75%)
 Ignored files: 64
 Parse errors: 0/807
 Expected parser errors: 8
@@ -33,6 +34,10 @@ Unsupported option sets: 0
 
 # Known divergences
 
+## Keep JSX attribute comments between the equals sign and the value
+
+- jsx/comments/in-attributes.js (bracketSameLine: true)
+
 ## Keep closing-tag line comments inside JSX
 
 - jsx/comments/in-end-tag.js (bracketSameLine: true)
@@ -42,6 +47,10 @@ Unsupported option sets: 0
 - typescript/prettier-ignore/issue-14238.ts (default options)
 - typescript/prettier-ignore/mapped-types.ts (default options)
 - typescript/prettier-ignore/prettier-ignore-nested-unions.ts (default options)
+
+## Keep leading comments before the import type they describe
+
+- typescript/import-type/long-module-name/long-module-name4.ts (default options)
 
 ## Keep signature comments outside the body they precede
 
@@ -55,11 +64,6 @@ Unsupported option sets: 0
 - typescript/as/comments/18160.ts (default options)
 - typescript/binary-expressions/chain-expression.ts (default options)
 
-## Prettier changes these outputs on a second pass
-
-- jsx/comments/in-attributes.js (bracketSameLine: true)
-- typescript/import-type/long-module-name/long-module-name4.ts (default options)
-
 ## Separate opening angles in heritage type arguments to preserve TypeScript syntax
 
 - typescript/type-arguments-bit-shift-left-like/3.ts (default options)
@@ -71,6 +75,7 @@ Unsupported option sets: 0
 - typescript/class-comment/declare.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/class-comment/issue-16228.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/comments/before-body/before-body.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- typescript/method-chain/object/issue-17239.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/prettier-ignore/no-semi/class-property.ts: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - typescript/top-level-await/test.cts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/type-alias/conditional.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

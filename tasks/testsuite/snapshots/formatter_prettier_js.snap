@@ -15,6 +15,7 @@ Unclassified mismatches: 28/1258
 Format errors: 0/1258
 Panicked: 0/1258
 Not idempotent: 0/1209
+Migration from Prettier: 23/1209 changed (1.90%)
 Ignored files: 154
 Parse errors: 0/1258
 Expected parser errors: 136
@@ -175,6 +176,10 @@ Unsupported option sets: 1
 - js/comments-closure-typecast/no-semi/not-on-same-line.js (semi: false)
 - js/comments-closure-typecast/no-semi/with-other-comments.js (semi: false)
 
+## Keep JSX attribute comments between the equals sign and the value
+
+- jsx/comments/in-attributes.js (bracketSameLine: true)
+
 ## Keep closing-tag line comments inside JSX
 
 - jsx/comments/in-end-tag.js (bracketSameLine: true)
@@ -239,10 +244,6 @@ Unsupported option sets: 1
 
 - js/comments/issue-11050.js (default options)
 - js/comments/issue-11050.js (semi: false)
-
-## Prettier changes these outputs on a second pass
-
-- jsx/comments/in-attributes.js (bracketSameLine: true)
 
 # Failed
 

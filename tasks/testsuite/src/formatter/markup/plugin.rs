@@ -104,12 +104,12 @@ pub(super) fn run(language: &str) -> Result<Option<String>, String> {
             configure(plugin.dialect, &source, &mut options).map_err(|e| format!("{id}: {e}"))?;
         results.check_output(
             id,
-            &source,
+            format(&source),
             expected.as_deref().unwrap_or(&source),
             format,
             false,
             filter.is_some(),
-        );
+        )?;
     }
     if filter.is_some() {
         return Ok(None);
