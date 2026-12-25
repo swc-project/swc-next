@@ -17,7 +17,10 @@ import {
   formatJsonDocBufferSync,
 } from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
-import { toFormatterConfig } from "../src-js/javascript/options.js";
+import {
+  toFormatterConfig,
+  toParserConfig,
+} from "../src-js/javascript/options.js";
 import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
@@ -102,19 +105,8 @@ async function fixtureCases() {
 }
 
 function parserOptions(filepath) {
-  const language = /\.d\.(?:ts|mts|cts)$/iu.test(filepath)
-    ? "dts"
-    : /\.tsx$/iu.test(filepath)
-      ? "tsx"
-      : /\.(?:ts|mts|cts)$/iu.test(filepath)
-        ? "ts"
-        : "jsx";
-  const sourceType = /\.(?:mjs|mts)$/iu.test(filepath)
-    ? "module"
-    : /\.(?:cjs|cts)$/iu.test(filepath)
-      ? "commonjs"
-      : "unambiguous";
-  return { lang: language, sourceType };
+  if (/\.tsx$/iu.test(filepath)) return toParserConfig("tsx", filepath);
+  return toParserConfig(/\.[cm]?ts$/iu.test(filepath) ? "ts" : "jsx", filepath);
 }
 
 // Convert SWC fixture configuration only at the Prettier conformance boundary.

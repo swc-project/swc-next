@@ -97,10 +97,14 @@ impl InputFormat {
         if let (None, Some(kind)) = (parser, json_kind) {
             return Ok(Self::Json(kind));
         }
-        let filename = path
+        let mut filename = path
             .and_then(Path::file_name)
-            .map(|filename| filename.to_string_lossy().to_ascii_lowercase())
+            .map(|filename| filename.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Preserve TypeScript's case-sensitive `.d.` marker in the stem.
+        if let Some(dot) = filename.rfind('.') {
+            filename[dot..].make_ascii_lowercase();
+        }
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         if parser.is_none()
             && let Some(dialect) = extension.and_then(css::Dialect::from_extension)
@@ -144,11 +148,12 @@ impl InputFormat {
             }
             (Some(InputParser::Js | InputParser::Jsx), _)
             | (None, Some("js" | "jsx" | "mjs" | "cjs")) => Lang::Jsx,
-            (Some(InputParser::Ts), _) if Lang::from_path(&filename) == Lang::Dts => Lang::Dts,
+            (Some(InputParser::Ts) | None, Some("ts" | "mts" | "cts")) => {
+                Lang::from_path(&filename)
+            }
             (Some(InputParser::Ts), _) => Lang::Ts,
-            (Some(InputParser::Tsx), _) => Lang::Tsx,
+            (Some(InputParser::Tsx), _) | (None, Some("tsx")) => Lang::Tsx,
             (Some(InputParser::Dts), _) => Lang::Dts,
-            (None, Some("ts" | "tsx" | "mts" | "cts")) => Lang::from_path(&filename),
             (None, _) => bail!("cannot infer a parser from this path. Specify --parser"),
         };
         Ok(Self::Ecma(ParserOptions {
@@ -310,6 +315,31 @@ fn format_error(error: js::FormatError) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typescript_dialects() {
+        fn dialect(path: &str, parser: Option<InputParser>) -> (Lang, SourceType) {
+            let InputFormat::Ecma(options) =
+                InputFormat::resolve(Some(Path::new(path)), parser).unwrap()
+            else {
+                panic!("expected a script")
+            };
+            (options.lang, options.source_type)
+        }
+
+        for parser in [None, Some(InputParser::Ts)] {
+            assert_eq!(dialect("Widget.D.test.ts", parser).0, Lang::Ts);
+            assert_eq!(dialect("Widget.d.test.ts", parser).0, Lang::Dts);
+            assert_eq!(
+                dialect("Widget.D.MTS", parser),
+                (Lang::Mts, SourceType::Module)
+            );
+            assert_eq!(
+                dialect("Widget.D.CTS", parser),
+                (Lang::Cts, SourceType::CommonJs)
+            );
+        }
+    }
 
     #[test]
     fn stylesheet_dialects() {
