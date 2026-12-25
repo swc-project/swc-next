@@ -18,4 +18,5 @@ wasm-encoder               = { workspace = true }
 wasmparser                 = { workspace = true }
 
 [target.'cfg(target_endian = "little")'.dev-dependencies]
-wat = { workspace = true }
+wasmparser = { workspace = true, features = ["validate"] }
+wat        = { workspace = true }

@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["plugins/wasm/.cargo"]
 members = [
     "crates/*",
     "npm/*",
@@ -39,7 +40,6 @@ getrandom        = "0.4.4"
 hashbrown        = "0.17.2"
 html-escape      = { version = "0.3.1", default-features = false }
 indexmap         = "2.15.0"
-lru              = "0.19.2"
 memchr           = "2.8.4"
 num-bigint       = "0.5.1"
 oxc_index        = { version = "5.0.1", features = ["nonmax"] }
@@ -78,7 +78,6 @@ napi-derive = "3.8.0"
 cargo_metadata = "0.23.1"
 wasm-encoder   = { version = "0.264.0", default-features = false, features = ["std", "wasmparser"] }
 wasmparser     = { version = "0.264.0", default-features = false, features = ["std"] }
-wasmtime       = { version = "52.0.0", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
 wat            = "1.264.0"
 
 # Ast tool
@@ -123,8 +122,8 @@ swc_next_type_strip            = { version = "0.12.0", path = "crates/swc_type_s
 swc_next_yaml_parser           = { version = "0.12.0", path = "crates/swc_yaml_parser" }
 swc_next_helpers               = { version = "0.12.0", path = "packages/helpers" }
 swc_next_plugin_runtime        = { version = "0.12.0", path = "crates/swc_plugin_runtime" }
-swc_next_plugin_backend_wasmtime = { version = "0.12.0", path = "crates/swc_plugin_backend_wasmtime" }
 swc_next_plugin_backend_js     = { version = "0.12.0", path = "crates/swc_plugin_backend_js" }
+swc_next_plugin_backend_napi   = { version = "0.12.0", path = "crates/swc_plugin_backend_napi" }
 
 # Dev
 anyhow        = "1.0.105"

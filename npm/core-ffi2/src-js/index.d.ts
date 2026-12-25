@@ -10,7 +10,7 @@ import type {
   ParserConfig,
   TransformApiOptions,
   SourceMap,
-  JsOutput,
+  JsOutput as BindingJsOutput,
 } from "./binding.js";
 
 export { langFromPath, sourceTypeFromPath } from "./binding.js";
@@ -23,8 +23,12 @@ export type {
   GenerateOutput,
   TransformApiOptions,
   SourceMap,
-  JsOutput,
 } from "./binding.js";
+
+export interface JsOutput extends BindingJsOutput {
+  /** Non-error diagnostics in emission order. Absent when there are none. */
+  diagnostics?: Diagnostic[];
+}
 
 export interface DiagnosticError extends SyntaxError {
   readonly diagnostics: Diagnostic[];
@@ -55,9 +59,7 @@ export declare function generateSync(
   options?: GenerateApiOptions | undefined | null,
 ): GenerateOutput;
 
-/** Parse and print source synchronously.
- * Built-in transformations, including TypeScript type erasure and JSX lowering,
- * are not currently implemented by this API.
+/** Parse, transform, and print source synchronously.
  * Error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { instantiateWasmPlugin } from "../../../packages/protocol/js-plugins/instantiate.js";
 
 const [pluginPath, plugin = "ident-rename"] = process.argv.slice(2);
 assert(pluginPath, "Usage: node run.mjs <plugin.wasm> [plugin]");
@@ -62,13 +64,17 @@ function medianMs(samples, key) {
 
 const fixtures = loadFixtures();
 const result = JSON.parse(
-  benchmark(
+  await benchmark(
     new Uint8Array(readFileSync(pluginPath)),
     JSON.stringify(fixtures),
     iterations("JS_PLUGIN_WARMUP", 3),
     iterations("JS_PLUGIN_SAMPLES", 20),
+    instantiateWasmPlugin,
   ),
 );
+if (process.env.JS_PLUGIN_REPORT_DIR) {
+  writeFileSync(join(process.env.JS_PLUGIN_REPORT_DIR, "wasm.json"), JSON.stringify(result));
+}
 const report = result.wasm;
 const files = fixtures.map(file => file.name).join(",");
 console.log(

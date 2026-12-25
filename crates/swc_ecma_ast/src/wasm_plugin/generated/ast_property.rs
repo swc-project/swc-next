@@ -414,6 +414,8 @@ unsafe extern "C" {
     );
     fn swc_provider_ast_tagged_template_expression_get_quasi(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_tagged_template_expression_set_quasi(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_tagged_template_expression_get_pure(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_tagged_template_expression_set_pure(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_new_expression_get_callee(ctx: u32, node: u32) -> u32;
     fn swc_provider_ast_new_expression_set_callee(ctx: u32, node: u32, value: u32);
     fn swc_provider_ast_new_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
@@ -4373,6 +4375,23 @@ impl<B> TaggedTemplateExpression<B> {
                 ast.handle,
                 self.node_id().raw(),
                 (quasi).node_id().raw(),
+            )
+        };
+    }
+    #[inline]
+    pub fn pure(self, ast: &Ast<'_, B>) -> bool {
+        let raw = unsafe {
+            swc_provider_ast_tagged_template_expression_get_pure(ast.handle, self.node_id().raw())
+        };
+        (raw) != 0
+    }
+    #[inline]
+    pub fn set_pure(self, ast: &mut Ast<'_, B>, pure: bool) {
+        unsafe {
+            swc_provider_ast_tagged_template_expression_set_pure(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(pure),
             )
         };
     }

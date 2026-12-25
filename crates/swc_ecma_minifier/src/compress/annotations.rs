@@ -20,9 +20,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
-use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
-};
+use swc_next_ecma_ast::{Ast, Comment, CommentKind, ExprData, NodeId, NodeKindData, Span, Visit};
 
 /// The annotations that mark a call as pure, as the code generator
 /// recognizes them.
@@ -40,26 +38,21 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
     annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
-/// Moves the `/* #__PURE__ */` annotations of calls and `new` expressions to
-/// their AST nodes, and removes the annotations that no longer come right
-/// before a call or a `new` expression, because compression removed the
-/// expression that they annotated. The code generator prints a comment before
-/// the first node that starts after it, so a comment would mark other code as
-/// pure when compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()`
-/// to `a ? g() : f()`, or removed the parentheses around it, as in
-/// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
-/// a marked call or `new` node before it, in parentheses when needed.
-pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
-    let source = ast.source().as_bytes();
-    let is_pure = |comment: &swc_next_ecma_ast::Comment| {
-        comment.kind == CommentKind::Block
+/// Bind each PURE comment to its original invocation before any pass can move
+/// or discard it. Keep the original comments during compression: inlining and
+/// collapsing consult them to avoid moving annotated source. The caller installs
+/// the filtered comment list afterwards so only surviving node flags are printed.
+pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a, Comment>> {
+    let source = ast.source();
+    let is_pure = |c: &Comment| {
+        c.kind == CommentKind::Block
             && matches!(
-                ast.get_utf8(comment.value(source)).as_bytes().trim_ascii(),
-                b"@__PURE__" | b"#__PURE__"
+                c.text(source).map(str::trim_ascii),
+                Some("#__PURE__" | "@__PURE__")
             )
     };
     if !ast.comments().iter().any(is_pure) {
-        return;
+        return None;
     }
     let mut calls = PureCandidates {
         ast,
@@ -67,76 +60,72 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         chained: FxHashSet::default(),
     };
     calls.visit_program(ast.root_program());
-    let candidates = calls.candidates;
-    let mut marked = Vec::new();
-    // An annotation applies to the first code after it, past white space
-    // and the comments that follow it.
-    let comments = ast.comments();
-    let mut kept = vec![true; comments.len()];
-    // The start of the next comment, and the code that it applies to.
-    let mut next: Option<(u32, u32)> = None;
-    for index in (0..comments.len()).rev() {
-        let comment = comments[index];
-        let rest = &source[comment.span.end as usize..];
-        let first = comment.span.end
-            + rest
-                .iter()
-                .position(|byte| !byte.is_ascii_whitespace())
-                .unwrap_or(rest.len()) as u32;
-        let applies_to = match next {
-            Some((start, applies_to)) if start == first => applies_to,
-            _ => first,
-        };
-        next = Some((comment.span.start, applies_to));
-        if !is_pure(&comment) {
-            continue;
-        }
-        // An annotation before parentheses, as in `/* #__PURE__ */ (f())`,
-        // applies to the call or `new` expression in them.
-        let rest = &source[applies_to as usize..];
-        let parenthesized = applies_to
-            + rest
-                .iter()
-                .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
-                .unwrap_or(rest.len()) as u32;
-        kept[index] = false;
-        if let Some(candidate) = [applies_to, parenthesized]
-            .into_iter()
-            .find_map(|start| candidates.get(&start))
-        {
-            marked.push(*candidate);
-        }
-    }
     let mut retained = ArenaVec::new_in(ast.allocator());
-    for (comment, kept) in comments.iter().zip(kept) {
-        if kept {
-            retained.push(*comment);
+    let mut marked = Vec::new();
+    let mut next_token = 0;
+    for &comment in ast.comments() {
+        if !is_pure(&comment) {
+            retained.push(comment);
+        } else if comment.span.end as usize > next_token {
+            // Consecutive annotations before the same token have one owner.
+            let rest = skip_trivia(&source[comment.span.end as usize..]);
+            next_token = source.len() - rest.len();
+            if let Some(id) = calls.target(source, rest) {
+                marked.push(id);
+            }
         }
     }
-    ast.set_attached_comments(retained);
-    for candidate in marked {
-        match candidate {
-            PureCandidate::Call(call) => call.set_pure(ast, true),
-            PureCandidate::New(new_expr) => new_expr.set_pure(ast, true),
+    for id in marked {
+        match ast.kind_data(id) {
+            NodeKindData::CallExpression(call) => call.set_pure(ast, true),
+            NodeKindData::NewExpression(new) => new.set_pure(ast, true),
+            NodeKindData::TaggedTemplateExpression(tagged) => tagged.set_pure(ast, true),
+            _ => unreachable!(),
         }
     }
+    Some(retained)
 }
 
-#[derive(Clone, Copy)]
-enum PureCandidate {
-    Call(CallExpression),
-    New(NewExpression),
-}
-
-/// Collects the outermost call or `new` expression that starts at each position
-/// in a tree.
+/// The outermost invocation at each starting offset, in tree rather than arena order.
 struct PureCandidates<'a, 'b> {
     ast: &'b Ast<'a>,
-    candidates: FxHashMap<u32, PureCandidate>,
-    /// Calls in the middle of an optional chain, as `a?.b()` in
-    /// `a?.b().c`, found before they are entered. The parentheses that the
-    /// code generator prints around a marked call would end the chain.
+    candidates: FxHashMap<u32, NodeId>,
     chained: FxHashSet<NodeId>,
+}
+
+impl PureCandidates<'_, '_> {
+    fn target(&self, source: &str, mut rest: &str) -> Option<NodeId> {
+        let mut parens = 0;
+        loop {
+            let offset = (source.len() - rest.len()) as u32;
+            if let Some(&id) = self.candidates.get(&offset) {
+                // The parser can strip parentheses. Only look through them if
+                // they wrap this invocation, not a sequence that begins with it.
+                let mut tail = source.get(self.ast.span(id).end as usize..)?;
+                for _ in 0..parens {
+                    tail = skip_trivia(tail).strip_prefix(')')?;
+                }
+                return Some(id);
+            }
+            rest = skip_trivia(rest.strip_prefix('(')?);
+            parens += 1;
+        }
+    }
+}
+
+fn skip_trivia(mut s: &str) -> &str {
+    loop {
+        s = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if let Some(comment) = s.strip_prefix("/*") {
+            s = comment.split_once("*/").map_or("", |(_, rest)| rest);
+        } else if let Some(comment) = s.strip_prefix("//") {
+            s = comment
+                .find(['\r', '\n', '\u{2028}', '\u{2029}'])
+                .map_or("", |i| &comment[i..]);
+        } else {
+            return s;
+        }
+    }
 }
 
 impl<'a> Visit<'a> for PureCandidates<'a, '_> {
@@ -150,6 +139,7 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
         let ast = self.ast;
         match node {
             NodeKindData::ChainExpression(chain) => {
+                // Parenthesizing a call in the middle of a chain would end it.
                 let mut expr = chain.expression(ast);
                 loop {
                     expr = match ast.expr_data(expr) {
@@ -161,20 +151,14 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
                         self.chained.insert(call.node_id());
                     }
                 }
+                return;
             }
-            // A call is entered before the calls in its callee.
-            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
-                self.candidates
-                    .entry(ast.span(call.node_id()).start)
-                    .or_insert(PureCandidate::Call(call));
-            }
-            NodeKindData::NewExpression(new_expr) => {
-                self.candidates
-                    .entry(ast.span(new_expr.node_id()).start)
-                    .or_insert(PureCandidate::New(new_expr));
-            }
-            _ => {}
+            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {}
+            NodeKindData::TaggedTemplateExpression(_) | NodeKindData::NewExpression(_) => {}
+            _ => return,
         }
+        let id = node.node_id();
+        self.candidates.entry(ast.span(id).start).or_insert(id);
     }
 }
 

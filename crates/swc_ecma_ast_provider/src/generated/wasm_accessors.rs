@@ -4722,6 +4722,27 @@ unsafe extern "C" fn swc_provider_ast_tagged_template_expression_set_quasi(
         });
 }
 #[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_tagged_template_expression_get_pure(
+    ctx: &Ast<'static>,
+    node: u32,
+) -> u32 {
+    u32::from(
+        unsafe {
+            TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+        }
+        .pure(ctx),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_tagged_template_expression_set_pure(
+    ctx: &mut Ast<'static>,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_pure(ctx, (value) != 0);
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_new_new_expression(ctx: &mut Ast<'static>, span: u64) -> u32 {
     ctx.new_expression(
         decode_span(span),

@@ -1,9 +1,6 @@
-use std::sync::Arc;
-
 use wasm_encoder::{CustomSection, Encode, Section};
-use wasmparser::{Parser, Payload};
+use wasmparser::{Parser, Payload, Validator};
 
-use super::super::{Runtime, Value, WasmPlugin, WasmPluginRuntime};
 use super::*;
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
@@ -81,63 +78,12 @@ fn provider_bytes() -> Vec<u8> {
     provider_bytes_with_memory("(memory 16)")
 }
 
-struct TestRuntime;
-
-unsafe impl Runtime for TestRuntime {
-    type Instance = ();
-    type Function = ();
-
-    fn load_plugins(
-        &self,
-        _provider: Arc<Prepared>,
-        _plugins: &[WasmPlugin],
-        _datas: Vec<String>,
-    ) -> anyhow::Result<()> {
-        unreachable!()
-    }
-
-    fn function(&self, _instance: &mut (), _name: &str) -> anyhow::Result<()> {
-        unreachable!()
-    }
-
-    fn read_memory_buffer(
-        &self,
-        _instance: &(),
-        _offset: u32,
-        _buf: &mut [u8],
-    ) -> anyhow::Result<()> {
-        unreachable!()
-    }
-
-    fn write_memory_buffer(
-        &self,
-        _instance: &mut (),
-        _offset: u32,
-        _bytes: &[u8],
-    ) -> anyhow::Result<()> {
-        unreachable!()
-    }
-
-    fn call_function(
-        &self,
-        _instance: &mut (),
-        _function: &(),
-        _args: &[Value],
-    ) -> anyhow::Result<Option<Value>> {
-        unreachable!()
-    }
+fn prepared(bytes: Vec<u8>) -> Prepared {
+    prepare(bytes.leak()).unwrap()
 }
 
-fn runtime(provider: &[u8]) -> WasmPluginRuntime<TestRuntime> {
-    let provider: &'static [u8] = Box::leak(provider.to_vec().into_boxed_slice());
-    unsafe { WasmPluginRuntime::new_with_provider(provider, TestRuntime) }.unwrap()
-}
-
-fn link_plugins(
-    runtime: &WasmPluginRuntime<TestRuntime>,
-    plugins: &[&[u8]],
-) -> anyhow::Result<Vec<u8>> {
-    link(&runtime.provider, plugins)
+fn link_plugins(provider: &Prepared, plugins: &[&[u8]]) -> anyhow::Result<LinkedModule> {
+    link(provider, plugins.iter().copied())
 }
 
 fn guest() -> Vec<u8> {
@@ -185,45 +131,71 @@ fn has_export(bytes: &[u8], name: &str) -> bool {
 
 #[test]
 fn linking() {
-    let runtime = runtime(&provider_bytes());
+    let provider = prepared(provider_bytes());
     let guest = guest();
-    let artifact = link_plugins(&runtime, &[&guest, &guest]).unwrap();
-    assert_host_import(&artifact);
-    assert!(has_export(&artifact, "swc_guest_transform_0"));
-    assert!(has_export(&artifact, "swc_guest_transform_1"));
+    let artifact = link_plugins(&provider, &[&guest, &guest]).unwrap();
+    assert_host_import(&artifact.wasm);
+    assert_eq!(
+        artifact.plugin_exports,
+        ["swc_guest_transform.0", "swc_guest_transform.1"]
+    );
+    assert!(
+        artifact
+            .plugin_exports
+            .iter()
+            .all(|name| has_export(&artifact.wasm, name))
+    );
     // SAFETY: The fixture is trusted.
-    let _ = unsafe { runtime.compile(&guest) }.unwrap();
+    let _ = unsafe { provider.compile(&guest) }.unwrap();
     // SAFETY: The fixture is trusted.
-    assert!(unsafe { runtime.compile(&provider_bytes()) }.is_err());
-    assert!(link_plugins(&runtime, &[&provider_bytes()]).is_err());
-    assert!(link_plugins(&runtime, &[]).is_err());
-    assert!(runtime.instantiation(&[], vec![]).is_err());
+    assert!(unsafe { provider.compile(&provider_bytes()) }.is_err());
+    assert!(link_plugins(&provider, &[&provider_bytes()]).is_err());
+    assert!(provider.relink(&[]).is_err());
+
+    let reserved = pic(
+        r#"(func (export "swc_guest_transform") (param i32)) (global (export "swc_guest_transform.0") i32 (i32.const 0))"#,
+        (0, 0),
+        (0, 0),
+    );
+    assert!(link_plugins(&provider, &[&reserved]).is_err());
+}
+
+#[test]
+fn function_references() {
+    let provider = prepared(provider_bytes());
+    let wat = r#"(func $helper (export "helper")) (func (export "swc_guest_transform") (param i32) ref.func $helper drop)"#;
+    let guest = pic(wat, (0, 0), (0, 0));
+    Validator::new().validate_all(&guest).unwrap();
+
+    let artifact = link_plugins(&provider, &[&guest, &guest]).unwrap();
+    Validator::new().validate_all(&artifact.wasm).unwrap();
+    assert!(!has_export(&artifact.wasm, "helper"));
 }
 
 #[test]
 fn provider_callees() {
-    let runtime = runtime(&provider_bytes());
+    let provider = prepared(provider_bytes());
     let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32) local.get 0 call $step drop)";
     let step = pic(step_wat, (0, 0), (0, 0));
-    let artifact = link_plugins(&runtime, &[&step, &step]).unwrap();
-    assert_host_import(&artifact);
+    let artifact = link_plugins(&provider, &[&step, &step]).unwrap();
+    assert_host_import(&artifact.wasm);
     // SAFETY: The fixtures are trusted.
-    let _ = unsafe { runtime.compile(&step) }.unwrap();
+    let _ = unsafe { provider.compile(&step) }.unwrap();
 }
 
 #[test]
 fn shared_allocator() {
-    let runtime = runtime(&provider_bytes());
+    let provider = prepared(provider_bytes());
     let first_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store)";
     let first = pic(first_wat, (0, 0), (0, 0));
     let later_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_guest_transform\") (param i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load drop local.get $p i32.const 8 i32.const 4 call $free)";
     let later = pic(later_wat, (0, 0), (0, 0));
-    let artifact = link_plugins(&runtime, &[&first, &later]).unwrap();
-    assert_host_import(&artifact);
+    let artifact = link_plugins(&provider, &[&first, &later]).unwrap();
+    assert_host_import(&artifact.wasm);
     // SAFETY: The fixtures are trusted.
-    let _ = unsafe { runtime.compile(&first) }.unwrap();
+    let _ = unsafe { provider.compile(&first) }.unwrap();
     // SAFETY: The fixtures are trusted.
-    let _ = unsafe { runtime.compile(&later) }.unwrap();
+    let _ = unsafe { provider.compile(&later) }.unwrap();
 }
 
 #[test]
@@ -234,9 +206,9 @@ fn metadata_guest_is_valid() {
         (func (export "swc_guest_transform") (param i32)))"#,
     )
     .unwrap();
-    let runtime = runtime(&provider_bytes());
+    let provider = prepared(provider_bytes());
     // SAFETY: The fixture is trusted.
-    let _: WasmPlugin = unsafe { runtime.compile(&guest) }.unwrap();
+    let _: WasmPlugin = unsafe { provider.compile(&guest) }.unwrap();
 }
 
 fn guest_with_memory(memory: &str) -> Vec<u8> {
@@ -260,20 +232,20 @@ fn linked_memory(bytes: &[u8]) -> (u64, Option<u64>) {
 
 #[test]
 fn memory_bounds() {
-    let unbounded = runtime(&provider_bytes());
+    let unbounded = prepared(provider_bytes());
     let guest = guest_with_memory("1 256");
     let artifact = link_plugins(&unbounded, &[&guest]).unwrap();
-    assert_eq!(linked_memory(&artifact), (16, Some(256)));
+    assert_eq!(linked_memory(&artifact.wasm), (16, Some(256)));
 
     let bounded_provider = provider_bytes_with_memory("(memory 16 32)");
-    let bounded = runtime(&bounded_provider);
+    let bounded = prepared(bounded_provider);
     let artifact = link_plugins(&bounded, &[&guest]).unwrap();
-    assert_eq!(linked_memory(&artifact), (16, Some(32)));
+    assert_eq!(linked_memory(&artifact.wasm), (16, Some(32)));
 
     let first = guest_with_memory("20 256");
     let second = guest_with_memory("24 128");
     let artifact = link_plugins(&unbounded, &[&first, &second]).unwrap();
-    assert_eq!(linked_memory(&artifact), (24, Some(128)));
+    assert_eq!(linked_memory(&artifact.wasm), (24, Some(128)));
 
     let too_small = guest_with_memory("1 8");
     assert!(link_plugins(&bounded, &[&too_small]).is_err());

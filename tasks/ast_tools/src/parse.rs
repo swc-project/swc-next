@@ -498,8 +498,12 @@ impl Parser {
                     .parse_args_with(Punctuated::<Meta, Comma>::parse_terminated)
                     .expect("Unable to parse AST field attributes");
                 for arg in args {
+                    if matches!(&arg, Meta::Path(path) if path.is_ident("builder_default")) {
+                        field_attrs.builder_default = true;
+                        continue;
+                    }
                     let Meta::List(list) = arg else {
-                        panic!("AST field attributes must use list syntax");
+                        panic!("unexpected AST field attribute");
                     };
                     if !list.path.is_ident("invalidates") {
                         panic!(
@@ -517,6 +521,10 @@ impl Parser {
             }
         }
 
+        assert!(
+            !field_attrs.builder_default || field_attrs.invalidates.is_empty(),
+            "default-initialized metadata cannot invalidate other fields"
+        );
         field_attrs
     }
 }

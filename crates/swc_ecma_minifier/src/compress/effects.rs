@@ -5,10 +5,7 @@ use swc_next_ecma_ast::{
     ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange, UnaryOperator,
 };
 
-use super::{
-    inline::pure_annotation,
-    value::{Value, skip_parentheses},
-};
+use super::value::{Value, skip_parentheses};
 
 /// Returns whether evaluating `expr` may be observable: it may throw or run
 /// code that reads or writes state.
@@ -126,6 +123,12 @@ fn may_have_side_effects_impl<
                 true
             }
         }
+        // Tagged substitutions are arguments; unlike a plain template they do not run ToString.
+        ExprData::TaggedTemplateExpression(tagged) if tagged.pure(ast) => tagged
+            .quasi(ast)
+            .expressions(ast)
+            .iter()
+            .any(|slot| effects(ast.get_node_in_sub_range(slot))),
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
@@ -201,7 +204,7 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argum
         ExprData::NewExpression(new) => (new.arguments(ast), new.pure(ast)),
         _ => return None,
     };
-    if !is_pure && (ast.comments().is_empty() || !pure_annotation(ast, ast.span(expr.node_id()))) {
+    if !is_pure {
         return None;
     }
     arguments

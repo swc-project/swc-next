@@ -57,11 +57,11 @@ impl Compressor {
             | ExprData::AwaitExpression(_)
             | ExprData::YieldExpression(_)
             | ExprData::MemberExpression(_)
-            | ExprData::TaggedTemplateExpression(_)
             | ExprData::ChainExpression(_)
             | ExprData::ThisExpression(_)
             | ExprData::Super(_)
             | ExprData::ImportExpression(_) => Some(Some(expr)),
+            ExprData::TaggedTemplateExpression(tagged) if !tagged.pure(ast) => Some(Some(expr)),
             ExprData::CallExpression(_)
                 if effects::pure_arguments(ast, expr).is_none()
                     && !self.candidates.pure_calls.contains(expr.node_id()) =>
@@ -474,6 +474,11 @@ impl Compressor {
                         self.collect_effects(ast, key, effects);
                     }
                     self.collect_effects(ast, property.value(ast), effects);
+                }
+            }
+            ExprData::TaggedTemplateExpression(tagged) if tagged.pure(ast) => {
+                for slot in tagged.quasi(ast).expressions(ast).iter() {
+                    self.collect_effects(ast, ast.get_node_in_sub_range(slot), effects);
                 }
             }
             ExprData::NewExpression(new) if self.creates_empty_collection(ast, new) => {}

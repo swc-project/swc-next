@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -19,6 +20,8 @@ struct Manifest {
 #[serde(rename_all = "camelCase")]
 struct WasmConfig {
     binary_name: String,
+    #[serde(default)]
+    bindings: BTreeMap<String, PathBuf>,
 }
 
 pub(super) struct Component {
@@ -27,12 +30,14 @@ pub(super) struct Component {
     pub cargo_package: String,
     pub input: PathBuf,
     pub binary_name: String,
+    pub bindings: BTreeMap<String, PathBuf>,
     pub version: String,
 }
 
 /// Validated package metadata and resolved paths used by the build stage.
 pub(super) struct Workspace {
     pub root: PathBuf,
+    pub import_sources: BTreeMap<String, Vec<PathBuf>>,
     pub components: Vec<Component>,
 }
 
@@ -52,7 +57,38 @@ pub(super) fn read(component: &str, output_dir: &Path) -> Result<Workspace> {
     for component in &mut components {
         component.output_dir = std::path::absolute(output_dir)?;
     }
-    Ok(Workspace { root, components })
+    Ok(Workspace {
+        root,
+        components,
+        import_sources: discover_import_sources(&metadata)?,
+    })
+}
+
+fn discover_import_sources(metadata: &Metadata) -> Result<BTreeMap<String, Vec<PathBuf>>> {
+    let mut sources = BTreeMap::new();
+    for package in &metadata.packages {
+        let Some(imports) = package.metadata.pointer("/swc-bridge/imports") else {
+            continue;
+        };
+        let imports = BTreeMap::<String, Vec<PathBuf>>::deserialize(imports)
+            .with_context(|| format!("invalid swc-bridge imports in {}", package.manifest_path))?;
+        let directory = package.manifest_path.as_std_path().parent().unwrap();
+        for (module, paths) in imports {
+            ensure!(
+                !paths.is_empty(),
+                "no JavaScript sources for Wasm import module {module}"
+            );
+            ensure!(
+                !sources.contains_key(&module),
+                "duplicate provider for Wasm import module {module}"
+            );
+            sources.insert(
+                module,
+                paths.into_iter().map(|path| directory.join(path)).collect(),
+            );
+        }
+    }
+    Ok(sources)
 }
 
 fn discover_components(metadata: &Metadata) -> Result<Vec<Component>> {
@@ -88,6 +124,11 @@ fn discover_components(metadata: &Metadata) -> Result<Vec<Component>> {
             cargo_package: package.name.to_string(),
             input: PathBuf::from(format!("{}.wasm", library.name)),
             binary_name: config.binary_name,
+            bindings: config
+                .bindings
+                .into_iter()
+                .map(|(name, path)| (name, directory.join(path)))
+                .collect(),
             version,
         });
     }

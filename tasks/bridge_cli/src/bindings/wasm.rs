@@ -1,29 +1,29 @@
+use std::collections::BTreeSet;
+
 use anyhow::{Result, bail, ensure};
 use wasmparser::{BinaryReader, Encoding, Parser, Payload};
 
 use super::descriptor::BridgeDescriptor;
 
 const METADATA_SECTION: &str = "__wasm_bindgen_unstable";
-const JS_PLUGIN_IMPORT_MODULE: &str = "swc_js_plugin";
-const JS_PLUGIN_IMPORT_NAME: &str = "invoke_js_plugin";
-const WASM_PLUGIN_JS_BACKEND_IMPORT_MODULE: &str = "swc_wasm_plugin_js_backend";
 
-pub(super) struct WasmMetadata {
+pub(super) struct WasmMetadata<'a> {
     pub descriptors: Vec<BridgeDescriptor>,
     pub stripped: Vec<u8>,
-    pub has_js_plugin_import: bool,
-    pub has_wasm_plugin_js_backend_import: bool,
+    pub host_modules: BTreeSet<&'a str>,
 }
 
-pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<WasmMetadata> {
+pub(super) fn extract_metadata<'a>(
+    bytes: &'a [u8],
+    runtime_specifier: &str,
+    is_host_module: impl Fn(&str) -> bool,
+) -> Result<WasmMetadata<'a>> {
     let mut descriptors = Vec::new();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut retained_start = 0;
     let mut section_start = 8;
     let mut found_metadata = false;
-    let mut has_js_plugin_import = false;
-    let mut has_js_plugin_module_import = false;
-    let mut has_wasm_plugin_js_backend_import = false;
+    let mut host_modules = BTreeSet::new();
     let mut has_start_section = false;
 
     for payload in Parser::new(0).parse_all(bytes) {
@@ -59,34 +59,21 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
             let mut cursor = content_start;
             for entry in reader.into_iter_with_offsets() {
                 let (offset, group) = entry?;
-                let mut rewrite = false;
-                for item in group {
-                    let (_, import) = item?;
-                    match import.module {
-                        JS_PLUGIN_IMPORT_MODULE => {
-                            has_js_plugin_module_import = true;
-                            if import.name == JS_PLUGIN_IMPORT_NAME {
-                                has_js_plugin_import = true;
-                                rewrite = true;
-                            }
-                        }
-                        WASM_PLUGIN_JS_BACKEND_IMPORT_MODULE => {
-                            has_wasm_plugin_js_backend_import = true;
-                            rewrite = true;
-                        }
-                        _ => {}
-                    }
+                // Compact imports share one module name at the start of the group.
+                let Some((_, import)) = group.into_iter().next().transpose()? else {
+                    continue;
+                };
+                if !is_host_module(import.module) {
+                    continue;
                 }
-                if rewrite {
-                    // Compact imports share one module name at the start of the group.
-                    let start = usize::try_from(offset)?;
-                    let mut binary = BinaryReader::new(&bytes[start..section_end], offset);
-                    binary.read_string()?;
-                    rewritten.extend_from_slice(&bytes[cursor..start]);
-                    write_u32_leb128(&mut rewritten, u32::try_from(runtime_specifier.len())?);
-                    rewritten.extend_from_slice(runtime_specifier.as_bytes());
-                    cursor = usize::try_from(binary.original_position())?;
-                }
+                host_modules.insert(import.module);
+                let start = usize::try_from(offset)?;
+                let mut binary = BinaryReader::new(&bytes[start..section_end], offset);
+                binary.read_string()?;
+                rewritten.extend_from_slice(&bytes[cursor..start]);
+                write_u32_leb128(&mut rewritten, u32::try_from(runtime_specifier.len())?);
+                rewritten.extend_from_slice(runtime_specifier.as_bytes());
+                cursor = usize::try_from(binary.original_position())?;
             }
             if !rewritten.is_empty() {
                 rewritten.extend_from_slice(&bytes[cursor..section_end]);
@@ -101,7 +88,7 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
     }
 
     ensure!(found_metadata, "missing bridge metadata");
-    if has_wasm_plugin_js_backend_import || has_js_plugin_module_import {
+    if !host_modules.is_empty() {
         ensure!(
             !has_start_section,
             "start section is not supported with JavaScript runtime imports"
@@ -111,8 +98,7 @@ pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<
     Ok(WasmMetadata {
         descriptors,
         stripped,
-        has_js_plugin_import,
-        has_wasm_plugin_js_backend_import,
+        host_modules,
     })
 }
 
@@ -127,5 +113,35 @@ fn write_u32_leb128(output: &mut Vec<u8>, mut value: u32) {
         if value == 0 {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn component(fields: &str) -> Vec<u8> {
+        wat::parse_str(format!(
+            r#"(module (@custom "{METADATA_SECTION}" "[]") {fields})"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn host_imports() {
+        let imports = r#"(import "clock" "now" (func)) (import "other" "log" (func)) (import "clock" "tick" (func))"#;
+        let bytes = component(imports);
+        let metadata =
+            extract_metadata(&bytes, "./runtime.mjs", |m| matches!(m, "clock" | "unused")).unwrap();
+        assert_eq!(metadata.host_modules, BTreeSet::from(["clock"]));
+        let expected = imports.replace("clock", "./runtime.mjs");
+        assert_eq!(
+            metadata.stripped,
+            wat::parse_str(format!("(module {expected})")).unwrap()
+        );
+
+        let bytes = component(r#"(import "clock" "now" (func)) (func) (start 1)"#);
+        assert!(extract_metadata(&bytes, "./runtime.mjs", |m| m == "clock").is_err());
+        assert!(extract_metadata(&bytes, "./runtime.mjs", |_| false).is_ok());
     }
 }

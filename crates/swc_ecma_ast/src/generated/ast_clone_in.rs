@@ -1500,7 +1500,10 @@ impl<'a, B> CloneIn<'a, B> for TaggedTemplateExpression<B> {
         let tag = self.tag(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         let quasi = self.quasi(ast).clone_in(ast);
-        ast.tagged_template_expression(span, tag, type_arguments, quasi)
+        let pure = self.pure(ast).clone_in(ast);
+        let node = ast.tagged_template_expression(span, tag, type_arguments, quasi);
+        node.set_pure(ast, pure);
+        node
     }
 }
 impl<'a, B> CloneIn<'a, B> for NewExpression<B> {

@@ -147,21 +147,18 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench
 
 The comparison runs the same fixture selection through both JS plugin APIs,
 a Rust Wasm plugin and the same Rust visitor compiled natively.
-It reports parse, plugin, print and total times, plus Wasmtime plugin load
-time. Plugin load includes validation, relinking, module compilation or cache
-loading, and instance creation. The Wasm plugin time includes the AST transfers
-between the native host and the Wasm AST provider.
+It reports parse, plugin, print and total times, plus JS WebAssembly plugin load
+time. Plugin load includes validation, relinking, module compilation, and instance creation. The Wasm plugin time includes the AST transfers
+between the Wasm host and the Wasm AST provider.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @swc-next/core build:js
 pnpm --filter @swc-next/core build --release
 pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+(cd plugins/wasm && cargo +nightly build-wasm-plugin -p benchmark-wasm-plugin)
+cargo run --locked -p bridge_cli -- build wasm-plugin-js \
+  --output-dir target/benchmark-wasm-plugin-js --profile wasm-release
 cargo build --locked -p benchmark-wasm-plugin --features compare --release
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
@@ -179,28 +176,18 @@ For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 
 ```sh
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+(cd plugins/wasm && cargo +nightly build-wasm-plugin -p benchmark-wasm-plugin --features react-remove-properties)
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
 ```
 
 Use `JS_PLUGIN_FILES`, `JS_PLUGIN_WARMUP` and `JS_PLUGIN_SAMPLES` to select the
 corpus and sample counts. Custom corpora can report differences in raw output,
-such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
-to the directory where SWC should store compiled modules. Use an empty directory
-to measure cold loading or reuse a populated directory to measure cache hits.
-When it is unset, compiled modules are cached only in memory.
+such as the order of regular expression flags.
 
-To run the same relinked Wasm plugin through the JavaScript WebAssembly runtime
-in Node.js, build the benchmark component with `bridge_cli`:
+To run only the JS WebAssembly benchmark:
 
 ```sh
-cargo run --locked -p bridge_cli -- build wasm-plugin-js \
-  --output-dir target/benchmark-wasm-plugin-js --profile wasm-release
 node tasks/benchmark/wasm-plugin-js/run.mjs \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```

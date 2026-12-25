@@ -1,0 +1,30 @@
+[package]
+description          = "styled-components transform and Wasm plugin for the SWC Next AST"
+edition              = "2024"
+homepage.workspace   = true
+keywords.workspace   = true
+license.workspace    = true
+name                 = "swc_next_styled_components"
+repository.workspace = true
+version              = "0.12.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+convert_case.workspace           = true
+rustc-hash.workspace             = true
+serde                            = { workspace = true, features = ["derive"] }
+siphasher                        = "1.0"
+swc_next_allocator.workspace     = true
+swc_next_ecma_ast.workspace      = true
+swc_next_ecma_semantic.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+serde_json.workspace = true
+swc_next_ecma_ast    = { workspace = true, features = ["wasm_plugin"] }
+
+[dev-dependencies]
+serde_json.workspace            = true
+swc_next_ecma_codegen.workspace = true
+swc_next_ecma_parser.workspace  = true

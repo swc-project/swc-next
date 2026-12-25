@@ -35,7 +35,7 @@ use crate::{
     compress::{
         effects::may_have_side_effects,
         iife,
-        inline::{noinline, pure_annotation},
+        inline::noinline,
         parameters::ParamList,
         value::{Value, skip_parentheses},
     },
@@ -266,7 +266,6 @@ impl Reduction {
         dropped_args: &IdSet<NodeId>,
     ) -> bool {
         let semantic = context.semantic;
-        let has_comments = !ast.comments().is_empty();
         let candidates = std::mem::take(&mut self.wrapper_candidates);
         let mut remaining = Vec::new();
         let mut any_changed = false;
@@ -370,10 +369,7 @@ impl Reduction {
                         all_ok = false;
                         break;
                     }
-                    if call.optional(ast)
-                        || call.pure(ast)
-                        || has_comments && pure_annotation(ast, ast.span(call_node))
-                    {
+                    if call.optional(ast) || call.pure(ast) {
                         all_ok = false;
                         break;
                     }

@@ -482,6 +482,8 @@ importers:
 
   plugins/wasm/react-compiler: {}
 
+  plugins/wasm/styled-components: {}
+
   tasks/benchmark/js-plugin:
     dependencies:
       '@formatjs/icu-messageformat-parser':

@@ -6,17 +6,13 @@ React Compiler transform and Wasm plugin for SWC Next's flat AST. Compiles React
 
 ### Wasm plugin
 
-Building the Wasm guest requires the `nightly` toolchain with `rust-src` (`rustup toolchain install nightly --profile minimal --component rust-src`):
+Building the Wasm guest requires the `nightly` toolchain with `rust-src` (`rustup toolchain install nightly --profile minimal --component rust-src`). From `plugins/wasm/react-compiler`, run:
 
 ```sh
-cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react_compiler --lib --crate-type cdylib \
-  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
-  --target wasm32-unknown-unknown --profile wasm-release -- \
-  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
-  -Clink-arg=--export-if-defined=__wasm_call_ctors
+cargo +nightly build-wasm-plugin
 ```
 
-The build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`, which can be loaded and run through `swc_next_plugin_backend_wasmtime::WasmPluginRuntime`.
+Relative to the workspace root, the build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`.
 
 ### Rust example
 
@@ -30,15 +26,13 @@ cargo run --locked -p swc_next_ecma_react_compiler --example react_compiler -- p
 
 - The npm package is currently private and not published to the registry.
 - The Wasm guest runs in `infer` mode targeting React 19 and leaves the program unchanged on conversion errors; use the Rust API for custom options and diagnostics.
-- The Wasm guest requires `WasmPluginRuntime`; it cannot run with `WebAssembly.instantiate` alone and is not a JavaScript visitor for `@swc-next/core`.
+- The Wasm guest requires the SWC Next plugin host; it cannot run with `WebAssembly.instantiate` alone and is not a JavaScript visitor for `@swc-next/core`.
 - Keep parser comments enabled when using suppression directives.
 
 ## Testing
 
-Build the Wasm guest above, then run the unit and Wasm snapshot tests (`tests/swc/`, `tests/fixtures/`):
+Run the unit and snapshot tests (`tests/swc/`, `tests/fixtures/`):
 
 ```sh
 cargo test --locked -p swc_next_ecma_react_compiler
 ```
-
-Set `REACT_COMPILER_WASM` to test a specific `.wasm` binary.
