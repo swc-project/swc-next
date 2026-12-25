@@ -1,171 +1,165 @@
 # Formatter design
 
-The formatter targets JavaScript, JSX, TypeScript, and TSX using the SWC Next
-AST. Compatibility is defined by printed output and deliberate formatting
-choices. Formatting must preserve program semantics. Semantic preservation takes
-precedence over matching reference output.
+A language formatter builds a document (Doc) describing legal layouts.
+A printer chooses a layout and produces text.
 
-The conformance tests use a pinned version of Prettier. When output differs,
-check the latest Prettier release and current `main` with the same input and
-equivalent options. A difference alone does not establish a bug. Do not reproduce known
-Prettier bugs just to match the pinned output.
+- [Formatter invariants] define the contract across languages.
+- The [JavaScript and TypeScript] guide covers JS, JSX, TS, and TSX.
+- The [Prettier plugin] guide covers the JavaScript host and binary transport.
+- The [formatter README] lists supported languages and public entry points.
 
-## Public contract
+## Architecture
 
-`format` parses source with flat comment collection and parenthesis preservation,
-returning parse errors before formatting. `format_ast` accepts a program AST
-whose caller retains its original source, complete comments, and parenthesized
-nodes. Fragment roots are outside this contract.
+| Component                    | Responsibility                                                          |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| [`swc_formatter`][api]       | Connect public entry points, language options, and built-in formatters. |
+| Language formatters          | Interpret syntax and source boundaries to build Docs.                   |
+| [`swc_formatter_host`][host] | Share session storage, print settings, and embedded services.           |
+| [`swc_formatter_core`][core] | Define the Doc protocol and render it independently of language syntax. |
 
-`FormatOptions` is independent of parser options. Native defaults use tabs and a
-120-column width; `FormatOptions::prettier` selects Prettier defaults.
-For unsupported syntax, `FormatError::kind()` exposes
-`FormatErrorKind::Unsupported` with the source location.
+A `FormatSession` lets producers compose Docs before printing. Each
+producer owns its parser, syntax options, and errors.
 
-## Responsibilities and data flow
+## Entry points
 
-Source or an existing program AST enters syntax formatting, which constructs a
-flat document. Printing interprets that document to produce formatted source.
+### Source and AST
 
-| Layer | Responsibility |
-| --- | --- |
-| Entry points | Parser prerequisites, options, and errors |
-| Syntax formatting | AST syntax, source boundaries, and layout constraints and alternatives |
-| Source and comments | Source ranges and comment ownership |
-| Document construction | Stable text and a syntax-independent layout protocol |
-| Printing | Width, indentation, line endings, and layout selection |
+A source entry point parses the input in the selected dialect. A producer
+may consume parser events directly or work from a syntax tree. Where an
+AST entry point exists, it shares document construction with the source
+entry point. The caller must supply the source information and parse
+settings that the language requires.
 
-The same input and syntax options must produce the same Doc, regardless of line
-width or indentation settings. The Doc describes where lines can or must break
-and which parts to indent. The formatter core uses the print settings to choose
-when to wrap and how to render the indentation.
+For example, [JavaScript] needs a program with comments and parentheses.
+[Markdown] needs a document parsed in the matching Markdown or MDX dialect.
 
-When this rule leads to a different layout from Prettier, record the affected
-case and options as an intentional difference and explain why. Report it to
-Prettier when appropriate.
+### Range formatting
 
-The printer does not interpret AST nodes or recover missing syntax handling.
-Document shape need not match Prettier's internal representation; printed output
-is the compatibility boundary.
+The caller supplies the complete source and a half-open range of UTF-8
+byte offsets. The language formatter expands the selection to complete
+syntax, such as statements with their comments or top-level Markdown blocks.
 
-## Ownership and document protocol
+A [range Doc] carries the replacement span and its line context. The prefix
+determines the starting column. Subsequent lines inherit the original
+indentation. Unchanged text needs no edit.
 
-Typed AST handles and borrowed source stay tied to their backing storage.
-Document text remains valid until printing finishes. Construction and printing
-have separate mutable state.
+## Syntax formatting
 
-Generated text belongs to one formatting call and outlives document printing.
-It does not retain formatter allocations in the caller's AST.
+### Grammar contexts
 
-Doc construction owns flat instruction buffers. Finishing construction transfers
-the completed instructions to an immutable document.
+A parent passes the child's syntactic role to the rule that formats it.
+The parent controls the operators, delimiters, separators, groups, and
+indentation it introduces. It encodes required token separation and legal
+breaks in the Doc. The printer needs no knowledge of the grammar.
 
-Group and indentation scopes form a paired layout protocol. Normal expansion
-retains its source preference or required cause, distinct from candidate
-measurement. Recorded views retain their syntax scope's layout owner.
-Fill entry bounds are relative to the entry, so complete recorded scopes keep
-their meaning when viewed or replayed from a different slice origin.
+### Comments and verbatim text
 
-Retained layout candidates freeze complete scopes in storage owned by the
-formatting call. Candidates and grouped or ungrouped views borrow the same
-immutable instructions, preserving required breaks, suffixes, and named scopes.
-Syntax and comments are consumed once, before the printer selects a candidate.
+The language determines [comment ownership] from the original source.
+[GraphQL] reads comments in gaps between tokens. [Markup] handles comment
+nodes alongside other children. [JavaScript] keeps a flat comment list and
+uses a separate [cursor] for emission.
 
-Fit probes use the available width and remaining document without committing
-tentative state to printing. A candidate can ignore source-only expansion during
-its own measurement while retaining it for rendering. Only the selected layout
-affects output, indentation, and line suffixes; syntax and comment ownership
-remain unchanged.
+Verbatim output copies the selected owner's source interval. A parent
+can preserve a gap or delimiter while still formatting the child.
 
-## Source and comments
+## Document model
 
-Syntax boundaries give each comment a defined owner. Comments are claimed once
-in source order; an unclaimed comment is an explicit formatting error.
+### Storage and lifetimes
 
-Supported annotations and directives retain their effective target and scope;
-keeping comment text alone is insufficient. A known absent binding and an
-unknown source-bound binding are distinct facts.
+Source slices and AST handles borrow their backing storage. Generated text
+lives in the session arena. Reuse source slices and previous lookups to
+avoid overlapping scans and unnecessary allocations on hot paths.
 
-Previously inactive annotations may become active; existing effective bindings
-must be preserved. Activation must not replace an already active effect.
-ECMAScript directives such as `"use strict"` retain their semantics in both
-directions: active directives remain active, and inactive strings remain inactive.
+The writer builds a flat instruction buffer. Immediate printing borrows
+that buffer. Retaining a Doc freezes its instructions in the arena so they
+can outlive the writer. Construction and printing use separate mutable state.
 
-Diagnostic directives retain their source line relationships. Their same-line
-and newline constraints take precedence over optional width-dependent breaks.
+### Instructions and scopes
 
-Prepare real child owners, source token positions, content modes, and line
-constraints before consuming the relevant comments. Carry those decisions to
-their consumers; claiming a run must not change an already prepared layout
-decision.
+Groups and indentation use paired instructions. A fragment captures a
+complete scope. Grouped and ungrouped views share its instructions and
+retain the layout owner, named groups, required breaks, and line suffixes.
+Each `Fill` entry uses relative bounds so it can be replayed from a
+different position in the buffer.
 
-Ignore targets and physical delimiter ownership are separate. A prepared
-boundary retains each real sibling's content mode and following line constraint;
-a punctuation slot can retain comments without becoming their target.
+### Layout candidates
 
-Verbatim content retains its selected owner's source interval.
+The producer builds alternatives in one syntax pass. Candidates share
+formatted children through immutable fragments. The printer can try each
+layout without reparsing or walking the syntax tree again. See
+[document construction] for the width constraint.
 
-Preserving a protected token gap does not make its adjacent children verbatim:
-each child keeps its independently prepared content mode.
+## Printing
 
-A child can return a borrowed pending comment tail when its parent owns the
-following punctuation or layout scope. The cursor remains at that run until
-the owning boundary claims it.
+The native printer applies width, indentation, and line endings. A fit
+probe measures a candidate together with the remaining Doc. It may
+disregard a break preferred by the source during measurement and honor
+it during rendering. Required breaks still apply.
 
-Statement tails distinguish the current statement, its following sibling, and
-an enclosing keyword.
-
-Printed statements forward pending tails beyond their layout group; source
-terminators and following keywords consume the runs they own.
-
-## Grammar and semantic boundaries
-
-Expression contexts carry precedence, operand roles, and statement-start rules.
-Parenthesis and layout changes must preserve evaluation order, directive status,
-statement boundaries, and semantic comment scopes.
-
-Annotation wrappers, their inner types, and annotated bindings remain separate
-owners with independent source modes.
-
-Type grammar contexts decide parentheses around real children.
-
-Shared printers receive actual AST children and the caller's grammar context.
-The caller retains its enclosing owner, required delimiters, and ending; reuse
-does not widen a child's source interval or change its syntax domain.
-
-Required token separation and statement guards are decided by syntax formatting
-before printing chooses line breaks or removes optional punctuation.
-
-JSX child whitespace follows the pinned Prettier version. Collapsible JSX text
-whitespace and adjacent JSX space expressions such as `{" "}{" "}` normalize to one
-separator. Use an explicit string expression such as `{"  "}` to carry multiple
-spaces as a string value.
+Probes use scratch state. Only the selected layout changes output,
+indentation, or pending line suffixes. See [printing semantics] for
+line and column rules.
 
 ## Embedded languages
 
-TODO: formatting embedded languages, including HTML, CSS, GraphQL, and other
-tagged-template languages, is deferred. Preserve the template's raw text instead
-of parsing or reformatting it as an embedded language.
+The parent identifies an embedded region. The [dispatcher] selects a
+guest formatter. A child context shares session storage and tracks
+nesting depth. Applications can supply a dispatcher or use the
+[built-in formatters].
 
-JavaScript and TypeScript interpolation expressions continue through the existing
-template-slot formatter, retaining their comment ownership, source delimiters,
-and effective directive scopes.
+- **Text.** The guest returns the body Doc. The parent supplies the
+  surrounding syntax, such as Markdown fences or HTML tags.
+- **Template.** The parent supplies literal segments. The guest returns
+  a Doc with delimiters and one slot per interpolation, in source order.
+  The parent fills the slots with expression Docs.
+
+Importing a child Doc remaps named groups into the parent's scope.
+An empty guest Doc is a successful result. `Fallback` selects the parent's
+ordinary layout for that site. Execution errors propagate to the caller.
+See [JavaScript templates] for an example.
 
 ## Verification
 
-Use local fixtures for representative syntax, comments, options, and widths.
-The runner checks reparsing, comment retention, and source/AST entry-point
-agreement; snapshots expose output and second-pass changes. Parsing and comment
-counts alone do not prove semantics: sensitive boundaries need structural or
-behavioral checks.
+- **Fixtures** exercise syntax, options, and widths. Check reparsing,
+  both formatting passes, and source and AST agreement where supported.
+  Use structural or behavioral checks for sensitive cases. Core tests
+  exercise Doc layout independently of syntax.
+- **[Conformance]** reports mismatches, unsupported syntax, parse errors,
+  panics, and idempotence failures separately. Whole files use stable
+  Prettier output as the reference. Migration measures how often SWC
+  changes or rejects that output, including intentional differences.
+  Review reports and snapshots with the implementation.
+- **[File pragmas]** require plugin checks for selection and insertion.
+  Compare printers after the host applies the same file policy. Exclude
+  host-only cases from native pass rates and explain why.
+- **Performance** comparisons use equivalent inputs, options, and builds.
+  Where possible, reuse parsed trees to isolate formatting. Include parsing
+  in end-to-end measurements. Report instruction counts and elapsed time
+  separately.
 
-The pinned conformance corpus reports output mismatches, unsupported syntax,
-parse errors, panics, and idempotency separately. Unsupported programs remain
-visible while syntax support grows.
+For a mismatch, try the same input and options with the latest Prettier
+release and Prettier's `main`. Apply the [divergence criteria] and consider
+an upstream report if Prettier also exhibits the issue.
 
-Document tests verify layout independently of syntax. Report and snapshot
-changes are reviewed with their implementation.
-
-Performance comparisons use equivalent inputs, options, and builds.
-Formatter-only measurements reuse parsed ASTs; source-to-output measurements
-include parsing. Instruction counts and elapsed time are evaluated separately.
+[Formatter invariants]: FormatterInvariants.md
+[JavaScript and TypeScript]: FormatterJavaScript.md
+[Prettier plugin]: PrettierPlugin.md
+[formatter README]: ../../crates/swc_formatter/README.md
+[api]: ../../crates/swc_formatter/src/lib.rs
+[host]: ../../crates/swc_formatter_host/src/lib.rs
+[core]: ../../crates/swc_formatter_core/src/document.rs
+[JavaScript]: FormatterJavaScript.md#parser-and-ast-requirements
+[Markdown]: ../../crates/swc_formatter/src/markdown.rs
+[range Doc]: ../../crates/swc_formatter_host/src/range.rs
+[comment ownership]: FormatterInvariants.md#comment-ownership
+[GraphQL]: ../../crates/swc_formatter_graphql/src/syntax.rs
+[Markup]: ../../crates/swc_formatter_markup/src/children/content.rs
+[cursor]: FormatterJavaScript.md#comment-lookup-and-emission
+[document construction]: FormatterInvariants.md#document-construction
+[printing semantics]: FormatterInvariants.md#printing-semantics
+[dispatcher]: ../../crates/swc_formatter_host/src/embedded.rs
+[built-in formatters]: ../../crates/swc_formatter/src/builtins.rs
+[JavaScript templates]: FormatterJavaScript.md#embedded-templates
+[Conformance]: ../../tasks/testsuite/README.md#formatter-conformance
+[File pragmas]: FormatterInvariants.md#file-pragmas
+[divergence criteria]: FormatterInvariants.md#intentional-differences
