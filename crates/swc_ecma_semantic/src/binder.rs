@@ -2147,12 +2147,8 @@ impl<'a> SymbolTracker<'a> {
                             ..self.pending
                         },
                     };
-                    let (next_owner, prepared) = self.declare_ts_namespace_member(
-                        tree,
-                        parent,
-                        declaration,
-                        member_scope,
-                    );
+                    let (next_owner, prepared) =
+                        self.declare_ts_namespace_member(tree, parent, declaration, member_scope);
                     owner = next_owner;
                     if prepared.shared.is_some() {
                         declarations.push(prepared);
@@ -4146,7 +4142,11 @@ fn collect_ts_module_path(
         | TsQualifiedNameLeftData::ThisExpression(_) => return None,
     };
     let right = qualified.right(tree);
-    members.push((right.name(tree).into(), right.node_id(), qualified.node_id()));
+    members.push((
+        right.name(tree).into(),
+        right.node_id(),
+        qualified.node_id(),
+    ));
     Some(root)
 }
 
