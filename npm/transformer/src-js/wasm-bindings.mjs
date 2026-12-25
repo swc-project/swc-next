@@ -1,26 +1,27 @@
-// The JS handle owns a strong reference to the loaded Rust instance.
+// Each shared JS handle owns one strong reference to the initialized Rust instance.
 const instancePointers = new WeakMap();
-const instanceFinalizer = new FinalizationRegistry(dropWasmPlugins);
+const instanceFinalizer = new FinalizationRegistry(pointer => initialized().__swc_drop_wasm_plugins(pointer));
 
-function dropWasmPlugins(pointer) {
+export function relinkWasmPlugins(sources) {
+  if (!(sources instanceof Uint8Array)) throw new TypeError("sources must be a Uint8Array");
   const abi = initialized();
-  abi.__swc_drop_wasm_plugins(pointer);
+  return withEncodedBytes(sources, ptr =>
+    decodeLinkedModule(takeFallibleResult(abi.__swc_relink_wasm_plugins(ptr) >>> 0)),
+  );
 }
 
-export async function loadWasmPlugins(sources, layout) {
-  if (!(sources instanceof Uint8Array)) throw new TypeError("sources must be a Uint8Array");
-  if (typeof layout !== "string") throw new TypeError("layout must be a string");
-  const payload = await callPluginHost("__swc_load_wasm_plugins", (call, copy) =>
-    call(copy(sources), copy(textEncoder.encode(layout))),
+export function bindWasmPlugins(instance, names) {
+  const abi = initialized();
+  const pointer = withPluginInstance(instance, names, id =>
+    decodeU32(takeFallibleResult(abi.__swc_bind_wasm_plugins(id) >>> 0)),
   );
-  const pointer = decodeU32(payload);
   try {
-    const instance = Object.freeze(Object.create(null));
-    instancePointers.set(instance, pointer);
-    instanceFinalizer.register(instance, pointer);
-    return instance;
+    const handle = Object.freeze(Object.create(null));
+    instancePointers.set(handle, pointer);
+    instanceFinalizer.register(handle, pointer);
+    return handle;
   } catch (error) {
-    dropWasmPlugins(pointer);
+    abi.__swc_drop_wasm_plugins(pointer);
     throw error;
   }
 }

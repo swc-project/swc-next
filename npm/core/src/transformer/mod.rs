@@ -20,7 +20,7 @@ pub unsafe fn transform_sync(
     source_utf16_len: u32,
     options: &[u8],
     plugin_plan: &[u8],
-    wasm_instances: &[u8],
+    wasm_instances: &[u32],
 ) -> Result<Vec<u8>, String> {
     unsafe {
         transform_to_buffer_with_plugins(
@@ -69,28 +69,51 @@ pub unsafe fn transform_sync<'env>(
 #[cfg(target_endian = "little")]
 pub mod wasm_plugins {
     use super::*;
+    #[cfg(target_family = "wasm")]
+    use loader::JsInstance;
     use swc_next::js::transformer::bridge::wasm_plugins as loader;
 
     #[cfg(target_family = "wasm")]
     #[bridge]
     /// # Safety
-    /// Every source must be a trusted PIC plugin built against the matching SDK.
-    pub unsafe fn load_wasm_plugins(sources: &[u8], layout: String) -> Result<u32, String> {
-        unsafe { loader::PluginRunner::load_wasm_plugins(sources, &layout) }
+    /// Every source must be a trusted Wasm plugin built against the matching SDK.
+    pub unsafe fn relink_wasm_plugins(sources: &[u8]) -> Result<Vec<u8>, String> {
+        unsafe { loader::PluginRunner::relink_wasm_plugins(sources) }
     }
 
     #[cfg(not(target_family = "wasm"))]
     #[napi(
-        ts_args_type = "sources: Uint8Array, layout: string, instantiate: (bytes: Uint8Array, options: string[]) => Promise<{ readonly exports: object }>",
-        ts_return_type = "Promise<object>"
+        ts_args_type = "sources: Uint8Array",
+        ts_return_type = "[Uint8Array, string[]]"
     )]
     /// # Safety
-    /// Sources must be trusted PIC plugins; instantiate must return the matching instance.
-    pub unsafe fn load_wasm_plugins<'env>(
+    /// Every source must be a trusted Wasm plugin built against the matching SDK.
+    pub unsafe fn relink_wasm_plugins(
         sources: swc_next_bridge::NativeBytes<'_>,
-        layout: String,
-        instantiate: loader::node::Instantiate<'env>,
-    ) -> napi::Result<loader::node::LoadPromise<'env>> {
-        unsafe { loader::PluginRunner::load_wasm_plugins(&sources, &layout, instantiate) }
+    ) -> napi::Result<(napi::bindgen_prelude::Uint8Array, Vec<String>)> {
+        unsafe { loader::PluginRunner::relink_wasm_plugins(&sources) }
+    }
+
+    #[cfg(target_family = "wasm")]
+    #[bridge]
+    /// # Safety
+    /// The host must supply the fresh trusted instance with its matching options and exports.
+    pub unsafe fn bind_wasm_plugins(instance: JsInstance) -> Result<u32, String> {
+        unsafe { loader::PluginRunner::bind_wasm_plugins(instance) }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[napi(
+        ts_args_type = "instance: { readonly exports: object }, pluginExports: string[]",
+        ts_return_type = "object"
+    )]
+    /// # Safety
+    /// The host must supply the instance and transform names of the matching relink.
+    pub unsafe fn bind_wasm_plugins(
+        env: napi::Env,
+        instance: napi::bindgen_prelude::Object<'_>,
+        plugin_exports: Vec<String>,
+    ) -> napi::Result<napi::bindgen_prelude::External<loader::node::Instance>> {
+        unsafe { loader::PluginRunner::bind_wasm_plugins(env, instance, &plugin_exports) }
     }
 }

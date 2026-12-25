@@ -1,4 +1,4 @@
-//! Layout of LLVM PIC plugins before relinking. The [WebAssembly dynamic linking ABI]
+//! Layout of position-independent Wasm plugins before relinking. The [WebAssembly dynamic linking ABI]
 //! defines the `dylink.0` section and the `env.__stack_pointer`, `env.__memory_base`,
 //! and `env.__table_base` imports.
 //!
@@ -117,7 +117,7 @@ impl SideModule {
     pub fn import(&mut self, import: Import<'_>) -> Result<()> {
         ensure!(
             import.module != "GOT.func",
-            "PIC plugins that take the address of imported functions are not supported (GOT.func {})",
+            "Wasm plugins that take the address of imported functions are not supported (GOT.func {})",
             import.name
         );
         ensure!(

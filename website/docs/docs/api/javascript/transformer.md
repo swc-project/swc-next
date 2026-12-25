@@ -121,7 +121,11 @@ declare function loadWasmPlugins(plugins: readonly WasmPlugin[]): Promise<Loaded
 declare function mergePlugins(plugins: readonly PlainJsPlugin[]): PlainJsPlugin;
 ```
 
-Set `trusted: true` on each Wasm descriptor to accept its output AST without validating it as untrusted input. Untrusted plugins are not supported. `semantic` defaults to `false`; Wasm plugins do not support `semantic: true`. Pass SWC Next PIC bytes (a Node Buffer is also accepted) and JSON-serializable options, which default to an empty object. The loader returns handles in input order; raw descriptors are not accepted by transformSync. See [Loading Wasm plugins](/guide/plugins/using-plugins#loading-wasm-plugins).
+Set `trusted: true` on each Wasm descriptor to accept its output AST without validating it as untrusted input. Untrusted plugins are not supported. `semantic` defaults to `false`; Wasm plugins do not support `semantic: true`. Pass Wasm plugin bytes (a Node Buffer is also accepted) and JSON-serializable options, which default to an empty object. The loader returns handles in input order; raw descriptors are not accepted by transformSync. See [Loading Wasm plugins](/guide/plugins/using-plugins#loading-wasm-plugins).
+
+Wasm plugin loading requires a little-endian target. Loading a plugin on a big-endian target such as `s390x-unknown-linux-gnu` throws an error.
+
+If a Wasm plugin traps, `transformSync` throws an `Error` and disables the shared Wasm instance. Discard every handle returned by that `loadWasmPlugins` call. Plugins loaded in other batches can still run. After addressing the cause of the trap, call `loadWasmPlugins` again and retry with the new handles.
 
 JavaScript visitor descriptors have the following fields:
 

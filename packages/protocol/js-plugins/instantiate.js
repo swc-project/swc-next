@@ -1,5 +1,4 @@
-// Shared by Node-API and the bridge_cli Wasm import. The relinker defers
-// guest constructors until after we have published the instance to the import.
+// The relinker defers guest constructors until after the host has installed the options import.
 export async function instantiateWasmPlugin(bytes, options) {
   let instance;
   const encoder = new TextEncoder();
@@ -9,6 +8,7 @@ export async function instantiateWasmPlugin(bytes, options) {
     if (option === undefined) throw new RangeError("unknown Wasm plugin index " + (index >>> 0));
     if (!instance) throw new Error("plugin instance is not initialized");
     const bytes = encoder.encode(option);
+    if (bytes.length > 0x7fffffff) throw new RangeError("Wasm plugin options exceed ABI limits");
     const pointer = instance.exports.swc_provider_heap_alloc(Math.max(1, bytes.length), 1) >>> 0;
     if (!pointer) throw new RangeError("invalid plugin options allocation");
     // Allocation may grow memory. Fetch the current buffer before copying.

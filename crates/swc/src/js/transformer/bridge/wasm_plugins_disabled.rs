@@ -4,7 +4,7 @@ pub(super) struct WasmPlugins;
 
 impl WasmPlugins {
     #[cfg(target_family = "wasm")]
-    pub(super) unsafe fn from_handles(_: &[u8]) -> Result<Self, String> {
+    pub(super) unsafe fn from_handles(_: &[u32]) -> Result<Self, String> {
         Ok(Self)
     }
 

@@ -171,7 +171,7 @@ class JsPluginRunner {
       return transformSyncBinding(sourceBytes, source.length, config, this.plan, onPass, this.instances);
     } catch (error) {
       if (pluginFailure !== undefined) throw pluginFailure.error;
-      throw new TypeError(error?.message ?? String(error));
+      throw error;
     }
   }
 }

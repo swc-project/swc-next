@@ -370,6 +370,12 @@ export interface UmdModuleConfig {
 }
 
 /**
+ * # Safety
+ * The host must supply the instance and transform names of the matching relink.
+ */
+export declare function bindWasmPlugins(instance: { readonly exports: object }, pluginExports: string[]): object
+
+/**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
  *
  * # Safety
@@ -383,12 +389,6 @@ export declare function generateSync(header: Uint8Array, spans: Uint8Array, kind
 export declare function langFromPath(path: string): Lang
 
 /**
- * # Safety
- * Sources must be trusted PIC plugins; instantiate must return the matching instance.
- */
-export declare function loadWasmPlugins(sources: Uint8Array, layout: string, instantiate: (bytes: Uint8Array, options: string[]) => Promise<{ readonly exports: object }>): Promise<object>
-
-/**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
  *
  * # Safety
@@ -397,6 +397,12 @@ export declare function loadWasmPlugins(sources: Uint8Array, layout: string, ins
  * `source_utf16_len` must match the UTF-16 code unit length of `source`.
  */
 export declare function parseSync(source: Uint8Array, sourceUtf16Len: number, options: number): Uint8Array
+
+/**
+ * # Safety
+ * Every source must be a trusted Wasm plugin built against the matching SDK.
+ */
+export declare function relinkWasmPlugins(sources: Uint8Array): [Uint8Array, string[]]
 
 export declare function sourceTypeFromPath(path: string): SourceType
 

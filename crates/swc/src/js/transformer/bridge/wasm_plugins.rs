@@ -1,49 +1,47 @@
-//! The runtime prepares the provider once. Each JS handle owns a loaded instance;
+//! The prepared provider is shared. Each JS handle owns a loaded instance;
 //! the runner retains it only for the current synchronous call.
 
 use std::{rc::Rc, sync::LazyLock};
 
 use swc_next_ecma_ast::{AstCtx, Diagnostic};
 #[cfg(target_family = "wasm")]
-use swc_next_plugin_backend_js::{self as backend, JsRuntime as Engine};
+pub use swc_next_plugin_backend_js::JsInstance;
 #[cfg(not(target_family = "wasm"))]
-use swc_next_plugin_backend_napi::{self as backend, NapiRuntime as Engine};
+use swc_next_plugin_backend_napi::NapiInstance;
+use swc_next_plugin_runtime::{
+    Instance, TrustedInstance,
+    compose::{LinkedModule, Prepared},
+    instantiation,
+};
 
 #[cfg(not(target_family = "wasm"))]
 pub use super::js_plugin::node::JsPluginRunnerViaNapi as PluginRunner;
 #[cfg(target_family = "wasm")]
 pub use super::js_plugin::wasm::JsPluginRunnerViaWasmImport as PluginRunner;
 
-static RUNTIME: LazyLock<Result<backend::WasmPluginRuntime, String>> =
-    LazyLock::new(|| backend::WasmPluginRuntime::new(Engine).map_err(|e| e.to_string()));
+static PROVIDER: LazyLock<Result<Prepared, String>> =
+    LazyLock::new(|| Prepared::new().map_err(|e| e.to_string()));
 
-/// A shared Wasm instance and the transforms exported by its linked plugins.
-type LoadedInstance = (
-    backend::WasmPluginInstance,
-    Vec<backend::InstantiatedWasmPlugin>,
-);
+#[cfg(target_family = "wasm")]
+type LoadedInstance = Instance<JsInstance>;
+#[cfg(not(target_family = "wasm"))]
+type LoadedInstance = Instance<NapiInstance>;
 
-unsafe fn prepare(
-    runtime: &backend::WasmPluginRuntime,
-    mut sources: &[u8],
-    layout: &str,
-) -> Result<(Vec<backend::WasmPlugin>, Vec<String>), String> {
-    let layout: Vec<(usize, String)> = serde_json::from_str(layout).map_err(|e| e.to_string())?;
-    let mut plugins = Vec::with_capacity(layout.len());
-    let mut options = Vec::with_capacity(layout.len());
-    for (len, config) in layout {
-        let (bytes, tail) = sources
-            .split_at_checked(len)
+unsafe fn relink(mut sources: &[u8]) -> Result<LinkedModule, String> {
+    let provider = PROVIDER.as_ref().map_err(Clone::clone)?;
+    let mut plugins = Vec::new();
+    while !sources.is_empty() {
+        let (len, rest) = sources
+            .split_first_chunk::<4>()
+            .ok_or("missing Wasm plugin length")?;
+        let (bytes, tail) = rest
+            .split_at_checked(u32::from_le_bytes(*len) as usize)
             .ok_or("invalid Wasm plugin length")?;
         // SAFETY: the loader requires trusted plugins built for this SDK.
-        plugins.push(unsafe { runtime.compile(bytes) }.map_err(|e| format!("{e:#}"))?);
-        options.push(config);
+        plugins.push(unsafe { provider.compile(bytes) }.map_err(|e| format!("{e:#}"))?);
         sources = tail;
     }
-    if !sources.is_empty() {
-        return Err("trailing Wasm plugin bytes".into());
-    }
-    Ok((plugins, options))
+    provider.relink(&plugins).map_err(|e| format!("{e:#}"))
 }
 
 pub(super) struct WasmPlugins(Vec<Rc<LoadedInstance>>);
@@ -56,24 +54,26 @@ impl WasmPlugins {
         ast: &mut AstCtx,
         filename: &str,
     ) -> Result<Vec<Diagnostic>, String> {
-        let (instance, transforms) = self
+        let instance = self
             .0
             .get(slot as usize)
-            .ok_or("unknown Wasm plugin instance")?
-            .as_ref();
-        let transform = transforms
-            .get(index as usize)
-            .ok_or("unknown Wasm plugin index")?;
-        let handle = instance
-            .import_ast(ast, filename)
-            .map_err(|e| format!("{e:#}"))?;
-        let diagnostics = instance
-            .transform(transform, &handle)
-            .map_err(|e| format!("{e:#}"))?;
+            .ok_or("unknown Wasm plugin instance")?;
         instance
-            .export_ast(ast, &handle)
-            .map_err(|e| format!("{e:#}"))?;
-        Ok(diagnostics)
+            .import_ast(ast, filename)
+            .and_then(|mut handle| {
+                let diagnostics = instance.transform(index, &mut handle)?;
+                instance.export_ast(ast, &handle)?;
+                Ok(diagnostics)
+            })
+            .map_err(|error| {
+                if instance.is_usable() {
+                    format!("{error:#}")
+                } else {
+                    format!(
+                        "{error:#}. Call loadWasmPlugins() to reload the disabled batch, then retry with the new handles."
+                    )
+                }
+            })
     }
 }
 
@@ -84,12 +84,15 @@ mod wasm {
     impl PluginRunner {
         /// # Safety
         /// Every source must be a trusted plugin built against the matching SDK.
-        /// The binding must transfer the returned strong reference to one JS handle.
-        pub unsafe fn load_wasm_plugins(sources: &[u8], layout: &str) -> Result<u32, String> {
-            let runtime = RUNTIME.as_ref().map_err(Clone::clone)?;
-            let (plugins, options) = unsafe { prepare(runtime, sources, layout)? };
-            let loaded = runtime
-                .instantiation(&plugins, options)
+        pub unsafe fn relink_wasm_plugins(sources: &[u8]) -> Result<Vec<u8>, String> {
+            unsafe { relink(sources) }.map(swc_next_plugin_backend_js::encode_linked_module)
+        }
+
+        /// # Safety
+        /// The host must supply a fresh instance of the trusted relinked module
+        /// with its matching options import and ordered transform exports.
+        pub unsafe fn bind_wasm_plugins(instance: JsInstance) -> Result<u32, String> {
+            let loaded = instantiation(unsafe { TrustedInstance::new(instance) })
                 .map_err(|e| format!("{e:#}"))?;
             Ok(Rc::into_raw(Rc::new(loaded)) as u32)
         }
@@ -100,15 +103,11 @@ mod wasm {
         /// Each word is a live reference returned by this module's loader, copied
         /// from a branded handle by the binding, never from the caller's pass plan.
         pub(in crate::js::transformer::bridge) unsafe fn from_handles(
-            bytes: &[u8],
+            words: &[u32],
         ) -> Result<Self, String> {
-            let (words, tail) = bytes.as_chunks::<4>();
-            if !tail.is_empty() {
-                return Err("invalid Wasm instance table".into());
-            }
             let mut instances = Vec::with_capacity(words.len());
-            for word in words {
-                let ptr = u32::from_le_bytes(*word) as *const LoadedInstance;
+            for &word in words {
+                let ptr = word as *const LoadedInstance;
                 if ptr.is_null() {
                     return Err("invalid Wasm plugin instance".into());
                 }
@@ -120,7 +119,7 @@ mod wasm {
         }
     }
 
-    // Private raw ABI. Only the binding's finalizer consumes the handle's reference.
+    // Private raw ABI. The binding releases its strong reference on failure or finalization.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __swc_drop_wasm_plugins(ptr: u32) {
         unsafe { drop(Rc::from_raw(ptr as *const LoadedInstance)) };
@@ -132,13 +131,8 @@ pub mod node {
     use super::*;
     use swc_next_bridge::napi::{
         self,
-        bindgen_prelude::{External, FnArgs, Function, Object, PromiseRaw, Uint8Array},
+        bindgen_prelude::{External, Object, Uint8Array},
     };
-
-    pub type Instantiate<'env> =
-        Function<'env, FnArgs<(Uint8Array, Vec<String>)>, PromiseRaw<'env, Object<'env>>>;
-
-    pub type LoadPromise<'env> = PromiseRaw<'env, External<Instance>>;
 
     /// Payload of a binding-local Node-API external, finalized on its owning environment.
     pub struct Instance {
@@ -167,34 +161,32 @@ pub mod node {
 
     impl PluginRunner<'_> {
         /// # Safety
-        /// The sources must be trusted plugins for this SDK. The callback must
-        /// return the fresh instance of the supplied module in its own environment.
-        pub unsafe fn load_wasm_plugins<'env>(
+        /// Every source must be a trusted plugin built against the matching SDK.
+        pub unsafe fn relink_wasm_plugins(
             sources: &[u8],
-            layout: &str,
-            instantiate: Instantiate<'env>,
-        ) -> napi::Result<LoadPromise<'env>> {
-            let runtime = RUNTIME.as_ref().map_err(napi::Error::from_reason)?;
-            let (plugins, options) =
-                unsafe { prepare(runtime, sources, layout) }.map_err(napi::Error::from_reason)?;
-            let count = plugins.len();
-            let linked = runtime
-                .provider()
-                .relink(&plugins)
+        ) -> napi::Result<(Uint8Array, Vec<String>)> {
+            let linked = unsafe { relink(sources) }.map_err(napi::Error::from_reason)?;
+            Ok((
+                Uint8Array::from(linked.wasm.into_vec()),
+                linked.plugin_exports,
+            ))
+        }
+
+        /// # Safety
+        /// The host must supply the freshly instantiated linked module from this environment
+        /// and the transform names returned by that relink, in order.
+        pub unsafe fn bind_wasm_plugins(
+            env: napi::Env,
+            instance: Object<'_>,
+            plugin_exports: &[String],
+        ) -> napi::Result<External<Instance>> {
+            let base = unsafe { NapiInstance::from_instance(env, instance, plugin_exports)? };
+            let loaded = instantiation(unsafe { TrustedInstance::new(base) })
                 .map_err(|e| napi::Error::from_reason(format!("{e:#}")))?;
-            let promise =
-                instantiate.call(FnArgs::from((Uint8Array::from(linked.into_vec()), options)))?;
-            promise.then(move |ctx| {
-                // SAFETY: the callback supplies our linked instance. The external
-                // owns its handles until GC or teardown of this environment.
-                let instance = unsafe { backend::NapiInstance::from_instance(ctx.env, ctx.value)? };
-                let loaded = unsafe { runtime.bind_instance(instance, count) }
-                    .map_err(|e| napi::Error::from_reason(format!("{e:#}")))?;
-                Ok(External::new(Instance {
-                    env: ctx.env,
-                    loaded: Rc::new(loaded),
-                }))
-            })
+            Ok(External::new(Instance {
+                env,
+                loaded: Rc::new(loaded),
+            }))
         }
     }
 }

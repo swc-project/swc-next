@@ -9,7 +9,7 @@
 //!   in/out of linear memory and invokes the plugin chain.
 //! - **Provider** (this crate, compiled to `provider.wasm`): owns the shared heap,
 //!   per-transform arena, and live `Input` tables.
-//! - **Guest** (a PIC plugin using `swc_next_ecma_ast/wasm_plugin`): imports AST
+//! - **Guest** (a Wasm plugin using `swc_next_ecma_ast/wasm_plugin`): imports AST
 //!   operations from module `"swc_ast"` and exports `swc_guest_transform`. The
 //!   host relinks the provider and all guests in an instance into one module.
 //!

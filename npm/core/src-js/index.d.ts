@@ -142,7 +142,7 @@ export interface SemanticJsPlugin {
   visitor: WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
 }
 
-/** A trusted SWC Next PIC guest built against the matching plugin SDK. */
+/** A trusted SWC Next Wasm plugin built against the matching plugin SDK. */
 export interface WasmPlugin {
   name: string;
   stage?: "afterParse" | "beforeCodegen";
@@ -165,7 +165,12 @@ export declare class LoadedWasmPlugin {
   readonly semantic: false;
 }
 
-/** Load the plugins into one shared instance. Reuse the handles across transformSync calls on the same binding. */
+/**
+ * Load plugins into one shared instance on a little-endian target.
+ * Reuse the handles across `transformSync` calls on the same binding.
+ * A plugin trap throws an `Error` and invalidates every handle from this call.
+ * After addressing the failure, reload the batch and retry with the new handles.
+ */
 export declare function loadWasmPlugins(plugins: readonly WasmPlugin[]): Promise<LoadedWasmPlugin[]>;
 
 /** Synchronous AST plugin. Each JS plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */

@@ -168,7 +168,7 @@ node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plu
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
 
-Building PIC guests from source requires `rustup toolchain install nightly --profile minimal --component rust-src`.
+Building Wasm plugins from source requires `rustup toolchain install nightly --profile minimal --component rust-src`.
 The AST provider is bundled into `swc_next`. Regenerate it with
 `cargo run --locked -p ast_tools` in a separate invocation from the guest
 build. The generator builds the provider with the default native AST backend.

@@ -513,7 +513,7 @@ pub unsafe fn transform_to_buffer_with_plugins(
     source_utf16_len: u32,
     options: &[u8],
     plugin_plan: &[u8],
-    wasm_instances: &[u8],
+    wasm_instances: &[u32],
 ) -> Result<Vec<u8>, String> {
     let Some(plan) = js_plugin::PluginPlan::decode(plugin_plan)? else {
         return unsafe { transform_to_buffer(source, source_utf16_len, options) };

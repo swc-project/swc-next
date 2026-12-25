@@ -12,7 +12,6 @@ members = [
     "tasks/bridge_cli",
     "tasks/js_exec",
     "tasks/minifier_fuzz",
-    "tasks/test/wasm-plugin-backend-js",
     "tasks/testsuite",
     "website/playground",
 ]

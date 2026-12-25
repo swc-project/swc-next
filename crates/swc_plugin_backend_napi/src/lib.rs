@@ -2,7 +2,7 @@
 
 #![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
 
-use std::{ptr, rc::Rc, sync::Arc};
+use std::ptr;
 
 use anyhow::{Context, Result, bail, ensure};
 use napi::{
@@ -13,17 +13,7 @@ use napi::{
     },
     sys,
 };
-use swc_next_plugin_runtime::{Runtime, Value, compose::Prepared};
-
-pub use swc_next_plugin_runtime::WasmPlugin;
-
-/// Executes an already-instantiated plugin in its owning Node-API environment.
-#[derive(Default)]
-pub struct NapiRuntime;
-
-pub type WasmPluginRuntime = swc_next_plugin_runtime::WasmPluginRuntime<NapiRuntime>;
-pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<NapiRuntime>;
-pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<NapiRuntime>;
+use swc_next_plugin_runtime::{BaseInstance, FunctionIndex, Value};
 
 struct Exports {
     env: Env,
@@ -47,30 +37,53 @@ impl Drop for Exports {
     }
 }
 
-pub struct NapiInstance(Rc<Exports>);
+pub struct NapiInstance {
+    exports: Exports,
+    functions: Vec<FunctionRef<Args<'static>, Unknown<'static>>>,
+    // Plugin exports occupy the first slots, in relink order.
+    plugin_count: usize,
+}
 
 impl NapiInstance {
     /// # Safety
     /// The instance must be the trusted relinked guest returned by the JS
-    /// loader. Use its handles only in this Node environment and release all
-    /// of them before environment teardown. Rc keeps them on the JS thread.
-    pub unsafe fn from_instance(env: Env, instance: Object<'_>) -> napi::Result<Self> {
+    /// loader, and `plugin_exports` must be the names returned by that relink.
+    /// Use its handles only in this Node environment and release all
+    /// of them before environment teardown.
+    pub unsafe fn from_instance(
+        env: Env,
+        instance: Object<'_>,
+        plugin_exports: &[String],
+    ) -> napi::Result<Self> {
         let exports: Object = instance.get_named_property("exports")?;
-        Ok(Self(Rc::new(Exports {
-            env,
-            reference: Some(exports.create_ref()?),
-        })))
+        let functions = plugin_exports
+            .iter()
+            .map(|name| exports.get_named_property(name))
+            .collect::<napi::Result<Vec<_>>>()?;
+        Ok(Self {
+            exports: Exports {
+                env,
+                reference: Some(exports.create_ref()?),
+            },
+            plugin_count: functions.len(),
+            functions,
+        })
     }
 
     fn with_memory(&self, offset: u32, len: usize, copy: impl FnOnce(*mut u8)) -> Result<()> {
-        let memory: Object = self.0.get()?.get_named_property("memory")?;
+        let memory: Object = self.exports.get()?.get_named_property("memory")?;
         // A guest call (including the options allocator) can grow memory and
         // detach the previous buffer. Do not keep views between calls.
         let buffer: Unknown = memory.get_named_property("buffer")?;
         let mut data = ptr::null_mut();
         let mut size = 0;
         napi::check_status!(unsafe {
-            sys::napi_get_arraybuffer_info(self.0.env.raw(), buffer.raw(), &mut data, &mut size)
+            sys::napi_get_arraybuffer_info(
+                self.exports.env.raw(),
+                buffer.raw(),
+                &mut data,
+                &mut size,
+            )
         })?;
         let offset = offset as usize;
         ensure!(
@@ -85,13 +98,6 @@ impl NapiInstance {
         }
         Ok(())
     }
-}
-
-#[derive(Clone)]
-pub struct NapiFunction {
-    exports: Rc<Exports>,
-    // Only the function is retained; arguments and results are local to each call.
-    reference: Rc<FunctionRef<Args<'static>, Unknown<'static>>>,
 }
 
 struct Args<'a>(&'a [Value]);
@@ -110,42 +116,28 @@ impl JsValuesTupleIntoVec for Args<'_> {
     }
 }
 
-unsafe impl Runtime for NapiRuntime {
-    type Instance = NapiInstance;
-    type Function = NapiFunction;
-
-    fn load_plugins(
-        &self,
-        _provider: Arc<Prepared>,
-        _plugins: &[WasmPlugin],
-        _datas: Vec<String>,
-    ) -> Result<NapiInstance> {
-        bail!("this runtime requires asynchronous plugin instantiation")
+impl BaseInstance for NapiInstance {
+    fn plugins(&self) -> Vec<FunctionIndex> {
+        (0..self.plugin_count).map(FunctionIndex::new).collect()
     }
 
-    fn function(&self, instance: &mut NapiInstance, name: &str) -> Result<NapiFunction> {
-        let reference = instance
-            .0
+    fn function(&mut self, name: &str) -> Result<FunctionIndex> {
+        let function = self
+            .exports
             .get()?
             .get_named_property(name)
             .with_context(|| format!("missing Wasm export: {name}"))?;
-        Ok(NapiFunction {
-            exports: Rc::clone(&instance.0),
-            reference: Rc::new(reference),
-        })
+        let index = FunctionIndex::new(self.functions.len());
+        self.functions.push(function);
+        Ok(index)
     }
 
-    fn call_function(
-        &self,
-        instance: &mut NapiInstance,
-        function: &NapiFunction,
-        args: &[Value],
-    ) -> Result<Option<Value>> {
-        ensure!(
-            Rc::ptr_eq(&instance.0, &function.exports),
-            "Wasm function belongs to a different instance"
-        );
-        let export = function.reference.borrow_back(&instance.0.env)?;
+    fn call_function(&mut self, function: FunctionIndex, args: &[Value]) -> Result<Option<Value>> {
+        let reference = self
+            .functions
+            .get(function.index())
+            .context("unknown Wasm function index")?;
+        let export = reference.borrow_back(&self.exports.env)?;
         let value = export.call(Args(args))?;
         match value.get_type()? {
             ValueType::Undefined => Ok(None),
@@ -166,24 +158,14 @@ unsafe impl Runtime for NapiRuntime {
         }
     }
 
-    fn read_memory_buffer(
-        &self,
-        instance: &NapiInstance,
-        offset: u32,
-        buf: &mut [u8],
-    ) -> Result<()> {
-        instance.with_memory(offset, buf.len(), |src| unsafe {
+    fn read_memory_buffer(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
+        self.with_memory(offset, buf.len(), |src| unsafe {
             ptr::copy(src, buf.as_mut_ptr(), buf.len())
         })
     }
 
-    fn write_memory_buffer(
-        &self,
-        instance: &mut NapiInstance,
-        offset: u32,
-        buf: &[u8],
-    ) -> Result<()> {
-        instance.with_memory(offset, buf.len(), |dst| unsafe {
+    fn write_memory_buffer(&mut self, offset: u32, buf: &[u8]) -> Result<()> {
+        self.with_memory(offset, buf.len(), |dst| unsafe {
             ptr::copy(buf.as_ptr(), dst, buf.len())
         })
     }

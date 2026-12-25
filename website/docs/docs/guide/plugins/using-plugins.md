@@ -21,27 +21,15 @@ Plugins run synchronously and in array order within their stage.
 
 ## Loading Wasm plugins
 
-Load a trusted Wasm plugin once with `loadWasmPlugins`, then reuse it in `transformSync`:
-
-```js
-import { readFile } from "node:fs/promises";
-import { loadWasmPlugins, transformSync } from "@swc-next/core";
-
-const [styled] = await loadWasmPlugins([{
-  name: "styled-components",
-  trusted: true,
-  source: await readFile("styled-components.wasm"),
-  options: { namespace: "shop" },
-}]);
-const sourceText = "import styled from 'styled-components'; const Button = styled.button`color: red;`;";
-const { code } = transformSync(sourceText, { filename: "Button.tsx", plugins: [styled] });
-```
+Load trusted Wasm plugins with `loadWasmPlugins`, then reuse the returned handles in `transformSync`.
 
 Plugins loaded together share one Wasm instance. Use them with the binding that loaded them.
 You can pass them alongside JS visitors in `plugins`, but not to `mergePlugins`.
 
 Set `trusted: true` only for plugins you trust to return a valid AST. If any plugin omits
 this field or sets it to anything other than `true`, none of the plugins are loaded.
+
+For supported targets and recovery after a trap, see the [Transformer API reference](/api/javascript/transformer#plugins).
 
 ## How plugins are scheduled
 

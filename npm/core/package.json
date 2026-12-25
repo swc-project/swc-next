@@ -67,7 +67,8 @@
   },
   "wasm": {
     "bindings": {
-      "loadWasmPlugins": "../transformer/src-js/wasm-bindings.mjs",
+      "relinkWasmPlugins": "../transformer/src-js/wasm-bindings.mjs",
+      "bindWasmPlugins": "../transformer/src-js/wasm-bindings.mjs",
       "transformSync": "../transformer/src-js/wasm-bindings.mjs"
     },
     "binaryName": "swc-next-core",

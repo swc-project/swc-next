@@ -62,17 +62,20 @@ export function createWasmPluginLoader(binding) {
       const json = JSON.stringify(options === undefined ? {} : options);
       if (json === undefined) throw new TypeError("Wasm plugin options must be JSON-serializable");
       entries.push({ name, stage, bytes, json });
-      size += bytes.byteLength;
+      size += 4 + bytes.byteLength;
     }
     const sources = new Uint8Array(size);
+    const view = new DataView(sources.buffer);
     let offset = 0;
-    const layout = entries.map(({ bytes, json }) => {
-      sources.set(bytes, offset);
-      offset += bytes.byteLength;
-      return [bytes.byteLength, json];
-    });
-    if (!binding.loadWasmPlugins) throw new Error("Wasm plugins are not supported on this platform");
-    const instance = await binding.loadWasmPlugins(sources, JSON.stringify(layout), instantiateWasmPlugin);
+    for (const { bytes } of entries) {
+      view.setUint32(offset, bytes.byteLength, true);
+      sources.set(bytes, offset + 4);
+      offset += 4 + bytes.byteLength;
+    }
+    if (!binding.relinkWasmPlugins) throw new Error("Wasm plugins are not supported on this platform");
+    const [wasm, exports] = binding.relinkWasmPlugins(sources);
+    const guest = await instantiateWasmPlugin(wasm, entries.map(entry => entry.json));
+    const instance = binding.bindWasmPlugins(guest, exports);
     return entries.map(({ name, stage }, index) => new LoadedWasmPlugin(key, name, stage, instance, index));
   }
 

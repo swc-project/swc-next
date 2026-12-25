@@ -371,9 +371,15 @@ export interface UmdModuleConfig {
 
 /**
  * # Safety
- * Sources must be trusted PIC plugins; instantiate must return the matching instance.
+ * The host must supply the instance and transform names of the matching relink.
  */
-export declare function loadWasmPlugins(sources: Uint8Array, layout: string, instantiate: (bytes: Uint8Array, options: string[]) => Promise<{ readonly exports: object }>): Promise<object>
+export declare function bindWasmPlugins(instance: { readonly exports: object }, pluginExports: string[]): object
+
+/**
+ * # Safety
+ * Every source must be a trusted Wasm plugin built against the matching SDK.
+ */
+export declare function relinkWasmPlugins(sources: Uint8Array): [Uint8Array, string[]]
 
 /**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
