@@ -20,6 +20,7 @@ use crate::formatter::lists::{
     DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem,
     RuntimeItemProtection, Separator, TrailingCommaPolicy,
 };
+use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
@@ -1851,8 +1852,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })
         });
         let blocks_selection = opening.is_some()
-            || closing.is_some()
-            || self.coverage_reaches_call_separator(coverage, arguments);
+            || self.coverage_reaches_call_separator(coverage, arguments, content.end);
         CoveredCallArguments {
             opening,
             closing,
@@ -1892,6 +1892,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         coverage: &[Span],
         arguments: SubRange<Argument>,
+        close: u32,
     ) -> bool {
         let ast = self.ast;
         let mut arguments = arguments
@@ -1906,10 +1907,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .next_if(|argument| argument.end <= range.start)
                 .is_some()
             {}
-            // An interior marker belongs to the value and leaves list candidates available.
-            arguments
-                .peek()
-                .is_none_or(|argument| range.start <= argument.start || argument.end <= range.end)
+            let Some(argument) = arguments.peek() else {
+                return true;
+            };
+            if range.start <= argument.start {
+                return true;
+            }
+            // The fixed close already keeps an argument's last line with ')'.
+            // Only a separator or a separate closing line needs the ordinary list.
+            argument.end <= range.end
+                && !self
+                    .source(Span::new(argument.end, close))
+                    .chars()
+                    .all(is_source_horizontal_whitespace)
         })
     }
 
