@@ -15488,7 +15488,6 @@ fn assignment_operator(tag: TokenTag) -> AssignmentOperator {
 }
 
 fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
-    let mut trailing_comment_index = 0;
     for index in 0..ast.node_count() {
         let node = NodeId::from_raw_unchecked(index as u32);
         let replacement = match ast.kind_data(node) {
@@ -15520,43 +15519,14 @@ fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
         let parenthesized_span = ast.span(node);
         let replacement_span = ast.span(replacement);
 
-        // Comments are in source order. A leading comment can precede a
-        // trailing comment in the same gap, so attachment offsets are not sorted.
         let leading_from = parenthesized_span.start;
         let leading_comment_index =
             comments.partition_point(|comment| comment.span.end <= leading_from);
-        let mut previous_token_end = 0;
         for comment in comments[..leading_comment_index].iter_mut().rev() {
-            if comment.span.end <= previous_token_end {
+            if comment.attached_to == leading_from {
+                comment.attached_to = replacement_span.start;
+            } else {
                 break;
-            }
-            match comment.position {
-                CommentPosition::Leading if comment.attached_to == leading_from => {
-                    comment.attached_to = replacement_span.start;
-                }
-                CommentPosition::Trailing if comment.attached_to < leading_from => {
-                    previous_token_end = previous_token_end.max(comment.attached_to);
-                }
-                _ => break,
-            }
-        }
-
-        let trailing_from = parenthesized_span.end;
-        trailing_comment_index += comments[trailing_comment_index..]
-            .partition_point(|comment| comment.span.start < trailing_from);
-        let mut next_token_start = u32::MAX;
-        for comment in &mut comments[trailing_comment_index..] {
-            if comment.span.start >= next_token_start {
-                break;
-            }
-            match comment.position {
-                CommentPosition::Trailing if comment.attached_to == trailing_from => {
-                    comment.attached_to = replacement_span.end;
-                }
-                CommentPosition::Leading => {
-                    next_token_start = next_token_start.min(comment.attached_to);
-                }
-                _ => break,
             }
         }
 
@@ -15790,8 +15760,7 @@ mod tests {
             ["head", "next"]
         );
         assert_eq!(parsed.lexer.comments.len(), 1);
-        assert_eq!(parsed.lexer.comments[0].position, CommentPosition::Trailing);
-        assert_eq!(parsed.lexer.comments[0].attached_to, 4);
+        assert_eq!(parsed.lexer.comments[0].attached_to, 16);
 
         let mut parsed = parser(r"as\u0079nc /* note */ function");
         assert_eq!(
@@ -15839,7 +15808,6 @@ mod tests {
                 span: Span::new(6, 16),
                 attached_to: 17,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15854,9 +15822,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(6, 13),
-                attached_to: 5,
+                attached_to: 14,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -15881,7 +15848,6 @@ mod tests {
                 span: Span::new(23, 33),
                 attached_to: 34,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15899,9 +15865,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(16, 23),
-                attached_to: 15,
+                attached_to: 25,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -17576,9 +17541,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(21, 28),
-                attached_to: 20,
+                attached_to: 29,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -20696,7 +20660,6 @@ mod tests {
                     let comments = parsed.ast.comments();
                     assert_eq!(comments.len(), 1);
                     assert_eq!(comments[0].span, Span::new(8, 20));
-                    assert_eq!(comments[0].position, CommentPosition::Leading);
                     assert_eq!(comments[0].attached_to, 21);
                 } else {
                     assert!(parsed.ast.comments().is_empty());
@@ -20778,14 +20741,10 @@ mod tests {
     #[test]
     fn comments() {
         macro_rules! check {
-            ($comment:expr, $start:literal, $end:literal, $position:ident, $attached_to:literal) => {
+            ($comment:expr, $start:literal, $end:literal, $attached_to:literal) => {
                 assert_eq!(
-                    ($comment.span, $comment.position, $comment.attached_to),
-                    (
-                        Span::new($start, $end),
-                        CommentPosition::$position,
-                        $attached_to
-                    )
+                    ($comment.span, $comment.attached_to),
+                    (Span::new($start, $end), $attached_to)
                 );
             };
         }
@@ -20827,147 +20786,146 @@ mod tests {
 
         let comments = parse_comments("import(/* a */ // b\n \"x\")", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 14, Leading, 21);
-        check!(comments[1], 15, 19, Trailing, 7);
+        check!(comments[0], 7, 14, 21);
+        check!(comments[1], 15, 19, 21);
 
         let comments = parse_comments("import(`x` /* a */)", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 18, Trailing, 10);
+        check!(comments[0], 11, 18, 18);
 
         let comments = parse_comments("import(`${y}x` /* a */)", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 22, Trailing, 14);
+        check!(comments[0], 15, 22, 22);
 
         let comments = parse_comments("f(/* a */ // b\n x)", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 2, 9, Leading, 16);
-        check!(comments[1], 10, 14, Trailing, 2);
+        check!(comments[0], 2, 9, 16);
+        check!(comments[1], 10, 14, 16);
 
         let comments = parse_comments("const v = /*#__PURE__*/ // note\n call();", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 10, 23, Leading, 33);
-        check!(comments[1], 24, 31, Trailing, 9);
+        check!(comments[0], 10, 23, 33);
+        check!(comments[1], 24, 31, 33);
 
         let comments = parse_comments("a /* x */ // y\n b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 2, 9, Trailing, 1);
-        check!(comments[1], 10, 14, Trailing, 1);
+        check!(comments[0], 2, 9, 16);
+        check!(comments[1], 10, 14, 16);
 
         let comments = parse_comments("for(/* a */ /* b */;;){}", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 4, 11, Leading, 19);
-        check!(comments[1], 12, 19, Trailing, 4);
+        check!(comments[0], 4, 11, 19);
+        check!(comments[1], 12, 19, 19);
 
         let comments = parse_unwrapped_comments("import(/* a */ // b\n (\"x\"));", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 14, Leading, 22);
-        check!(comments[1], 15, 19, Trailing, 7);
+        check!(comments[0], 7, 14, 22);
+        check!(comments[1], 15, 19, 22);
 
         let comments = parse_unwrapped_comments("(x)/* a */ // b\n y;", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 3, 10, Leading, 17);
-        check!(comments[1], 11, 15, Trailing, 2);
+        check!(comments[0], 3, 10, 17);
+        check!(comments[1], 11, 15, 17);
 
         let comments = parse_comments("type F=(/*a*///b\nx:number)=>void;", Lang::Ts);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 8, 13, Leading, 17);
-        check!(comments[1], 13, 16, Trailing, 8);
+        check!(comments[0], 8, 13, 17);
+        check!(comments[1], 13, 16, 17);
 
         let comments = parse_comments("type T=infer R extends/*a*///b\nS?1:0;", Lang::Ts);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 22, 27, Leading, 31);
-        check!(comments[1], 27, 30, Trailing, 22);
+        check!(comments[0], 22, 27, 31);
+        check!(comments[1], 27, 30, 31);
 
         let comments = parse_comments("f() /* a */ // b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 4, 11, Trailing, 3);
-        check!(comments[1], 12, 16, Trailing, 3);
+        check!(comments[0], 4, 11, 16);
+        check!(comments[1], 12, 16, 16);
 
         let comments = parse_comments("/* a */ // b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 0, 7, Leading, 0);
-        check!(comments[1], 8, 12, Leading, 0);
+        check!(comments[0], 0, 7, 12);
+        check!(comments[1], 8, 12, 12);
 
-        // The expected values are generated by swc_core. Its spans and comment map keys are 1-based,
-        // so those values are converted to 0-based offsets here.
+        // Cases ported from swc_core, with 0-based spans and unidirectional attachment offsets.
         let comments = parse_comments(
             "/* Leading 1 */\n// Leading 2\n/* Leading 3 */ token /* Trailing 1 */ // Trailing 2\n// Leading of EOF token",
             Lang::Js,
         );
         assert_eq!(comments.len(), 6);
-        check!(comments[0], 0, 15, Leading, 45);
-        check!(comments[1], 16, 28, Leading, 45);
-        check!(comments[2], 29, 44, Leading, 45);
-        check!(comments[3], 51, 67, Trailing, 50);
-        check!(comments[4], 68, 81, Trailing, 50);
-        check!(comments[5], 82, 105, Trailing, 50);
+        check!(comments[0], 0, 15, 45);
+        check!(comments[1], 16, 28, 45);
+        check!(comments[2], 29, 44, 45);
+        check!(comments[3], 51, 67, 105);
+        check!(comments[4], 68, 81, 105);
+        check!(comments[5], 82, 105, 105);
 
         let comments = parse_comments(
             "#!/usr/bin/env node\n/* Leading 1 */\ntoken /* Trailing 1 */",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 20, 35, Leading, 36);
-        check!(comments[1], 42, 58, Trailing, 41);
+        check!(comments[0], 20, 35, 36);
+        check!(comments[1], 42, 58, 58);
 
         let comments = parse_comments("/*\n * A\n **/\n/*\n * B\n **/\ntoken", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 0, 12, Leading, 26);
-        check!(comments[1], 13, 25, Leading, 26);
+        check!(comments[0], 0, 12, 26);
+        check!(comments[1], 13, 25, 26);
 
         let comments = parse_comments(
             "foo();/**\n * @license MIT\n **/\nfunction bar() {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 30, Trailing, 6);
+        check!(comments[0], 6, 30, 31);
 
         let comments = parse_comments("foo();//! @license MIT\nfunction bar() {}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 22, Trailing, 6);
+        check!(comments[0], 6, 22, 23);
 
         let comments = parse_comments(
             "function foo() {}/* #__NO_SIDE_EFFECTS__ */\nfunction bar() {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 17, 43, Trailing, 17);
+        check!(comments[0], 17, 43, 44);
 
         let comments = parse_comments("foo();// @__NO_SIDE_EFFECTS__\nfunction bar() {}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 29, Trailing, 6);
+        check!(comments[0], 6, 29, 30);
 
         let comments = parse_comments("foo();/* @__PURE__ */new Bar()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 21, Trailing, 6);
+        check!(comments[0], 6, 21, 21);
 
         let comments = parse_comments(
             "const v1 = // Leading comment 1\nfoo();\nfunction foo(param =// Leading comment 2\nnew Foo()\n) {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 31, Trailing, 10);
-        check!(comments[1], 59, 79, Trailing, 59);
+        check!(comments[0], 11, 31, 32);
+        check!(comments[1], 59, 79, 80);
 
         let comments = parse_comments(
             "call(// Leading comment 1\narguments)\n(// Leading comment 2\narguments)",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 5, 25, Trailing, 5);
-        check!(comments[1], 38, 58, Trailing, 38);
+        check!(comments[0], 5, 25, 26);
+        check!(comments[1], 38, 58, 59);
 
         let comments = parse_comments("v = cond ? a : // Leading comment\nb;", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 33, Trailing, 14);
+        check!(comments[0], 15, 33, 34);
 
         let comments = parse_comments("// test", Lang::Ts);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 7, Leading, 0);
+        check!(comments[0], 0, 7, 7);
 
         let comments = parse_comments("#!/foo/bar\n// test", Lang::Ts);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 18, Trailing, 10);
+        check!(comments[0], 11, 18, 18);
 
         for lang in [Lang::Tsx, Lang::Jsx] {
             let comments = parse_comments("const t = <Switch>\n// 1\n/* 2 */\n</Switch>", lang);
@@ -20975,7 +20933,7 @@ mod tests {
 
             let comments = parse_comments("const x = <Component / // c\n>;", lang);
             assert_eq!(comments.len(), 1);
-            check!(comments[0], 23, 27, Leading, 28);
+            check!(comments[0], 23, 27, 28);
         }
 
         let comments = parse_comments(
@@ -20983,147 +20941,146 @@ mod tests {
             Lang::Tsx,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 20, Leading, 21);
+        check!(comments[0], 0, 20, 21);
 
         let comments = parse_comments("import // c\nx from 'x';", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 12);
 
         let comments = parse_comments("import /* c */ x from 'x';", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 14, Leading, 15);
+        check!(comments[0], 7, 14, 15);
 
         let comments = parse_comments("import // c\n('x');", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 12);
 
         let comments = parse_comments(
             "const foo = <h1>/* no */{/* 1 */ bar /* 2 */}/* no */</h1>;",
             Lang::Tsx,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 25, 32, Trailing, 25);
-        check!(comments[1], 37, 44, Trailing, 36);
+        check!(comments[0], 25, 32, 33);
+        check!(comments[1], 37, 44, 44);
 
         let comments = parse_comments("const t = <T,>() => {\n// 1\n/* 2 */\ntest;\n};", Lang::Tsx);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 22, 26, Leading, 35);
-        check!(comments[1], 27, 34, Leading, 35);
+        check!(comments[0], 22, 26, 35);
+        check!(comments[1], 27, 34, 35);
 
         let comments = parse_comments("re = // ...\n/w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 11, Trailing, 4);
+        check!(comments[0], 5, 11, 12);
 
         let comments = parse_comments("re = /* ... *//w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 14, Leading, 14);
+        check!(comments[0], 5, 14, 14);
 
         let comments = parse_comments("re =\n/*\n ...\n */\n/w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 16, Leading, 17);
+        check!(comments[0], 5, 16, 17);
 
         // From js_parser_test.rs.
 
         let comments = parse_return_comments("return //\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 9, Trailing, 6);
+        check!(comments[0], 7, 9, 11);
 
         let comments = parse_return_comments("return /**/\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Leading, 13);
+        check!(comments[0], 7, 11, 13);
 
         let comments = parse_common_js_comments("return <!--\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 13);
 
         let comments = parse_common_js_comments("-->\nx", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 3, Leading, 4);
+        check!(comments[0], 0, 3, 4);
 
         let comments = parse_common_js_comments("x\n-->\ny", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 2, 5, Leading, 6);
+        check!(comments[0], 2, 5, 6);
 
         let comments = parse_common_js_comments("x\n/**/ /**/-->\ny", Lang::Js);
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 2, 6, Leading, 15);
-        check!(comments[1], 7, 11, Leading, 15);
-        check!(comments[2], 11, 14, Leading, 15);
+        check!(comments[0], 2, 6, 15);
+        check!(comments[1], 7, 11, 15);
+        check!(comments[2], 11, 14, 15);
 
         let comments = parse_comments(
             "function f() { //! @legal comment\n 'use strict' }",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 33, Trailing, 14);
+        check!(comments[0], 15, 33, 35);
 
         let comments = parse_comments("foo() //! test", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 14, Trailing, 5);
+        check!(comments[0], 6, 14, 14);
 
         let comments = parse_comments("//! test\nfoo()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 8, Leading, 9);
+        check!(comments[0], 0, 8, 9);
 
         let comments = parse_comments("if (1) {//! test\nfoo()}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 16, Trailing, 8);
+        check!(comments[0], 8, 16, 17);
 
         let comments = parse_comments("if (1) {foo() //! test\n}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 14, 22, Trailing, 13);
+        check!(comments[0], 14, 22, 23);
 
         let comments = parse_comments("    /*!\r\n     * Re-indent test\r\n     */", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 4, 39, Leading, 0);
+        check!(comments[0], 4, 39, 39);
 
         let comments = parse_comments(
             "x\u{2028}    /*!\u{2028}     * Re-indent test\u{2028}     */",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 45, Trailing, 1);
+        check!(comments[0], 8, 45, 45);
 
         let comments = parse_comments("//�\n123", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 5, Leading, 6);
+        check!(comments[0], 0, 5, 6);
 
         let comments = parse_comments("/*�*/123", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 7, Leading, 7);
+        check!(comments[0], 0, 7, 7);
 
         let comments = parse_comments("< /**/ a/>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 2, 6, Leading, 7);
+        check!(comments[0], 2, 6, 7);
 
         let comments = parse_comments("<a /**/ />", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 3, 7, Trailing, 2);
+        check!(comments[0], 3, 7, 8);
 
         let comments = parse_comments("<a/ /**/ >", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 4, 8, Leading, 9);
+        check!(comments[0], 4, 8, 9);
 
         let comments = parse_comments("<a>b</ /**/ a>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Leading, 12);
+        check!(comments[0], 7, 11, 12);
 
-        // SWC attaches this to `</`, which it lexes as a single token.
         let comments = parse_comments("<a>b</ //\n a>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 9, Leading, 11);
+        check!(comments[0], 7, 9, 11);
 
         let comments = parse_comments("<a>b</a /**/ >", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 12, Trailing, 7);
+        check!(comments[0], 8, 12, 13);
 
         let comments = parse_comments("// @jsx h\n<a/>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 9, Leading, 10);
+        check!(comments[0], 0, 9, 10);
 
         let comments = parse_comments("<a/>\n// @jsx h", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 14, Trailing, 4);
+        check!(comments[0], 5, 14, 14);
 
         // From js_printer_test.rs.
 
@@ -21132,158 +21089,158 @@ mod tests {
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 27, Trailing, 11);
-        check!(comments[1], 29, 45, Leading, 47);
+        check!(comments[0], 11, 27, 47);
+        check!(comments[1], 29, 45, 47);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ /* webpackBar: 2 */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 51);
-        check!(comments[1], 31, 50, Leading, 51);
+        check!(comments[0], 11, 30, 51);
+        check!(comments[1], 31, 50, 51);
 
         let comments = parse_comments(
             "new Worker(\n    /* multi\n     * line\n     * webpackBar: */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 16, 58, Leading, 59);
+        check!(comments[0], 16, 58, 59);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ 'path' /* webpackBar:2 */);",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 31);
-        check!(comments[1], 38, 56, Trailing, 37);
+        check!(comments[0], 11, 30, 31);
+        check!(comments[1], 38, 56, 56);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ 'path', /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 31);
-        check!(comments[1], 39, 57, Leading, 58);
+        check!(comments[0], 11, 30, 31);
+        check!(comments[1], 39, 57, 58);
 
         let comments = parse_comments(
             "new Worker(new URL('path', /* webpackFoo: these can go anywhere */ import.meta.url))",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 27, 66, Leading, 67);
+        check!(comments[0], 27, 66, 67);
 
         let comments = parse_comments(
             "switch (x) { /* 1 */ case 1: /* 2 */ case 2: /* default */ default: break }",
             Lang::Js,
         );
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 13, 20, Trailing, 12);
-        check!(comments[1], 29, 36, Leading, 37);
-        check!(comments[2], 45, 58, Leading, 59);
+        check!(comments[0], 13, 20, 21);
+        check!(comments[1], 29, 36, 37);
+        check!(comments[2], 45, 58, 59);
 
         let comments = parse_comments("(/* foo */ { x() { foo() } }.x());", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 1, 10, Leading, 11);
+        check!(comments[0], 1, 10, 11);
 
         let comments = parse_comments("(/* @__PURE__ */ (() => foo())());", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 1, 16, Leading, 17);
+        check!(comments[0], 1, 16, 17);
 
         let comments = parse_comments("export default (/* foo */ function f() {});", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 16, 25, Leading, 26);
+        check!(comments[0], 16, 25, 26);
 
         let comments = parse_comments("x = () => (/* foo */ {});", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 20, Leading, 21);
+        check!(comments[0], 11, 20, 21);
 
         let comments = parse_comments("function *x() { yield (/* foo */ y) }", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 23, 32, Leading, 33);
+        check!(comments[0], 23, 32, 33);
 
         let comments = parse_comments("/*@__PURE__*/(function() { foo() })()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 13, Leading, 13);
+        check!(comments[0], 0, 13, 13);
 
         let comments = parse_comments(
             "export default /*@__PURE__*/(function() { foo() })()",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 28, Leading, 28);
+        check!(comments[0], 15, 28, 28);
 
         let comments = parse_comments(
             "import(// webpackFoo: 1\n // webpackBar: 2\n 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 23, Trailing, 7);
-        check!(comments[1], 25, 41, Leading, 43);
+        check!(comments[0], 7, 23, 43);
+        check!(comments[1], 25, 41, 43);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ /* webpackBar: 2 */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 47);
-        check!(comments[1], 27, 46, Leading, 47);
+        check!(comments[0], 7, 26, 47);
+        check!(comments[1], 27, 46, 47);
 
         let comments = parse_comments(
             "import(\n    /* multi\n     * line\n     * webpackBar: */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 12, 54, Leading, 55);
+        check!(comments[0], 12, 54, 55);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path' /* webpackBar:2 */);",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 34, 52, Trailing, 33);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 34, 52, 52);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path', /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 35, 53, Leading, 54);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 35, 53, 54);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path', { type: 'module' } /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 54, 72, Trailing, 53);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 54, 72, 73);
 
         let comments = parse_comments(
             "import(new URL('path', /* webpackFoo: these can go anywhere */ import.meta.url))",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 23, 62, Leading, 63);
+        check!(comments[0], 23, 62, 63);
 
         let comments = parse_comments("//!single\nthrow 1 + 2", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 9, Leading, 10);
+        check!(comments[0], 0, 9, 10);
 
         let comments = parse_comments("/*!multi-\nline*/\nthrow 1 + 2", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 16, Leading, 17);
+        check!(comments[0], 0, 16, 17);
 
         let comments = parse_comments("//! </script\n//! >/script\n//! /script", Lang::Js);
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 0, 12, Leading, 0);
-        check!(comments[1], 13, 25, Leading, 0);
-        check!(comments[2], 26, 37, Leading, 0);
+        check!(comments[0], 0, 12, 37);
+        check!(comments[1], 13, 25, 37);
+        check!(comments[2], 26, 37, 37);
 
         let comments = parse_comments("/*! </script \n </script */", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 26, Leading, 0);
+        check!(comments[0], 0, 26, 26);
 
         let comments = parse_comments_with_source_type(
             "/*a*/((//c\nx))//b",
@@ -21292,9 +21249,9 @@ mod tests {
             false,
         );
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 0, 5, Leading, 11);
-        check!(comments[1], 7, 10, Trailing, 7);
-        check!(comments[2], 14, 17, Trailing, 12);
+        check!(comments[0], 0, 5, 11);
+        check!(comments[1], 7, 10, 11);
+        check!(comments[2], 14, 17, 17);
     }
 
     #[test]

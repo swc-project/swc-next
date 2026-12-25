@@ -1,33 +1,17 @@
 transform_v1 * typescript
 ========================
-Positive Passed: 14274/16213 (88.04%)
+Positive Passed: 14290/16213 (88.14%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/16213 (0.00%)
 Skipped: 1912/16213 (11.79%)
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/augmentedTypesFunction.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/awaitedTypeStrictNull.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/circularBaseTypes.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/collisionArgumentsFunction.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/collisionRestParameterFunction.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/collisionThisExpressionAndParameter.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/constEnumErrors.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/defaultIsNotVisibleInLocalScope.ts - virtual: a.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/destructureOptionalParameter.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/genericMappedTypeAsClause.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/indexSignatureAndMappedType.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedModulesExportDeclarationType.ts - virtual: /test2.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/jsxComplexSignatureHasApplicabilityError.tsx - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/privacyGloImport.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/privacyImport.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/undefinedTypeAssignment4.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/constEnums/importElisionConstEnumMerge1.ts - virtual: merge.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/controlFlow/definiteAssignmentAssertions.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/declarationEmit/leaveOptionalParameterAsWritten.ts - virtual: b.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/typeOnlyMerge2.ts - virtual: c.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/valuesMergingAcrossModules.ts - virtual: b.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/importDeclarations/importAliasMergedNamespace.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/jsx/inline/inlineJsxFactoryDeclarations.tsx - virtual: other.tsx - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/intersection/intersectionWithUnionConstraint.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/mapped/mappedTypeRelationships.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/mapped/mappedTypesArraysTuples.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
-Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/typeRelationships/bestCommonType/heterogeneousArrayLiterals.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent

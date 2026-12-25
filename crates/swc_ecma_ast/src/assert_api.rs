@@ -8,10 +8,10 @@ use swc_next_allocator::{
 };
 
 use crate::{
-    Ast, AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, FormalParameters,
-    Lang, NodeId, NodeKind, Program, SourceType, Span, Stmt, SubRange, Traverse, TraverseAction,
-    TraverseCtx, TraverseMut, TraverseMutCtx, TraverseMutWith, TraverseWith,
-    TsTypeParameterDeclaration, Visit, VisitMut, VisitMutWith, VisitWith,
+    Ast, AstNode, AstUtf8, AstWtf8, Comment, Expr, ExtraDataId, FormalParameters, Lang, NodeId,
+    NodeKind, Program, SourceType, Span, Stmt, SubRange, Traverse, TraverseAction, TraverseCtx,
+    TraverseMut, TraverseMutCtx, TraverseMutWith, TraverseWith, TsTypeParameterDeclaration, Visit,
+    VisitMut, VisitMutWith, VisitWith,
     handle::{NodeExtraDataId, SubRangeNode},
 };
 
@@ -57,7 +57,7 @@ const _: () = {
         N: SubRangeNode<B>,
         I: IntoIterator<Item = N>,
         P: FnMut(&Comment) -> bool,
-        R: FnMut(CommentPosition, u32) -> Option<u32>,
+        R: FnMut(u32) -> Option<u32>,
     {
         let _: fn(&Ast<'a, B>) -> Program<B> = Ast::root_program;
         let _: fn(&Ast<'a, B>) -> Expr<B> = Ast::root_expression;

@@ -4,7 +4,7 @@ use memchr::{memchr, memchr2, memchr3};
 use swc_next_allocator::Allocator;
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Comment, CommentKind, CommentPosition, Span, is_ident_continue_ascii, is_ident_start_ascii,
+    Comment, CommentKind, Span, is_ident_continue_ascii, is_ident_start_ascii,
 };
 
 use swc_next_simd::memchr::memchr4;
@@ -57,11 +57,6 @@ pub enum HandleTokenMode {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LexerState {
     pub token_flags: u8,
-    /// Tag of the token before the one being read, used only by the trivia
-    /// scanner. Fast paths do not update it; [`Lexer::next_token`] takes it
-    /// from its target instead. An `Eof` target is a placeholder unless
-    /// [`Lexer::handle_token`] already recorded `Eof` here.
-    previous_token_tag: Option<TokenTag>,
     /// End offset of the most recently consumed token.
     pub(super) prev_token_end: u32,
 }
@@ -440,20 +435,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         start: u32,
         line_break: bool,
     ) -> bool {
-        // Whether a comment trails the previous token depends on its tag, and an `Eof` target
-        // can be a placeholder.
-        let previous = target.tag();
-        if previous == TokenTag::Eof {
-            return false;
-        }
         let first_comment = self.comments.len();
         debug_assert_eq!(self.processed_comments, first_comment);
-        let read = match self.skip_comments(start as usize, previous, line_break) {
+        let read = match self.skip_comments(start as usize, line_break) {
             Some((pos, byte, line_break)) => {
                 for comment in &mut self.comments[first_comment..] {
-                    if comment.position == CommentPosition::Leading {
-                        comment.attached_to = pos;
-                    }
+                    comment.attached_to = pos;
                 }
                 self.processed_comments = self.comments.len();
                 if line_break {
@@ -475,29 +462,20 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     /// tabs, and line feeds between them. Returns the position and value of the next byte and
     /// whether a line break precedes it, or `None` when the trivia scanner must read the rest.
     #[inline]
-    fn skip_comments(
-        &mut self,
-        mut pos: usize,
-        previous: TokenTag,
-        mut line_break: bool,
-    ) -> Option<(u32, u8, bool)> {
+    fn skip_comments(&mut self, mut pos: usize, mut line_break: bool) -> Option<(u32, u8, bool)> {
         let src = self.source;
         loop {
             let start = pos as u32;
             if src[pos + 1] == b'*' {
-                let had_line_break = line_break;
                 pos = block_comment_end(src, pos + 2, &mut line_break)?;
-                let trailing = !had_line_break
-                    && (src.get(pos) == Some(&b';') || previous.can_have_trailing_comment());
-                self.push_comment(CommentKind::Block, start, pos as u32, trailing);
+                self.push_comment(CommentKind::Block, start, pos as u32);
             } else {
                 pos = line_comment_end(src, pos + 2);
                 // Other line terminators need the trivia scanner.
                 if src.get(pos) != Some(&b'\n') {
                     return None;
                 }
-                let trailing = !line_break && previous.can_have_trailing_line_comment();
-                self.push_comment(CommentKind::Line, start, pos as u32, trailing);
+                self.push_comment(CommentKind::Line, start, pos as u32);
             }
 
             let byte = loop {
@@ -684,9 +662,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     #[inline]
     fn read_next_token(&mut self, target: &mut Token) -> Result<(), LexicalError> {
         debug_assert!((self.cursor as usize) <= self.source.len());
-        if target.tag() != TokenTag::Eof {
-            self.state.previous_token_tag = Some(target.tag());
-        }
         self.clear_token_flags();
         self.skip_ws_and_comments()?;
 
@@ -724,9 +699,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
 
     #[cold]
     fn read_next_jsx_tag_token(&mut self, target: &mut Token) -> Result<(), LexicalError> {
-        if target.tag() != TokenTag::Eof {
-            self.state.previous_token_tag = Some(target.tag());
-        }
         self.clear_token_flags();
         self.skip_ws_and_comments()?;
 
@@ -777,7 +749,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         if self.processed_comments < self.comments.len() {
             self.attach_pending_comments(token);
         }
-        self.state.previous_token_tag = Some(token.tag());
     }
 
     /// Records a token read by a fast path. Fast paths never skip comments,
@@ -1803,40 +1774,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         Ok(true)
     }
 
-    /// Line and HTML-like comments end at a line terminator or at the end of the
-    /// source, so [`TokenFlag::LineTerminatorBefore`] records every line break
-    /// since the previous token that can precede another comment.
     #[inline]
-    fn can_have_trailing_line_comment(&self) -> bool {
-        !self.has_token_flag(TokenFlag::LineTerminatorBefore)
-            && self
-                .state
-                .previous_token_tag
-                .is_some_and(|tag| tag.can_have_trailing_line_comment())
-    }
-
-    #[inline]
-    fn can_have_trailing_block_comment(&self, had_line_break: bool, next: u32) -> bool {
-        !had_line_break
-            && self.state.previous_token_tag.is_some_and(|tag| {
-                self.source.get(next as usize) == Some(&b';') || tag.can_have_trailing_comment()
-            })
-    }
-
-    #[inline]
-    fn record_comment(
-        &mut self,
-        kind: CommentKind,
-        start: u32,
-        end: u32,
-        trailing: bool,
-    ) -> Result<(), LexicalError> {
-        self.push_comment(kind, start, end, trailing);
-        Ok(())
-    }
-
-    #[inline]
-    fn push_comment(&mut self, kind: CommentKind, start: u32, end: u32, trailing: bool) {
+    fn push_comment(&mut self, kind: CommentKind, start: u32, end: u32) {
         debug_assert!(start < end);
         debug_assert!((end as usize) <= self.source.len());
         if self.comment_mode == CommentMode::None {
@@ -1855,37 +1794,20 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 return;
             }
         }
-        let mut comment = Comment::new(Span::new(start, end), kind);
-        if trailing {
-            comment.position = CommentPosition::Trailing;
-            comment.attached_to = self.state.prev_token_end;
-            if self.processed_comments == self.comments.len() {
-                self.processed_comments += 1;
-            }
-        } else {
-            // Leading marks an unresolved comment in the unprocessed suffix.
-            comment.position = CommentPosition::Leading;
-        }
-        self.comments.push(comment);
+        self.comments
+            .push(Comment::new(Span::new(start, end), kind));
     }
 
     fn attach_pending_comments(&mut self, token: Token) {
-        let (position, attached_to) = if token.tag() == TokenTag::Eof {
+        let attached_to = if token.tag() == TokenTag::Eof {
             cold_path();
-            if self.state.prev_token_end == 0 {
-                (CommentPosition::Leading, 0)
-            } else {
-                (CommentPosition::Trailing, self.state.prev_token_end)
-            }
+            self.source.len() as u32
         } else {
-            (CommentPosition::Leading, token.start())
+            token.start()
         };
 
         for comment in &mut self.comments[self.processed_comments..] {
-            if comment.position == CommentPosition::Leading {
-                comment.position = position;
-                comment.attached_to = attached_to;
-            }
+            comment.attached_to = attached_to;
         }
         self.processed_comments = self.comments.len();
     }
@@ -1897,8 +1819,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         let start = self.cursor;
         let pos = line_comment_end(self.source, start as usize + 2);
         self.cursor = pos as u32;
-        let trailing = self.can_have_trailing_line_comment();
-        self.record_comment(CommentKind::Line, start, pos as u32, trailing)
+        self.push_comment(CommentKind::Line, start, pos as u32);
+        Ok(())
     }
 
     fn scan_block_comment(&mut self) -> Result<(), LexicalError> {
@@ -1906,8 +1828,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         debug_assert_eq!(self.source[self.cursor as usize], b'/');
         debug_assert_eq!(self.source[self.cursor as usize + 1], b'*');
         let start = self.cursor;
-        let had_line_break = self.has_token_flag(TokenFlag::LineTerminatorBefore);
-        let mut line_break = had_line_break;
+        let mut line_break = self.has_token_flag(TokenFlag::LineTerminatorBefore);
         let end = block_comment_end(self.source, start as usize + 2, &mut line_break);
         if line_break {
             self.set_token_flag(TokenFlag::LineTerminatorBefore);
@@ -1917,8 +1838,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             return Err(LexicalError::UnterminatedMultiLineComment);
         };
         self.cursor = pos as u32;
-        let trailing = self.can_have_trailing_block_comment(had_line_break, pos as u32);
-        self.record_comment(CommentKind::Block, start, pos as u32, trailing)
+        self.push_comment(CommentKind::Block, start, pos as u32);
+        Ok(())
     }
 
     #[cold]
@@ -1929,7 +1850,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         debug_assert_eq!(self.source[self.cursor as usize], b'<');
         debug_assert_eq!(self.source[self.cursor as usize + 1], b'!');
         let start = self.cursor;
-        let trailing = self.can_have_trailing_line_comment();
         self.cursor += 4;
         while (self.cursor as usize) < self.source.len() {
             let c = self.source[self.cursor as usize];
@@ -1938,7 +1858,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             }
             self.cursor += 1;
         }
-        self.record_comment(CommentKind::Line, start, self.cursor, trailing)?;
+        self.push_comment(CommentKind::Line, start, self.cursor);
         self.module_mode_errors.push(Span::new(start, self.cursor));
         Ok(())
     }
@@ -1952,7 +1872,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         debug_assert_eq!(self.source[self.cursor as usize + 1], b'-');
         debug_assert_eq!(self.source[self.cursor as usize + 2], b'>');
         let start = self.cursor;
-        let trailing = self.can_have_trailing_line_comment();
         self.cursor += 3;
         while (self.cursor as usize) < self.source.len() {
             if self.is_line_terminator(self.source[self.cursor as usize]) {
@@ -1960,7 +1879,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             }
             self.cursor += 1;
         }
-        self.record_comment(CommentKind::Line, start, self.cursor, trailing)?;
+        self.push_comment(CommentKind::Line, start, self.cursor);
         self.module_mode_errors.push(Span::new(start, self.cursor));
         Ok(())
     }
