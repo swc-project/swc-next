@@ -2,7 +2,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{AstCtx, DUMMY_SP, Lang, SourceType, SubRange};
+use swc_next_ecma_ast::{
+    AstCtx, DUMMY_SP, Diagnostic, Label, Lang, Severity, SourceType, Span, SubRange,
+};
 use swc_next_plugin_backend_js::{JsRuntime, WasmPlugin, WasmPluginRuntime};
 use swc_next_plugin_runtime::{Runtime as _, Value};
 use wasm_encoder::{CustomSection, Encode, Section};
@@ -12,6 +14,9 @@ pub fn run_test(name: String) -> Result<()> {
     match name.as_str() {
         "transform_plugins" => transform_plugins(),
         "plugin_options" => plugin_options(),
+        "export_ast_checks_host_source" => export_ast_checks_host_source(),
+        "replacement_source_address" => replacement_source_address(),
+        "metadata_and_diagnostics" => metadata_and_diagnostics(),
         "multiple_asts" => multiple_asts(),
         "instance_recovery" => instance_recovery(),
         "grows_shared_memory" => grows_shared_memory(),
@@ -538,5 +543,152 @@ fn missing_export() -> Result<()> {
         "expected invalid export error"
     );
     runtime.function(&mut instance, "swc_provider_host_input_alloc")?;
+    Ok(())
+}
+
+fn export_ast_checks_host_source() -> Result<()> {
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
+    let guest = metadata_guest(Lang::Js, SourceType::Module, Lang::Ts);
+    // SAFETY: The fixture only changes valid program metadata.
+    let plugin = unsafe { runtime.compile(&guest) }?;
+    let (instance, _) =
+        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
+    let arena = Allocator::new();
+    let mut first = AstCtx::new("first", &arena);
+    first.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+    let mut second = AstCtx::new("second", &arena);
+    second.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+    let handle = instance.import_ast(&first, "")?;
+    assert!(instance.export_ast(&mut second, &handle).is_err());
+    Ok(())
+}
+
+fn replacement_guest(same_source: bool) -> Vec<u8> {
+    let (source_import, extra_local, source_args) = if same_source {
+        (
+            r#"(import "swc_ast" "swc_provider_ast_source" (func $source (param i32) (result i64)))"#,
+            "(local $source i64)",
+            r#"local.get $ast call $source local.set $source
+            local.get $source i32.wrap_i64
+            local.get $source i64.const 32 i64.shr_u i32.wrap_i64"#,
+        )
+    } else {
+        (
+            "",
+            "",
+            r#"(i32.add (global.get $base) (i32.const 8)) i32.const 5"#,
+        )
+    };
+    let wat = format!(
+        r#"
+        {source_import}
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_ast_ctx_new" (func $new (param i32 i32 i32) (result i32)))
+        (import "swc_ast" "swc_provider_ast_new_program" (func $program (param i32 i64) (result i32)))
+        (import "swc_ast" "swc_provider_ast_set_root" (func $set_root (param i32 i32)))
+        (import "swc_ast" "swc_provider_ast_ctx_adopt_replacement" (func $adopt (param i32 i32)))
+        (data (i32.add (global.get $base) (i32.const 8)) "input")
+        (func (export "swc_guest_transform") (param $input i32)
+            (local $packed i64) (local $ast i32) (local $arena i32)
+            (local $new_ast i32) (local $root i32) {extra_local}
+            local.get $input call $enter local.set $packed
+            local.get $packed i32.wrap_i64 local.set $ast
+            local.get $packed i64.const 32 i64.shr_u i32.wrap_i64 local.set $arena
+            {source_args}
+            local.get $arena call $new local.set $new_ast
+            local.get $new_ast i64.const 0 call $program local.set $root
+            local.get $new_ast local.get $root call $set_root
+            local.get $input local.get $new_ast call $adopt)"#
+    );
+    pic(&wat, (13, 0), (0, 0))
+}
+
+fn replacement_source_address() -> Result<()> {
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
+    let same = replacement_guest(true);
+    let different = replacement_guest(false);
+    // SAFETY: The fixtures only replace the AST with a valid program.
+    let same = unsafe { runtime.compile(&same) }?;
+    let different = unsafe { runtime.compile(&different) }?;
+    let arena = Allocator::new();
+    let mut ast = AstCtx::new("input", &arena);
+    ast.with_mut(|ast| {
+        let program = ast.program(DUMMY_SP, SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+    });
+
+    let (instance, plugins) =
+        runtime.instantiation(std::slice::from_ref(&same), vec![String::new()])?;
+    let handle = instance.import_ast(&ast, "")?;
+    instance.transform(&plugins[0], &handle)?;
+    instance.export_ast(&mut ast, &handle)?;
+    assert_eq!(ast.source(), "input");
+
+    let (instance, plugins) =
+        runtime.instantiation(std::slice::from_ref(&different), vec![String::new()])?;
+    let handle = instance.import_ast(&ast, "")?;
+    instance.transform(&plugins[0], &handle)?;
+    assert!(instance.export_ast(&mut ast, &handle).is_err());
+    Ok(())
+}
+
+fn metadata_diagnostics_guest() -> Vec<u8> {
+    let json = r#"{"severity":"Warning","message":"hello","span":{"start":0,"end":1},"help":"fix it","labels":[{"span":{"start":2,"end":3},"message":"label"}]}"#;
+    let escaped = json.replace('"', "\\\"");
+    let wat = format!(
+        r#"
+        (import "swc_ast" "swc_provider_input_split" (func $enter (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_metadata_get_filename" (func $filename (param i32) (result i64)))
+        (import "swc_ast" "swc_provider_diagnostic_push" (func $push (param i32 i64)))
+        (data (i32.add (global.get $base) (i32.const 8)) "{escaped}")
+        (func (export "swc_guest_transform") (param $ast i32)
+            (local $meta i64) (local $ptr i32)
+            local.get $ast call $enter drop
+            local.get $ast call $filename local.set $meta
+            local.get $meta i64.const 32 i64.shr_u i32.wrap_i64 i32.const 8 i32.ne if unreachable end
+            local.get $meta i32.wrap_i64 local.set $ptr
+            local.get $ptr i32.load8_u i32.const 104 i32.ne if unreachable end
+            local.get $ptr i32.load8_u offset=7 i32.const 115 i32.ne if unreachable end
+            local.get $ast
+            (i64.extend_i32_u (i32.add (global.get $base) (i32.const 8)))
+            i64.const {len} i64.const 32 i64.shl i64.or
+            call $push)"#,
+        len = json.len()
+    );
+    pic(&wat, (8 + json.len() as u32, 0), (0, 0))
+}
+
+fn metadata_and_diagnostics() -> Result<()> {
+    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
+    let guest = metadata_diagnostics_guest();
+    // SAFETY: The fixture reads metadata and emits one diagnostic.
+    let plugin = unsafe { runtime.compile(&guest) }?;
+    let (instance, plugins) =
+        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
+    let arena = Allocator::new();
+    let mut ast = empty_ast(&arena);
+    let handle = instance.import_ast(&ast, "hello.js")?;
+    let expected = Diagnostic {
+        severity: Severity::Warning,
+        message: "hello".into(),
+        span: Span::new(0, 1),
+        help: Some("fix it".into()),
+        labels: vec![Label {
+            span: Span::new(2, 3),
+            message: "label".into(),
+        }],
+    };
+    assert_eq!(
+        instance.transform(&plugins[0], &handle)?,
+        vec![expected.clone()]
+    );
+    assert_eq!(instance.transform(&plugins[0], &handle)?, vec![expected]);
+    instance.export_ast(&mut ast, &handle)?;
     Ok(())
 }

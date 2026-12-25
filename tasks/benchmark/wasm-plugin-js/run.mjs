@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -69,6 +69,9 @@ const result = JSON.parse(
     iterations("JS_PLUGIN_SAMPLES", 20),
   ),
 );
+if (process.env.JS_PLUGIN_REPORT_DIR) {
+  writeFileSync(join(process.env.JS_PLUGIN_REPORT_DIR, "wasm.json"), JSON.stringify(result));
+}
 const report = result.wasm;
 const files = fixtures.map(file => file.name).join(",");
 console.log(
