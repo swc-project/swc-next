@@ -3,19 +3,19 @@ formatter * prettier 3.10.1 * typescript
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 698
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 769/807 (95.29%)
-Snapshot matched: 769/807
+Passed: 770/807 (95.42%)
+Snapshot matched: 770/807
 Range snapshots matched: 7/7
 AST parity: 807/807
 AST mismatched: 0/807
 AST format errors: 0/807
-Mismatched: 38/807
+Mismatched: 37/807
 Known mismatches: 22/807
-Unclassified mismatches: 16/807
+Unclassified mismatches: 15/807
 Format errors: 0/807
 Panicked: 0/807
 Not idempotent: 0/800
-Migration from Prettier: 9/800 changed (1.12%)
+Migration from Prettier: 8/800 changed (1.00%)
 Ignored files: 64
 Parse errors: 0/807
 Expected parser errors: 8
@@ -102,7 +102,6 @@ Unsupported option sets: 0
 - typescript/object-type/comments/11307.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/prettier-ignore/no-semi/class-property.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/property-signature/consistent-with-flow/comments.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/top-level-await/test.cts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/type-alias/conditional.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/union/consistent-with-flow/18647.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/union/single-type/single-type.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
