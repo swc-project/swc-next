@@ -1,7 +1,5 @@
 use rustc_hash::FxHashMap;
-use swc_next_ecma_ast::{
-    Ast, AstCtx, CommentPosition, DUMMY_SP, NodeKindData, SetSpan, Visit, VisitWith,
-};
+use swc_next_ecma_ast::{Ast, AstCtx, DUMMY_SP, NodeKindData, SetSpan, Visit, VisitWith};
 
 // A declaration or temporary generated ahead of a moved expression can share
 // its start offset. Don't let it consume the expression's leading comment.
@@ -10,7 +8,6 @@ pub(super) fn preserve_anchors(ctx: &mut AstCtx) {
         let pending: FxHashMap<_, _> = ast
             .comments()
             .iter()
-            .filter(|c| c.position == CommentPosition::Leading)
             .map(|c| (c.attached_to, Vec::new()))
             .collect();
         if pending.is_empty() {

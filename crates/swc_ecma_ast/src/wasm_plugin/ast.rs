@@ -144,15 +144,12 @@ impl<'a, B> Ast<'a, B> {
         unsafe { swc_provider_ast_comment(self.handle, index) }
     }
 
-    pub fn retarget_comments(
-        &mut self,
-        mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
-    ) {
+    pub fn retarget_comments(&mut self, mut retarget: impl FnMut(u32) -> Option<u32>) {
         self.comment_table.take();
         let len = unsafe { swc_provider_ast_comment_count(self.handle) };
         for index in 0..len {
             let comment = self.comment_at(index);
-            if let Some(offset) = retarget(comment.position, comment.attached_to) {
+            if let Some(offset) = retarget(comment.attached_to) {
                 unsafe { swc_provider_ast_set_comment_attachment(self.handle, index, offset) };
             }
         }

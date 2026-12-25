@@ -25,7 +25,7 @@ pub(super) struct Transform<'a, 'ast> {
     pub(super) decl_id_record: FxHashSet<SymbolId>,
     pub(super) var_list: Vec<SymbolId>,
     pub(super) export_var_list: Vec<SymbolId>,
-    comment_moves: [FxHashMap<u32, u32>; 2],
+    comment_moves: FxHashMap<u32, u32>,
     statement_buffer: Vec<Stmt>,
 }
 
@@ -87,11 +87,10 @@ impl<'a, 'ast> Transform<'a, 'ast> {
             body
         };
         program.set_body(self.ast, body);
-        if !self.comment_moves[0].is_empty() || !self.comment_moves[1].is_empty() {
-            self.ast.retarget_comments(|position, offset| {
-                let moves = &self.comment_moves[position as usize];
+        if !self.comment_moves.is_empty() {
+            self.ast.retarget_comments(|offset| {
                 let mut target = offset;
-                while let Some(&next) = moves.get(&target) {
+                while let Some(&next) = self.comment_moves.get(&target) {
                     target = next;
                 }
                 (target != offset).then_some(target)
@@ -448,10 +447,7 @@ impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
             let from = expression.span(self.ast);
             let to = inner.span(self.ast);
             if from.start != to.start {
-                self.comment_moves[CommentPosition::Leading as usize].insert(from.start, to.start);
-            }
-            if from.end != to.end {
-                self.comment_moves[CommentPosition::Trailing as usize].insert(from.end, to.end);
+                self.comment_moves.insert(from.start, to.start);
             }
             expression = inner;
         }

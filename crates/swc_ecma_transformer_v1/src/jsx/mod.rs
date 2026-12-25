@@ -153,8 +153,7 @@ fn jsx(
     if !jsx.pure_positions.is_empty() {
         let mut comments = ArenaVec::with_capacity_in(ast.comments().len(), ast.allocator());
         comments.extend(ast.comments().iter().copied().filter(|comment| {
-            !(comment.position == CommentPosition::Leading
-                && jsx.pure_positions.contains(&comment.attached_to)
+            !(jsx.pure_positions.contains(&comment.attached_to)
                 && ast.get_utf8(comment.value(ast.source().as_bytes())) == "#__PURE__")
         }));
         ast.set_attached_comments(comments);

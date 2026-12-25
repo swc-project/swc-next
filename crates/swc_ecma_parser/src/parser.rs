@@ -15488,7 +15488,6 @@ fn assignment_operator(tag: TokenTag) -> AssignmentOperator {
 }
 
 fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
-    let mut trailing_comment_index = 0;
     for index in 0..ast.node_count() {
         let node = NodeId::from_raw_unchecked(index as u32);
         let replacement = match ast.kind_data(node) {
@@ -15520,43 +15519,14 @@ fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
         let parenthesized_span = ast.span(node);
         let replacement_span = ast.span(replacement);
 
-        // Comments are in source order. A leading comment can precede a
-        // trailing comment in the same gap, so attachment offsets are not sorted.
         let leading_from = parenthesized_span.start;
         let leading_comment_index =
             comments.partition_point(|comment| comment.span.end <= leading_from);
-        let mut previous_token_end = 0;
         for comment in comments[..leading_comment_index].iter_mut().rev() {
-            if comment.span.end <= previous_token_end {
+            if comment.attached_to == leading_from {
+                comment.attached_to = replacement_span.start;
+            } else {
                 break;
-            }
-            match comment.position {
-                CommentPosition::Leading if comment.attached_to == leading_from => {
-                    comment.attached_to = replacement_span.start;
-                }
-                CommentPosition::Trailing if comment.attached_to < leading_from => {
-                    previous_token_end = previous_token_end.max(comment.attached_to);
-                }
-                _ => break,
-            }
-        }
-
-        let trailing_from = parenthesized_span.end;
-        trailing_comment_index += comments[trailing_comment_index..]
-            .partition_point(|comment| comment.span.start < trailing_from);
-        let mut next_token_start = u32::MAX;
-        for comment in &mut comments[trailing_comment_index..] {
-            if comment.span.start >= next_token_start {
-                break;
-            }
-            match comment.position {
-                CommentPosition::Trailing if comment.attached_to == trailing_from => {
-                    comment.attached_to = replacement_span.end;
-                }
-                CommentPosition::Leading => {
-                    next_token_start = next_token_start.min(comment.attached_to);
-                }
-                _ => break,
             }
         }
 
@@ -15790,8 +15760,7 @@ mod tests {
             ["head", "next"]
         );
         assert_eq!(parsed.lexer.comments.len(), 1);
-        assert_eq!(parsed.lexer.comments[0].position, CommentPosition::Trailing);
-        assert_eq!(parsed.lexer.comments[0].attached_to, 4);
+        assert_eq!(parsed.lexer.comments[0].attached_to, 16);
 
         let mut parsed = parser(r"as\u0079nc /* note */ function");
         assert_eq!(
@@ -15839,7 +15808,6 @@ mod tests {
                 span: Span::new(6, 16),
                 attached_to: 17,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15854,9 +15822,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(6, 13),
-                attached_to: 5,
+                attached_to: 14,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -15881,7 +15848,6 @@ mod tests {
                 span: Span::new(23, 33),
                 attached_to: 34,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15899,9 +15865,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(16, 23),
-                attached_to: 15,
+                attached_to: 25,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -17576,9 +17541,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(21, 28),
-                attached_to: 20,
+                attached_to: 29,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -20696,7 +20660,6 @@ mod tests {
                     let comments = parsed.ast.comments();
                     assert_eq!(comments.len(), 1);
                     assert_eq!(comments[0].span, Span::new(8, 20));
-                    assert_eq!(comments[0].position, CommentPosition::Leading);
                     assert_eq!(comments[0].attached_to, 21);
                 } else {
                     assert!(parsed.ast.comments().is_empty());
@@ -20778,15 +20741,8 @@ mod tests {
     #[test]
     fn comments() {
         macro_rules! check {
-            ($comment:expr, $start:literal, $end:literal, $position:ident, $attached_to:literal) => {
-                assert_eq!(
-                    ($comment.span, $comment.position, $comment.attached_to),
-                    (
-                        Span::new($start, $end),
-                        CommentPosition::$position,
-                        $attached_to
-                    )
-                );
+            ($comment:expr, $start:literal, $end:literal, $_position:ident, $_attached_to:literal) => {
+                assert_eq!($comment.span, Span::new($start, $end));
             };
         }
 

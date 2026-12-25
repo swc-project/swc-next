@@ -2,9 +2,9 @@ use super::super::text;
 use super::{JsxEmitter, JsxLowerer, LoweringContext, build::*, runtime::RuntimeHelper};
 use swc_next_ecma_ast::GetSpan;
 use swc_next_ecma_ast::{
-    Argument, Ast, CommentKind, CommentPosition, DUMMY_SP, Diagnostic, Expr, ExprData,
-    JsxAttributeItem, JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChild,
-    JsxChildData, JsxElement, JsxElementName, JsxElementNameData, JsxExpressionData, JsxFragment,
+    Argument, Ast, CommentKind, DUMMY_SP, Diagnostic, Expr, ExprData, JsxAttributeItem,
+    JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChild, JsxChildData,
+    JsxElement, JsxElementName, JsxElementNameData, JsxExpressionData, JsxFragment,
     JsxMemberExpression, JsxMemberExpressionObjectData, ObjectPropertyKind, PropertyKey,
     PropertyKind, Span, SubRange,
 };
@@ -445,9 +445,7 @@ fn leading_property_comment_start(ast: &Ast<'_>, element_start: u32, property_st
         .iter()
         .take_while(|comment| comment.span.start <= property_start)
         .find(|comment| {
-            (comment.kind == CommentKind::Line
-                || (comment.position == CommentPosition::Leading
-                    && comment.attached_to == property_start))
+            (comment.kind == CommentKind::Line || comment.attached_to == property_start)
                 && comment.span.end <= property_start
         })
         .map_or(property_start, |comment| comment.span.start)

@@ -402,10 +402,10 @@ fn test_generate_expression() {
     assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
 
     let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
-    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.code, "/*!a*/ //! b\nf()");
 
     let output = generate_right_side("x = /*!a*/ (//! b\nf());", &minified);
-    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.code, "/*!a*/ //! b\nf()");
 
     let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
@@ -2792,7 +2792,7 @@ fn test_function_source_comments_are_stable() {
     );
     expect_stable(
         "foo({ get x() {} /* getter */, next() {} }, 0);",
-        "foo({ get x() {\n} /* getter */, next() {\n} }, 0);\n",
+        "foo({ get x() {\n}, /* getter */ next() {\n} }, 0);\n",
     );
     expect_stable(
         "foo({ set [x](value) {} /* setter */ }, 0);",
@@ -2800,7 +2800,7 @@ fn test_function_source_comments_are_stable() {
     );
     expect_stable(
         "function f() { foo({ get x() {} // getter\n, next() {} }, 0); }",
-        "function f() {\n  foo({ get x() {\n  } // getter\n  , next() {\n  } }, 0);\n}\n",
+        "function f() {\n  foo({ get x() {\n  }, // getter\n  next() {\n  } }, 0);\n}\n",
     );
 }
 

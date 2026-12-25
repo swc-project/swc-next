@@ -8,20 +8,12 @@ pub enum CommentKind {
     Block = 1,
 }
 
-#[repr(u16)]
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum CommentPosition {
-    Leading = 0,
-    Trailing = 1,
-}
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Comment {
     pub span: Span,
     pub attached_to: u32,
     pub kind: CommentKind,
-    pub position: CommentPosition,
 }
 
 impl Comment {
@@ -30,7 +22,6 @@ impl Comment {
             span,
             kind,
             attached_to: 0,
-            position: CommentPosition::Trailing,
         }
     }
 

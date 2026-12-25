@@ -24,8 +24,8 @@ use self::{
     string_pool::StringPool,
 };
 use crate::{
-    AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, ExtraDataId, Lang, NodeId, NodeKind,
-    SourceType, Span, SubRange, brand, handle::SubRangeNode,
+    AstNode, AstUtf8, AstWtf8, Comment, ExtraDataId, Lang, NodeId, NodeKind, SourceType, Span,
+    SubRange, brand, handle::SubRangeNode,
 };
 
 const _: () = {
@@ -160,12 +160,9 @@ impl<'a, B> Ast<'a, B> {
     /// The callback receives each comment's position and current attachment
     /// offset. Returning `Some` replaces the offset, while `None` leaves it
     /// unchanged.
-    pub fn retarget_comments(
-        &mut self,
-        mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
-    ) {
+    pub fn retarget_comments(&mut self, mut retarget: impl FnMut(u32) -> Option<u32>) {
         for comment in &mut self.attached_comments {
-            if let Some(attached_to) = retarget(comment.position, comment.attached_to) {
+            if let Some(attached_to) = retarget(comment.attached_to) {
                 comment.attached_to = attached_to;
             }
         }
