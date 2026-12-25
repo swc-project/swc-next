@@ -3,6 +3,17 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---
 ---------- Input ----------
 callee(first /* before */, /* after */ second);
+f(
+  a,
+  /* two */ b,
+  c,
+);
+f(
+  a,
+  /* two */
+  b,
+  c,
+);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
@@ -10,11 +21,29 @@ callee(
   first, /* before */
   /* after */ second,
 );
+f(
+  a,
+  /* two */ b,
+  c,
+);
+f(
+  a,
+  /* two */
+  b,
+  c,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 callee(first /* before */, /* after */ second);
+f(a, /* two */ b, c);
+f(
+  a,
+  /* two */
+  b,
+  c,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -23,6 +52,13 @@ callee(
   first, /* before */
   /* after */ second,
 )
+f(a, /* two */ b, c)
+f(
+  a,
+  /* two */
+  b,
+  c,
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"es5"}
@@ -30,4 +66,15 @@ callee(
 callee(
   first, /* before */
   /* after */ second
+);
+f(
+  a,
+  /* two */ b,
+  c
+);
+f(
+  a,
+  /* two */
+  b,
+  c
 );

@@ -479,11 +479,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             self.format_comment_run(before_comma, layout, writer)?;
         }
-        // The leading side of a real comma can occupy a separate line even
-        // when the comma precedes its first Block on that line. Carry that
-        // ownership into fill so its separator cannot flatten the packet.
+        // A group break can put an inline prefix at the start of a line.
+        // Keep that break optional when the prefix still shares the item's line.
         let own_line = leading.iter().any(|comment| {
-            comment.kind == CommentKind::Line || self.layout_line_starts_line(comment.span.start)
+            if comment.kind == CommentKind::Line {
+                return true;
+            }
+            if !self.layout_line_starts_line(comment.span.start) {
+                return false;
+            }
+            match following {
+                FollowingItem::Node(next) => self.line_breaks(comment.span.start, next.start) != 0,
+                _ => true,
+            }
         });
         let detached_fill_block = !own_line
             && matches!(layout, ListLayout::Fill)
