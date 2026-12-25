@@ -1,6 +1,6 @@
-formatter * prettier 3.10.1 * less
+formatter * prettier 3.10.2 * less
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: whole-document and range format snapshots (files and snippets)
 Passed: 228/242 (94.21%)
 Snapshot matched: 228/242

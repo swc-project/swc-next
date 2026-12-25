@@ -21,8 +21,8 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  value = a; // inner
+  value = a // inner
   // tail
   // prettier-ignore
-  next=  1;
+  next=  1
 }

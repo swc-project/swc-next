@@ -56,7 +56,7 @@ use swc_next_formatter_js::{FormatErrorKind, PRETTIER_COMPATIBILITY_VERSION};
 
 use crate::util::crate_root;
 
-pub const PRETTIER_FIXTURE_REVISION: &str = "deda65fd47c285b974e2a4397f26a33cfc1746b8";
+pub const PRETTIER_FIXTURE_REVISION: &str = "8a71c996df67a1d16d0471c5c0c94f70fb55fdc6";
 
 const FORMAT_TEST_SPEC_NAME: &str = "format.test.js";
 const SNAPSHOT_DIR_NAME: &str = "__snapshots__";

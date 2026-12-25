@@ -24,7 +24,7 @@ class Handler {
 {"indentStyle":"space","semicolons":"as-needed"}
 ---------- Output ----------
 class Handler {
-  state = 0;
+  state = 0
   // prettier-ignore
   /* Stub handler.
       Retain this indentation. */

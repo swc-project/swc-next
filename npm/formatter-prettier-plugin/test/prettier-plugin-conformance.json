@@ -1963,7 +1963,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  x = 1 + 2; /* prettier-ignore */ y=3+4;\n}\n",
+        "swcPlugin": "class C {\n  x = 1 + 2; /* prettier-ignore */ y=3+4\n}\n",
         "prettierNative": "class C {\n  x = 1 + 2\n  /* prettier-ignore */ y=3+4\n}\n"
       },
       {
@@ -1972,7 +1972,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  x =\n    1 +\n    2; /* prettier-ignore */ y=3+4;\n}\n",
+        "swcPlugin": "class C {\n  x =\n    1 +\n    2; /* prettier-ignore */ y=3+4\n}\n",
         "prettierNative": "class C {\n  x = 1 + 2\n  /* prettier-ignore */ y=3+4\n}\n"
       },
       {
@@ -1991,7 +1991,7 @@
           "quoteProperties": "preserve",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  x = 1 + 2; /* prettier-ignore */ y=3+4;\n}\n",
+        "swcPlugin": "class C {\n  x = 1 + 2; /* prettier-ignore */ y=3+4\n}\n",
         "prettierNative": "class C {\n  x = 1 + 2\n  /* prettier-ignore */ y=3+4\n}\n"
       }
     ],
@@ -2662,16 +2662,6 @@
         "prettierNative": "class C {\n  a = 0; /* eslint-disable-next-line no-magic-numbers */\n  [aaaaaaaaaaaaaaaaaaaa +\n  bbbbbbbbbbbbbbbbbbbb] =\n    42;\n}\n"
       }
     ],
-    "js/classes/lint-coverage/doc-comments/literal-block.js": [
-      {
-        "options": {
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class Handler {\n  state = 0;\n  // prettier-ignore\n  /* Stub handler.\n      Retain this indentation. */\n  run(     ) {}\n}\n",
-        "prettierNative": "class Handler {\n  state = 0\n  // prettier-ignore\n  /* Stub handler.\n      Retain this indentation. */\n  run(     ) {}\n}\n"
-      }
-    ],
     "js/classes/lint-coverage/head.js": [
       {
         "options": {
@@ -2850,7 +2840,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  value = a; // inner\n  // tail\n  // prettier-ignore\n  next=  1;\n}\n",
+        "swcPlugin": "class C {\n  value = a // inner\n  // tail\n  // prettier-ignore\n  next=  1\n}\n",
         "prettierNative": "class C {\n  value = a // inner // tail\n  // prettier-ignore\n  next=  1\n}\n"
       }
     ],
@@ -2858,18 +2848,10 @@
       {
         "options": {
           "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  // prettier-ignore\n  x = value\n  \"in\"() {}\n}\n",
-        "prettierNative": "class C {\n  // prettier-ignore\n  x = value\n  in() {}\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  // prettier-ignore\n  x = value\n  \"in\"() {}\n}\n",
+        "swcPlugin": "class C {\n  // prettier-ignore\n  x = value;\n  in() {}\n}\n",
         "prettierNative": "class C {\n  // prettier-ignore\n  x = value\n  in() {}\n}\n"
       }
     ],
@@ -2879,7 +2861,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "class A {\n  value = foo()\n  // source tail\n  ;\n  // prettier-ignore\n  [next] = other;\n}\n",
+        "swcPlugin": "class A {\n  value = foo();\n  // source tail\n  // prettier-ignore\n  [next] = other;\n}\n",
         "prettierNative": "class A {\n  value =\n    foo();\n    // source tail\n  // prettier-ignore\n  [next] = other;\n}\n"
       },
       {
@@ -2888,7 +2870,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class A {\n  value = foo()\n  // source tail\n  ;\n  // prettier-ignore\n  [next] = other;\n}\n",
+        "swcPlugin": "class A {\n  value = foo();\n  // source tail\n  // prettier-ignore\n  [next] = other\n}\n",
         "prettierNative": "class A {\n  value =\n    foo();\n    // source tail\n  // prettier-ignore\n  [next] = other\n}\n"
       }
     ],
@@ -2898,7 +2880,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "class A {\n  value = foo()\n  // source tail\n  ;\n  // prettier-ignore\n  [next] = other;\n}\n",
+        "swcPlugin": "class A {\n  value = foo();\n  // source tail\n  // prettier-ignore\n  [next] = other;\n}\n",
         "prettierNative": "class A {\n  value =\n    foo();\n    // source tail\n  // prettier-ignore\n  [next] = other;\n}\n"
       },
       {
@@ -2907,7 +2889,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class A {\n  value = foo()\n  // source tail\n  ;\n  // prettier-ignore\n  [next] = other;\n}\n",
+        "swcPlugin": "class A {\n  value = foo();\n  // source tail\n  // prettier-ignore\n  [next] = other\n}\n",
         "prettierNative": "class A {\n  value =\n    foo();\n    // source tail\n  // prettier-ignore\n  [next] = other\n}\n"
       }
     ],
@@ -6290,7 +6272,7 @@
           "lineWidth": 24
         },
         "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    ;[a,   b].forEach(f)\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run()\n    done();\n}\n",
-        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    [a,   b].forEach(f)\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run()\n    done();\n}\n"
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    [a,   b].forEach(f);\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run();\n    done();\n}\n"
       },
       {
         "options": {
@@ -6307,7 +6289,7 @@
           "lineWidth": 80
         },
         "swcPlugin": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    ;[a,   b].forEach(f)\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run()\n    done();\n}\n",
-        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    [a,   b].forEach(f)\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run()\n    done();\n}\n"
+        "prettierNative": "switch (x) {\n  case 0:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    [a,   b].forEach(f);\n    break;\n  default:\n    /* c8 ignore next 2 */\n    // prettier-ignore\n    (a ||   b).run();\n    done();\n}\n"
       },
       {
         "options": {
@@ -8937,6 +8919,44 @@
         },
         "swcPlugin": "export /* export */ default /* default */\r\n@dec /* decorator */\r\nclass C {}\r\n",
         "prettierNative": "export default /* export */ /* default */ @dec /* decorator */\r\nclass C {}\r\n"
+      }
+    ],
+    "js/decorators/export-ignore-after.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// prettier-ignore\nexport default @dec class C {  value  =   1 ; }\n",
+        "prettierNative": "// prettier-ignore\nexport default @dec class C {  value  =   1 ; };\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "// prettier-ignore\r\nexport default @dec class C {  value  =   1 ; }\r\n",
+        "prettierNative": "// prettier-ignore\r\nexport default @dec class C {  value  =   1 ; };\r\n"
+      }
+    ],
+    "js/decorators/export-ignore-before.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// prettier-ignore\n@dec export default class C {  value  =   1 ; }\n",
+        "prettierNative": "// prettier-ignore\n@dec export default class C {  value  =   1 ; };\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "// prettier-ignore\r\n@dec export default class C {  value  =   1 ; }\r\n",
+        "prettierNative": "// prettier-ignore\r\n@dec export default class C {  value  =   1 ; };\r\n"
       }
     ],
     "js/decorators/expression-frames/arrow-body.js": [
@@ -26754,14 +26774,6 @@
       {
         "options": {
           "lineWidth": 20,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "do work(  1 ); while (active); // prettier-ignore\n[1].map(render);\n",
-        "prettierNative": "do work(  1 ); while (active) // prettier-ignore\n[1].map(render);\n"
-      },
-      {
-        "options": {
-          "lineWidth": 20,
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
@@ -27454,42 +27466,6 @@
         "prettierNative": "owner.node = /* ordinary */ <Item value={61} /> /* source tail */;\n"
       }
     ],
-    "js/jsx/expression-frames/source-tail-owners/source-terminal-block.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  value = (/* ordinary */ <Item value={61} />) /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (/* ordinary */ <Item value={61} />); /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  value = (/* ordinary */ <Item value={61} />) /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (/* ordinary */ <Item value={61} />) /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 36,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ); /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 36,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
-      }
-    ],
     "js/jsx/expression-frames/source-tail-owners/source-terminal-line.jsx": [
       {
         "options": {
@@ -27505,7 +27481,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  value = (\n    // ordinary\n    <Item value={61} />\n  ); // source tail\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
+        "swcPlugin": "class C {\n  value = (\n    // ordinary\n    <Item value={61} />\n  ) // source tail\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n",
         "prettierNative": "class C {\n  value = // ordinary\n    (\n      <Item value={61} /> // source tail\n    )\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
       },
       {
@@ -27522,44 +27498,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class C {\n  value = (\n    // ordinary\n    <Item value={61} />\n  ); // source tail\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
+        "swcPlugin": "class C {\n  value = (\n    // ordinary\n    <Item value={61} />\n  ) // source tail\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n",
         "prettierNative": "class C {\n  value = // ordinary\n    (\n      <Item value={61} /> // source tail\n    )\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
-      }
-    ],
-    "js/jsx/expression-frames/source-tail-owners/source-terminal-nested.jsx": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item value={61} />\n  ) /* inner tail */ /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item value={61} />\n  ); /* inner tail */ /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item value={61} />\n  ) /* inner tail */ /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item value={61} />\n  ) /* inner tail */ /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 36,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* inner tail */ /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ); /* inner tail */ /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n"
-      },
-      {
-        "options": {
-          "lineWidth": 36,
-          "indentStyle": "space",
-          "semicolons": "as-needed"
-        },
-        "swcPlugin": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* inner tail */ /* source tail */;\n  // prettier-ignore\n  next=  [  1,2  ];\n}\n",
-        "prettierNative": "class C {\n  value = (\n    /* ordinary */ <Item\n      value={61}\n    />\n  ) /* inner tail */ /* source tail */\n  // prettier-ignore\n  next=  [  1,2  ]\n}\n"
       }
     ],
     "js/jsx/expression-frames/source-tail-owners/variable-initializer.jsx": [
@@ -33863,16 +33803,6 @@
         "prettierNative": "a /* @ts-ignore */ /* ordinary */\n/** @type {x} */\nb\n"
       }
     ],
-    "js/released-diagnostic-tail/suppression.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space"
-        },
-        "swcPlugin": "(a /* prettier-ignore */\n);\n/** @type {x} */\nb;\n",
-        "prettierNative": "(a /* prettier-ignore */\n)\n/** @type {x} */\nb;\n"
-      }
-    ],
     "js/released-diagnostic-tail/terminal-comment-packet.js": [
       {
         "options": {
@@ -36679,41 +36609,10 @@
         "options": {
           "lineWidth": 80,
           "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\n(value) => value + 1;\n",
-        "prettierNative": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n(value) => value + 1;\n"
-      },
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
           "semicolons": "as-needed"
         },
         "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\n(value) => value + 1\n",
         "prettierNative": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n;(value) => value + 1\n"
-      }
-    ],
-    "js/statements/if/ignored-boundaries/following-call.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\nrender();\n",
-        "prettierNative": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\nrender();\n"
-      }
-    ],
-    "js/statements/if/ignored-boundaries/following-ignored-arrow.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 );\n// prettier-ignore\nvalue => value  +  1\n",
-        "prettierNative": "if( ready ) { show( 1 ); } // prettier-ignore\nelse  show( 2 )\n// prettier-ignore\nvalue => value  +  1\n"
       }
     ],
     "js/statements/if/ignored-boundaries/header-and-following-guard.js": [
@@ -37324,17 +37223,6 @@
         "prettierNative": "\"use strict\"; /* prettier-ignore */\n\"custom\";\n// prettier-ignore\n\"use asm\";\n"
       }
     ],
-    "js/statements/ignored-terminators/nested-body.js": [
-      {
-        "options": {
-          "lineWidth": 80,
-          "indentStyle": "space",
-          "semicolons": "always"
-        },
-        "swcPlugin": "// prettier-ignore\nretry: while (ready) if (active) record(  item  );\n(approved && !locked) || deny();\n",
-        "prettierNative": "// prettier-ignore\nretry: while (ready) if (active) record(  item  )\n(approved && !locked) || deny();\n"
-      }
-    ],
     "js/statements/ignored-terminators/source-guard.js": [
       {
         "options": {
@@ -37343,7 +37231,7 @@
           "semicolons": "always"
         },
         "swcPlugin": "previous\n// prettier-ignore\n;(  next  );\n",
-        "prettierNative": "previous;\n// prettier-ignore\n(  next  )\n"
+        "prettierNative": "previous;\n// prettier-ignore\n(  next  );\n"
       }
     ],
     "js/statements/jsdoc-empty-owners/block/input.js": [
@@ -53663,7 +53551,7 @@
           "quoteStyle": "single",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "class RecordType {\n  'quoted-key' = 1\n  // @ts-expect-error\n  field: string;\n  // prettier-ignore\n  untouched : string;\n  'method'() {}\n}\n\ninterface GetterMember {\n  readonly /* prettier-ignore */ get;\n  'quoted-key': number\n}\ninterface SetterMember {\n  readonly /* prettier-ignore */ set;\n  'quoted-key': number\n}\ninterface StaticMember {\n  readonly /* prettier-ignore */ static;\n  'quoted-key': number\n}\ninterface PlainMembers {\n  'get'\n  'set'\n  'static'\n  'quoted-key': number\n}\n",
+        "swcPlugin": "class RecordType {\n  'quoted-key' = 1\n  // @ts-expect-error\n  field: string\n  // prettier-ignore\n  untouched : string\n  'method'() {}\n}\n\ninterface GetterMember {\n  readonly /* prettier-ignore */ get;\n  'quoted-key': number\n}\ninterface SetterMember {\n  readonly /* prettier-ignore */ set;\n  'quoted-key': number\n}\ninterface StaticMember {\n  readonly /* prettier-ignore */ static;\n  'quoted-key': number\n}\ninterface PlainMembers {\n  'get'\n  'set'\n  'static'\n  'quoted-key': number\n}\n",
         "prettierNative": "class RecordType {\n  'quoted-key' = 1\n  // @ts-expect-error\n  'field': string\n  // prettier-ignore\n  untouched : string\n  'method'() {}\n}\n\ninterface GetterMember {\n  readonly /* prettier-ignore */ 'get';\n  'quoted-key': number\n}\ninterface SetterMember {\n  readonly /* prettier-ignore */ 'set';\n  'quoted-key': number\n}\ninterface StaticMember {\n  readonly /* prettier-ignore */ 'static';\n  'quoted-key': number\n}\ninterface PlainMembers {\n  'get';\n  'set';\n  'static';\n  'quoted-key': number\n}\n"
       }
     ],

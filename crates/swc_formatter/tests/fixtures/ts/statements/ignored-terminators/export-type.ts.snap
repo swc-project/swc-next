@@ -9,7 +9,7 @@ export type Values = Value[]
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // prettier-ignore
-export type Value  =  string
+export type Value  =  string;
 export type Values = Value[];
 
 ---------- Options ----------

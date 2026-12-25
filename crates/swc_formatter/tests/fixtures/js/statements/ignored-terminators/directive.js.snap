@@ -12,7 +12,7 @@ function run() {
 ---------- Output ----------
 function run() {
   // prettier-ignore
-  "use strict"
+  "use strict";
   return this;
 }
 

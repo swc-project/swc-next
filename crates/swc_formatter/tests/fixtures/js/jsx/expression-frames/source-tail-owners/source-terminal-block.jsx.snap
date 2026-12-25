@@ -11,7 +11,7 @@ class C {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  value = (/* ordinary */ <Item value={61} />) /* source tail */;
+  value = (/* ordinary */ <Item value={61} />); /* source tail */
   // prettier-ignore
   next=  [  1,2  ];
 }
@@ -20,9 +20,9 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  value = (/* ordinary */ <Item value={61} />) /* source tail */;
+  value = (/* ordinary */ <Item value={61} />) /* source tail */
   // prettier-ignore
-  next=  [  1,2  ];
+  next=  [  1,2  ]
 }
 
 ---------- Options ----------
@@ -33,7 +33,7 @@ class C {
     /* ordinary */ <Item
       value={61}
     />
-  ) /* source tail */;
+  ); /* source tail */
   // prettier-ignore
   next=  [  1,2  ];
 }
@@ -46,7 +46,7 @@ class C {
     /* ordinary */ <Item
       value={61}
     />
-  ) /* source tail */;
+  ) /* source tail */
   // prettier-ignore
-  next=  [  1,2  ];
+  next=  [  1,2  ]
 }

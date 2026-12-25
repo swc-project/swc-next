@@ -12,8 +12,8 @@ x = value
 ---------- Output ----------
 class C {
   // prettier-ignore
-  x = value
-  "in"() {}
+  x = value;
+  in() {}
 }
 
 ---------- Options ----------
@@ -21,6 +21,6 @@ class C {
 ---------- Output ----------
 class C {
   // prettier-ignore
-  x = value
-  "in"() {}
+  x = value;
+  in() {}
 }

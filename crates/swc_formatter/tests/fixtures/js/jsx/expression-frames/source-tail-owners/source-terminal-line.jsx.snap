@@ -28,9 +28,9 @@ class C {
   value = (
     // ordinary
     <Item value={61} />
-  ); // source tail
+  ) // source tail
   // prettier-ignore
-  next=  [  1,2  ];
+  next=  [  1,2  ]
 }
 
 ---------- Options ----------
@@ -52,7 +52,7 @@ class C {
   value = (
     // ordinary
     <Item value={61} />
-  ); // source tail
+  ) // source tail
   // prettier-ignore
-  next=  [  1,2  ];
+  next=  [  1,2  ]
 }

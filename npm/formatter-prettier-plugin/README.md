@@ -41,6 +41,9 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
+For `prettier-ignore`, SWC preserves the body and applies `semi` only at
+[valid statement and field boundaries](../../crates/swc_formatter_js/README.md#ignored-statements-and-fields).
+
 Prettier checks the leading block comment after an optional shebang. With
 `checkIgnorePragma`, an ignore tag takes precedence over a formatting tag in
 the same comment. Skipped files keep their original text and cursor position.
@@ -60,7 +63,7 @@ use `swc-scss` for CSS templates. Without it the JavaScript plugin requests
 
 Set `embeddedLanguageFormatting: "off"` to preserve template text. If a guest parser fails or its document loses or reorders an interpolation, SWC uses the ordinary JS template layout.
 
-Range formatting through Prettier requires a host with the proposed [`printer.getRangeNodes` hook](https://github.com/prettier/prettier/pull/20264). Prettier 3.10.1 returns the original source unchanged for a range request.
+Range formatting through Prettier requires a host with the proposed [`printer.getRangeNodes` hook](https://github.com/prettier/prettier/pull/20264). Prettier 3.10.2 returns the original source unchanged for a range request.
 
 On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements normally selects the whole block. For a class static block, selecting a delimiter selects the enclosing statement, while selecting whitespace between statements selects the braced body. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
 
@@ -117,36 +120,36 @@ filename. Indented Sass is unsupported.
 
 In Less, SWC preserves the spelling of CSS keywords in variables and mixin
 arguments. For `@name: INITIAL; .theme-@{name} { color: red; }`, Prettier
-3.10.1 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
+3.10.2 changes the compiled selector from `.theme-INITIAL` to `.theme-initial`.
 
 Less inserts the contents of a variable or property into a quoted string
-without escaping the enclosing quote. For `@size: '12"';`, Prettier 3.10.1
+without escaping the enclosing quote. For `@size: '12"';`, Prettier 3.10.2
 changes `content: '@{size}'` to `content: "@{size}"`, which compiles to
 invalid CSS. SWC keeps the delimiters around `@{…}` and `${…}` and preserves
 escapes and nested quotes that interpolation can expose. Standalone literals
 and `~`-escaped strings follow `singleQuote` when their contents stay intact.
 
-SWC preserves the spelling of CSS Modules scope operators. Prettier 3.10.1
+SWC preserves the spelling of CSS Modules scope operators. Prettier 3.10.2
 changes `:GLOBAL(.Card:hover)` to `:global(.Card:hover)`. With
 `postcss-modules-local-by-default`, that change makes `Card` global and
 removes its local export.
 
 SWC preserves [case-sensitive feature value names](https://www.w3.org/TR/css-fonts-4/#font-feature-values)
 inside `@font-feature-values`. For `@styleset { Fancy: 1; fancy: 2; }`,
-Prettier 3.10.1 lowercases both names to `fancy`, leaving `styleset(Fancy)`
+Prettier 3.10.2 lowercases both names to `fancy`, leaving `styleset(Fancy)`
 without a matching definition.
 
 SWC formats `selector()` arguments as selectors inside `@supports` and
-`@import … supports()`, including nested conditions. Prettier 3.10.1 prints
+`@import … supports()`, including nested conditions. Prettier 3.10.2 prints
 `SeLeCtOr(.card:hover)` as `SeLeCtOr(.card: hover)` in these conditions.
 The space makes the selector invalid and the condition false.
 
 In custom property tests, SWC preserves values such as the comma in
-`@supports (--list: ,)`. Prettier 3.10.1 drops the comma. Even a single
+`@supports (--list: ,)`. Prettier 3.10.2 drops the comma. Even a single
 space can be significant here because Dart Sass rejects an empty value.
 
 In CSS templates, the [plugin report](test/prettier-plugin-conformance.json)
-tracks differences from Prettier 3.10.1 when the SWC CSS plugin is loaded.
+tracks differences from Prettier 3.10.2 when the SWC CSS plugin is loaded.
 
 - SWC keeps [selector queries](../../crates/swc_formatter/tests/fixtures/js/templates/css/supports.js)
   valid inside `@supports` conditions.
@@ -199,7 +202,7 @@ a leading `<!-- @format -->` or `<!-- @prettier -->` for `requirePragma`.
 Astro and XML do not apply file pragmas.
 
 On a Prettier host with `printer.getRangeNodes`, selections expand to complete
-nodes. Prettier 3.10.1 leaves plugin selections unchanged. For native or Wasm
+nodes. Prettier 3.10.2 leaves plugin selections unchanged. For native or Wasm
 formatting, import `formatRange` from
 `@swc-next/formatter-prettier-plugin/markup/native` and pass its result to
 `printRange` from `@swc-next/formatter`. Use UTF-16 offsets and specify

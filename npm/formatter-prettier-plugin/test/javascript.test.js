@@ -341,7 +341,7 @@ test("fallback keeps raw CSS while JS still owns interpolations", async () => {
   );
   await check(
     "// prettier-ignore\ncss`color:${a+b};`",
-    "// prettier-ignore\ncss`color:${a+b};`\n",
+    "// prettier-ignore\ncss`color:${a+b};`;\n",
   );
   await check(
     "// @ts-expect-error\ncss`color:${missing};`",

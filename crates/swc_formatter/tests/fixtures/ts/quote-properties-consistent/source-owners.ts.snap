@@ -115,9 +115,9 @@ interface PlainMembers {
 class RecordType {
   'quoted-key' = 1
   // @ts-expect-error
-  field: string;
+  field: string
   // prettier-ignore
-  untouched : string;
+  untouched : string
   'method'() {}
 }
 
