@@ -111,7 +111,7 @@ jobs:
           git diff --exit-code -- crates/swc_plugin_runtime/src/prebuilt
       - name: Run Wasm plugin tests
         run: >-
-          cargo test --locked -p swc_next_plugin_runtime -p swc_next_plugin_backend_wasmtime
+          cargo test --locked -p swc_next_plugin_runtime
           -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
       - name: Install the PIC guest toolchain
         run: rustup toolchain install nightly --profile minimal --component rust-src
@@ -130,8 +130,7 @@ jobs:
             --target wasm32-unknown-unknown --target-dir target --profile wasm-release -- \
             -Clink-arg=--shared -Clink-arg=-Bsymbolic \
             -Clink-arg=--export-if-defined=__wasm_call_ctors
-          REACT_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm" \
-            cargo test --release --locked -p swc_next_ecma_react_compiler
+          cargo test --release --locked -p swc_next_ecma_react_compiler
 
   wasm-build:
     name: Build WebAssembly bindings

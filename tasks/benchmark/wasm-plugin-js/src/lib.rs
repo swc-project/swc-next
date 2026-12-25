@@ -8,7 +8,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 use swc_next_plugin_backend_js::{JsRuntime, WasmPluginRuntime, js_runtime_now_ms};
 
@@ -118,7 +118,7 @@ fn benchmark_loop(
             let code = generate(
                 &ast,
                 GeneratorOptions {
-                    comments: false,
+                    comments: Comments::none(),
                     ..GeneratorOptions::default()
                 },
             )

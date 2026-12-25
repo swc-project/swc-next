@@ -1,56 +1,12 @@
-#![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
-
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::{fs, path::Path};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_codegen::{Comments, Options as PrintOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
-use swc_next_plugin_backend_wasmtime::{WasmPlugin, WasmPluginRuntime, WasmtimeRuntime};
-
-struct Fixture {
-    runtime: WasmPluginRuntime,
-    plugin: WasmPlugin,
-}
-
-fn plugin_fixture() -> Option<&'static Fixture> {
-    static FIXTURE: OnceLock<Option<Fixture>> = OnceLock::new();
-    FIXTURE
-        .get_or_init(|| {
-            let wasm = if let Some(path) = env::var_os("REACT_COMPILER_WASM") {
-                fs::read(&path).unwrap_or_else(|e| {
-                    panic!("failed to read REACT_COMPILER_WASM ({path:?}): {e}")
-                })
-            } else {
-                let default = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                    "../../../target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm",
-                );
-                if !default.is_file() {
-                    return None;
-                }
-                fs::read(&default)
-                    .unwrap_or_else(|e| panic!("failed to read {}: {e}", default.display()))
-            };
-            let runtime = WasmPluginRuntime::new(WasmtimeRuntime::new().unwrap()).unwrap();
-            // SAFETY: the test runs the trusted guest built from the same checkout.
-            let plugin = unsafe { runtime.compile(&wasm) }.unwrap();
-            Some(Fixture { runtime, plugin })
-        })
-        .as_ref()
-}
+use swc_next_ecma_react_compiler::{default_plugin_options, transform};
 
 fn run_snapshots(subdir: &str, comments: bool) {
-    let Some(fixture) = plugin_fixture() else {
-        return;
-    };
-    let (instance, plugins) = fixture
-        .runtime
-        .instantiation(std::slice::from_ref(&fixture.plugin), vec![String::new()])
-        .unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join(subdir);
@@ -65,15 +21,7 @@ fn run_snapshots(subdir: &str, comments: bool) {
         let mut ast = Parser::init(&arena, &source, parser, NoTokenParserConfig)
             .parse()
             .ast;
-        let handle = instance
-            .import_ast(&ast, path.to_str().unwrap_or(""))
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        instance
-            .transform(&plugins[0], &handle)
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        instance
-            .export_ast(&mut ast, &handle)
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        transform(&mut ast, default_plugin_options()).unwrap();
         let code = generate(
             &ast,
             PrintOptions {

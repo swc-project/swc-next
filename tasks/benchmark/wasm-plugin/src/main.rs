@@ -1,12 +1,6 @@
-use std::{
-    collections::BTreeMap,
-    env, fs,
-    hint::black_box,
-    path::{Path, PathBuf},
-    time::Instant,
-};
+use std::{collections::BTreeMap, env, fs, hint::black_box, path::Path, time::Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use benchmark_wasm_plugin::{remove_react_properties, rename};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -14,64 +8,25 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_wasmtime::{WasmPluginRuntime, WasmtimeRuntime};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> Result<()> {
-    let mut args = env::args_os().skip(1);
-    let wasm = fs::read(args.next().context("expected a plugin Wasm path")?)?;
-    let transform: Option<for<'a> fn(&'a Allocator, &mut AstCtx<'a>)> =
-        match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
-            None | Some("ident-rename") => Some(rename),
-            Some("react-remove-properties") => Some(remove_react_properties),
-            Some("react-compiler") => None,
-            Some(other) => bail!("unknown plugin benchmark: {other}"),
-        };
-    let cache_dir = env::var_os("WASM_PLUGIN_CACHE_DIR").map(PathBuf::from);
+    let transform = match env::args().nth(1).as_deref() {
+        None | Some("ident-rename") => rename,
+        Some("react-remove-properties") => remove_react_properties,
+        Some(other) => bail!("unknown native benchmark: {other}"),
+    };
     let files = load_fixtures()?;
     let warmup = iterations("JS_PLUGIN_WARMUP", 3)?;
     let samples = iterations("JS_PLUGIN_SAMPLES", 20)?;
-    let runtime = match cache_dir {
-        Some(dir) => {
-            // SAFETY: The cache directory is explicitly selected by the benchmark user.
-            unsafe { WasmtimeRuntime::with_cache(&dir)? }
-        }
-        None => WasmtimeRuntime::new()?,
-    };
-    let runtime = WasmPluginRuntime::new(runtime)?;
-    let start = Instant::now();
-    // SAFETY: The comparison runner passes its locally built Rust fixture.
-    let plugin = unsafe { runtime.compile(&wasm) }?;
-    let (instance, plugins) =
-        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
-    let load_ns = start.elapsed().as_nanos();
-
-    let wasm = benchmark(&files, warmup, samples, |ast| {
-        let handle = instance.import_ast(ast, "")?;
-        instance.transform(&plugins[0], &handle)?;
-        instance.export_ast(ast, &handle)
+    let native = benchmark(&files, warmup, samples, |ast| {
+        let allocator = ast.with(|ast| ast.allocator());
+        transform(allocator, ast);
+        Ok(())
     })?;
-    let native = transform
-        .map(|transform| {
-            benchmark(&files, warmup, samples, |ast| {
-                let allocator = ast.with(|ast| ast.allocator());
-                transform(allocator, ast);
-                Ok(())
-            })
-        })
-        .transpose()?;
-    if let Some(native) = &native {
-        ensure!(
-            wasm["rawOutputHash"] == native["rawOutputHash"],
-            "Wasm and native output differ"
-        );
-    }
-    println!(
-        "{}",
-        json!({ "wasm": wasm, "native": native, "loadNs": load_ns })
-    );
+    println!("{native}");
     Ok(())
 }
 

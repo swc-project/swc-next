@@ -40,7 +40,11 @@ function print(mode, report) {
 }
 
 try {
-  const rust = JSON.parse((await run(host, [guest, plugin], { env })).stdout);
+  const native = JSON.parse((await run(host, [plugin], { env })).stdout);
+  const wasmBench = join(import.meta.dirname, "../wasm-plugin-js/run.mjs");
+  await run(process.execPath, [...process.execArgv, wasmBench, guest, plugin], { env });
+  const { wasm, loadNs } = JSON.parse(readFileSync(join(reports, "wasm.json"), "utf8"));
+  assert.equal(wasm.rawOutputHash, native.rawOutputHash, "Wasm and native output differ");
   const bench = join(import.meta.dirname, "../js-plugin/bench.mjs");
   for (const mode of ["ffi1", "ffi2"]) {
     await run(process.execPath, [...process.execArgv, bench, plugin, mode], { env });
@@ -49,15 +53,15 @@ try {
       assert(js.outcomes.some(file => file.changed), `${mode}/${plugin} did not change the default fixtures`);
     }
     print(mode, js);
-    if (js.rawOutputHash !== rust.native.rawOutputHash) {
+    if (js.rawOutputHash !== native.rawOutputHash) {
       const message = `${mode} printed different bytes for this corpus`;
       if (selected === undefined) throw new Error(message);
       console.error(message);
     }
   }
-  print("wasm", rust.wasm);
-  print("native", rust.native);
-  console.log(`Wasmtime plugin load ${(rust.loadNs / 1e6).toFixed(3)} ms`);
+  print("wasm", wasm);
+  print("native", native);
+  console.log(`JS WebAssembly plugin load ${(loadNs / 1e6).toFixed(3)} ms`);
 } finally {
   rmSync(reports, { recursive: true, force: true });
 }
