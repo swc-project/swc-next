@@ -171,7 +171,9 @@ export declare const enum Lang {
   Ts = 'ts',
   Jsx = 'jsx',
   Tsx = 'tsx',
-  Dts = 'dts'
+  Dts = 'dts',
+  Mts = 'mts',
+  Cts = 'cts',
 }
 
 /** JavaScript and TypeScript parser options. */
@@ -286,7 +288,7 @@ export interface TransformerConfig {
   /**
    * TypeScript transform. `false` keeps TypeScript syntax in the output.
    *
-   * @default enabled when `lang` is `"ts"`, `"tsx"`, or `"dts"`
+   * @default enabled for all TypeScript language variants
    */
   typescript?: boolean | TypeScriptConfig
   /**

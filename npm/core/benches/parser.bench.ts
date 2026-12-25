@@ -38,7 +38,7 @@ async function runBenchmark(inputPath: string): Promise<void> {
   const source = await fs.readFile(inputPath, "utf8");
   const lang = langFromPath(inputPath);
   const sourceType = sourceTypeFromPath(inputPath);
-  const isTypeScript = lang === "ts" || lang === "tsx" || lang === "dts";
+  const isTypeScript = lang !== "js" && lang !== "jsx";
   const hasJsx = lang === "jsx" || lang === "tsx";
 
   const swcOptions: SwcParseOptions = isTypeScript

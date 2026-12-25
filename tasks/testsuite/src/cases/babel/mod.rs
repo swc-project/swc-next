@@ -49,14 +49,14 @@ fn lang(path: &Path, options: &BabelOptions) -> Lang {
         return Lang::Dts;
     }
 
-    let typescript = matches!(path_lang, Lang::Ts | Lang::Tsx)
+    let typescript = path_lang.is_typescript()
         || options.is_typescript()
         || options.plugins.typescript.is_some();
-    let jsx = matches!(path_lang, Lang::Jsx | Lang::Tsx) || options.is_jsx();
+    let jsx = path_lang.is_jsx() || options.is_jsx();
     match (typescript, jsx) {
         (true, true) => Lang::Tsx,
-        (true, false) => Lang::Ts,
+        (true, false) if path_lang == Lang::Js => Lang::Ts,
         (false, true) => Lang::Jsx,
-        (false, false) => Lang::Js,
+        _ => path_lang,
     }
 }

@@ -24,7 +24,7 @@ export function hasDiagnostics(buffer) {
 
 export function decode(buffer, source, options) {
   const lang = (readFlagsByte(buffer) >> LANG_SHIFT) & 7;
-  return lang === 1 || lang === 3 || lang === 4
-    ? decodeTs(buffer, source, options)
-    : decodeJs(buffer, source, options);
+  return lang === 0 || lang === 2
+    ? decodeJs(buffer, source, options)
+    : decodeTs(buffer, source, options);
 }

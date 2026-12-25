@@ -1,6 +1,6 @@
 /** Native JS/TS parser, syntax and layout options for one formatting request. */
 export interface FormatRangeOptions {
-  lang?: "js" | "jsx" | "ts" | "tsx" | "dts";
+  lang?: "js" | "jsx" | "ts" | "tsx" | "dts" | "mts" | "cts";
   sourceType?: "script" | "module" | "commonjs" | "unambiguous";
   semanticErrors?: boolean;
   lineWidth?: number;

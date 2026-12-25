@@ -18,7 +18,7 @@ const NULL = 0xffffffff;
 const HEADER_SIZE = 40;
 
 const ENUMS = Object.freeze([
-  ["js", "ts", "jsx", "tsx", "dts"], // Lang
+  ["js", "ts", "jsx", "tsx", "dts", "mts", "cts"], // Lang
   ["module", "script", "commonjs", "unambiguous"], // SourceType
   ["constructor", "method", "get", "set"], // MethodDefinitionKind
   ["ClassDeclaration", "ClassExpression"], // ClassType

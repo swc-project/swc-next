@@ -112,7 +112,7 @@ export class AstView {
     const positions = new PositionCache(view, positionsInfo, sourceLength);
     const metadata = positions.runs + positions.count * 16;
     const rootId = view.getUint32(metadata, true), flags = view.getUint32(metadata + 4, true);
-    if (!nodeCount || rootId >= nodeCount || flags > 31 || (flags >> 2) > 4 ||
+    if (!nodeCount || rootId >= nodeCount || flags >= parserMeta.length ||
       sourceLength > stringLength || metadata + 8 !== bytes.byteLength ||
       positions.excess > sourceLength || (positions.count === 0) !== (positions.excess === 0) ||
       diagnosticCount * 18 > diagnosticBytes)

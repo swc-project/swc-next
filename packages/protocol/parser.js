@@ -32,8 +32,10 @@ export function encodeParserConfig(options) {
     else if (lang === "jsx") value |= 3 << 4;
     else if (lang === "tsx") value |= 4 << 4;
     else if (lang === "dts") value |= 5 << 4;
+    else if (lang === "mts") value |= 6 << 4;
+    else if (lang === "cts") value |= 7 << 4;
     else {
-      throw new TypeError("lang must be one of: js, ts, jsx, tsx, dts");
+      throw new TypeError("lang must be one of: js, ts, jsx, tsx, dts, mts, cts");
     }
   }
 
