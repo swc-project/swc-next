@@ -186,7 +186,7 @@ export interface ParserConfig {
    */
   preserveParens?: boolean
   /**
-   * Comment policy. Overrides the shared `comments` option when used in `transformSync`.
+   * Comment policy. Overrides the shared `comments` option when used in `transformSync` or `minifySync`.
    *
    * @default "all"
    */
@@ -324,6 +324,14 @@ export interface TransformerConfig {
    * @default false
    */
   polyfill?: false | PolyfillConfig
+  /**
+   * Replace unshadowed global identifiers, static property chains, and `typeof`
+   * expressions with parsed JavaScript expressions.
+   *
+   * Values are parsed as JavaScript expressions, so string literal replacements
+   * must be quoted (for example `JSON.stringify("production")`).
+   */
+  define?: Record<string, string>
 }
 
 /** TypeScript transform options. */

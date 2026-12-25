@@ -121,7 +121,7 @@ fn decode_target(reader: &mut Reader<'_>, kind: u32) -> Option<Option<JsTarget>>
 
 fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
     let flags = reader.read_u32()?;
-    if flags & !0xffff != 0 {
+    if flags & !0x1_ffff != 0 {
         return None;
     }
 
@@ -409,6 +409,19 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         _ => return None,
     };
 
+    let define = if (flags & 0x1_0000) != 0 {
+        let count = reader.read_u32()? as usize;
+        let mut map = BTreeMap::new();
+        for _ in 0..count {
+            let key = reader.read_string()?;
+            let value = reader.read_string()?;
+            map.insert(key, value);
+        }
+        Some(map)
+    } else {
+        None
+    };
+
     Some(JsTransformerConfig {
         filename,
         target,
@@ -419,6 +432,7 @@ fn decode_transformer(reader: &mut Reader<'_>) -> Option<JsTransformerConfig> {
         features,
         assumptions,
         polyfill,
+        define,
     })
 }
 

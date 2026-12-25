@@ -157,6 +157,7 @@ Use `mergePlugins(plugins)` to combine multiple non-semantic plugins from the sa
 | [`features`](#features) | `Partial<Record<Feature, boolean>>` | `{}` | Enable or disable individual syntax transforms. |
 | [`assumptions`](#assumptions) | `Assumptions` | All `false` | Enable Babel-compatible assumptions for smaller or faster output. |
 | [`polyfill`](#polyfill) | `false \| PolyfillConfig` | `false` | Inject `core-js@3` polyfills for the target environment. |
+| [`define`](#define) | `Record<string, string>` | `{}` | Replace unshadowed global identifiers, static property chains, and `typeof` expressions with parsed JavaScript expressions. |
 
 ### filename {#transformer-filename}
 
@@ -423,6 +424,35 @@ const output = transformSync("const x = a ?? Object.fromEntries([]);", {
   },
 });
 ```
+
+### define
+
+Type: `Record<string, string>`
+
+Default: `{}`
+
+Replaces unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads such as `process.env["NODE_ENV"]`), and `typeof` expressions with parsed JavaScript expressions.
+
+Values are parsed as JavaScript expressions rather than raw strings, so string literal replacements must be quoted (for example `JSON.stringify("production")`). Unlike [`minifier.compress.defines`](/api/javascript/minifier#defines), `transformer.define` accepts arbitrary expressions and runs during transformation without enabling minification.
+
+```js
+import { transformSync } from "@swc-next/core";
+
+const output = transformSync(
+  'if (__DEV__) console.log(process.env.NODE_ENV, typeof window);',
+  {
+    transformer: {
+      define: {
+        __DEV__: "false",
+        "process.env.NODE_ENV": JSON.stringify("production"),
+        "typeof window": JSON.stringify("object"),
+      },
+    },
+  },
+);
+```
+
+Invalid define keys or unparseable expression values return an error diagnostic (throwing `DiagnosticError` in `transformSync`).
 
 ## JsOutput
 

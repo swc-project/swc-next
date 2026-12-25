@@ -12,6 +12,7 @@ use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
     Transformer, TransformerOptions,
     decorators::{DecoratorOptions, DecoratorVersion},
+    define::DefineOptions,
     env::{Engine, EnvConfig, EnvOptions, EsVersion, Target, Version},
     es2022::ClassFieldsUseSetOptions,
     jsx::{JsxOptions, JsxRuntime as V1JsxRuntime, ReactRefreshOptions},
@@ -204,6 +205,10 @@ pub(super) fn to_options(
     }
 
     let polyfill = resolve_polyfill(config.polyfill, config.target.as_ref())?;
+    let define = config
+        .define
+        .filter(|defines| !defines.is_empty())
+        .map(DefineOptions::from);
 
     Ok(TransformerOptions {
         filename: config.filename.or(filename),
@@ -213,7 +218,7 @@ pub(super) fn to_options(
         typescript,
         module,
         polyfill,
-        define: None,
+        define,
     })
 }
 
