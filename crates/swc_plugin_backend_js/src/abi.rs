@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use swc_next_plugin_runtime::Value;
+use swc_next_plugin_runtime::{FunctionIndex, Value};
 
 #[link(wasm_import_module = "swc_wasm_plugin_js_backend")]
 unsafe extern "C" {
@@ -8,18 +8,17 @@ unsafe extern "C" {
     fn js_runtime_instantiate(
         wasm_ptr: u32,
         wasm_len: u32,
-        options_ptr: u32,
-        options_len: u32,
+        context_ptr: u32,
+        context_len: u32,
         result_ptr: u32,
     );
-    fn js_runtime_has_export(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
-    fn js_runtime_call0(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
-    fn js_runtime_call1(id: u32, name_ptr: u32, name_len: u32, a0: u32, result_ptr: u32);
-    fn js_runtime_call2(id: u32, name_ptr: u32, name_len: u32, a0: u32, a1: u32, result_ptr: u32);
+    fn js_runtime_resolve_function(id: u32, name_ptr: u32, name_len: u32, result_ptr: u32);
+    fn js_runtime_call0(id: u32, function: FunctionIndex, result_ptr: u32);
+    fn js_runtime_call1(id: u32, function: FunctionIndex, a0: u32, result_ptr: u32);
+    fn js_runtime_call2(id: u32, function: FunctionIndex, a0: u32, a1: u32, result_ptr: u32);
     fn js_runtime_call8(
         id: u32,
-        name_ptr: u32,
-        name_len: u32,
+        function: FunctionIndex,
         a0: u32,
         a1: u32,
         a2: u32,
@@ -56,37 +55,36 @@ impl JsResult {
     }
 }
 
-pub(crate) fn instantiate(wasm: &[u8], datas: &[String]) -> Result<u32> {
+pub(crate) fn instantiate(wasm: &[u8], context: &str) -> Result<u32> {
     let wasm_len = u32::try_from(wasm.len()).context("Wasm module exceeds u32")?;
-    ensure!(
-        datas.iter().all(|data| data.len() <= i32::MAX as usize),
-        "Wasm plugin options exceed ABI limits"
-    );
-    let options = serde_json::to_vec(datas).context("encoding plugin options")?;
-    let options_len = u32::try_from(options.len()).context("plugin options exceed u32")?;
+    let context_len = u32::try_from(context.len()).context("host context exceeds u32")?;
     let mut result = JsResult::new();
     unsafe {
         js_runtime_instantiate(
             wasm.as_ptr() as u32,
             wasm_len,
-            options.as_ptr() as u32,
-            options_len,
+            context.as_ptr() as u32,
+            context_len,
             result_ptr(&mut result),
         );
     }
     expect_i32(result)
 }
 
-pub(crate) fn has_export(id: u32, name: &str) -> Result<bool> {
+pub(crate) fn resolve_function(id: u32, name: &str) -> Result<FunctionIndex> {
     let name_len = u32::try_from(name.len()).context("export name exceeds u32")?;
     let mut result = JsResult::new();
     unsafe {
-        js_runtime_has_export(id, name.as_ptr() as u32, name_len, result_ptr(&mut result));
+        js_runtime_resolve_function(id, name.as_ptr() as u32, name_len, result_ptr(&mut result));
     }
-    Ok(expect_i32(result)? != 0)
+    Ok(FunctionIndex::new(expect_i32(result)? as usize))
 }
 
-pub(crate) fn call_export(id: u32, name: &str, args: &[Value]) -> Result<Option<Value>> {
+pub(crate) fn call_export(
+    id: u32,
+    function: FunctionIndex,
+    args: &[Value],
+) -> Result<Option<Value>> {
     ensure!(
         matches!(args.len(), 0 | 1 | 2 | 8),
         "exported Wasm function arity {} is not supported",
@@ -101,18 +99,16 @@ pub(crate) fn call_export(id: u32, name: &str, args: &[Value]) -> Result<Option<
             }
         }
     }
-    let name_len = u32::try_from(name.len()).context("export name exceeds u32")?;
-    let name_ptr = name.as_ptr() as u32;
     let mut result = JsResult::new();
     let result_ptr = result_ptr(&mut result);
     unsafe {
         match args.len() {
-            0 => js_runtime_call0(id, name_ptr, name_len, result_ptr),
-            1 => js_runtime_call1(id, name_ptr, name_len, raw[0], result_ptr),
-            2 => js_runtime_call2(id, name_ptr, name_len, raw[0], raw[1], result_ptr),
+            0 => js_runtime_call0(id, function, result_ptr),
+            1 => js_runtime_call1(id, function, raw[0], result_ptr),
+            2 => js_runtime_call2(id, function, raw[0], raw[1], result_ptr),
             8 => js_runtime_call8(
-                id, name_ptr, name_len, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6],
-                raw[7], result_ptr,
+                id, function, raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+                result_ptr,
             ),
             _ => unreachable!(),
         }

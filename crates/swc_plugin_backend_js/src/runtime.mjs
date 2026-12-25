@@ -1,16 +1,18 @@
 // Included in the bridge runtime only for Wasm hosts that import this backend.
-const strictTextDecoder =new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const strictTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const pluginInstances = [];
 const freePluginInstanceIds = [];
 
 // Rust calls on this instance share a linear-memory stack pointer. Synchronous
 // calls can nest, but do not interleave two suspended stacks.
 let pendingLoad = Promise.resolve();
-function callPluginHost(name, invoke) {
+let activeInstantiate;
+function callPluginHost(name, instantiate, invoke) {
   const result = pendingLoad.then(async () => {
     if (typeof WebAssembly.promising !== "function" || typeof WebAssembly.Suspending !== "function") {
       throw new Error("Loading Wasm plugins requires WebAssembly JSPI support");
     }
+    if (typeof instantiate !== "function") throw new TypeError("expected a Wasm instantiation callback");
     const call = WebAssembly.promising(getFunction(name));
     const inputs = [];
     function copy(bytes) {
@@ -18,9 +20,11 @@ function callPluginHost(name, invoke) {
       inputs.push(pointer);
       return pointer;
     }
+    activeInstantiate = instantiate;
     try {
       return takeFallibleResult((await invoke(call, copy)) >>> 0);
     } finally {
+      activeInstantiate = undefined;
       for (const pointer of inputs) initialized().__swc_free(pointer);
     }
   });
@@ -31,60 +35,57 @@ function callPluginHost(name, invoke) {
 // A non-JSPI engine can still import and use every synchronous binding.
 export const js_runtime_instantiate = typeof WebAssembly.Suspending === "function"
   ? new WebAssembly.Suspending(instantiatePlugin)
-  : (_wasm, _len, _options, _optionsLen, result) => {
+  : (_wasm, _len, _context, _contextLen, result) => {
       writeErrorResult(result, new Error("Loading Wasm plugins requires WebAssembly JSPI support"));
     };
 
-async function instantiatePlugin(wasmPtr, wasmLen, optionsPtr, optionsLen, resultPtr) {
+async function instantiatePlugin(wasmPtr, wasmLen, contextPtr, contextLen, resultPtr) {
   try {
     const bytes = readMainMemory(wasmPtr, wasmLen);
-    const options = parsePluginOptions(readMainString(optionsPtr, optionsLen));
-    const instance = await instantiateWasmPlugin(bytes, options);
+    const context = readMainString(contextPtr, contextLen);
+    const instance = await activeInstantiate(bytes, context);
     const id = reservePluginInstanceId();
-    pluginInstances[id] = instance;
+    pluginInstances[id] = { instance, functions: [] };
     writeResult(resultPtr, 1, id);
   } catch (error) {
     writeErrorResult(resultPtr, error);
   }
 }
 
-export function js_runtime_has_export(id, namePtr, nameLen, resultPtr) {
+export function js_runtime_resolve_function(id, namePtr, nameLen, resultPtr) {
   try {
-    const instance = pluginInstanceAt(id);
+    const { instance, functions } = pluginInstanceAt(id);
     const name = readMainString(namePtr, nameLen);
-    const exports = instance.exports;
-    if (!Object.prototype.hasOwnProperty.call(exports, name) || exports[name] === undefined || exports[name] === null) {
-      writeResult(resultPtr, 1, 0);
-      return;
+    const value = instance.exports[name];
+    if (!Object.hasOwn(instance.exports, name) || value === undefined) {
+      throw new ReferenceError("missing Wasm export: " + name);
     }
-    if (typeof exports[name] !== "function") {
-      throw new TypeError(`invalid export \`${name}\``);
-    }
-    writeResult(resultPtr, 1, 1);
+    if (typeof value !== "function") throw new TypeError("invalid Wasm function export: " + name);
+    writeResult(resultPtr, 1, functions.push(value) - 1);
   } catch (error) {
     writeErrorResult(resultPtr, error);
   }
 }
 
-export function js_runtime_call0(id, namePtr, nameLen, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [], resultPtr);
+export function js_runtime_call0(id, index, resultPtr) {
+  callPluginExport(id, index, [], resultPtr);
 }
 
-export function js_runtime_call1(id, namePtr, nameLen, a0, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0], resultPtr);
+export function js_runtime_call1(id, index, a0, resultPtr) {
+  callPluginExport(id, index, [a0], resultPtr);
 }
 
-export function js_runtime_call2(id, namePtr, nameLen, a0, a1, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1], resultPtr);
+export function js_runtime_call2(id, index, a0, a1, resultPtr) {
+  callPluginExport(id, index, [a0, a1], resultPtr);
 }
 
-export function js_runtime_call8(id, namePtr, nameLen, a0, a1, a2, a3, a4, a5, a6, a7, resultPtr) {
-  callPluginExport(id, namePtr, nameLen, [a0, a1, a2, a3, a4, a5, a6, a7], resultPtr);
+export function js_runtime_call8(id, index, a0, a1, a2, a3, a4, a5, a6, a7, resultPtr) {
+  callPluginExport(id, index, [a0, a1, a2, a3, a4, a5, a6, a7], resultPtr);
 }
 
 export function js_runtime_read_memory(id, offset, len, destPtr, resultPtr) {
   try {
-    const instance = pluginInstanceAt(id);
+    const { instance } = pluginInstanceAt(id);
     const memory = pluginMemory(instance);
     const sourceOffset = offset >>> 0;
     const length = len >>> 0;
@@ -110,7 +111,7 @@ export function js_runtime_read_memory(id, offset, len, destPtr, resultPtr) {
 
 export function js_runtime_write_memory(id, offset, len, srcPtr, resultPtr) {
   try {
-    const instance = pluginInstanceAt(id);
+    const { instance } = pluginInstanceAt(id);
     const memory = pluginMemory(instance);
     const targetOffset = offset >>> 0;
     const length = len >>> 0;
@@ -180,23 +181,12 @@ function pluginMemory(instance) {
   return memory;
 }
 
-function resolvePluginExport(id, namePtr, nameLen) {
-  const instance = pluginInstanceAt(id);
-  const name = readMainString(namePtr, nameLen);
-  const exports = instance.exports;
-  if (!Object.prototype.hasOwnProperty.call(exports, name) || exports[name] === undefined || exports[name] === null) {
-    throw new ReferenceError(`missing export \`${name}\``);
-  }
-  const value = exports[name];
-  if (typeof value !== "function") {
-    throw new TypeError(`invalid export \`${name}\``);
-  }
-  return value;
-}
-
-function callPluginExport(id, namePtr, nameLen, args, resultPtr) {
+function callPluginExport(id, index, args, resultPtr) {
   try {
-    const func = resolvePluginExport(id, namePtr, nameLen);
+    const { functions } = pluginInstanceAt(id);
+    const slot = index >>> 0;
+    if (slot >= functions.length) throw new RangeError("unknown Wasm function index: " + slot);
+    const func = functions[slot];
     writeCallResult(resultPtr, func(...args));
   } catch (error) {
     writeErrorResult(resultPtr, error);
@@ -221,14 +211,6 @@ function writeCallResult(resultPtr, value) {
     return;
   }
   throw new TypeError("unsupported Wasm ABI result value");
-}
-
-function parsePluginOptions(source) {
-  const options = JSON.parse(source);
-  if (!Array.isArray(options) || options.some((option) => typeof option !== "string")) {
-    throw new TypeError("invalid plugin options");
-  }
-  return options;
 }
 
 function readMainMemory(pointer, length) {

@@ -10,7 +10,8 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
 use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_js::{JsRuntime, WasmPluginRuntime, js_runtime_now_ms};
+use swc_next_plugin_backend_js::{JsInstance, js_runtime_now_ms};
+use swc_next_plugin_runtime::{TrustedInstance, compose::Prepared, instantiation};
 
 #[swc_next_bridge::bridge]
 pub fn benchmark(
@@ -44,17 +45,19 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
         })
         .collect::<Vec<_>>();
 
-    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
+    let provider = Prepared::new()?;
     let start = now_ns();
     // SAFETY: The benchmark runner passes its locally built Rust fixture.
-    let plugin = unsafe { runtime.compile(plugin_wasm) }?;
-    let (instance, plugins) =
-        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
+    let plugin = unsafe { provider.compile(plugin_wasm) }?;
+    let linked = provider.relink(std::slice::from_ref(&plugin))?;
+    let instance = JsInstance::instantiate(&linked, "")?;
+    // SAFETY: the host instantiates the linked fixture with an empty options string.
+    let instance = instantiation(unsafe { TrustedInstance::new(instance) })?;
     let load_ns = now_ns().saturating_sub(start);
 
     let wasm = benchmark_loop(&files, warmup, samples, |ast| {
         let handle = instance.import_ast(ast, "")?;
-        instance.transform(&plugins[0], &handle)?;
+        instance.transform(0, &handle)?;
         instance.export_ast(ast, &handle)
     })?;
     Ok(serde_json::to_string(&json!({

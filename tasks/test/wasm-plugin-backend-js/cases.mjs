@@ -9,11 +9,11 @@ export const cases = [
   "grows_shared_memory",
   "relocation",
   "shared_allocator",
-  "plugin_reuse_across_runtimes",
+  "plugin_reuse_across_providers",
   "constructor_reads_options",
   "grows_memory_before_options",
   "call_export_limits",
   "instance_id_recycling",
-  "function_handle_lifetime",
+  "function_indices",
   "missing_export",
 ];

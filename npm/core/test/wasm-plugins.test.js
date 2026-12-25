@@ -177,6 +177,16 @@ test("the Rust binding requires a callback for a beforeCodegen JS pass", () => {
   assert.throws(() => binding.transformSync(Uint8Array.of(120, 59), 2, new Uint8Array(), plan));
 });
 
+test("each load uses its host instantiator and options", { skip: noJspi }, async () => {
+  const calls = [];
+  const load = name => binding.loadWasmPlugins(noop, JSON.stringify([[noop.length, name]]), (bytes, options) => {
+    calls.push([name, options]);
+    return instantiateWasmPlugin(bytes, options);
+  });
+  await Promise.all([load("first"), load("second")]);
+  assert.deepEqual(calls, [["first", ["first"]], ["second", ["second"]]]);
+});
+
 test("the Rust binding executes a Wasm-only plan without a callback and checks both indices", { skip: noJspi }, async () => {
   const handle = await binding.loadWasmPlugins(noop, JSON.stringify([[noop.length, "{}"]]), instantiateWasmPlugin);
   const plan = new Uint8Array(13);

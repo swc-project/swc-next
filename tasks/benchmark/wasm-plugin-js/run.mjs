@@ -3,6 +3,8 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { instantiateWasmPlugin } from "../../../packages/protocol/js-plugins/instantiate.js";
+
 const [pluginPath, plugin = "ident-rename"] = process.argv.slice(2);
 assert(pluginPath, "Usage: node run.mjs <plugin.wasm> [plugin]");
 const defaults = new Map([
@@ -67,6 +69,7 @@ const result = JSON.parse(
     JSON.stringify(fixtures),
     iterations("JS_PLUGIN_WARMUP", 3),
     iterations("JS_PLUGIN_SAMPLES", 20),
+    instantiateWasmPlugin,
   ),
 );
 if (process.env.JS_PLUGIN_REPORT_DIR) {

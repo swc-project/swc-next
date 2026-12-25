@@ -229,6 +229,7 @@ dependencies = [
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_plugin_backend_js",
+ "swc_next_plugin_runtime",
 ]
 
 [[package]]
@@ -3477,6 +3478,7 @@ dependencies = [
  "swc_next_ecma_transformer_v1",
  "swc_next_plugin_backend_js",
  "swc_next_plugin_backend_napi",
+ "swc_next_plugin_runtime",
 ]
 
 [[package]]
@@ -3937,7 +3939,6 @@ name = "swc_next_plugin_backend_js"
 version = "0.12.0"
 dependencies = [
  "anyhow",
- "serde_json",
  "swc_next_bridge",
  "swc_next_plugin_runtime",
 ]
@@ -4449,6 +4450,7 @@ name = "wasm-plugin-backend-js-test"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "serde_json",
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",

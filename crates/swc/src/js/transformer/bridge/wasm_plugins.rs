@@ -1,33 +1,31 @@
-//! The runtime prepares the provider once. Each JS handle owns a loaded instance;
+//! The prepared provider is shared. Each JS handle owns a loaded instance;
 //! the runner retains it only for the current synchronous call.
 
 use std::{rc::Rc, sync::LazyLock};
 
 use swc_next_ecma_ast::{AstCtx, Diagnostic};
 #[cfg(target_family = "wasm")]
-use swc_next_plugin_backend_js::{self as backend, JsRuntime as Engine};
+use swc_next_plugin_backend_js::JsInstance as BackendInstance;
 #[cfg(not(target_family = "wasm"))]
-use swc_next_plugin_backend_napi::{self as backend, NapiRuntime as Engine};
+use swc_next_plugin_backend_napi::NapiInstance as BackendInstance;
+use swc_next_plugin_runtime::{
+    Instance, TrustedInstance,
+    compose::{LinkedModule, Prepared},
+    instantiation,
+};
 
 #[cfg(not(target_family = "wasm"))]
 pub use super::js_plugin::node::JsPluginRunnerViaNapi as PluginRunner;
 #[cfg(target_family = "wasm")]
 pub use super::js_plugin::wasm::JsPluginRunnerViaWasmImport as PluginRunner;
 
-static RUNTIME: LazyLock<Result<backend::WasmPluginRuntime, String>> =
-    LazyLock::new(|| backend::WasmPluginRuntime::new(Engine).map_err(|e| e.to_string()));
+static PROVIDER: LazyLock<Result<Prepared, String>> =
+    LazyLock::new(|| Prepared::new().map_err(|e| e.to_string()));
 
-/// A shared Wasm instance and the transforms exported by its linked plugins.
-type LoadedInstance = (
-    backend::WasmPluginInstance,
-    Vec<backend::InstantiatedWasmPlugin>,
-);
+type LoadedInstance = Instance<BackendInstance>;
 
-unsafe fn prepare(
-    runtime: &backend::WasmPluginRuntime,
-    mut sources: &[u8],
-    layout: &str,
-) -> Result<(Vec<backend::WasmPlugin>, Vec<String>), String> {
+unsafe fn prepare(mut sources: &[u8], layout: &str) -> Result<(LinkedModule, Vec<String>), String> {
+    let provider = PROVIDER.as_ref().map_err(Clone::clone)?;
     let layout: Vec<(usize, String)> = serde_json::from_str(layout).map_err(|e| e.to_string())?;
     let mut plugins = Vec::with_capacity(layout.len());
     let mut options = Vec::with_capacity(layout.len());
@@ -36,14 +34,15 @@ unsafe fn prepare(
             .split_at_checked(len)
             .ok_or("invalid Wasm plugin length")?;
         // SAFETY: the loader requires trusted plugins built for this SDK.
-        plugins.push(unsafe { runtime.compile(bytes) }.map_err(|e| format!("{e:#}"))?);
+        plugins.push(unsafe { provider.compile(bytes) }.map_err(|e| format!("{e:#}"))?);
         options.push(config);
         sources = tail;
     }
     if !sources.is_empty() {
         return Err("trailing Wasm plugin bytes".into());
     }
-    Ok((plugins, options))
+    let linked = provider.relink(&plugins).map_err(|e| format!("{e:#}"))?;
+    Ok((linked, options))
 }
 
 pub(super) struct WasmPlugins(Vec<Rc<LoadedInstance>>);
@@ -56,19 +55,15 @@ impl WasmPlugins {
         ast: &mut AstCtx,
         filename: &str,
     ) -> Result<Vec<Diagnostic>, String> {
-        let (instance, transforms) = self
+        let instance = self
             .0
             .get(slot as usize)
-            .ok_or("unknown Wasm plugin instance")?
-            .as_ref();
-        let transform = transforms
-            .get(index as usize)
-            .ok_or("unknown Wasm plugin index")?;
+            .ok_or("unknown Wasm plugin instance")?;
         let handle = instance
             .import_ast(ast, filename)
             .map_err(|e| format!("{e:#}"))?;
         let diagnostics = instance
-            .transform(transform, &handle)
+            .transform(index, &handle)
             .map_err(|e| format!("{e:#}"))?;
         instance
             .export_ast(ast, &handle)
@@ -84,12 +79,15 @@ mod wasm {
     impl PluginRunner {
         /// # Safety
         /// Every source must be a trusted plugin built against the matching SDK.
-        /// The binding must transfer the returned strong reference to one JS handle.
+        /// The binding must instantiate the supplied bytes with the matching
+        /// options import and transfer the returned strong reference to one JS handle.
         pub unsafe fn load_wasm_plugins(sources: &[u8], layout: &str) -> Result<u32, String> {
-            let runtime = RUNTIME.as_ref().map_err(Clone::clone)?;
-            let (plugins, options) = unsafe { prepare(runtime, sources, layout)? };
-            let loaded = runtime
-                .instantiation(&plugins, options)
+            let (linked, options) = unsafe { prepare(sources, layout)? };
+            let context = serde_json::to_string(&options).map_err(|e| e.to_string())?;
+            let instance =
+                BackendInstance::instantiate(&linked, &context).map_err(|e| format!("{e:#}"))?;
+            // SAFETY: the host instantiates our linked bytes and supplies the options import.
+            let loaded = instantiation(unsafe { TrustedInstance::new(instance) })
                 .map_err(|e| format!("{e:#}"))?;
             Ok(Rc::into_raw(Rc::new(loaded)) as u32)
         }
@@ -174,22 +172,24 @@ pub mod node {
             layout: &str,
             instantiate: Instantiate<'env>,
         ) -> napi::Result<LoadPromise<'env>> {
-            let runtime = RUNTIME.as_ref().map_err(napi::Error::from_reason)?;
-            let (plugins, options) =
-                unsafe { prepare(runtime, sources, layout) }.map_err(napi::Error::from_reason)?;
-            let count = plugins.len();
-            let linked = runtime
-                .provider()
-                .relink(&plugins)
-                .map_err(|e| napi::Error::from_reason(format!("{e:#}")))?;
-            let promise =
-                instantiate.call(FnArgs::from((Uint8Array::from(linked.into_vec()), options)))?;
+            let (linked, options) =
+                unsafe { prepare(sources, layout) }.map_err(napi::Error::from_reason)?;
+            let promise = instantiate.call(FnArgs::from((
+                Uint8Array::from(linked.wasm.into_vec()),
+                options,
+            )))?;
             promise.then(move |ctx| {
                 // SAFETY: the callback supplies our linked instance. The external
                 // owns its handles until GC or teardown of this environment.
-                let instance = unsafe { backend::NapiInstance::from_instance(ctx.env, ctx.value)? };
-                let loaded = unsafe { runtime.bind_instance(instance, count) }
-                    .map_err(|e| napi::Error::from_reason(format!("{e:#}")))?;
+                let base = unsafe {
+                    TrustedInstance::new(BackendInstance::from_instance(
+                        ctx.env,
+                        ctx.value,
+                        &linked.plugin_exports,
+                    )?)
+                };
+                let loaded =
+                    instantiation(base).map_err(|e| napi::Error::from_reason(format!("{e:#}")))?;
                 Ok(External::new(Instance {
                     env: ctx.env,
                     loaded: Rc::new(loaded),

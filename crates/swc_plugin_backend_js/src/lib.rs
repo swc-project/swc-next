@@ -9,108 +9,65 @@
 
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
-use std::{rc::Rc, sync::Arc};
+use std::{marker::PhantomData, rc::Rc};
 
-use anyhow::{Result, ensure};
-use swc_next_plugin_runtime::{Runtime, Value, compose::Prepared};
+use anyhow::Result;
+use swc_next_plugin_runtime::{BaseInstance, FunctionIndex, Value, compose::LinkedModule};
 
 mod abi;
-mod js;
 
-use js::JsState;
-
-pub use swc_next_plugin_runtime::WasmPlugin;
-
-/// JavaScript `WebAssembly` runtime for SWC Next Wasm plugins.
-pub struct JsRuntime;
-
-impl JsRuntime {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl Default for JsRuntime {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// An instantiated plugin module and its host import state.
+/// A module and its resolved functions in the owning JavaScript environment.
 pub struct JsInstance {
-    state: Rc<JsState>,
+    id: u32,
+    plugin_count: usize,
+    // The host table and its IDs are local to this JS thread.
+    _thread: PhantomData<Rc<()>>,
 }
 
-/// A JavaScript function handle bound to the instance that exported it.
-#[derive(Clone)]
-pub struct JsFunction {
-    state: Rc<JsState>,
-    name: String,
-}
-
-unsafe impl Runtime for JsRuntime {
-    type Instance = JsInstance;
-    type Function = JsFunction;
-
-    fn load_plugins(
-        &self,
-        provider: Arc<Prepared>,
-        plugins: &[WasmPlugin],
-        datas: Vec<String>,
-    ) -> Result<JsInstance> {
-        ensure!(
-            datas.len() == plugins.len(),
-            "expected one data string per Wasm plugin"
-        );
-        let wasm = provider.relink(plugins)?;
-        let id = abi::instantiate(&wasm, &datas)?;
-        let state = JsState::register(id, provider);
-        Ok(JsInstance { state })
-    }
-
-    fn function(&self, instance: &mut JsInstance, name: &str) -> Result<JsFunction> {
-        ensure!(
-            abi::has_export(instance.state.id, name)?,
-            "missing export `{name}`"
-        );
-        Ok(JsFunction {
-            state: Rc::clone(&instance.state),
-            name: name.to_owned(),
-        })
-    }
-
-    fn read_memory_buffer(&self, instance: &JsInstance, offset: u32, buf: &mut [u8]) -> Result<()> {
-        abi::read_memory(instance.state.id, offset, buf)
-    }
-
-    fn write_memory_buffer(
-        &self,
-        instance: &mut JsInstance,
-        offset: u32,
-        bytes: &[u8],
-    ) -> Result<()> {
-        abi::write_memory(instance.state.id, offset, bytes)
-    }
-
-    fn call_function(
-        &self,
-        instance: &mut JsInstance,
-        function: &JsFunction,
-        args: &[Value],
-    ) -> Result<Option<Value>> {
-        ensure!(
-            Rc::ptr_eq(&instance.state, &function.state),
-            "Wasm function belongs to a different instance"
-        );
-        abi::call_export(function.state.id, &function.name, args)
+impl Drop for JsInstance {
+    fn drop(&mut self) {
+        abi::drop_instance(self.id);
     }
 }
 
-/// JavaScript-backed plugin runtime.
-pub type WasmPluginRuntime = swc_next_plugin_runtime::WasmPluginRuntime<JsRuntime>;
-pub type WasmPluginInstance = swc_next_plugin_runtime::WasmPluginInstance<JsRuntime>;
-pub type InstantiatedWasmPlugin = swc_next_plugin_runtime::InstantiatedWasmPlugin<JsRuntime>;
-pub type AstHandle<'inst, 'ast> = swc_next_plugin_runtime::AstHandle<'inst, 'ast, JsRuntime>;
+impl JsInstance {
+    /// Instantiate already-linked bytes using the current host callback. The
+    /// context is passed through unchanged; the host supplies all guest imports.
+    pub fn instantiate(module: &LinkedModule, context: &str) -> Result<Self> {
+        let mut instance = Self {
+            id: abi::instantiate(&module.wasm, context)?,
+            plugin_count: module.plugin_exports.len(),
+            _thread: PhantomData,
+        };
+        // Start the function array with the transforms in relink order.
+        for name in &module.plugin_exports {
+            instance.function(name)?;
+        }
+        Ok(instance)
+    }
+}
+
+impl BaseInstance for JsInstance {
+    fn plugins(&self) -> Vec<FunctionIndex> {
+        (0..self.plugin_count).map(FunctionIndex::new).collect()
+    }
+
+    fn function(&mut self, name: &str) -> Result<FunctionIndex> {
+        abi::resolve_function(self.id, name)
+    }
+
+    fn read_memory_buffer(&self, offset: u32, buf: &mut [u8]) -> Result<()> {
+        abi::read_memory(self.id, offset, buf)
+    }
+
+    fn write_memory_buffer(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
+        abi::write_memory(self.id, offset, bytes)
+    }
+
+    fn call_function(&mut self, function: FunctionIndex, args: &[Value]) -> Result<Option<Value>> {
+        abi::call_export(self.id, function, args)
+    }
+}
 
 /// Return the current time in milliseconds from the host JavaScript runtime.
 pub fn js_runtime_now_ms() -> f64 {

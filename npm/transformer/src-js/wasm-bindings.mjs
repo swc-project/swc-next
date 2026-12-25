@@ -7,11 +7,13 @@ function dropWasmPlugins(pointer) {
   abi.__swc_drop_wasm_plugins(pointer);
 }
 
-export async function loadWasmPlugins(sources, layout) {
+export async function loadWasmPlugins(sources, layout, instantiate) {
   if (!(sources instanceof Uint8Array)) throw new TypeError("sources must be a Uint8Array");
   if (typeof layout !== "string") throw new TypeError("layout must be a string");
-  const payload = await callPluginHost("__swc_load_wasm_plugins", (call, copy) =>
-    call(copy(sources), copy(textEncoder.encode(layout))),
+  const payload = await callPluginHost(
+    "__swc_load_wasm_plugins",
+    (bytes, context) => instantiate(bytes, JSON.parse(context)),
+    (call, copy) => call(copy(sources), copy(textEncoder.encode(layout))),
   );
   const pointer = decodeU32(payload);
   try {

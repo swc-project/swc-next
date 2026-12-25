@@ -13,28 +13,55 @@ use wasmparser::{
 };
 
 use self::layout::{Allocation, Binding, SideModule};
-use super::{PLUGIN_OPTIONS_IMPORT_MODULE, PLUGIN_OPTIONS_IMPORT_NAME};
+use super::{PLUGIN_OPTIONS_IMPORT_MODULE, PLUGIN_OPTIONS_IMPORT_NAME, WasmPlugin};
 
 mod layout;
 
 const HOST_FUNCTIONS: u32 = 1;
+const TRANSFORM_PREFIX: &str = "swc_guest_transform.";
 
-pub(super) fn transform_export(index: usize) -> String {
-    format!("swc_guest_transform_{index}")
+fn transform_export(index: u32) -> String {
+    format!("{TRANSFORM_PREFIX}{index}")
 }
 
+/// A relinked provider and the guest entry points it exports.
+pub struct LinkedModule {
+    /// Module bytes to instantiate with the host's options import.
+    pub wasm: Box<[u8]>,
+    /// Transform export names, in the order of the plugins passed to [`Prepared::relink`].
+    pub plugin_exports: Vec<String>,
+}
+
+/// The bundled AST provider, prepared once and reusable across plugin instances.
 pub struct Prepared {
     bytes: &'static [u8],
     info: ModuleInfo,
     stack_pointer: u32,
     heap: HeapExports,
-    provider_hash: [u8; 32],
 }
 
 impl Prepared {
-    /// Return the hash of the provider module bytes.
-    pub fn provider_hash(&self) -> &[u8; 32] {
-        &self.provider_hash
+    /// Prepare the bundled AST provider.
+    pub fn new() -> Result<Self> {
+        prepare(super::provider::get()).context("preparing the bundled AST provider")
+    }
+
+    /// Validate a single PIC plugin against this provider.
+    ///
+    /// # Safety
+    /// The plugin must be trusted, use the matching SDK, and preserve AST handle
+    /// invariants, enum discriminants, source bytes, and a valid program root.
+    /// It must return ownership of the live AST without retaining borrows across calls.
+    pub unsafe fn compile(&self, wasm: &[u8]) -> Result<WasmPlugin> {
+        validate_plugin(self, wasm).context("preparing Wasm plugin")?;
+        Ok(WasmPlugin { wasm: wasm.into() })
+    }
+
+    /// Relink the provider and plugins in order, exporting their entry points as
+    /// `swc_guest_transform.{index}`. This export prefix is reserved in input modules.
+    /// The host must instantiate the result with its own `env.swc_plugin_get_options` import.
+    pub fn relink(&self, plugins: &[WasmPlugin]) -> Result<LinkedModule> {
+        link(self, plugins.iter().map(WasmPlugin::bytes)).context("relinking Wasm plugins")
     }
 }
 
@@ -44,11 +71,7 @@ struct HeapExports {
     realloc: u32,
 }
 
-pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
-    prepare_with_hash(bytes, super::provider::HASH)
-}
-
-pub(super) fn prepare_with_hash(bytes: &'static [u8], provider_hash: [u8; 32]) -> Result<Prepared> {
+fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     let info = ModuleInfo::read(bytes, None)?;
     ensure!(
         info.imports.len() == HOST_FUNCTIONS as usize,
@@ -83,12 +106,11 @@ pub(super) fn prepare_with_hash(bytes: &'static [u8], provider_hash: [u8; 32]) -
         bytes,
         stack_pointer,
         heap,
-        provider_hash,
     })
 }
 
 /// Validate a single PIC plugin without linking it.
-pub(super) fn validate_plugin(provider: &Prepared, bytes: &[u8]) -> Result<()> {
+fn validate_plugin(provider: &Prepared, bytes: &[u8]) -> Result<()> {
     let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
     let guest = ModuleInfo::read(bytes, Some(&mut side))?;
     validate_guest(provider, &guest, &side)?;
@@ -119,11 +141,12 @@ fn validate_guest(
 }
 
 /// Relink the provider and every plugin into one self-contained module.
-pub(super) fn link<'a>(
+fn link<'a>(
     provider: &Prepared,
     plugins: impl ExactSizeIterator<Item = &'a [u8]>,
-) -> Result<Vec<u8>> {
+) -> Result<LinkedModule> {
     ensure!(plugins.len() != 0, "expected at least one Wasm plugin");
+    let mut plugin_exports = Vec::with_capacity(plugins.len());
     let mut sections = Sections::default();
     let mut init = Function::new([]);
 
@@ -212,11 +235,11 @@ pub(super) fn link<'a>(
         {
             map.call_init(&mut init, &guest, index)?;
         }
-        sections.exports.export(
-            &transform_export(index),
-            ExportKind::Func,
-            map.functions + entry,
-        );
+        let name = transform_export(plugin_index);
+        sections
+            .exports
+            .export(&name, ExportKind::Func, map.functions + entry);
+        plugin_exports.push(name);
     }
 
     sections.memories.memory(memory);
@@ -280,7 +303,10 @@ pub(super) fn link<'a>(
         .section(&sections.code)
         .section(&sections.data)
         .section(&names);
-    Ok(module.finish())
+    Ok(LinkedModule {
+        wasm: module.finish().into_boxed_slice(),
+        plugin_exports,
+    })
 }
 
 fn emit_allocation(init: &mut Function, layout: &Allocation, base: u32, alloc: u32) {
@@ -415,6 +441,11 @@ impl ModuleInfo {
                 Payload::ExportSection(section) => {
                     for export in section {
                         let export = export?;
+                        ensure!(
+                            !export.name.starts_with(TRANSFORM_PREFIX),
+                            "reserved transform export {} in input module",
+                            export.name
+                        );
                         if export.kind == ExternalKind::Func {
                             exports.insert(export.name.into(), export.index);
                         } else if side.is_none()

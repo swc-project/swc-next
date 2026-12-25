@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 anyhow                     = { workspace = true }
+serde_json                 = { workspace = true }
 swc_next_allocator         = { workspace = true }
 swc_next_bridge            = { workspace = true }
 swc_next_ecma_ast          = { workspace = true }
