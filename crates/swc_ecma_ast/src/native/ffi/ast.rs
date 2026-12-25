@@ -674,14 +674,8 @@ fn parse_ast_buffer<'a>(
         2 => SourceType::CommonJs,
         _ => SourceType::Unambiguous,
     };
-    let lang = match (flags >> FLAG_LANG_SHIFT) & 7 {
-        0 => Lang::Js,
-        1 => Lang::Ts,
-        2 => Lang::Jsx,
-        3 => Lang::Tsx,
-        4 => Lang::Dts,
-        _ => return Err(DeserializeError("AST buffer contains an unknown language")),
-    };
+    let lang = crate::native::decode_lang((flags >> FLAG_LANG_SHIFT) & 7)
+        .ok_or(DeserializeError("AST buffer contains an unknown language"))?;
 
     Ok(AstBufferSections {
         node_count,

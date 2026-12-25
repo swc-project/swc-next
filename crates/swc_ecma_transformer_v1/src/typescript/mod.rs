@@ -65,11 +65,7 @@ impl TypeScript<'_> {
         transform.visit_mut_program();
         let diagnostics = transform.diagnostics;
         Self::restore_esm_ctx(ast, last_module);
-        let lang = match ast.lang() {
-            Lang::Ts => Lang::Js,
-            Lang::Tsx => Lang::Jsx,
-            lang => lang,
-        };
+        let lang = if ast.is_jsx() { Lang::Jsx } else { Lang::Js };
         ast.set_source_metadata(ast.source_type(), lang);
         diagnostics
     }

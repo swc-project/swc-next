@@ -13,7 +13,7 @@ import {
 const NULL = -1;
 const HEADER_SIZE = 40;
 
-const ENUM_0 = ["js", "ts", "jsx", "tsx", "dts"]; // Lang
+const ENUM_0 = ["js", "ts", "jsx", "tsx", "dts", "mts", "cts"]; // Lang
 const ENUM_1 = ["module", "script", "commonjs", "unambiguous"]; // SourceType
 const ENUM_2 = ["constructor", "method", "get", "set"]; // MethodDefinitionKind
 const ENUM_3 = ["ClassDeclaration", "ClassExpression"]; // ClassType

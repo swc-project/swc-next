@@ -31,11 +31,7 @@ impl MultiPassTransformer<'_, '_> {
             analysis::TypeScriptAnalysis::analyze(program, ast, semantic, options, dependencies);
         lower::TypeScriptLowerer::new(options, jsx_automatic, analysis, ast, semantic, interner)
             .lower_program(program);
-        let lang = match ast.lang() {
-            Lang::Ts => Lang::Js,
-            Lang::Tsx => Lang::Jsx,
-            lang => lang,
-        };
+        let lang = if ast.is_jsx() { Lang::Jsx } else { Lang::Js };
         ast.set_source_metadata(ast.source_type(), lang);
     }
 }

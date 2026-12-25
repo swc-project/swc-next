@@ -32,7 +32,7 @@ interface Program extends BaseNode {
 ## Language and source type
 
 ```ts
-type Lang = "js" | "ts" | "jsx" | "tsx" | "dts";
+type Lang = "js" | "ts" | "jsx" | "tsx" | "dts" | "mts" | "cts";
 type SourceType = "module" | "script" | "commonjs" | "unambiguous";
 ```
 

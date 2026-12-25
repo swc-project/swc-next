@@ -618,6 +618,19 @@ impl<B> Ast<'_, B> {
     }
 }
 
+fn decode_lang(value: u32) -> Option<Lang> {
+    match value {
+        0 => Some(Lang::Js),
+        1 => Some(Lang::Ts),
+        2 => Some(Lang::Jsx),
+        3 => Some(Lang::Tsx),
+        4 => Some(Lang::Dts),
+        5 => Some(Lang::Mts),
+        6 => Some(Lang::Cts),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;

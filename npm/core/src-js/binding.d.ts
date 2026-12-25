@@ -162,7 +162,7 @@ export interface JsxConfig {
   refresh?: boolean | ReactRefreshConfig
 }
 
-export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts'
+export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts' | 'mts' | 'cts'
 
 /** JavaScript and TypeScript parser options. */
 export interface ParserConfig {
@@ -297,7 +297,7 @@ export interface TransformerConfig {
   /**
    * TypeScript transform. `false` keeps TypeScript syntax in the output.
    *
-   * @default enabled when `lang` is `"ts"`, `"tsx"`, or `"dts"`
+   * @default enabled for all TypeScript language variants
    */
   typescript?: boolean | TypeScriptConfig
   /**

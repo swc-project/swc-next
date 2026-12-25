@@ -1015,7 +1015,7 @@ export const NodeKind = Object.freeze({
 export const nativeExtraCounts: readonly number[] = [4, 0, 0, 4, 4, 0, 0, 0, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 2, 0, 0, 0, 0, 2, 2, 2, 2, 3, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 8, 0, 4, 5, 0, 5, 4, 0, 0, 0, 0, 2, 4, 3, 0, 0, 0, 0, 0, 3, 0, 0, 3, 0, 2, 3, 0, 0, 0, 2, 5, 0, 0, 0, 0, 5, 0, 3, 0, 0, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 2, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 3, 2, 0, 0, 3, 0, 4, 3, 2, 2, 2, 4, 0, 0, 0, 0, 0, 0, 2, 4, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 export const enums: Readonly<Record<string, readonly EnumValue[]>> = {
   SourceType: ["Module", "Script", "CommonJs", "Unambiguous"],
-  Lang: ["Js", "Ts", "Jsx", "Tsx", "Dts"],
+  Lang: ["Js", "Ts", "Jsx", "Tsx", "Dts", "Mts", "Cts"],
   MethodDefinitionKind: ["Constructor", "Method", "Get", "Set"],
   Accessibility: ["None", "Public", "Private", "Protected"],
   ClassType: ["ClassDeclaration", "ClassExpression"],

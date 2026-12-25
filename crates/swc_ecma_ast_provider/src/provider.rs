@@ -195,7 +195,7 @@ unsafe extern "C" fn swc_provider_ast_source_type(ctx: &Ast<'static>) -> SourceT
     ctx.source_type()
 }
 
-/// Returns the AST's [`Lang`] (`Js`, `Jsx`, `Ts`, or `Tsx`).
+/// Returns the AST's [`Lang`].
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_lang(ctx: &Ast<'static>) -> Lang {
     ctx.lang()

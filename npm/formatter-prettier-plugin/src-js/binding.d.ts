@@ -34,6 +34,8 @@ export declare const enum Lang {
   Jsx = 'jsx',
   Tsx = 'tsx',
   Dts = 'dts',
+  Mts = 'mts',
+  Cts = 'cts',
 }
 
 /** JavaScript and TypeScript parser options. */

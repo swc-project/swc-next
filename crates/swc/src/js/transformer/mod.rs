@@ -53,7 +53,7 @@ pub struct JsTransformerConfig {
     pub target: Option<JsTarget>,
     /// TypeScript transform. `false` keeps TypeScript syntax in the output.
     ///
-    /// @default enabled when `lang` is `"ts"`, `"tsx"`, or `"dts"`
+    /// @default enabled for all TypeScript language variants
     #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | TypeScriptConfig"))]
     pub typescript: Option<BoolOr<JsTypeScriptConfig>>,
     /// JSX transform. `false` keeps JSX syntax in the output.
