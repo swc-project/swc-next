@@ -696,12 +696,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let trimmed = value.trim_ascii();
             if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
                 if preserve_all && self.options.comments.annotations {
-                    if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
+                    if self.js.last().is_some_and(|&c| {
+                        !c.is_ascii_whitespace()
+                            && (!self.options.minify || (c == b'/' && !self.js.ends_with(b"*/")))
+                    }) {
                         self.print(" ");
                     }
                     self.print("/* ");
                     self.print_ascii_bytes(trimmed);
-                    self.print(" */ ");
+                    self.print(" */");
+                    self.print_space();
                 }
                 continue;
             }
@@ -722,11 +726,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_newline();
                 }
                 self.print_indent();
-            } else if self
-                .js
-                .last()
-                .is_some_and(|&c| !c.is_ascii_whitespace() && (!self.options.minify || c == b'/'))
-            {
+            } else if self.js.last().is_some_and(|&c| {
+                !c.is_ascii_whitespace()
+                    && (!self.options.minify || (c == b'/' && !self.js.ends_with(b"*/")))
+            }) {
                 self.print(" ");
             }
             match comment.kind {
@@ -3251,12 +3254,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
+            if self.js.last() == Some(&b'/') && !self.js.ends_with(b"*/") {
                 self.print(" ");
             }
             let start = self.js.len();
             self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
+            self.print("/* #__PURE__ */");
+            self.print_space();
             self.advance_expr_start(start);
         }
         let callee = e.callee(self.ast);
@@ -3301,12 +3305,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
+            if self.js.last() == Some(&b'/') && !self.js.ends_with(b"*/") {
                 self.print(" ");
             }
             let start = self.js.len();
             self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
+            self.print("/* #__PURE__ */");
+            self.print_space();
             self.advance_expr_start(start);
         }
         self.print_space_before_identifier();

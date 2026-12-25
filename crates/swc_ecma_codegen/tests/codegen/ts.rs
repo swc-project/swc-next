@@ -1048,7 +1048,7 @@ fn test_computed_enum_name_comments() {
 
     expect_generated_ts_minify(
         "enum E { [/* @__PURE__ */ `x`] = make() }",
-        "enum E{[ /* @__PURE__ */ `x`]=make()}",
+        "enum E{[/* @__PURE__ */`x`]=make()}",
     );
 }
 

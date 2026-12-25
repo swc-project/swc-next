@@ -84,31 +84,31 @@ fn test_pure_calls() {
     assert_eq!(output, "(/* #__PURE__ */ pure()).props.f();\n");
 
     let output = pure_calls("pure()();", &minify);
-    assert_eq!(output, "(/* #__PURE__ */ pure())();");
+    assert_eq!(output, "(/* #__PURE__ */pure())();");
 
     let output = pure_calls("pure()``;", &minify);
-    assert_eq!(output, "(/* #__PURE__ */ pure())``;");
+    assert_eq!(output, "(/* #__PURE__ */pure())``;");
 
     let output = pure_calls("pure()?.[key]();", &minify);
-    assert_eq!(output, "(/* #__PURE__ */ pure())?.[key]();");
+    assert_eq!(output, "(/* #__PURE__ */pure())?.[key]();");
 
     let output = pure_calls("new (pure())();", &minify);
-    assert_eq!(output, "new(/* #__PURE__ */ pure());");
+    assert_eq!(output, "new(/* #__PURE__ */pure());");
 
     let output = pure_calls("const value = pure();", &minify);
-    assert_eq!(output, "const value=/* #__PURE__ */ pure();");
+    assert_eq!(output, "const value=/* #__PURE__ */pure();");
 
     let output = pure_calls("function f() { return 8 / pure(); }", &minify);
-    assert_eq!(output, "function f(){return 8/ /* #__PURE__ */ pure()}");
+    assert_eq!(output, "function f(){return 8/ /* #__PURE__ */pure()}");
 
     let output = pure_calls("pure(pure());", &pretty);
     assert_eq!(output, "/* #__PURE__ */ pure(/* #__PURE__ */ pure());\n");
 
     let output = pure_calls("(function() {})();", &minify);
-    assert_eq!(output, "/* #__PURE__ */ (function(){})();");
+    assert_eq!(output, "/* #__PURE__ */(function(){})();");
 
     let output = pure_calls("export default (class {})();", &minify);
-    assert_eq!(output, "export default/* #__PURE__ */ (class{})();");
+    assert_eq!(output, "export default/* #__PURE__ */(class{})();");
 
     let output = pure_calls("const f = () => ({})();", &pretty);
     assert_eq!(output, "const f = () => /* #__PURE__ */ ({})();\n");
@@ -124,13 +124,13 @@ fn test_pure_calls() {
     assert_eq!(output, "(function(){})();");
 
     let output = pure_calls("new pure().props.f();", &minify);
-    assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
+    assert_eq!(output, "(/* #__PURE__ */new pure()).props.f();");
 
     let output = pure_calls("new pure()();", &minify);
-    assert_eq!(output, "(/* #__PURE__ */ new pure())();");
+    assert_eq!(output, "(/* #__PURE__ */new pure())();");
 
     let output = pure_calls("function f() { return new pure(); }", &minify);
-    assert_eq!(output, "function f(){return/* #__PURE__ */ new pure}");
+    assert_eq!(output, "function f(){return/* #__PURE__ */new pure}");
 
     let output = pure_calls("new pure().props.f();", &no_comments);
     assert_eq!(output, "new pure().props.f();");
@@ -153,10 +153,10 @@ fn test_pure_calls() {
         ..minify.clone()
     };
     let output = pure_calls("/* comment */ new pure().props.f();", &annotations_only);
-    assert_eq!(output, "(/* #__PURE__ */ new pure()).props.f();");
+    assert_eq!(output, "(/* #__PURE__ */new pure()).props.f();");
     expect_generated_with_options(
         "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
-        "/* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
+        "/* #__PURE__ *//* #__NOINLINE__ *//* #__INLINE__ */foo();",
         annotations_only,
     );
     expect_generated_with_options(
@@ -396,16 +396,16 @@ fn test_generate_expression() {
     assert_eq!((token.get_src_line(), token.get_src_col()), (0, 5));
 
     let output = generate_right_side("/*!a*/ x = /*#__PURE__*/ f(/*!b*/ 1); /*!c*/", &minified);
-    assert_eq!(output.code, "/* #__PURE__ */ f(/*!b*/1)");
+    assert_eq!(output.code, "/* #__PURE__ */f(/*!b*/1)");
 
     let output = generate_right_side("x = /*#__PURE__*/ (0, f)(a);", &minified);
-    assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
+    assert_eq!(output.code, "/* #__PURE__ */(0,f)(a)");
 
     let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
-    assert_eq!(output.code, "/*!a*/ //! b\nf()");
+    assert_eq!(output.code, "/*!a*///! b\nf()");
 
     let output = generate_right_side("x = /*!a*/ (//! b\nf());", &minified);
-    assert_eq!(output.code, "/*!a*/ //! b\nf()");
+    assert_eq!(output.code, "/*!a*///! b\nf()");
 
     let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
     assert_eq!(output.code, "/*!a*/f()");
@@ -1943,17 +1943,17 @@ fn test_computed_key_comments() {
 
     expect_generated_minify(
         "({ [/* @__PURE__ */ 'x']: make() })",
-        "({[ /* @__PURE__ */ \"x\"]:make()});",
+        "({[/* @__PURE__ */\"x\"]:make()});",
     );
 
     expect_generated_minify(
         "({ [/* @__PURE__ */ 1]: make() })",
-        "({[ /* @__PURE__ */ 1]:make()});",
+        "({[/* @__PURE__ */1]:make()});",
     );
 
     expect_generated_minify(
         "({ [/* @__PURE__ */ 1n]: make() })",
-        "({[ /* @__PURE__ */ 1n]:make()});",
+        "({[/* @__PURE__ */1n]:make()});",
     );
 }
 
