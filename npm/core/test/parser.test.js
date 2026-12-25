@@ -610,4 +610,62 @@ test("parseSync semantic option combines with semanticErrors, errorRecovery, and
   assert.equal(tsBinding?.references[0].node, tsSpec.local);
   assert.equal(tsExport.semantic.bindingOf(tsSpec.exported), null);
   assert.equal(tsExport.semantic.referenceOf(tsSpec.exported), null);
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const shadowed = parse("namespace N.M { export const x = 1; }\nconst M = 2;\nconsole.log(M);", {
+      lang: "ts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const { rootScope } = shadowed.semantic;
+    const blockScope = shadowed.semantic.scopeOf(shadowed.program.body[0].body);
+    const use = shadowed.program.body[2].expression.arguments[0];
+    assert.deepEqual([...rootScope.bindings.keys()], ["N", "M"]);
+    assert.equal(rootScope.getOwnBinding("M")?.kind, "const");
+    assert.equal(rootScope.getBinding("M")?.kind, "const");
+    assert.equal(shadowed.semantic.bindingOf(use)?.kind, "const");
+    assert.equal(blockScope?.getOwnBinding("M"), null);
+    assert.equal(blockScope?.getBinding("M")?.kind, "namespace");
+    assert.equal(blockScope?.getBinding("N")?.kind, "namespace");
+
+    const plain = parse("namespace N.M { export const x = 1; }\nconsole.log(M);", {
+      lang: "ts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const plainBlock = plain.semantic.scopeOf(plain.program.body[0].body);
+    const plainUse = plain.program.body[1].expression.arguments[0];
+    assert.deepEqual([...plain.semantic.rootScope.bindings.keys()], ["N"]);
+    assert.equal(plain.semantic.rootScope.getOwnBinding("M"), null);
+    assert.equal(plain.semantic.rootScope.getBinding("M"), null);
+    assert.equal(plain.semantic.bindingOf(plainUse), null);
+    assert.equal(plainBlock?.getOwnBinding("M"), null);
+    assert.equal(plainBlock?.getBinding("M")?.kind, "namespace");
+
+    const innerShadow = parse("namespace N.M { const M = 1; function f() { return M; } }", {
+      lang: "ts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const innerBlock = innerShadow.semantic.scopeOf(innerShadow.program.body[0].body);
+    const innerFn = innerShadow.semantic.scopeOf(innerShadow.program.body[0].body.body[1]);
+    assert.equal(innerBlock?.getOwnBinding("M")?.kind, "const");
+    assert.equal(innerBlock?.getBinding("M")?.kind, "const");
+    assert.equal(innerFn?.getBinding("M")?.kind, "const");
+
+    const deep = parse("namespace N.M.K { function f() { return M; } }", {
+      lang: "ts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const deepBlock = deep.semantic.scopeOf(deep.program.body[0].body);
+    const deepFn = deep.semantic.scopeOf(deep.program.body[0].body.body[0]);
+    assert.deepEqual([...deep.semantic.rootScope.bindings.keys()], ["N"]);
+    assert.equal(deep.semantic.rootScope.getBinding("M"), null);
+    assert.equal(deep.semantic.rootScope.getBinding("K"), null);
+    assert.equal(deepBlock?.getBinding("K")?.kind, "namespace");
+    assert.equal(deepBlock?.getBinding("M")?.kind, "namespace");
+    assert.equal(deepFn?.getBinding("M")?.kind, "namespace");
+    assert.equal(deepFn?.getBinding("K")?.kind, "namespace");
+  }
 });
