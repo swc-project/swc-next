@@ -19,6 +19,7 @@ use crate::formatter::comments::{
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lint_lines::{CommentDirective, LintLineDirective};
+use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -793,6 +794,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .trailing
                         .partition_point(|comment| comment.span.end <= tail_end);
                     let trailing = &source.trailing[already_leased..];
+                    // A suffix can follow a released closer on a later line.
+                    // Only the whitespace after that closer separates it from its owner.
+                    let tail_end = match trailing.first() {
+                        Some(first) if self.comment_roles(*first).is_empty() => {
+                            let gap = self.source(Span::new(tail_end, first.span.start));
+                            tail_end + gap.trim_end_matches(is_source_whitespace).len() as u32
+                        }
+                        _ => tail_end,
+                    };
                     let adjacency = self.format_expression_tail_adjacency(tail, writer)?;
                     self.comments.claim(trailing)?;
                     self.format_comment_run_after(

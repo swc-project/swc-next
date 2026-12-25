@@ -45,10 +45,10 @@ impl StatementTail<'_> {
         self.released_from?;
         let diagnostic = self.diagnostic_end == Some(last.span.end);
         if last.kind == CommentKind::Line && (self.gap_after_line || diagnostic) {
-            let empty = formatter
-                .comments
-                .first()
-                .is_some_and(|next| formatter.next_line_is_empty(last.span.end, next.span.start));
+            let empty = formatter.comments.first().is_some_and(|next| {
+                next.span.start < limit
+                    && formatter.next_line_is_empty(last.span.end, next.span.start)
+            });
             Some(LineConstraint::NewLine(if empty { 2 } else { 1 }))
         } else if diagnostic {
             let next = formatter
