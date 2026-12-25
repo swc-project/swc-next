@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, AstCtx, BinaryOperator, BindingIdentifier, CallExpression, CloneIn, Comment,
+    Argument, ArgumentData, Ast, AstCtx, BinaryOperator, BindingIdentifier, CallExpression,
+    CloneIn, CloneInto, Comment,
     CommentKind, DUMMY_SP, DeclData, Expr, ExprData, GetSpan, IdentifierReference,
     ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, ModuleExportNameData,
     NodeId, NodeKind, NodeKindData, PropertyKeyData, SetSpan, Span, Stmt, StmtData, StringLiteral,
@@ -655,4 +656,71 @@ fn borrowed_ast_with() {
         stmt.span(ast)
     });
     assert_eq!(span, Span::new(2, 3));
+}
+
+/// Verifies `CloneInto::clone_into_ast` clones expressions across independently branded ASTs,
+/// copies UTF-8/WTF-8 strings into the destination arena, and resets spans to `DUMMY_SP`.
+#[test]
+fn clone_into_across_branded_asts() {
+    let dst_allocator = Allocator::new();
+    let mut dst_ctx = AstCtx::new("const x = 0;", &dst_allocator);
+
+    {
+        let src_allocator = Allocator::new();
+        let src_source = String::from("fn(\"hello\", 42)");
+        let mut src_ctx = AstCtx::new(&src_source, &src_allocator);
+        src_ctx.with_mut(|src| {
+            let callee_name = src.add_utf8("fn");
+            let callee = src.expr_identifier_reference(Span::new(0, 2), callee_name);
+            let value = src.add_utf8("hello");
+            let raw = src.add_utf8("\"hello\"");
+            let arg0 = Argument::Expr(Expr::StringLiteral(src.string_literal(
+                Span::new(3, 10),
+                value.into(),
+                raw,
+            )));
+            let arg1 = Argument::Expr(src.expr_numeric_literal(Span::new(12, 14), 42.0, None));
+            let args = src.add_sub_range([arg0, arg1]);
+            let call = src.expr_call_expression(Span::new(0, 15), callee, None, args, false, false);
+            src.set_root_expression(call);
+        });
+
+        src_ctx.with(|src| {
+            dst_ctx.with_mut(|dst| {
+                let cloned = src.root_expression().clone_into_ast(src, dst);
+                let stmt = dst.stmt_expression_statement(DUMMY_SP, cloned);
+                let body = dst.add_sub_range([stmt]);
+                let program = dst.program(DUMMY_SP, SubRange::empty(), body, None);
+                dst.set_root_program(program);
+            });
+        });
+    }
+
+    dst_ctx.with(|dst| {
+        let stmt = dst.root_program().body(dst).get_node(dst, 0).unwrap();
+        let expr_stmt = stmt.as_expression_statement(dst).unwrap();
+        let call = expr_stmt.expression(dst).as_call_expression(dst).unwrap();
+        assert_eq!(call.span(dst), DUMMY_SP);
+
+        let callee = call.callee(dst).as_identifier_reference(dst).unwrap();
+        assert_eq!(callee.span(dst), DUMMY_SP);
+        assert_eq!(dst.get_utf8(callee.name(dst)), "fn");
+
+        let args = call.arguments(dst);
+        assert_eq!(args.len(), 2);
+        let ArgumentData::Expr(arg0) = dst.argument_data(args.get_node(dst, 0).unwrap()) else {
+            panic!("expected expression argument");
+        };
+        let str_arg = arg0.as_string_literal(dst).unwrap();
+        assert_eq!(str_arg.span(dst), DUMMY_SP);
+        assert_eq!(dst.get_wtf8(str_arg.value(dst)).as_str(), Some("hello"));
+        assert_eq!(dst.get_utf8(str_arg.raw(dst)), "\"hello\"");
+
+        let ArgumentData::Expr(arg1) = dst.argument_data(args.get_node(dst, 1).unwrap()) else {
+            panic!("expected expression argument");
+        };
+        let num_arg = arg1.as_numeric_literal(dst).unwrap();
+        assert_eq!(num_arg.span(dst), DUMMY_SP);
+        assert_eq!(num_arg.value(dst), 42.0);
+    });
 }
