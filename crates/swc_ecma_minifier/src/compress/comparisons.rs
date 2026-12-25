@@ -174,7 +174,11 @@ impl Compressor {
         if left.matches == right.matches && left.matches != Nullish::Both {
             return None;
         }
-        let binding = assigned_binding(ast, left.operand).unwrap_or(left.operand);
+        let binding = match assigned_binding(ast, left.operand) {
+            Some(target) if self.candidates.lossy_writes.contains(target.node_id()) => return None,
+            Some(target) => target,
+            None => left.operand,
+        };
         if !same_read(ast, &self.candidates.flags, binding, right.operand) {
             return None;
         }
