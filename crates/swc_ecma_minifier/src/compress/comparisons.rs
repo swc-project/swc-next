@@ -8,19 +8,21 @@
 //! typeof a === "undefined";
 //! typeof a === "string";
 //! a === null || a === void 0;
+//! (a = b()) === null || a === void 0;
 //! !(a == b);
 //!
 //! // After
 //! "u" < typeof a;
 //! "string" == typeof a;
 //! a == null;
+//! (a = b()) == null;
 //! a != b;
 //! ```
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, LogicalExpression,
-    LogicalOperator, SetSpan, Span, UnaryOperator,
+    AssignmentOperator, Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan,
+    LogicalExpression, LogicalOperator, SetSpan, Span, UnaryOperator,
 };
 
 use super::{
@@ -112,6 +114,8 @@ impl Compressor {
     /// as `a == null`, and `a !== null && a !== void 0` and
     /// `"u" > typeof a && a !== null` as `a != null`, for a read `a` in
     /// `local_references`, in either order and with either operand order.
+    /// The first operand can also assign the binding, so
+    /// `(a = b) === null || a === void 0` becomes `(a = b) == null`.
     /// Also matches left-associated chains such as
     /// `x || a === null || a === void 0`.
     #[allow(clippy::too_many_arguments)]
@@ -170,7 +174,8 @@ impl Compressor {
         if left.matches == right.matches && left.matches != Nullish::Both {
             return None;
         }
-        if !same_read(ast, &self.candidates.flags, left.operand, right.operand) {
+        let binding = assigned_binding(ast, left.operand).unwrap_or(left.operand);
+        if !same_read(ast, &self.candidates.flags, binding, right.operand) {
             return None;
         }
         let null = Expr::NullLiteral(ast.null_literal(span));
@@ -478,6 +483,19 @@ fn negated_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
         BinaryOperator::StrictNotEqual => BinaryOperator::StrictEqual,
         _ => return None,
     })
+}
+
+/// The target `a` of an assignment `a = b`, whose value `a` holds after it.
+fn assigned_binding(ast: &Ast<'_>, expr: Expr) -> Option<Expr> {
+    let assignment = skip_parentheses(ast, expr).as_assignment_expression(ast)?;
+    if assignment.operator(ast) != AssignmentOperator::Assign {
+        return None;
+    }
+    assignment
+        .left(ast)
+        .as_simple_assignment_target(ast)?
+        .as_identifier_reference(ast)
+        .map(Expr::IdentifierReference)
 }
 
 /// Reads `a == null`, `a === void 0`, `"u" < typeof a`,

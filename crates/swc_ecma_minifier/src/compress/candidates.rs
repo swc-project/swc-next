@@ -895,8 +895,14 @@ impl Candidates {
                             .entries
                             .push((reference.node, symbol));
                     }
+                    // Sloppy code ignores a write of the name of a function
+                    // expression, so the name does not hold the value.
                     if track_local_refs
                         && in_function.contains(symbol)
+                        && (read_only
+                            || !semantic
+                                .symbol_flags(symbol)
+                                .contains(SymbolFlags::FUNCTION_EXPRESSION))
                         && let Some(slice) = ref_flags.as_deref_mut()
                     {
                         slice[reference.node.index()] |= EXPR_LOCAL_REF;
