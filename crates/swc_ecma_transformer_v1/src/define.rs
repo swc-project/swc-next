@@ -87,7 +87,8 @@ pub(crate) fn inline_globals(
         let Some(parsed_key) = parse_define_key(&tmp_allocator, raw_key, &mut diagnostics) else {
             continue;
         };
-        let Some(src_ctx) = parse_define_value(&tmp_allocator, raw_key, raw_value, &mut diagnostics)
+        let Some(src_ctx) =
+            parse_define_value(&tmp_allocator, raw_key, raw_value, &mut diagnostics)
         else {
             continue;
         };
@@ -291,10 +292,7 @@ fn is_import_meta<B>(ast: &Ast<'_, B>, meta: MetaProperty<B>) -> bool {
         && ast.get_utf8(meta.property(ast).name(ast)) == "meta"
 }
 
-fn member_static_property<'a, B>(
-    ast: &Ast<'a, B>,
-    member: MemberExpression<B>,
-) -> Option<&'a str> {
+fn member_static_property<'a, B>(ast: &Ast<'a, B>, member: MemberExpression<B>) -> Option<&'a str> {
     if member.optional(ast) {
         return None;
     }
@@ -711,7 +709,10 @@ mod tests {
 
     #[test]
     fn typeof_and_expression_values() {
-        let out = define_js("const a = typeof window;", &[("typeof window", "\"object\"")]);
+        let out = define_js(
+            "const a = typeof window;",
+            &[("typeof window", "\"object\"")],
+        );
         assert_eq!(out, "const a = \"object\";\n");
 
         let out = define_js(

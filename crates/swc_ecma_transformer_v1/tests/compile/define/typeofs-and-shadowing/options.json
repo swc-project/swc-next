@@ -1,0 +1,10 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "define": {
+      "typeof window": "\"object\"",
+      "process.env.x": "\"BAR\"",
+      "process.env": "{}"
+    }
+  }
+}

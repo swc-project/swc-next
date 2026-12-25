@@ -19,9 +19,7 @@ pub fn ast_clone_into(schema: &Schema) -> RawOutput {
             AstType::Struct(ast_struct) => {
                 impls.extend(generate_clone_into_for_struct(ast_struct, schema))
             }
-            AstType::Enum(ast_enum) => {
-                impls.extend(generate_clone_into_for_enum(ast_enum, schema))
-            }
+            AstType::Enum(ast_enum) => impls.extend(generate_clone_into_for_enum(ast_enum, schema)),
             _ => continue,
         };
     }

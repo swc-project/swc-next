@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Ast, AstCtx, BinaryOperator, BindingIdentifier, CallExpression,
-    CloneIn, CloneInto, Comment,
-    CommentKind, DUMMY_SP, DeclData, Expr, ExprData, GetSpan, IdentifierReference,
-    ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, ModuleExportNameData,
-    NodeId, NodeKind, NodeKindData, PropertyKeyData, SetSpan, Span, Stmt, StmtData, StringLiteral,
-    SubRange, Traverse, TraverseAction, TraverseCtx, TraverseMut, TraverseMutCtx, TraverseMutWith,
-    TraverseWith, VariableDeclarator, VariableKind, Visit, VisitMut, VisitMutWith, VisitWith,
+    CloneIn, CloneInto, Comment, CommentKind, DUMMY_SP, DeclData, Expr, ExprData, GetSpan,
+    IdentifierReference, ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind,
+    ModuleExportNameData, NodeId, NodeKind, NodeKindData, PropertyKeyData, SetSpan, Span, Stmt,
+    StmtData, StringLiteral, SubRange, Traverse, TraverseAction, TraverseCtx, TraverseMut,
+    TraverseMutCtx, TraverseMutWith, TraverseWith, VariableDeclarator, VariableKind, Visit,
+    VisitMut, VisitMutWith, VisitWith,
     brand::guard,
     ffi::ast::{BorrowedAst, buffer_size, deserialize_from, serialize_into},
 };

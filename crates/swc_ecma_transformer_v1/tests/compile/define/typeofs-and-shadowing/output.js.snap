@@ -1,0 +1,10 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+const a = "object";
+function f(window) {
+  return typeof window;
+}
+process.env.x = "foo";
+delete process.env.x;
+const b = "BAR";

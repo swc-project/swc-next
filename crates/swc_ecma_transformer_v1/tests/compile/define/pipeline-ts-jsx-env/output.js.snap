@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+import { jsx as _jsx } from "react/jsx-runtime";
+export const App = () => /* #__PURE__ */ _jsx("a", { href: "https://swc.rs/", children: a !== null && a !== void 0 ? a : b });

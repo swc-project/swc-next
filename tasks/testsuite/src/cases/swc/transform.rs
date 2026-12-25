@@ -10,8 +10,8 @@ use rayon::prelude::*;
 use serde_json::Value;
 use swc_core::{
     base::config::{
-        Config, FileMatcher, InputSourceMap, IsModule, ModuleConfig, OutputCharset, Rc,
-        SourceMapsConfig, TransformConfig,
+        Config, FileMatcher, GlobalInliningPassEnvs, InputSourceMap, IsModule, ModuleConfig,
+        OptimizerConfig, OutputCharset, Rc, SimplifyOption, SourceMapsConfig, TransformConfig,
     },
     ecma::{
         ast::EsVersion as SwcEsVersion,
@@ -492,7 +492,10 @@ fn supports_options(case: &SwcCaseConfig) -> bool {
     if let Some(transform) = jsc.transform.as_ref()
         && (transform.ts_enum_is_mutable.into_bool()
             || transform.const_modules.is_some()
-            || transform.optimizer.is_some()
+            || transform
+                .optimizer
+                .as_ref()
+                .is_some_and(|optimizer| map_define(optimizer).is_none())
             || transform.regenerator.import_path.is_some()
             || transform.react_compiler.is_true()
             || transform.react_compiler.is_obj()
@@ -526,6 +529,40 @@ fn supports_options(case: &SwcCaseConfig) -> bool {
             .into_bool()
         && experimental.plugins.is_none()
         && experimental.plugin_env_vars.is_none()
+}
+
+fn map_define(optimizer: &OptimizerConfig) -> Option<Option<BTreeMap<String, String>>> {
+    if optimizer.jsonify.is_some() {
+        return None;
+    }
+    if !matches!(optimizer.simplify, None | Some(SimplifyOption::Bool(false))) {
+        return None;
+    }
+    let Some(globals) = optimizer.globals.as_ref() else {
+        return Some(None);
+    };
+    let mut defines = BTreeMap::new();
+    match &globals.envs {
+        GlobalInliningPassEnvs::List(list) if !list.is_empty() => return None,
+        GlobalInliningPassEnvs::List(_) => {}
+        GlobalInliningPassEnvs::Map(map) => {
+            for (k, v) in map {
+                let key = format!(
+                    "process.env[{}]",
+                    serde_json::to_string(k.as_str()).unwrap()
+                );
+                defines.insert(key, v.to_string());
+            }
+        }
+    }
+    for (k, v) in &globals.vars {
+        defines.insert(k.to_string(), v.to_string());
+    }
+    for (k, v) in &globals.typeofs {
+        let value = serde_json::to_string(v.as_str()).unwrap();
+        defines.insert(format!("typeof {k}"), value);
+    }
+    Some((!defines.is_empty()).then_some(defines))
 }
 
 fn map_feature(feature: Feature) -> Option<JsFeature> {
@@ -683,6 +720,7 @@ fn options(case: &SwcCaseConfig, path: &Path) -> JsTransformApiOptions {
             assumptions: js_assumptions,
             features: feature_overrides(config),
             polyfill: polyfill_options(config),
+            define: transform.optimizer.as_ref().and_then(map_define).flatten(),
             ..Default::default()
         }),
         generator: Some(JsGeneratorConfig {
