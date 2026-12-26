@@ -137,6 +137,24 @@ fn xml_language(tag: Node<'_>, source: &str) -> Option<&'static str> {
     }
 }
 
+pub(super) fn attribute<'a>(raw: &'a str, key: &'a str, value: &'a str, w: &mut Writer<'a>) {
+    // XML preserves names and quotes. An ASCII attribute without spaces
+    // around '=' can be written as one span with the same display width.
+    let text = if raw.len() == key.len() + 1 + value.len() && raw.is_ascii() {
+        raw
+    } else {
+        w.text(key);
+        w.text("=");
+        value
+    };
+    // A newline inside a quoted value is data, not a layout break.
+    if text.contains('\r') {
+        w.text(text.replace("\r\n", "\n").replace('\r', "\n"));
+    } else {
+        w.text(text);
+    }
+}
+
 fn quoted(source: &str) -> Option<(&str, &str)> {
     let source = source.trim_ascii_start();
     let quote = source.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
