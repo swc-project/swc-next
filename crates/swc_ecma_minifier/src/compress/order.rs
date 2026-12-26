@@ -156,20 +156,28 @@ impl TreeOrder {
         }
     }
 
-    /// The pre-order start number of `node`, or `0` if unvisited.
+    /// Dense slice of raw pre-order entries for nodes `0..node_count`.
     #[inline]
-    pub(super) fn start(&self, node: NodeId) -> u32 {
-        let index = node.index();
-        let raw = if index < self.node_count as usize {
-            self.data.get(index).copied().unwrap_or(0)
-        } else {
-            0
-        };
+    pub(super) fn node_starts(&self) -> &[u32] {
+        &self.data[..self.node_count as usize]
+    }
+
+    /// Resolves a raw entry read from [`Self::node_starts`] to its pre-order
+    /// start number.
+    #[inline]
+    pub(super) fn resolve_start(&self, raw: u32) -> u32 {
         if raw & CONTAINER_BIT == 0 {
             raw
         } else {
             self.container_start(raw)
         }
+    }
+
+    /// The pre-order start number of `node`, or `0` if unvisited.
+    #[inline]
+    pub(super) fn start(&self, node: NodeId) -> u32 {
+        let raw = self.node_starts().get(node.index()).copied().unwrap_or(0);
+        self.resolve_start(raw)
     }
 
     #[cold]

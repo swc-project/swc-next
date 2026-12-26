@@ -152,6 +152,34 @@ fn unwrap_parens(ast: &Ast<'_>, mut expr: Expr) -> Expr {
     expr
 }
 
+/// Whether `inline::folded` could possibly resolve `expr` to a function,
+/// arrow function, or local identifier alias.
+fn may_fold_to_function_like(ast: &Ast<'_>, mut expr: Expr, depth: u8) -> bool {
+    loop {
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(paren) => {
+                expr = paren.expression(ast);
+            }
+            ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::IdentifierReference(_) => return true,
+            // `folded` only returns `left` when `left` is a constant value,
+            // which can never be a function or local function alias.
+            ExprData::LogicalExpression(logical) => {
+                expr = logical.right(ast);
+            }
+            ExprData::ConditionalExpression(cond) => {
+                if depth >= 16 {
+                    return true;
+                }
+                return may_fold_to_function_like(ast, cond.consequent(ast), depth + 1)
+                    || may_fold_to_function_like(ast, cond.alternate(ast), depth + 1);
+            }
+            _ => return false,
+        }
+    }
+}
+
 impl Scan<'_, '_> {
     #[inline]
     fn flag(&self, bit: u32) -> bool {
@@ -1659,13 +1687,19 @@ impl Scan<'_, '_> {
                         }
                         ExprData::LogicalExpression(logical) => {
                             self.walk_logical_expression(logical);
-                            declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
+                            if may_fold_to_function_like(ast, logical.right(ast), 0) {
+                                declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
+                            }
                             maybe_primitive = false;
                             break;
                         }
                         ExprData::ConditionalExpression(cond) => {
                             self.walk_conditional_expression(cond);
-                            declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
+                            if may_fold_to_function_like(ast, cond.consequent(ast), 0)
+                                || may_fold_to_function_like(ast, cond.alternate(ast), 0)
+                            {
+                                declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
+                            }
                             maybe_primitive = false;
                             break;
                         }

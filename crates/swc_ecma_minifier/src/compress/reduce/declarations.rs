@@ -717,6 +717,12 @@ impl Declarations {
         }
     }
 
+    /// Whether any private name was recorded in the program.
+    #[inline]
+    pub(in crate::compress) fn has_private_names(&self) -> bool {
+        !self.private_names.is_empty()
+    }
+
     /// Whether the code at `extent` contains a private name.
     pub(in crate::compress) fn has_private_name(&self, extent: Extent) -> bool {
         let first = self
