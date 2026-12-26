@@ -766,6 +766,17 @@ mod tests {
     }
 
     #[test]
+    fn inline_html() {
+        let limited = ParseOptions {
+            max_inline_steps: Some(64),
+            ..ParseOptions::default()
+        };
+        let events = record::<true, false>("x [<? <?](url) <!--hi--> *ok*", limited).events;
+        assert!(events.contains(&EventKind::Token(SyntaxKind::InlineHtml)));
+        assert!(events.contains(&EventKind::Start(SyntaxKind::Emphasis)));
+    }
+
+    #[test]
     fn inline_groups() {
         let options = ParseOptions::default();
         let source = "# *a*\n\n| b |\n| --- |\n| [c][d] |\n\n[d]: /url";

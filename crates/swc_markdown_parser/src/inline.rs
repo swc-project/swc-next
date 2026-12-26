@@ -407,6 +407,7 @@ pub(crate) fn parse<'s>(
         store: options.store,
         source,
         ticks: TickClosers::default(),
+        html_misses: HtmlMisses::default(),
         needs_text_merge: false,
         ascii,
         label_angles: HashMap::new(),
@@ -473,11 +474,16 @@ impl TickClosers {
         } else if self.pairs.is_none() && start == self.last.start {
             return (self.last.end + width <= end).then_some(self.last.end);
         }
+        self.indexed_closer(bytes, start)
+            .filter(|&next| next + width <= end)
+    }
+
+    #[cold]
+    fn indexed_closer(&mut self, bytes: &[u8], start: usize) -> Option<usize> {
         self.pairs
             .get_or_insert_with(|| Self::index(bytes))
             .get(&start)
             .copied()
-            .filter(|&next| next + width <= end)
     }
 
     fn index(bytes: &[u8]) -> HashMap<usize, usize> {
@@ -603,11 +609,21 @@ struct LinkContext {
     autolinks: LiteralAutolinks,
 }
 
+/// Length of each suffix known to contain no matching HTML terminator.
+#[derive(Default)]
+struct HtmlMisses {
+    comment: usize,
+    instruction: usize,
+    cdata: usize,
+    declaration: usize,
+}
+
 struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
     source: &'a str,
     ticks: TickClosers,
+    html_misses: HtmlMisses,
     /// Only the outer group can skip merging. Nested groups are folded as they close.
     needs_text_merge: bool,
     ascii: bool,
@@ -625,6 +641,8 @@ struct Parser<'a> {
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
+const URL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
+const INLINE_CANDIDATES: AsciiByteSet = URL_MARKERS.with_bytes(b"@");
 const PLAIN_LABEL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"@]");
 const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
 const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
@@ -636,20 +654,27 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
 // interrupt the vectorized text scan. A URL prefix cannot cross a marker.
 #[inline]
 fn marker_or_url(bytes: &[u8]) -> Option<usize> {
-    const MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
-    const CANDIDATES: AsciiByteSet = MARKERS.with_bytes(b"@");
-    let mut pos = CANDIDATES.find(bytes)?;
+    let pos = INLINE_CANDIDATES.find(bytes)?;
+    if INLINE_MARKERS.contains(bytes[pos]) {
+        return Some(pos);
+    }
+    scan_autolink_punctuation(bytes, pos)
+}
+
+// Keep the initial marker search small enough to inline in the text loop.
+#[inline(never)]
+fn scan_autolink_punctuation(bytes: &[u8], mut pos: usize) -> Option<usize> {
     // Only the plain-line check can encounter '@'. An email
     // requires a dot, so an isolated mention still counts as text.
     if bytes[pos] == b'@' {
-        return MARKERS.find(&bytes[pos + 1..]).map(|_| pos);
+        return URL_MARKERS.find(&bytes[pos + 1..]).map(|_| pos);
     }
     while matches!(bytes[pos], b'.' | b':') {
         if let Some(begin) = autolink::url_start(bytes, pos) {
             return Some(begin);
         }
         let next = pos + 1;
-        pos = next + CANDIDATES.find(&bytes[next..])?;
+        pos = next + INLINE_CANDIDATES.find(&bytes[next..])?;
     }
     Some(pos)
 }
@@ -794,13 +819,18 @@ impl<'a> Parser<'a> {
                 b'*' | b'_' | b'~' => {
                     let size = run(bytes, p, end);
                     if self.can_delimit(bytes[p], size) {
+                        let flanks = self.delimiter_flanks(p, size, bytes[p]);
+                        if flanks == (false, false) {
+                            p += size;
+                            continue;
+                        }
                         if text_start < p {
                             nodes.push(Inline {
                                 span: self.input.span(text_start, p),
                                 kind: InlineKind::Text,
                             });
                         }
-                        self.delimiter(p, size, depth, &mut openings, nodes);
+                        self.delimiter(p, size, flanks, depth, &mut openings, nodes);
                         text_start = p + size;
                     }
                     p += size;
@@ -1080,6 +1110,7 @@ impl<'a> Parser<'a> {
         }
         None
     }
+
     fn angle(&mut self, p: usize, end: usize) -> Option<(usize, AngleKind)> {
         if let Some(&(next, kind)) = self.label_angles.get(&p) {
             return (next <= end).then_some((next, kind));
@@ -1092,19 +1123,39 @@ impl<'a> Parser<'a> {
             if body.starts_with("->") {
                 return Some((p + 6, AngleKind::Html));
             }
-            Some(("-->", 4))
+            Some((b"-->".as_slice(), 4, &mut self.html_misses.comment))
         } else if src.starts_with("<?") {
-            Some(("?>", 2))
+            Some((b"?>".as_slice(), 2, &mut self.html_misses.instruction))
         } else if src.starts_with("<![CDATA[") {
-            Some(("]]>", 9))
+            Some((b"]]>".as_slice(), 9, &mut self.html_misses.cdata))
         } else if starts_html_declaration(src) {
-            Some((">", 2))
+            Some((b">".as_slice(), 2, &mut self.html_misses.declaration))
         } else {
             None
         };
-        if let Some((close, opening)) = special {
-            let next = self.find(p + opening, end, close)?;
-            return Some((next + close.len(), AngleKind::Html));
+        if let Some((close, opening, missing)) = special {
+            let start = p + opening;
+            let suffix = self.input.text.len() - start;
+            if suffix <= *missing {
+                return None;
+            }
+            let limit = self.work.min(end - start);
+            let bytes = &self.input.text.as_bytes()[start..start + limit];
+            // All four terminators end in '>'. Charge through the first
+            // byte of the match, as for other inline delimiter searches.
+            for at in memchr::memchr_iter(b'>', bytes) {
+                if bytes[..=at].ends_with(close) {
+                    self.work -= at + 2 - close.len();
+                    return Some((start + at + 1, AngleKind::Html));
+                }
+            }
+            self.work -= limit;
+            // A label can reuse a failed paragraph search. Only a search
+            // that reached the end of the paragraph can rule out a closer.
+            if limit == suffix {
+                *missing = suffix;
+            }
+            return None;
         }
 
         let limit = src.len().min(self.work.saturating_add(1));
@@ -1128,12 +1179,12 @@ impl<'a> Parser<'a> {
         &mut self,
         start: usize,
         width: usize,
+        (can_open, can_close): (bool, bool),
         depth: usize,
         openings: &mut SmallVec<[Opening; 2]>,
         nodes: &mut PendingNodes,
     ) {
         let mark = self.input.text.as_bytes()[start];
-        let (can_open, can_close) = self.delimiter_flanks(start, width, mark);
         let mut right = start;
         while can_close && right < start + width && self.work != 0 {
             let Some(index) = self.opener(openings, mark, width, can_open) else {
@@ -1983,8 +2034,8 @@ pub fn emphasis_runs_match(
 }
 
 pub(crate) fn run(bytes: &[u8], start: usize, end: usize) -> usize {
-    bytes[start..end]
-        .iter()
-        .take_while(|&&b| b == bytes[start])
-        .count()
+    let Some((&first, rest)) = bytes[start..end].split_first() else {
+        return 0;
+    };
+    1 + rest.iter().take_while(|&&b| b == first).count()
 }
