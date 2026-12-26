@@ -107,13 +107,8 @@ fn group_line_observations() {
     writer.end_group(group);
 }
 
-fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str>, bool, bool) {
+fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str>, bool) {
     let mut writer = Writer::new(allocator);
-    let word = record(&mut writer, |w| w.text("x"));
-    let narrow = PrintOptions {
-        line_width: 3,
-        ..PrintOptions::default()
-    };
     let discard = |w: &mut Writer<'_>| {
         let _indent = w.begin_indent();
         w.named_group(true, |w| w.hard_line());
@@ -126,10 +121,9 @@ fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str
     let (result, observed) = writer
         .write_with_intrinsic_lines(|w| Ok::<_, ()>(w.try_write(discard)))
         .unwrap();
-    let fits = writer.flat_fits_on_continuation(word.try_flat().unwrap(), narrow);
     writer.text("right");
     writer.end_group(group);
-    (writer.finish(), result, observed, fits)
+    (writer.finish(), result, observed)
 }
 
 fn nested_write_document(allocator: &Allocator) -> (Doc<'_>, i32, Result<(), ()>) {
@@ -153,10 +147,9 @@ fn nested_write_document(allocator: &Allocator) -> (Doc<'_>, i32, Result<(), ()>
 fn speculative_writes() {
     let allocator = Allocator::new();
     let options = PrintOptions::default();
-    let (doc, result, observed, fits) = rollback_document(&allocator);
+    let (doc, result, observed) = rollback_document(&allocator);
     assert_eq!(result, Err("discard"));
     assert!(!observed);
-    assert!(fits);
     assert_eq!(doc.group_count, 0);
     assert!(matches!(
         doc.root.elements()[0],

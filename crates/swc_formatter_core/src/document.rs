@@ -219,27 +219,6 @@ impl<'a> RecordedGroup<'a> {
             ..self.grouped
         }
     }
-
-    /// Whether the shared contents put their final text at the current indent
-    /// when their enclosing group breaks.
-    fn breaks_before_final_text(self) -> bool {
-        matches!(
-            self.contents().elements(),
-            [
-                ..,
-                Instruction::SoftLine | Instruction::NormalLine,
-                Instruction::Text { .. }
-            ]
-        )
-    }
-}
-
-/// Known ASCII widths surrounding a projected layout line.
-struct FlatLineBounds {
-    prefix: usize,
-    suffix: usize,
-    indent: usize,
-    indent_width: usize,
 }
 
 /// Context-free ASCII measurements with a width representable as `u16`.
@@ -506,14 +485,6 @@ impl FragmentCapabilities {
 /// Docs. This is a layout projection, independent of the flat storage format.
 #[derive(Debug, Clone, Copy)]
 pub struct FlatFragment<'a>(Fragment<'a>);
-
-impl FlatFragment<'_> {
-    /// Whether the flat projection exceeds the width even at column zero.
-    /// Layout dependencies outside the fragment leave the result conservative.
-    pub fn exceeds_line_width(self, line_width: u16) -> bool {
-        !printer::standalone_flat_fits(self.0, line_width)
-    }
-}
 
 pub struct Doc<'a> {
     /// Arena owning instruction storage; no Prettier field.

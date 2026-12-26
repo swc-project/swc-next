@@ -79,7 +79,6 @@ pub(crate) struct Formatter<'ast, 'host> {
     comparison_lists: Vec<expressions::comparisons::ComparisonList>,
 
     source_object_observation: SourceObjectObservation,
-    signature_return_body: types::callable::SignatureReturnBody<'ast>,
     recursion: &'ast RecursionState,
 }
 
@@ -205,7 +204,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comparison_lists: Vec::new(),
 
             source_object_observation: SourceObjectObservation::Inactive,
-            signature_return_body: types::callable::SignatureReturnBody::Off,
             recursion: allocator.alloc(RecursionState {
                 current: Cell::new(RecursionFrame {
                     depth: 0,
@@ -213,12 +211,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }),
             }),
         }
-    }
-
-    // A host can place a guest at any column and reprint its Doc. Keep
-    // optional groups intact when the surrounding layout is unknown.
-    fn standalone_layout(&self) -> Option<swc_next_formatter_core::PrintOptions> {
-        (!self.embedded).then(|| self.options.into())
     }
 
     pub(crate) fn format_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {

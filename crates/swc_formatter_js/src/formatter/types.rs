@@ -3852,9 +3852,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TsTypeData::TsMappedType(node) => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_observed_return_body(writer, |formatter, writer| {
-                    formatter.format_mapped_type_body(node, writer)
-                })
+                self.format_mapped_type_body(node, writer)
             }
             TsTypeData::TsInferType(node) => {
                 let _scope = self.recursion_scope(node)?;
@@ -3866,19 +3864,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TsTypeData::TsTypeLiteral(node) => {
                 let _scope = self.recursion_scope(node)?;
-                if layout == TypeLayout::SignatureParameter || node.members(self.ast).is_empty() {
-                    self.format_type_literal_body(node, layout, writer)
-                } else {
-                    self.format_observed_return_body(writer, |formatter, writer| {
-                        formatter.format_type_literal_body(node, layout, writer)
-                    })
-                }
+                self.format_type_literal_body(node, layout, writer)
             }
             TsTypeData::TsFunctionType(node) => {
-                self.format_callable_type(callable::CallableType::Function(node), 0, writer)
+                self.format_callable_type(callable::CallableType::Function(node), writer)
             }
             TsTypeData::TsConstructorType(node) => {
-                self.format_callable_type(callable::CallableType::Constructor(node), 0, writer)
+                self.format_callable_type(callable::CallableType::Constructor(node), writer)
             }
             TsTypeData::TsTypePredicate(node) => {
                 let _scope = self.recursion_scope(node)?;

@@ -9,8 +9,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::callable::{
-    AnnotationContent, CallableType, SignatureGenerics, SignatureIncoming, SignatureResultLayout,
-    SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
+    AnnotationContent, SignatureGenerics, SignatureIncoming, SignatureReturn,
+    SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
 use super::{Formatter, PreparedType, TypeContext, TypeGap, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
@@ -430,8 +430,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut mode = incoming
             .filter(|member| member.node == first.node)
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
-        let body_always_breaks = matches!(kind, TypeMemberBodyKind::Interface);
-        let expanded = body_always_breaks || self.preserve_object_break(content.start, first_start);
+        let expanded = matches!(kind, TypeMemberBodyKind::Interface)
+            || self.preserve_object_break(content.start, first_start);
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let closing = writer.indent(|writer| {
@@ -521,14 +521,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     } else {
                         separator
                     };
-                    let continuation_width = if prepared.before_separator.is_none()
-                        && matches!(&gap, MemberGap::Formatted { trailing, .. } if trailing.is_empty())
-                    {
-                        separator.minimum_width(body_always_breaks)
-                    } else {
-                        0
-                    };
-                    let mut tail = self.format_type_member(prepared, quoting, continuation_width, writer)?;
+                    let mut tail = self.format_type_member(prepared, quoting, writer)?;
                     let adjacency = PreparedCommentAdjacency::after_tail(tail.as_ref());
                     if let MemberGap::Source(source_gap) = &mut gap
                         && let Some(before) = source_gap.before_separator.take()
@@ -1579,12 +1572,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         mut member: PreparedMember<'ast>,
         quoting: PropertyKeyQuoting,
-        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         let before_separator = member.before_separator.take();
-        let tail =
-            self.format_type_member_content(member.content, quoting, continuation_width, writer)?;
+        let tail = self.format_type_member_content(member.content, quoting, writer)?;
         if let Some(before) = before_separator {
             match (tail, before) {
                 (Some(tail), TypeGap::Formatted(boundary)) => {
@@ -1615,7 +1606,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         content: MemberContent<'ast>,
         quoting: PropertyKeyQuoting,
-        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         match content {
@@ -1628,7 +1618,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(None)
             }
             MemberContent::Property(property) => {
-                self.format_property_member(property, quoting, continuation_width, writer)
+                self.format_property_member(property, quoting, writer)
             }
             MemberContent::Signature(mut signature) => {
                 let group_return = signature.key.is_some();
@@ -1671,10 +1661,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 following,
                             }
                         }),
-                        SignatureResultLayout {
-                            grouped: group_return,
-                            continuation_width,
-                        },
+                        group_return,
                         writer,
                     )
                     .map(|output| output.pending)
@@ -1688,7 +1675,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         mut property: PropertyMember<'ast>,
         quoting: PropertyKeyQuoting,
-        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_type_member_leading(property.key.leading.take(), writer)?;
@@ -1763,7 +1749,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                     writer.text(":");
-                    self.format_property_type(node, after, continuation_width, writer)
+                    self.format_property_type(node, after, writer)
                 }
             }
         } else {
@@ -1817,7 +1803,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         node: PreparedType,
         after: CommentBoundary<'ast>,
-        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if let Some(opening) = self.union_opening_line(node, after.gap(), after.comments()) {
@@ -1827,51 +1812,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let placement = self.property_type_comments(node, &after);
         let after = after.pending(&self.comments);
-        let callable = CallableType::from_data(node.data);
-        if placement == PropertyTypeComments::Ordinary && callable.is_none() {
-            return self.format_prepared_type_after_comments(
-                node,
-                TypeContext::Root,
-                &after,
-                TypeLayout::Root,
-                writer,
-            );
-        }
-        let mut write = |writer: &mut Writer<'ast>| {
-            match placement {
-                PropertyTypeComments::Ordinary => {
-                    self.format_type_comment_gap(&after, FlatSeparator::Space, writer)?;
-                }
-                PropertyTypeComments::ColonLine => {
-                    self.format_operator_line_comments(after.comments(), writer)?;
-                    writer.hard_line();
-                }
-                PropertyTypeComments::OwnLine => {
-                    writer.hard_line();
-                    let start = node.node.span(self.ast).start;
-                    self.format_comment_boundary_with_layout(
-                        &after,
-                        CommentRunLayout::Leading(start),
-                        writer,
-                    )?;
-                }
-            }
-            if let Some(callable) = callable {
-                return self
-                    .format_callable_type(callable, continuation_width, writer)
-                    .map(|output| output.pending);
-            }
-            self.format_prepared_type_with_layout(
+        let write_type = |formatter: &mut Self, writer: &mut Writer<'ast>| {
+            formatter.format_prepared_type_with_layout(
                 node,
                 TypeContext::Root,
                 TypeLayout::CallerIndented,
                 writer,
             )
         };
-        if placement == PropertyTypeComments::OwnLine {
-            writer.indent(write)
-        } else {
-            write(writer)
+        match placement {
+            PropertyTypeComments::Ordinary => self.format_prepared_type_after_comments(
+                node,
+                TypeContext::Root,
+                &after,
+                TypeLayout::Root,
+                writer,
+            ),
+            PropertyTypeComments::ColonLine => {
+                self.format_operator_line_comments(after.comments(), writer)?;
+                writer.hard_line();
+                write_type(self, writer)
+            }
+            PropertyTypeComments::OwnLine => writer.indent(|writer| {
+                writer.hard_line();
+                let start = node.node.span(self.ast).start;
+                self.format_comment_boundary_with_layout(
+                    &after,
+                    CommentRunLayout::Leading(start),
+                    writer,
+                )?;
+                write_type(self, writer)
+            }),
         }
     }
 

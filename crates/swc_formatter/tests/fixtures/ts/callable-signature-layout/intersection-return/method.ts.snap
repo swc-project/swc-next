@@ -9,7 +9,9 @@ class C { withoutObservableAccess<T>(value: T): T & { observable: X } {} }
 class C {
   withoutObservableAccess<
     T,
-  >(value: T): T & {
+  >(
+    value: T,
+  ): T & {
     observable: X;
   } {}
 }

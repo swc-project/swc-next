@@ -20,7 +20,7 @@ use crate::formatter::lists::TrailingCommaPolicy;
 use crate::formatter::parameters::{
     ArrowParameterParentheses, ParameterFrame, SignatureParameterLayout, SourceParameters,
 };
-use crate::formatter::statements::{FunctionBodyLayout, IncomingStatement, StatementBodyLeading};
+use crate::formatter::statements::{IncomingStatement, StatementBodyLeading};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
@@ -1608,7 +1608,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     mode,
                     first_statement,
                     body_leading,
-                    FunctionBodyLayout::after_parameters(),
                     writer,
                 )?;
                 Ok(ExpressionOutput::closed(None))
