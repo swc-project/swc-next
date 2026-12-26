@@ -7,7 +7,7 @@ export interface BaseNode {
 
 export type SourceType = "module" | "script" | "commonjs" | "unambiguous";
 
-export type Lang = "js" | "ts" | "jsx" | "tsx" | "dts";
+export type Lang = "js" | "ts" | "jsx" | "tsx" | "dts" | "mts" | "cts";
 
 export type MethodDefinitionKind = "constructor" | "method" | "get" | "set";
 

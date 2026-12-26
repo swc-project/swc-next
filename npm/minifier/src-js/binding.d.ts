@@ -206,7 +206,7 @@ export interface JsOutput {
   map?: SourceMap
 }
 
-export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts'
+export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts' | 'mts' | 'cts'
 
 /** Mangling options. */
 export interface MangleConfig {

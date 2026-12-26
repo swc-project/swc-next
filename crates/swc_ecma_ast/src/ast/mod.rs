@@ -80,17 +80,33 @@ pub enum Lang {
     Tsx,
     #[estree(rename = "dts")]
     Dts,
+    #[estree(rename = "mts")]
+    Mts,
+    #[estree(rename = "cts")]
+    Cts,
 }
 
 impl Lang {
     /// Infers the language variant from a file path.
+    ///
+    /// TypeScript also uses declaration files such as `styles.d.css.ts` for custom extensions.
     pub fn from_path(path: &str) -> Self {
-        if path.ends_with(".d.ts") || path.ends_with(".d.mts") || path.ends_with(".d.cts") {
+        if path.ends_with(".ts") {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            return if name.contains(".d.") {
+                Self::Dts
+            } else {
+                Self::Ts
+            };
+        }
+        if path.ends_with(".d.mts") || path.ends_with(".d.cts") {
             Self::Dts
         } else if path.ends_with(".tsx") {
             Self::Tsx
-        } else if path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts") {
-            Self::Ts
+        } else if path.ends_with(".mts") {
+            Self::Mts
+        } else if path.ends_with(".cts") {
+            Self::Cts
         } else if path.ends_with(".jsx") {
             Self::Jsx
         } else {
@@ -100,11 +116,19 @@ impl Lang {
 
     /// Returns whether this language variant enables TypeScript syntax.
     pub fn is_typescript(self) -> bool {
-        matches!(self, Self::Ts | Self::Tsx | Self::Dts)
+        matches!(
+            self,
+            Self::Ts | Self::Tsx | Self::Dts | Self::Mts | Self::Cts
+        )
     }
 
     /// Returns whether this language variant enables JSX syntax.
     pub fn is_jsx(self) -> bool {
         matches!(self, Self::Jsx | Self::Tsx)
+    }
+
+    /// Whether a generic arrow with one unconstrained type parameter needs a trailing comma.
+    pub fn requires_generic_arrow_disambiguation(self) -> bool {
+        matches!(self, Self::Tsx | Self::Mts | Self::Cts)
     }
 }

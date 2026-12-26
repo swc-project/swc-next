@@ -43,7 +43,7 @@ fn end(start: usize, count: usize, width: usize) -> Result<usize, Error> {
         .ok_or(invalid("section offset overflow"))
 }
 fn flags(value: u32) -> Result<(), Error> {
-    if value > 31 || (value >> 2) > 4 {
+    if crate::native::decode_lang(value >> 2).is_none() {
         return Err(invalid("invalid AST language flags"));
     }
     Ok(())

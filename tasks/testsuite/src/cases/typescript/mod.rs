@@ -224,27 +224,14 @@ fn split_content_by_newlines(mut code: &str) -> Vec<&str> {
 }
 
 pub(crate) fn lang_from_path(path: &str) -> Option<Lang> {
-    if is_declaration_file_name(path) {
-        Some(Lang::Dts)
-    } else if path.ends_with(".tsx") {
-        Some(Lang::Tsx)
-    } else if path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts") {
-        Some(Lang::Ts)
-    } else if path.ends_with(".js")
+    if path.ends_with(".js")
         || path.ends_with(".jsx")
         || path.ends_with(".mjs")
         || path.ends_with(".cjs")
     {
         Some(Lang::Jsx)
     } else {
-        None
+        let lang = Lang::from_path(path);
+        lang.is_typescript().then_some(lang)
     }
-}
-
-fn is_declaration_file_name(path: &str) -> bool {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    name.ends_with(".d.ts")
-        || name.ends_with(".d.mts")
-        || name.ends_with(".d.cts")
-        || (name.ends_with(".ts") && name.contains(".d."))
 }

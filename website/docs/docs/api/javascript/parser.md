@@ -30,7 +30,7 @@ declare function parseSync(
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| [`lang`](#lang) | `"js" \| "ts" \| "jsx" \| "tsx" \| "dts"` | `"js"` | Select the input syntax. |
+| [`lang`](#lang) | `"js" \| "ts" \| "jsx" \| "tsx" \| "dts" \| "mts" \| "cts"` | `"js"` | Select the input syntax. |
 | [`sourceType`](#sourcetype) | `"module" \| "script" \| "commonjs" \| "unambiguous"` | `"module"` | Select module, script, or CommonJS parsing rules, or detect them from the source. |
 | [`preserveParens`](#preserveparens) | `boolean` | `true` | Keep explicit nodes for parenthesized expressions and types. |
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Collect comments in a separate list, or skip collection. |
@@ -42,7 +42,7 @@ Omitted fields use their defaults. Invalid option values, such as `lang: "javasc
 
 ### lang
 
-Type: `"js" | "ts" | "jsx" | "tsx" | "dts"`
+Type: `"js" | "ts" | "jsx" | "tsx" | "dts" | "mts" | "cts"`
 
 Default: `"js"`
 
@@ -52,9 +52,10 @@ Choose the syntax accepted by the parser:
 | --- | --- |
 | `"js"` | JavaScript without JSX or TypeScript. |
 | `"ts"` | TypeScript without JSX. |
+| `"mts"`, `"cts"` | TypeScript without JSX for `.mts` and `.cts` files. |
 | `"jsx"` | JavaScript with JSX. |
 | `"tsx"` | TypeScript with JSX. |
-| `"dts"` | TypeScript declaration files, such as `.d.ts`, using ambient declaration rules. |
+| `"dts"` | TypeScript declaration files, including `app.d.css.ts`, using ambient declaration rules. |
 
 ```js
 import { parseSync } from "@swc-next/core";
@@ -64,7 +65,7 @@ const element = parseSync("const view = <div />;", { lang: "jsx" });
 const declarations = parseSync("export const answer: number;", { lang: "dts" });
 ```
 
-TypeScript annotations and JSX remain in the AST. Selecting a language does not strip types, transform JSX, or type-check the source. Select `sourceType` separately; for file-based input, use [`langFromPath`](#path-helpers) to choose the language from the extension.
+TypeScript annotations and JSX remain in the AST. Selecting a language does not strip types, transform JSX, or type-check the source. Set `sourceType` separately, including for `"mts"` and `"cts"`. For file-based input, use [`langFromPath` and `sourceTypeFromPath`](#path-helpers) together.
 
 ### sourceType
 
@@ -266,9 +267,11 @@ Language and source type options accept strings; their TypeScript names are not 
 
 | Path suffix | Language |
 | --- | --- |
-| `.d.ts`, `.d.mts`, `.d.cts` | `"dts"` |
+| `.d.ts`, `.d.mts`, `.d.cts`, `.d.<extension>.ts` | `"dts"` |
 | `.tsx` | `"tsx"` |
-| `.ts`, `.mts`, `.cts` | `"ts"` |
+| `.mts` | `"mts"` |
+| `.cts` | `"cts"` |
+| `.ts` | `"ts"` |
 | `.jsx` | `"jsx"` |
 | Any other suffix | `"js"` |
 

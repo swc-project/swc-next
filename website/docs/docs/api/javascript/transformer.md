@@ -150,7 +150,7 @@ Use `mergePlugins(plugins)` to combine multiple non-semantic plugins from the sa
 | --- | --- | --- | --- |
 | [`filename`](#transformer-filename) | `string` | Shared `filename` | Override the filename used by transforms, including JSX development metadata. |
 | [`target`](#target) | `string \| string[] \| Record<Engine, string>` | None | Target environment for ECMAScript lowering. |
-| [`typescript`](#typescript) | `boolean \| TypeScriptConfig` | Enabled for `"ts"`, `"tsx"`, `"dts"` | Strip and lower TypeScript syntax. |
+| [`typescript`](#typescript) | `boolean \| TypeScriptConfig` | Enabled for all TypeScript language variants | Strip and lower TypeScript syntax. |
 | [`jsx`](#jsx) | `boolean \| JsxConfig` | Enabled for `"jsx"`, `"tsx"` | Transform JSX syntax. |
 | [`decorators`](#decorators) | `boolean \| DecoratorConfig` | `false` | Transform decorator syntax. |
 | [`module`](#module) | `ModuleConfig` | `"preserve"` | Convert ES modules to another module format or preserve them. |
@@ -188,7 +188,7 @@ transformSync("const x = a?.b;", { transformer: { target: ["chrome 70", "chrome 
 
 Type: `boolean | TypeScriptConfig`
 
-Default: enabled when the resolved `lang` is `"ts"`, `"tsx"`, or `"dts"`. Pass `false` to keep TypeScript syntax in the output.
+The transform runs by default for all TypeScript language variants. Pass `false` to keep TypeScript syntax in the output.
 
 ```ts
 interface TypeScriptConfig {

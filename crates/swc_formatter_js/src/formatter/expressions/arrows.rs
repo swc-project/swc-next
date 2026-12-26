@@ -387,7 +387,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             let members = node.params(self.ast);
-            let requires_comma = self.ast.is_jsx()
+            let requires_comma = self.ast.lang().requires_generic_arrow_disambiguation()
                 && members.len() == 1
                 && members.iter().next().is_some_and(|id| {
                     let member = self.ast.get_node_in_sub_range(id);
