@@ -111,7 +111,7 @@ impl FunctionReturn<'_> {
 
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum SignatureReturnDelimiter {
-    Arrow,
+    Arrow(TypeContext),
     Colon,
 }
 
@@ -139,9 +139,16 @@ pub(in crate::formatter) enum SignatureReturnEolTarget<'mode> {
 }
 
 impl SignatureReturnDelimiter {
+    fn context(self, outer: TypeContext) -> TypeContext {
+        match self {
+            Self::Arrow(context) => context,
+            Self::Colon => outer,
+        }
+    }
+
     fn token(self) -> &'static str {
         match self {
-            Self::Arrow => "=>",
+            Self::Arrow(_) => "=>",
             Self::Colon => ":",
         }
     }
@@ -182,6 +189,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_callable_type(
         &mut self,
         node: CallableType,
+        context: TypeContext,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let owner = node.node();
@@ -285,7 +293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             eol_target,
             parts.return_type,
             source_return,
-            SignatureReturnDelimiter::Arrow,
+            SignatureReturnDelimiter::Arrow(context),
         );
         self.prepare_callable_parameter_tail(&mut parameters, return_type.preceding_mode)?;
         let generics = generic_tail.map(|(node, following)| SignatureGenerics::WithParameters {
@@ -404,10 +412,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn prepare_function_return(&self, result: SignatureReturn<'ast>) -> FunctionReturn<'ast> {
         let content = match result.content {
-            AnnotationContent::Wrapper(annotation) => {
-                FunctionReturnContent::Annotation(AnnotationContent::Wrapper(annotation))
+            AnnotationContent::Type(node)
+                if !matches!(
+                    result.delimiter,
+                    SignatureReturnDelimiter::Arrow(TypeContext::ArrowReturn { .. })
+                ) =>
+            {
+                self.prepare_function_return_type(node)
             }
-            AnnotationContent::Type(node) => self.prepare_function_return_type(node),
+            content => FunctionReturnContent::Annotation(content),
         };
         FunctionReturn {
             content,
@@ -471,7 +484,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         self.format_signature_return_at_continuation(
             result,
-            TypeContext::ArrowReturn,
+            TypeContext::ArrowReturn { nested: false },
             Some(TypeContinuation::Arrow),
             writer,
         )
@@ -707,6 +720,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         continuation: Option<TypeContinuation>,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
+        let context = result.delimiter.context(context);
         let layout = match result.prefix {
             TypeBoundaryLayout::Source(gap) => {
                 self.format_verbatim_with_comments(
@@ -722,7 +736,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     SignatureReturnDelimiter::Colon => {
                         self.format_annotation_colon(&before, writer)?;
                     }
-                    SignatureReturnDelimiter::Arrow => {
+                    SignatureReturnDelimiter::Arrow(_) => {
                         self.format_comment_boundary(&before, writer)?;
                         before
                             .line_constraint()
@@ -898,6 +912,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_type_predicate_body(
         &mut self,
         node: TsTypePredicate,
+        context: TypeContext,
         continuation: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
@@ -1004,16 +1019,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         AnnotationContent::Wrapper(node) => {
                             formatter.format_copied_annotation(node, writer)
                         }
-                        AnnotationContent::Type(node) => formatter.format_prepared_type_body(
-                            node,
-                            TypeContext::Root,
-                            layout,
-                            writer,
-                        ),
+                        AnnotationContent::Type(node) => {
+                            formatter.format_prepared_type_body(node, context, layout, writer)
+                        }
                     },
                 );
             }
-            return self.format_annotation_owner_body(bound.content, TypeContext::Root, writer);
+            return self.format_annotation_owner_body(bound.content, context, writer);
         }
         Ok(TypeOutput::closed())
     }
@@ -1034,7 +1046,7 @@ mod tests {
                 TsTypeData::TsFunctionType(n) => (
                     n.params(ast),
                     n.return_type(ast),
-                    SignatureReturnDelimiter::Arrow,
+                    SignatureReturnDelimiter::Arrow(TypeContext::Root),
                 ),
                 TsTypeData::TsTypeLiteral(n) => {
                     let member = ast.get_node_in_sub_range(n.members(ast).first().unwrap());
@@ -1174,7 +1186,7 @@ mod tests {
                     SignatureReturnEolTarget::Parameter,
                     function.return_type(f.ast),
                     None,
-                    SignatureReturnDelimiter::Arrow,
+                    SignatureReturnDelimiter::Arrow(TypeContext::Root),
                 );
                 f.signature_parameters_can_group(true, None, Some(&result))
             }));

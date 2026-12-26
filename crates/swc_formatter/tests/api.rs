@@ -1609,6 +1609,41 @@ fn union_annotations() {
 }
 
 #[test]
+fn arrow_return_types() {
+    let check = format_ts_as_needed;
+
+    let output = check("const f=():((/** item */ {}))=>0;");
+    assert_eq!(output, "const f = (): ((/** item */ {})) => 0\n");
+
+    let output = check("const f=():(0 | (/** item */ {}))=>0;");
+    assert_eq!(output, "const f = (): (0 | (/** item */ {})) => 0\n");
+
+    let output = check("const f=():(A & (/* prettier-ignore */ { a:   T }))=>0;");
+    assert_eq!(
+        output,
+        "const f = (): (A & (/* prettier-ignore */ { a:   T })) => 0\n"
+    );
+
+    let output = check("const f=():(A extends B ? C : (/** item */ D))=>0;");
+    assert_eq!(
+        output,
+        "const f = (): (A extends B ? C : (/** item */ D)) => 0\n"
+    );
+
+    let output = check("const f=(x:X):x is (() => (/** result */ T))=>true;");
+    assert_eq!(
+        output,
+        "const f = (x: X): x is () => ((/** result */ T)) => true\n"
+    );
+
+    let output = check("const f=():new () => ((/** slot */ [T]))=>0;");
+    assert_eq!(output, "const f = (): new () => ((/** slot */ [T])) => 0\n");
+
+    let output = check("const f=():(0 | (/** item */ T)[])=>0;");
+    assert_eq!(output, "const f = (): 0 | (/** item */ T)[] => 0\n");
+}
+
+#[test]
 fn tuple_union_boundaries() {
     let ts = ParserOptions {
         lang: Lang::Ts,

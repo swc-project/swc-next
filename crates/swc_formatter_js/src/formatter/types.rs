@@ -912,7 +912,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         TypeGap::Formatted(self.prepare_comment_boundary(comments, gap.start, gap.end))
     }
 
-    fn binding_type_content(&self, mut node: TsType) -> TsTypeData {
+    /// A movable head belongs inside a generated pair. A transparent tail
+    /// without any bound comments does not introduce such a pair.
+    fn arrow_parameter_tail(&self, data: TsTypeData) -> bool {
+        let ast = self.ast;
+        let members = match data {
+            TsTypeData::TsUnionType(union) => union.types(ast),
+            TsTypeData::TsIntersectionType(intersection) => intersection.types(ast),
+            _ => return false,
+        };
+        let Some(last) = members.last() else {
+            return false;
+        };
+        let mut data = ast.ts_type_data(ast.get_node_in_sub_range(last));
+        while let TsTypeData::TsParenthesizedType(node) = data {
+            let pair = self.prepare_type_parentheses(node, None, None, TypeContext::UnionMember);
+            let ignored = self.has_suppression
+                && self
+                    .split_source_comments_by_start(pair.span.start)
+                    .0
+                    .last()
+                    .is_some_and(|comment| {
+                        self.has_suppression_in(comment.span)
+                            && self
+                                .source(Span::new(comment.span.end, pair.span.start))
+                                .trim()
+                                .is_empty()
+                    });
+            if pair.source || ignored || !pair.leading_comments.is_empty() && !pair.movable {
+                return context::could_be_parameter(self.unwrapped_type_data(pair.child.node), ast);
+            }
+            data = pair.child.data;
+        }
+        false
+    }
+
+    fn unwrapped_type_data(&self, mut node: TsType) -> TsTypeData {
         loop {
             let data = self.ast.ts_type_data(node);
             let members = match data {
@@ -937,7 +972,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn binding_annotation_breaks_left(&self, annotation: TsTypeAnnotation) -> bool {
         let ast = self.ast;
         let TsTypeData::TsTypeReference(reference) =
-            self.binding_type_content(annotation.type_annotation(ast))
+            self.unwrapped_type_data(annotation.type_annotation(ast))
         else {
             return false;
         };
@@ -948,7 +983,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         params.len() > 1
             && params.iter().any(|id| {
                 let argument = ast.get_node_in_sub_range(id);
-                match self.binding_type_content(argument) {
+                match self.unwrapped_type_data(argument) {
                     TsTypeData::TsConditionalType(_) => true,
                     TsTypeData::TsTypeReference(reference) => reference
                         .type_arguments(ast)
@@ -3604,6 +3639,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(TypeOutput::closed())
             });
         }
+        if matches!(context, TypeContext::ArrowReturn { .. }) && !self.ast.comments().is_empty() {
+            let span = match data {
+                TsTypeData::TsUnionType(node) => Some(node.span(self.ast)),
+                TsTypeData::TsIntersectionType(node) => Some(node.span(self.ast)),
+                TsTypeData::TsConditionalType(node) => Some(node.span(self.ast)),
+                TsTypeData::TsConstructorType(node) => Some(node.span(self.ast)),
+                TsTypeData::TsFunctionType(node) => Some(node.span(self.ast)),
+                _ => None,
+            };
+            if span.is_some_and(|span| self.source_has_comment_in_range(span)) {
+                let (content, output) = writer
+                    .record_with_value(|writer| print(self, layout, context.enclosure(), writer))?;
+                if output.could_be_parameters(self) {
+                    writer.text("(");
+                    writer.write_fragment(content);
+                    writer.text(")");
+                    return Ok(TypeOutput::from_pending(output.pending));
+                }
+                writer.write_fragment(content);
+                return Ok(output);
+            }
+        }
         print(self, layout, context.enclosure(), writer)
     }
 
@@ -3874,16 +3931,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let _scope = self.recursion_scope(node)?;
                 self.format_type_literal_body(node, layout, writer)
             }
-            TsTypeData::TsFunctionType(node) => {
-                self.format_callable_type(callable::CallableType::Function(node), writer)
-            }
-            TsTypeData::TsConstructorType(node) => {
-                self.format_callable_type(callable::CallableType::Constructor(node), writer)
-            }
+            TsTypeData::TsFunctionType(node) => self.format_callable_type(
+                callable::CallableType::Function(node),
+                enclosure.return_context(),
+                writer,
+            ),
+            TsTypeData::TsConstructorType(node) => self.format_callable_type(
+                callable::CallableType::Constructor(node),
+                enclosure.return_context(),
+                writer,
+            ),
             TsTypeData::TsTypePredicate(node) => {
                 let _scope = self.recursion_scope(node)?;
+                let context = enclosure.return_context();
                 self.format_type_predicate_body(
                     node,
+                    context,
                     layout == TypeLayout::ContinuationRoot,
                     writer,
                 )
@@ -3939,7 +4002,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             TsTypeData::TsTypeOperator(node) => {
                 let _scope = self.recursion_scope(node)?;
-                self.format_type_operator_body(node, writer)
+                let mut output = self.format_type_operator_body(node, writer)?;
+                output.close_parameter_list();
+                Ok(output)
             }
             TsTypeData::TsTypeQuery(node) => {
                 let _scope = self.recursion_scope(node)?;
@@ -4138,10 +4203,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // outer pair can turn the last child into a function type's parameters.
         let raw_frame = source_owner == Some(child)
             && match context {
-                TypeContext::ArrowReturn => true,
+                TypeContext::ArrowReturn { .. } => true,
                 TypeContext::TypeExpressionRhs { .. } => raw_type_has_open_end(child, ast),
                 _ => false,
             };
+        let raw_frame = raw_frame
+            || source_owner.is_some()
+                && matches!(context, TypeContext::ArrowReturn { .. })
+                && self.arrow_parameter_tail(child_type.data);
         let retained = source_frame || raw_frame || !before.is_empty() || !after.is_empty();
         let mut selected_attachment = None;
         let (source, movable, trailing_unbound) = if retained {
@@ -4251,11 +4320,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_prepared_type_parentheses_body(
         &mut self,
-        parentheses: PreparedTypeParentheses<'ast>,
+        mut parentheses: PreparedTypeParentheses<'ast>,
         context: TypeContext,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
+        // Transparent layers expose the same arrow boundary. Walk them once
+        // before inspecting the first pair that actually survives formatting.
+        if matches!(context, TypeContext::ArrowReturn { .. }) {
+            while !parentheses.retained
+                && parentheses.child.source_owner.is_none()
+                && let TsTypeData::TsParenthesizedType(next) = parentheses.child.data
+            {
+                parentheses = self.prepare_type_parentheses(
+                    next,
+                    None,
+                    parentheses.child.source_head,
+                    context,
+                );
+            }
+        }
         let PreparedTypeParentheses {
             span,
             child_span,
@@ -4267,15 +4351,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             trailing_unbound,
             source,
         } = parentheses;
-        if matches!(context, TypeContext::ArrowReturn)
-            && let comments = self.source_comments_in_range(span)
-            && !comments.is_empty()
-            && arrow_return_pair_needs_source_syntax(child.node, self.ast)
-        {
-            self.format_verbatim_with_comments(span, comments, writer)?;
-            return Ok(TypeOutput::closed());
+        if retained && matches!(context, TypeContext::ArrowReturn { .. }) {
+            let data = self.unwrapped_type_data(child.node);
+            if child.data != data
+                && matches!(data, TsTypeData::TsTypeReference(_))
+                && context::could_be_parameter(data, self.ast)
+                && let comments = self.source_comments_in_range(span)
+                && !comments.is_empty()
+            {
+                self.format_verbatim_with_comments(span, comments, writer)?;
+                return Ok(TypeOutput::closed());
+            }
+            if !movable && context::could_be_parameter(data, self.ast) {
+                writer.text("(");
+                let inner = self.format_prepared_type_parentheses_body(
+                    parentheses,
+                    TypeContext::Parenthesized,
+                    layout,
+                    writer,
+                )?;
+                self.format_type_tail_before_closer(inner.pending, writer)?;
+                writer.text(")");
+                return Ok(TypeOutput::closed());
+            }
         }
         if movable && !context.preserves_union_head(child.node, self.ast) {
+            if matches!(context, TypeContext::ArrowReturn { .. })
+                && self.arrow_parameter_tail(child.data)
+            {
+                let recorded = self.record_type_head(
+                    PreparedTypeContent::Parentheses(parentheses),
+                    PendingTypeHead::new(&[], span.start, None),
+                    context,
+                    writer,
+                )?;
+                return self.format_recorded_type_head(recorded, context, layout, writer);
+            }
             return self.format_type_body_after_head(
                 context,
                 layout,
@@ -4367,7 +4478,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.source_comments_in_range(span),
                     writer,
                 )?;
-                return Ok(TypeOutput::closed());
+                return Ok(TypeOutput::parenthesized(child.node));
             }
             return writer.group(false, |writer| {
                 writer.text("(");
@@ -4385,7 +4496,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let closing = Span::new(child_span.end, span.end - 1);
                 self.format_verbatim_with_comments(closing, trailing_comments, writer)?;
                 writer.text(")");
-                Ok(TypeOutput::closed())
+                Ok(TypeOutput::parenthesized(child.node))
             });
         }
         let trailing = self.prepare_comment_boundary(
@@ -4407,7 +4518,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap.constraint()
                     .write_breakable(writer, FlatSeparator::Empty);
                 writer.text(")");
-                Ok(TypeOutput::closed())
+                Ok(TypeOutput::parenthesized(child.node))
             });
         }
         let leading = self.prepare_comment_boundary(
@@ -4499,7 +4610,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             })?;
             writer.soft_line();
             writer.text(")");
-            Ok(TypeOutput::closed())
+            Ok(TypeOutput::parenthesized(child.node))
         })
     }
 
@@ -5468,33 +5579,6 @@ fn terminal_type_data(mut data: TsTypeData, ast: &Ast<'_>, unwrap_pairs: bool) -
             | TsTypeData::TsMappedType(_) => return data,
         };
         data = ast.ts_type_data(node);
-    }
-}
-
-/// A retained outer pair can look like a function-parameter list after its
-/// nested pair or leading union/intersection operator is removed.
-fn arrow_return_pair_needs_source_syntax(mut node: TsType, ast: &Ast<'_>) -> bool {
-    let mut disambiguating_syntax = false;
-    loop {
-        node = match ast.ts_type_data(node) {
-            TsTypeData::TsParenthesizedType(node) => node.type_annotation(ast),
-            TsTypeData::TsUnionType(node) if node.types(ast).len() == 1 => {
-                ast.get_node_in_sub_range(node.types(ast).first().unwrap())
-            }
-            TsTypeData::TsIntersectionType(node) if node.types(ast).len() == 1 => {
-                ast.get_node_in_sub_range(node.types(ast).first().unwrap())
-            }
-            TsTypeData::TsTypeReference(node) => {
-                return disambiguating_syntax
-                    && node.type_arguments(ast).is_none()
-                    && matches!(
-                        ast.ts_type_name_data(node.type_name(ast)),
-                        TsTypeNameData::IdentifierReference(_)
-                    );
-            }
-            _ => return false,
-        };
-        disambiguating_syntax = true;
     }
 }
 
