@@ -1,131 +1,184 @@
-# Formatter Invariants
+# Formatter invariants
 
-Match the pinned Prettier version with equivalent options unless these invariants
-require otherwise. These are requirements, not a claim that all inputs satisfy them.
+These rules apply across languages, including cases the formatter does
+not yet handle. The [formatter design] explains how the layers interact.
+Language guides such as [JavaScript and TypeScript] define how the rules
+apply to specific syntax.
 
-## Program meaning
+## Compatibility policy
 
-Preserve evaluation order, statement and optional-chain boundaries, type meaning,
-and tagged-template raw contents.
+Match the pinned Prettier version's output with equivalent options.
+Internal document structures may differ. A mismatch alone does not
+establish a bug.
 
-Normalize JSX child whitespace with the pinned Prettier version. Collapsible JSX
-text and adjacent single-space JSX string expressions may become one separator.
-Preserve the value of explicit multi-space string expressions.
+The invariants below take priority. Never reproduce a known Prettier bug
+just to match its output. Apply the
+[divergence criteria](#intentional-differences) when results differ.
 
-Preserve JavaScript directive prologues in both directions: neither disable nor
-activate directives. Keep the scope, barriers, and quote/escape spelling that affect
-activation.
+## Output guarantees
 
-Source and AST entry points must agree when their documented preconditions hold.
-Reparsing alone does not prove semantic equivalence.
+### Meaning
 
-## Comments and directives
+Preserve the meaning of the input under the selected language and dialect.
+What matters depends on the consumer. For example, a line break can change
+a statement boundary in JavaScript or introduce visible space in HTML.
 
-Emit each comment exactly once. Preserve its content and relevant ownership and
-target relationships; source position, printing owner, and consumer target differ.
-Ordinary blank lines, absolute positions, and AST attachment fields are not inherently
-fixed.
+### Idempotence
 
-Keep comments on the same side of source tokens that separate syntax owners or
-determine a comment's role. Preserve the relevant line relationship when it
-determines ownership or directive coverage. Layout may change within those bounds.
-
-A function header comment stays before `{`; a body comment stays after it:
-
-```js
-function f() // outer
-{
-  // inner
-  return 42;
-}
-```
-
-Within the documented scope, preserve active tool directives and their coverage,
-including TypeScript diagnostics, optimizer annotations, JSDoc casts, and ignore.
-Inactive directives may become active; do not freeze source to prevent that.
-JavaScript directive prologues remain the exception above. Tool consumption alone
-does not establish a layout contract.
-
-If the source line immediately after an `eslint-disable-next-line` comment
-contains code, keep the directive directly above the start of that code.
-Keep a trailing `eslint-disable-line` on the same line as the preceding code.
-The enclosing syntax, layout, and formatter options govern optional punctuation.
-Later code may wrap even if that changes which diagnostics ESLint suppresses.
-Treat rule names and justifications as opaque comment text.
-
-## Array holes
-
-Preserve hole counts and element indices. No comment may cross a hole or comma
-boundary; whitespace and indentation may change. This intentionally differs from
-Prettier. An unchanged ignore target does not excuse movement or instability.
-
-<!-- prettier-ignore -->
-```js
-[1, /* note */, 2]; // Keep.
-[1 /* note */, , 2]; // Do not move the comment here.
-```
-
-## Ignore and idempotence
-
-Preserve effective `prettier-ignore` targets and protected raw contents.
-With identical options, the first output must already be a byte-for-byte fixed point,
-including line endings and the final newline:
+With the same options, one pass must reach a byte-for-byte fixed point,
+including line endings and the final newline.
 
 ```text
 format(format(source)) == format(source)
 ```
 
-Do not converge through repeated formatting or output postprocessing. Native/plugin
-parity permits only verified, precisely bounded Unicode-width differences; each side
-must independently pass fixed-point and consumer checks.
+Do not rely on extra passes or output postprocessing.
 
-## Display width
+### Parity
 
-The native formatter uses non-CJK `unicode-width` string widths, intentionally
-allowing line breaks to differ from Prettier. JavaScript string-length rules remain
-separate. Width accumulates per text instruction; splitting a Unicode sequence may
-measure differently from its concatenation.
+- **Source and AST.** Where both entry points exist, they must agree
+  when the language's [input requirements] hold.
+- **Native and plugin.** Given equivalent input, options, and host policy,
+  outputs must agree except for verified, narrowly scoped differences in
+  Unicode display width. Check idempotence and consumer behavior with each
+  printer independently.
 
-## Source and visual lines
+## Comment ownership
 
-Only CR, LF, and CRLF break visual lines. U+2028/U+2029 neither reset columns, split
-comment text, count as visual newlines, nor independently expand groups.
+Every comment has an **owner** and a **placement**. The owner is the
+part of the source the comment goes with. Placement describes how the
+comment appears on the page. Line and block comments follow the same rules.
 
-Syntax, ASI, ignore ownership, and diagnostic coverage still use ECMAScript source
-lines. Terminate line comments before following code. These layout rules do not
-redefine the parser, AST, or Doc encoding.
+- **Always preserve the owner.** Reparsing must identify the same owner.
+  Keep comments in order and inside their original container. If Prettier
+  changes the binding, keep the original owner and [register the difference].
+- **Preserve placement by default.** If Prettier changes only placement
+  (for example, trailing to leading), weigh semantics, consistency, and
+  implementation cost. Apply the decision to [equivalent syntax].
 
-## Implementation boundaries
+### Finding the owner
 
-Derive relationships from the complete original source and carry borrowed facts into
-printing; cursor or output state must not change them. Parent syntax owns operators,
-groups, and indentation. Separate raw-content ownership from source frames, and keep
-language policy in the language formatter.
+Find the gap containing the comment in the original source. Identify
+the smallest syntactic construct that defines both sides of that gap.
+Only neighbors at that level can own the comment. A delimiter marks a
+boundary. A separator marks the transition between items.
 
-Avoid repeated parsing, overlapping scans, and unnecessary hot-path allocations.
-Preserve generic Doc/IR contracts and real recursion guards. Express validation
-constraints through syntax, ownership, and shared layout, not a production rule table.
+1. Honor any binding required by the language. If the grammar assigns
+   the comment to a single **slot** (a child position), that slot owns it.
+2. In a **container** (a sequence of items), a blank line separates an
+   opening comment group from the first item. Otherwise, consider the
+   adjacent items. If both are candidates, use [placement](#placement)
+   and the enclosing syntax to choose between them.
+3. A sole candidate owns the comment. If neither neighbor can own it,
+   the container does.
 
-## Intentional differences
+An empty container owns its **dangling** comments. A nonempty container
+owns its **detached** opening comments. Keep the separating blank line.
 
-Require a bounded reason and regression coverage. Check semantic and directive effects
-with actual consumers and enabled/disabled-marker controls. Retain raw comparison
-results; bind exceptions to exact cases and options. Revisit changed inputs, options,
-outputs, or reference versions.
+### Placement
 
-Do not sacrifice stable compatible layouts to fix another case's fixed point. Check
-adjacent controls, source/AST parity, and first/second-pass output separately. Keep
-unresolved results visible; AST checks do not prove runtime or consumer equivalence.
+For a multiline comment, check for code before it on the first line and
+after it on the last. Use these defaults when both sides of a gap can
+own the comment.
+
+| Placement | Position in the source         | Default owner                      |
+| --------- | ------------------------------ | ---------------------------------- |
+| Leading   | Starts a line                  | Following item or token            |
+| Trailing  | Follows code and ends the line | Preceding item or token            |
+| Inline    | Code on both sides             | Determined by the enclosing syntax |
+
+A leading block comment may occupy its own line. The enclosing syntax
+controls spacing and line breaks around inline comments.
+
+Keep comments on their original side of each retained token by default.
+Each language defines which punctuation can move without changing the
+owner. See [JavaScript comment ownership] for examples of slots, containers,
+and punctuation.
+
+### `prettier-ignore`
+
+Apply the same ownership rules to ignore comments. Also preserve each
+effective directive's target and its raw contents. Retain the line breaks
+and punctuation needed to keep the same target on the next pass.
+
+## Architecture constraints
 
 ### File pragmas
 
-File selection belongs to the caller across all languages. Only the caller has
-the complete file before selecting a range or dispatching embedded code. Native
-formatters treat `@format`, `@prettier`, `@noformat` and `@noprettier` as ordinary
-comment text. They never insert a marker or use one to skip formatting. Local
-`prettier-ignore` directives still protect their targets.
+In every language, the caller checks file pragmas on the complete file
+before selecting a range or dispatching embedded code. Native formatters
+treat `@format`, `@prettier`, `@noformat`, and `@noprettier` as ordinary
+comments. They never insert markers or use them to skip formatting.
 
-Verify file selection and marker insertion through the [Prettier plugin](PrettierPlugin.md).
-Exclude cases that require these host options from native pass rates and report
-the reason. Compare native and plugin output on the same input after the host
-has applied its file policy.
+### Document construction
+
+- **Source.** Ownership follows the complete original source. Moving a
+  cursor, emitting a child, or measuring a layout must never change it.
+- **Syntax.** Language formatters decide which layouts are legal. Keep
+  language policy out of the shared document model and validation rule
+  tables out of production code.
+- **Width independence.** The same input and syntax options must produce
+  the same document (Doc) for every print width and indentation setting.
+  Encode alternatives in the Doc. Only the printer may measure fit.
+- **Lifetime.** All text referenced by a Doc must remain valid through
+  printing. Formatting an existing AST must leave no formatter allocations
+  in the caller's AST.
+
+Preserve the shared Doc instruction and encoding contracts. Guard
+recursive calls against excessive nesting.
+
+## Printing semantics
+
+### Source and visual lines
+
+**Source lines** follow the language grammar. Terminate line comments
+before following code.
+
+**Visual lines** break only at CR, LF, or CRLF. U+2028 and U+2029 do not
+reset columns, split comment text, count as visual breaks, or trigger
+group expansion on their own. These rules leave the parser, AST, and Doc
+encoding unchanged.
+
+### Display width
+
+The native printer sums the non-CJK string widths of individual text
+instructions using `unicode-width`. Splitting a Unicode sequence across
+instructions can change its measured width. Line breaks may differ from
+Prettier. A language's string length rules are independent of display width.
+
+## Intentional differences
+
+This document defines the criteria. Register individual cases in the
+Rust conformance suite's [`KNOWN_DIVERGENCES`][registry].
+
+### Structural consistency
+
+Use the same layout for the same syntactic relationship. A difference
+elsewhere in the code may affect how much fits on a line, but it should
+not change which item a comment accompanies. When Prettier treats
+equivalent cases differently, prefer one consistent rule.
+
+See [the function type example] for a case where adding a type parameter
+should leave the layout of a parameter comment unchanged.
+
+### Registering a difference
+
+1. **Verify.** Retain raw comparisons. Check nearby cases, source and AST
+   parity where supported, and first and second passes separately. Test
+   semantic effects with actual consumers. Reparsing and AST checks alone
+   cannot establish runtime or consumer equivalence.
+2. **Scope.** Register only valid, stable output. Give a specific reason,
+   identify the exact fixture and options, and ensure regression coverage.
+   Keep unresolved failures visible. Preserve compatible, stable layouts
+   when fixing another case's idempotence.
+3. **Recheck.** Revisit the decision when inputs, options, outputs, or the
+   reference version change.
+
+[formatter design]: Formatter.md
+[JavaScript and TypeScript]: FormatterJavaScript.md
+[input requirements]: Formatter.md#source-and-ast
+[register the difference]: #registering-a-difference
+[equivalent syntax]: #structural-consistency
+[JavaScript comment ownership]: FormatterJavaScript.md#comment-ownership
+[the function type example]: FormatterJavaScript.md#function-types
+[registry]: ../../tasks/testsuite/src/formatter/divergences.rs
