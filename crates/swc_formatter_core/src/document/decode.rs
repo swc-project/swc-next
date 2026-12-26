@@ -1,5 +1,11 @@
 //! Checked decoding of the versioned document transport.
-use std::{collections::HashMap, fmt, num::NonZeroU32};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    fmt,
+    hash::BuildHasher,
+    num::NonZeroU32,
+    ops::Range,
+};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
@@ -47,16 +53,15 @@ enum Op {
     Line(u8),
     Start(ScopeStart),
     End,
-    Ref(usize),
-    Choices(Vec<usize>),
+    Ref(u32),
+    Choices(Range<u32>),
     Group {
         expanded: bool,
         id: u32,
-        contents: usize,
-        states: Option<Vec<usize>>,
+        children: Range<u32>,
     },
-    IfBreak(u32, usize, usize),
-    IfIndentWidth(IndentRange, usize, usize),
+    IfBreak(u32, u32, u32),
+    IfIndentWidth(IndentRange, u32, u32),
     Simple(u8),
 }
 
@@ -146,18 +151,53 @@ fn label_count(data: &[u8]) -> Result<Option<u32>> {
     Ok(Some(count))
 }
 
-fn reference(r: &mut Reader<'_>, count: usize) -> Result<usize> {
-    let id = r.word()? as usize;
-    if id >= count {
-        return Err(DocumentBufferError::InvalidDocument);
-    }
-    Ok(id)
+struct ParseState {
+    fragment_count: usize,
+    scopes: Vec<u8>,
+    max_label: Option<u32>,
+    // Keep all edges in wire order. Graph traversal and variable-length
+    // instructions can then share the same validated fragment IDs.
+    references: Vec<u32>,
+    ops: Vec<Op>,
 }
 
-fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
+impl ParseState {
+    fn reference(&mut self, r: &mut Reader<'_>) -> Result<u32> {
+        let id = r.word()?;
+        if id as usize >= self.fragment_count {
+            return Err(DocumentBufferError::InvalidDocument);
+        }
+        self.references.push(id);
+        Ok(id)
+    }
+
+    fn reference_list(&mut self, r: &mut Reader<'_>) -> Result<()> {
+        let n = r.word()? as usize;
+        if n == 0 || n > (r.bytes.len() - r.at) / 4 {
+            return Err(DocumentBufferError::InvalidDocument);
+        }
+        for _ in 0..n {
+            self.reference(r)?;
+        }
+        Ok(())
+    }
+
+    fn reference_offset(&self) -> u32 {
+        // Every reference consumes four bytes of a u32-sized input.
+        self.references.len() as u32
+    }
+}
+
+struct ParsedFragment {
+    ops: Range<usize>,
+    children: Range<usize>,
+}
+
+fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment> {
     let mut r = Reader { bytes, at: 0 };
-    let mut ops = Vec::new();
-    let mut stack = Vec::new();
+    let ops_start = state.ops.len();
+    let children_start = state.references.len();
+    debug_assert!(state.scopes.is_empty());
     while r.at < bytes.len() {
         let tag = r.byte()?;
         let op = match tag {
@@ -175,7 +215,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 let id = r.word()?;
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(if tag == 3 {
                     ScopeStart::Group {
                         expanded: flag != 0,
@@ -189,7 +229,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                 })
             }
             4 | 11 | 12 | 14 => {
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(match tag {
                     4 => ScopeStart::Indent,
                     11 => ScopeStart::Fill,
@@ -204,7 +244,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 let id = r.word()?;
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(ScopeStart::IndentIfBreak {
                     id,
                     negate: flags != 0,
@@ -212,7 +252,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
             }
             6 | 19 | 30 | 33 | 35 => {
                 let value = r.word()?;
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(match tag {
                     6 => ScopeStart::Align(value),
                     19 => ScopeStart::AbsoluteIndent(value),
@@ -227,17 +267,11 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     _ => unreachable!(),
                 })
             }
-            9 => Op::Ref(reference(&mut r, count)?),
+            9 => Op::Ref(state.reference(&mut r)?),
             10 => {
-                let n = r.word()? as usize;
-                if n == 0 || n > (bytes.len() - r.at) / 4 {
-                    return Err(DocumentBufferError::InvalidDocument);
-                }
-                let mut ids = Vec::with_capacity(n);
-                for _ in 0..n {
-                    ids.push(reference(&mut r, count)?);
-                }
-                Op::Choices(ids)
+                let start = state.reference_offset();
+                state.reference_list(&mut r)?;
+                Op::Choices(start..state.reference_offset())
             }
             22 => {
                 let flags = r.byte()?;
@@ -245,31 +279,21 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 let id = r.word()?;
-                let contents = reference(&mut r, count)?;
-                let states = if flags & 2 != 0 {
-                    let n = r.word()? as usize;
-                    if n == 0 || n > (bytes.len() - r.at) / 4 {
-                        return Err(DocumentBufferError::InvalidDocument);
-                    }
-                    let mut states = Vec::with_capacity(n);
-                    for _ in 0..n {
-                        states.push(reference(&mut r, count)?);
-                    }
-                    Some(states)
-                } else {
-                    None
-                };
+                let start = state.reference_offset();
+                state.reference(&mut r)?;
+                if flags & 2 != 0 {
+                    state.reference_list(&mut r)?;
+                }
                 Op::Group {
                     expanded: flags & 1 != 0,
                     id,
-                    contents,
-                    states,
+                    children: start..state.reference_offset(),
                 }
             }
             23 | 32 => {
                 let start = r.word()?;
                 let len = r.word()?;
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(if tag == 23 {
                     ScopeStart::AlignText(start, len)
                 } else {
@@ -277,7 +301,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                 })
             }
             24..=26 => {
-                stack.push(tag);
+                state.scopes.push(tag);
                 Op::Start(ScopeStart::RichIndent(
                     wire::rich_indent_kind(tag).ok_or(DocumentBufferError::InvalidDocument)?,
                 ))
@@ -285,12 +309,17 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
             34 => Op::IndentPadding(r.word()?),
             15 | 16 | 27 | 28 => Op::Simple(tag),
             29 => {
-                stack.push(tag);
-                Op::Start(ScopeStart::Label(LabelId(r.word()?)))
+                state.scopes.push(tag);
+                let id = r.word()?;
+                state.max_label = state.max_label.max(Some(id));
+                Op::Start(ScopeStart::Label(LabelId(id)))
             }
             17 => {
                 let end = r.byte()?;
-                let start = stack.pop().ok_or(DocumentBufferError::InvalidDocument)?;
+                let start = state
+                    .scopes
+                    .pop()
+                    .ok_or(DocumentBufferError::InvalidDocument)?;
                 if start != end && !(end == 4 && matches!(start, 7 | 19 | 32 | 33 | 35)) {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
@@ -304,70 +333,54 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                 }
                 Op::IfIndentWidth(
                     IndentRange { min, max },
-                    reference(&mut r, count)?,
-                    reference(&mut r, count)?,
+                    state.reference(&mut r)?,
+                    state.reference(&mut r)?,
                 )
             }
             21 => Op::IfBreak(
                 r.word()?,
-                reference(&mut r, count)?,
-                reference(&mut r, count)?,
+                state.reference(&mut r)?,
+                state.reference(&mut r)?,
             ),
             _ => return Err(DocumentBufferError::InvalidDocument),
         };
-        ops.push(op);
+        state.ops.push(op);
     }
-    if !stack.is_empty() {
+    if !state.scopes.is_empty() {
         return Err(DocumentBufferError::InvalidDocument);
     }
-    Ok(ops)
+    Ok(ParsedFragment {
+        ops: ops_start..state.ops.len(),
+        children: children_start..state.references.len(),
+    })
 }
 
-fn order(fragments: &[Vec<Op>]) -> Result<Vec<usize>> {
-    let mut edges = Vec::with_capacity(fragments.len());
-    for fragment in fragments {
-        let mut children = Vec::new();
-        for op in fragment {
-            match op {
-                Op::Ref(id) => children.push(*id),
-                Op::Choices(ids) => children.extend_from_slice(ids),
-                Op::IfBreak(_, first, second) | Op::IfIndentWidth(_, first, second) => {
-                    children.extend([*first, *second])
-                }
-                Op::Group {
-                    contents, states, ..
-                } => {
-                    children.push(*contents);
-                    if let Some(states) = states {
-                        children.extend_from_slice(states);
-                    }
-                }
-                _ => {}
-            }
-        }
-        edges.push(children);
+fn order(fragments: &[ParsedFragment], references: &[u32]) -> Result<Vec<usize>> {
+    let count = fragments.len();
+    if references.is_empty() {
+        return Ok((0..count).collect());
     }
-    let mut state = vec![0u8; fragments.len()];
-    let mut result = Vec::with_capacity(fragments.len());
-    for id in 0..fragments.len() {
+    let mut stack = Vec::new();
+    let mut state = vec![0u8; count];
+    let mut result = Vec::with_capacity(count);
+    for id in 0..count {
         if state[id] != 0 {
             continue;
         }
-        let mut stack = vec![(id, 0)];
+        stack.push((id, fragments[id].children.clone()));
         state[id] = 1;
         while let Some((id, next)) = stack.last_mut() {
-            if *next == edges[*id].len() {
+            let Some(child) = next.next() else {
                 state[*id] = 2;
                 result.push(*id);
                 stack.pop();
                 continue;
-            }
-            let child = edges[*id][*next];
-            *next += 1;
+            };
+            let child = references[child] as usize;
             match state[child] {
                 0 => {
                     state[child] = 1;
-                    stack.push((child, 0));
+                    stack.push((child, fragments[child].children.clone()));
                 }
                 1 => return Err(DocumentBufferError::InvalidDocument),
                 _ => {}
@@ -394,9 +407,9 @@ struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    fn new(allocator: &'a Allocator) -> Self {
+    fn new(allocator: &'a Allocator, capacity: usize) -> Self {
         Self {
-            elements: ArenaVec::new_in(allocator),
+            elements: ArenaVec::with_capacity_in(capacity, allocator),
             facts: Facts::default(),
             requires_fill: false,
             fill: FillPosition::Outside,
@@ -429,6 +442,11 @@ impl<'a> Context<'a> {
     }
 
     fn finish(self) -> (Fragment<'a>, bool) {
+        // References are interned by slice identity. Even a nonempty wire
+        // fragment can emit no instructions, for example an empty align(0).
+        if self.elements.is_empty() {
+            return (Fragment::empty(), self.requires_fill);
+        }
         let summary = self.facts.scope.finish(&self.elements);
         (
             Fragment::new(self.elements.into_bump_slice(), summary),
@@ -531,8 +549,52 @@ fn make_conditional<'a>(
     Ok(())
 }
 
+struct TextCache<'a> {
+    slots: Vec<Option<(u64, Text<'a>)>>,
+    overflow: HashMap<u64, Text<'a>>,
+}
+
+impl<'a> TextCache<'a> {
+    fn new(ops: usize, pool_len: usize) -> Self {
+        // Bound storage even for a single long literal or a repetitive document.
+        let capacity = ops.min(pool_len).min(2048).next_power_of_two();
+        Self {
+            slots: vec![None; capacity],
+            overflow: HashMap::new(),
+        }
+    }
+
+    fn get(
+        &mut self,
+        pool: &'a [u8],
+        budget: &mut usize,
+        start: u32,
+        len: u32,
+    ) -> Result<Text<'a>> {
+        let key = (u64::from(start) << 32) | u64::from(len);
+        let mask = self.slots.len() - 1;
+        let index = rustc_hash::FxBuildHasher.hash_one(key) as usize & mask;
+        let slot = &mut self.slots[index];
+        // Keep the first range in each slot. Collisions stay in the map so
+        // every distinct range is charged against the budget exactly once.
+        let mut decode = || pool_string(pool, budget, start, len).map(Text::new);
+        match slot {
+            Some((stored, text)) if *stored == key => Ok(*text),
+            None => {
+                let text = decode()?;
+                *slot = Some((key, text));
+                Ok(text)
+            }
+            Some(_) => match self.overflow.entry(key) {
+                Entry::Occupied(entry) => Ok(*entry.get()),
+                Entry::Vacant(entry) => Ok(*entry.insert(decode()?)),
+            },
+        }
+    }
+}
+
 struct StringCache<'a> {
-    texts: HashMap<(u32, u32), Text<'a>>,
+    texts: TextCache<'a>,
     prefixes: HashMap<(u32, u32), &'a AlignText<'a>>,
     indent_prefixes: HashMap<(u32, u32), ThinStr<'a>>,
     budget: usize,
@@ -553,39 +615,46 @@ fn pool_string<'a>(pool: &'a [u8], budget: &mut usize, start: u32, len: u32) -> 
     std::str::from_utf8(bytes).map_err(|_| DocumentBufferError::InvalidDocument)
 }
 
+struct BuildState<'a> {
+    ids: HashMap<u32, GroupId>,
+    strings: StringCache<'a>,
+    frames: Vec<ScopeFrame<'a>>,
+}
+
 fn build<'a>(
     allocator: &'a Allocator,
     ops: &[Op],
+    references: &[u32],
     pool: &'a [u8],
     built: &[Option<(Fragment<'a>, bool)>],
-    ids: &mut HashMap<u32, GroupId>,
-    strings: &mut StringCache<'a>,
+    state: &mut BuildState<'a>,
 ) -> Result<(Fragment<'a>, bool)> {
+    let resolve = |id: u32| built[id as usize].ok_or(DocumentBufferError::InvalidDocument);
+    let children = |range: &Range<u32>| &references[range.start as usize..range.end as usize];
     // A reference-only fragment shares its target, including any enclosing fill requirement.
     if let [Op::Ref(id)] = ops {
-        return built[*id].ok_or(DocumentBufferError::InvalidDocument);
+        return resolve(*id);
     }
+    let BuildState {
+        ids,
+        strings,
+        frames,
+    } = state;
     let StringCache {
         texts,
         prefixes,
         indent_prefixes,
         budget: text_budget,
     } = strings;
-    let mut context = Context::new(allocator);
-    let mut frames: Vec<ScopeFrame<'a>> = Vec::new();
-    let empty = Context::new(allocator).finish();
+    // Most operations emit one instruction. Only reserve for this fragment,
+    // as inline conditional branches have their own contexts.
+    let mut context = Context::new(allocator, ops.len());
+    debug_assert!(frames.is_empty());
+    let empty = (Fragment::empty(), false);
     for op in ops {
         match op {
             Op::Text(start, len) => {
-                let key = (*start, *len);
-                let text = if let Some(text) = texts.get(&key) {
-                    *text
-                } else {
-                    let source = pool_string(pool, text_budget, *start, *len)?;
-                    let text = Text::new(source);
-                    texts.insert(key, text);
-                    text
-                };
+                let text = texts.get(pool, text_budget, *start, *len)?;
                 context.push(Instruction::text(text));
             }
             Op::IndentPadding(used) => context.push(Instruction::IndentPadding(*used)),
@@ -640,7 +709,7 @@ fn build<'a>(
                         ScopeFrame::IndentIfBreak { start }
                     }
                     ScopeStart::IfBreak { broken, id } => {
-                        let outer = std::mem::replace(&mut context, Context::new(allocator));
+                        let outer = std::mem::replace(&mut context, Context::new(allocator, 0));
                         ScopeFrame::IfBreak { broken, id, outer }
                     }
                     ScopeStart::Fill => {
@@ -827,13 +896,12 @@ fn build<'a>(
                 }
             }
             Op::Ref(id) => {
-                let (fragment, requires_fill) =
-                    built[*id].ok_or(DocumentBufferError::InvalidDocument)?;
+                let (fragment, requires_fill) = resolve(*id)?;
                 context.append_fragment(fragment, requires_fill)?;
             }
             Op::IfIndentWidth(test, yes, no) => {
-                let yes = built[*yes].ok_or(DocumentBufferError::InvalidDocument)?;
-                let no = built[*no].ok_or(DocumentBufferError::InvalidDocument)?;
+                let yes = resolve(*yes)?;
+                let no = resolve(*no)?;
                 make_conditional(
                     allocator,
                     &mut context,
@@ -843,22 +911,22 @@ fn build<'a>(
                 )?;
             }
             Op::IfBreak(id, broken, flat) => {
-                let broken = built[*broken].ok_or(DocumentBufferError::InvalidDocument)?;
-                let flat = built[*flat].ok_or(DocumentBufferError::InvalidDocument)?;
+                let broken = resolve(*broken)?;
+                let flat = resolve(*flat)?;
                 let condition = Condition::Break(target(ids, *id)?);
                 make_conditional(allocator, &mut context, condition, broken, flat)?;
             }
-            Op::Choices(ids) => {
-                let mut preferred = ArenaVec::new_in(allocator);
-                for id in &ids[..ids.len() - 1] {
-                    let (fragment, requires_fill) =
-                        built[*id].ok_or(DocumentBufferError::InvalidDocument)?;
+            Op::Choices(range) => {
+                let (fallback, preferred_ids) = children(range)
+                    .split_last()
+                    .ok_or(DocumentBufferError::InvalidDocument)?;
+                let mut preferred = ArenaVec::with_capacity_in(preferred_ids.len(), allocator);
+                for id in preferred_ids {
+                    let (fragment, requires_fill) = resolve(*id)?;
                     context.require_fill_body(requires_fill)?;
                     preferred.push(fragment);
                 }
-                let (fallback, requires_fill) = built
-                    [*ids.last().ok_or(DocumentBufferError::InvalidDocument)?]
-                .ok_or(DocumentBufferError::InvalidDocument)?;
+                let (fallback, requires_fill) = resolve(*fallback)?;
                 context.require_fill_body(requires_fill)?;
                 let group = if preferred.is_empty() {
                     // A sole state is both contents and fallback in Prettier.
@@ -879,19 +947,19 @@ fn build<'a>(
             Op::Group {
                 expanded,
                 id,
-                contents,
-                states,
+                children: range,
             } => {
-                let (contents, requires_fill) =
-                    built[*contents].ok_or(DocumentBufferError::InvalidDocument)?;
+                let (contents, states) = children(range)
+                    .split_first()
+                    .ok_or(DocumentBufferError::InvalidDocument)?;
+                let (contents, requires_fill) = resolve(*contents)?;
                 let request = GroupRequest::from(*expanded);
                 let id = group(ids, *id)?;
                 context.require_fill_body(requires_fill)?;
-                if let Some(states) = states {
+                if !states.is_empty() {
                     let mut fragments = ArenaVec::with_capacity_in(states.len(), allocator);
                     for state in states {
-                        let (fragment, requires_fill) =
-                            built[*state].ok_or(DocumentBufferError::InvalidDocument)?;
+                        let (fragment, requires_fill) = resolve(*state)?;
                         context.require_fill_body(requires_fill)?;
                         fragments.push(fragment);
                     }
@@ -949,26 +1017,29 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
     if count == 0 || count > (bytes.len() - reader.at) / 4 {
         return Err(DocumentBufferError::InvalidDocument);
     }
+    let mut parser = ParseState {
+        fragment_count: count,
+        scopes: Vec::new(),
+        max_label: None,
+        references: Vec::new(),
+        ops: Vec::new(),
+    };
     let mut fragments = Vec::with_capacity(count);
     for _ in 0..count {
         let len = reader.word()? as usize;
-        fragments.push(parse_fragment(reader.take(len)?, count)?);
+        fragments.push(parse_fragment(reader.take(len)?, &mut parser)?);
     }
     let pool = reader.take(pool_len)?;
     let label_data = &bytes[reader.at..];
     if let Some(count) = label_count(label_data)?
-        && fragments
-            .iter()
-            .flatten()
-            .any(|op| matches!(op, Op::Start(ScopeStart::Label(LabelId(id))) if *id >= count))
+        && parser.max_label.is_some_and(|id| id >= count)
     {
         return Err(DocumentBufferError::InvalidDocument);
     }
-    let order = order(&fragments)?;
+    let order = order(&fragments, &parser.references)?;
     let mut built = vec![None; count];
-    let mut ids = HashMap::default();
-    let mut strings = StringCache {
-        texts: HashMap::default(),
+    let strings = StringCache {
+        texts: TextCache::new(parser.ops.len(), pool.len()),
         prefixes: HashMap::default(),
         indent_prefixes: HashMap::default(),
         budget: reader
@@ -976,21 +1047,27 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
             .checked_mul(8)
             .ok_or(DocumentBufferError::LimitExceeded)?,
     };
+    let mut state = BuildState {
+        ids: HashMap::default(),
+        strings,
+        frames: Vec::new(),
+    };
     for id in order {
         built[id] = Some(build(
             allocator,
-            &fragments[id],
+            &parser.ops[fragments[id].ops.clone()],
+            &parser.references,
             pool,
             &built,
-            &mut ids,
-            &mut strings,
+            &mut state,
         )?);
     }
     let (root, requires_fill) = built[0].ok_or(DocumentBufferError::InvalidDocument)?;
     if requires_fill {
         return Err(DocumentBufferError::InvalidDocument);
     }
-    let group_count = u32::try_from(ids.len()).map_err(|_| DocumentBufferError::InvalidDocument)?;
+    let group_count =
+        u32::try_from(state.ids.len()).map_err(|_| DocumentBufferError::InvalidDocument)?;
     Ok(Doc {
         allocator,
         root,

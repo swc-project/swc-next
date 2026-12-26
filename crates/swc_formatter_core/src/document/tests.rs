@@ -5345,6 +5345,22 @@ fn decode_document() {
     writer.text("世界\0\0");
     writer.text("世界\0\0\0");
     assert_decoded_prints(writer.finish(), PrintOptions::default());
+
+    let mut writer = Writer::new(&allocator);
+    let aligned = record(&mut writer, |writer| writer.align(0, |_| {}));
+    let empty = record(&mut writer, |_| {});
+    writer.write_fragment(aligned);
+    writer.write_fragment(empty);
+    let expected = writer.finish().encode();
+    let decoded = Doc::decode(&allocator, &expected).unwrap();
+    assert_eq!(decoded.encode(), expected);
+
+    // A producer may send a zero-width alignment explicitly.
+    let references = [9, 1, 0, 0, 0, 9, 2, 0, 0, 0];
+    let alignment = [6, 0, 0, 0, 0, 17, 6];
+    let bytes = document_buffer(&[&references, &alignment, &[]], &[]);
+    let decoded = Doc::decode(&allocator, &bytes).unwrap();
+    assert_eq!(decoded.encode(), expected);
 }
 
 #[test]
@@ -6208,6 +6224,20 @@ fn decode_text_work_limit() {
         .unwrap()
         .print(PrintOptions::default());
     assert_eq!(decoded, "abab");
+
+    // Ranges with the same start must each be charged exactly once.
+    let mut pair = Vec::new();
+    for len in [199u32, 200] {
+        pair.push(0);
+        pair.extend(0u32.to_le_bytes());
+        pair.extend(len.to_le_bytes());
+    }
+    let bytes = document_buffer(&[&pair.repeat(10)], &[b'a'; 200]);
+    let document = Doc::decode(&allocator, &bytes).unwrap();
+    assert_eq!(
+        document.print(PrintOptions::default()).len(),
+        10 * (199 + 200)
+    );
 }
 
 fn doc<'a>(allocator: &'a Allocator, write: impl FnOnce(&mut Writer<'a>)) -> Doc<'a> {
