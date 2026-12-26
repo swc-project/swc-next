@@ -1114,6 +1114,7 @@ impl Reduction {
     /// function returns, when the arguments are constants. The traversal
     /// replaces the call, or removes it with its binding, so the value is
     /// known before the traversal; see `iife`.
+    #[inline]
     fn call_constant<'a>(
         &self,
         ast: &Ast<'a>,
@@ -1131,6 +1132,7 @@ impl Reduction {
     }
 
     #[expect(clippy::too_many_arguments)]
+    #[inline(never)]
     fn call_constant_target<'a>(
         &self,
         ast: &Ast<'a>,
