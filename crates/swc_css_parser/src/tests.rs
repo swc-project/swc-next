@@ -106,6 +106,17 @@ fn scss() {
     assert!(parsed.tokens.contains(&(K::LineComment, "// }")));
     assert!(parsed.tokens.contains(&(K::LineComment, "// tail")));
 
+    let parsed = stylesheet("a{--x:{src:#{$base // }\n}//cdn};}", Dialect::Scss);
+    assert!(parsed.tokens.contains(&(K::LineComment, "// }")));
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Declaration, "src:#{$base // }\n}//cdn"))
+    );
+
+    let parsed = stylesheet("a{--x:{color:#{$color}} other;}", Dialect::Scss);
+    assert!(parsed.regions.contains(&(S::Braces, "{color:#{$color}}")));
+
     let parsed = stylesheet("a{--x: \"#{1 // }\n }\"}", Dialect::Scss);
     assert!(parsed.tokens.contains(&(K::String, "\"#{1 // }\n }\"")));
 
