@@ -11,8 +11,7 @@ use super::{
     module_selector, siblings, syntax,
 };
 use crate::{
-    CssDocumentProducer, Dialect, Document, Error, FormatRangeError, SyntaxOptions,
-    front_matter::FrontMatter,
+    CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions, front_matter::FrontMatter,
 };
 
 impl RangeDocumentProducer for CssDocumentProducer {
@@ -29,27 +28,15 @@ impl RangeDocumentProducer for CssDocumentProducer {
         if selected.is_empty() {
             return Ok(None);
         }
+        if requested.start == 0 && requested.end as usize == source.len() {
+            let writer = crate::write_file(context, source, *options)?;
+            return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
+        }
+
         let content = source.strip_prefix('\u{feff}').unwrap_or(source);
         let header = FrontMatter::parse(content);
         let body = header.map_or(content, |header| header.rest);
         let mut writer = Writer::new(context.allocator());
-        if requested.start == 0 && requested.end as usize == source.len() {
-            if source.len() != content.len() {
-                writer.text("\u{feff}");
-            }
-            if let Some(header) = header {
-                header.write(&mut writer, context)?;
-            }
-            crate::write_stylesheet(
-                &mut writer,
-                source,
-                body,
-                *options,
-                Document::stylesheet(context, header.is_some()),
-            )?;
-            return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
-        }
-
         let offset = (source.len() - body.len()) as u32;
         let start = requested.start.max(offset);
         if start >= requested.end {

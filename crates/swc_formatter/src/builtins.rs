@@ -132,9 +132,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 dialect,
                 ..self.css
             };
-            return Ok(context
-                .produce(&CssDocumentProducer, request.source, &options)
-                .map_or(unsupported, DispatchOutcome::Formatted));
+            return CssDocumentProducer.dispatch(context, request.source, options);
         }
         let (lang, source_type) = match request.language {
             "handlebars" | "hbs" => {

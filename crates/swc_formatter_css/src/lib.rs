@@ -18,7 +18,8 @@ pub use swc_next_css_parser::Dialect;
 use swc_next_css_parser::Span;
 use swc_next_formatter_core::{Doc, PrintOptions, Writer};
 use swc_next_formatter_host::{
-    DocumentProducer, EmbeddedDispatcher, EmbeddedOptions, FormatContext, FormatSession,
+    DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
+    EmbeddedOptions, FallbackReason, FormatContext, FormatSession,
 };
 
 /// CSS-specific choices independent of the shared printer.
@@ -85,28 +86,12 @@ fn format_standalone(
     options: FormatOptions,
     dispatcher: Option<&dyn EmbeddedDispatcher>,
 ) -> Result<String, Error> {
-    let content = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let header = FrontMatter::parse(content);
-    let body = header.map_or(content, |h| h.rest);
     let session = FormatSession::new(options.layout);
-    let mut writer = Writer::new(session.allocator());
-    if content.len() != source.len() {
-        writer.text("\u{feff}");
-    }
     let context = match dispatcher {
         Some(host) => session.context_with_dispatcher(host, options.embedded),
         None => session.context(),
     };
-    if let Some(header) = header {
-        header.write(&mut writer, context)?;
-    }
-    write_stylesheet(
-        &mut writer,
-        source,
-        body,
-        options.syntax,
-        Document::stylesheet(context, header.is_some()),
-    )?;
+    let writer = write_file(context, source, options.syntax)?;
     // Minified stylesheets grow as indentation and separators are inserted.
     let extra = source.len() / 4;
     let capacity = source.len().saturating_add(extra + 1);
@@ -237,38 +222,81 @@ impl CssDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
-        let mut writer = Writer::new(context.allocator());
-        let header = FrontMatter::parse(source);
-        let body = if let Some(header) = header {
-            header.write(&mut writer, context)?;
-            header.rest
-        } else {
-            source
-        };
-        write_stylesheet(
-            &mut writer,
-            source,
-            body,
-            options,
-            Document::stylesheet(context, header.is_some()),
-        )?;
-        Ok(writer)
+        write_stylesheet(context, source, source, options).map_err(Error::from)
+    }
+
+    /// Format an embedded stylesheet. The parent can preserve invalid CSS,
+    /// but failures from a nested formatter must reach the caller.
+    pub fn dispatch<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> DispatchResult<Doc<'a>> {
+        match write_stylesheet(context, source, source, options) {
+            Ok(writer) => Ok(DispatchOutcome::Formatted(writer.finish())),
+            Err(StylesheetError::Syntax(_)) => {
+                Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+            }
+            Err(StylesheetError::FrontMatter { error, .. }) => Err(error),
+        }
     }
 }
 
-fn write_stylesheet<'a>(
-    w: &mut Writer<'a>,
+enum StylesheetError {
+    Syntax(Error),
+    FrontMatter { span: Span, error: EmbeddedError },
+}
+
+// The standalone and range APIs report diagnostics in stylesheet coordinates.
+impl From<StylesheetError> for Error {
+    fn from(error: StylesheetError) -> Self {
+        match error {
+            StylesheetError::Syntax(error) => error,
+            StylesheetError::FrontMatter { span, .. } => Self {
+                span,
+                message: "Cannot format stylesheet front matter",
+            },
+        }
+    }
+}
+
+fn write_file<'a>(
+    context: FormatContext<'a, '_>,
     source: &'a str,
-    body: &'a str,
     options: SyntaxOptions,
-    document: Document,
-) -> Result<(), Error> {
-    document.write(w, body, options).map_err(|mut error| {
-        let offset = (source.len() - body.len()) as u32;
-        error.span.start += offset;
-        error.span.end += offset;
-        error
-    })
+) -> Result<Writer<'a>, Error> {
+    let content = source.strip_prefix('\u{feff}').unwrap_or(source);
+    write_stylesheet(context, source, content, options).map_err(Error::from)
+}
+
+fn write_stylesheet<'a>(
+    context: FormatContext<'a, '_>,
+    source: &'a str,
+    content: &'a str,
+    options: SyntaxOptions,
+) -> Result<Writer<'a>, StylesheetError> {
+    let mut writer = Writer::new(context.allocator());
+    if content.len() != source.len() {
+        writer.text("\u{feff}");
+    }
+    let header = FrontMatter::parse(content);
+    let body = if let Some(header) = header {
+        header.write(&mut writer, context)?;
+        header.rest
+    } else {
+        content
+    };
+    let document = Document::stylesheet(context, header.is_some());
+    document
+        .write(&mut writer, body, options)
+        .map_err(|mut error| {
+            let offset = (source.len() - body.len()) as u32;
+            error.span.start += offset;
+            error.span.end += offset;
+            StylesheetError::Syntax(error)
+        })?;
+    Ok(writer)
 }
 
 impl DocumentProducer for CssDocumentProducer {

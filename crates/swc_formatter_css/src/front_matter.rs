@@ -2,9 +2,11 @@
 //! unsupported forms and keep them out of the CSS selector grammar.
 
 use swc_next_formatter_core::{Doc, Writer};
-use swc_next_formatter_host::{DispatchOutcome, FormatContext, InputKind, write_fenced_body};
+use swc_next_formatter_host::{
+    DispatchOutcome, EmbeddedError, FormatContext, InputKind, write_fenced_body,
+};
 
-use crate::Error;
+use crate::StylesheetError;
 
 #[derive(Clone, Copy)]
 pub(super) struct FrontMatter<'a> {
@@ -57,16 +59,11 @@ impl<'a> FrontMatter<'a> {
         None
     }
 
-    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<Doc<'a>>, Error> {
+    fn embedded(self, context: FormatContext<'a, '_>) -> Result<Option<Doc<'a>>, EmbeddedError> {
         if !matches!(self.opening[3..].trim(), "" | "yaml" | "yml") {
             return Ok(None);
         }
-        let outcome = context
-            .embed_text("yaml", InputKind::Document, self.body)
-            .map_err(|_| Error {
-                span: (0..self.raw.len() as u32).into(),
-                message: "Cannot format stylesheet front matter",
-            })?;
+        let outcome = context.embed_text("yaml", InputKind::Document, self.body)?;
         let DispatchOutcome::Formatted(doc) = outcome else {
             return Ok(None);
         };
@@ -83,8 +80,18 @@ impl<'a> FrontMatter<'a> {
         .then_some(doc))
     }
 
-    pub fn write(self, w: &mut Writer<'a>, context: FormatContext<'a, '_>) -> Result<(), Error> {
-        if let Some(formatted) = self.embedded(context)? {
+    pub fn write(
+        self,
+        w: &mut Writer<'a>,
+        context: FormatContext<'a, '_>,
+    ) -> Result<(), StylesheetError> {
+        let doc = self
+            .embedded(context)
+            .map_err(|error| StylesheetError::FrontMatter {
+                span: (0..self.raw.len() as u32).into(),
+                error,
+            })?;
+        if let Some(formatted) = doc {
             w.text(self.opening.trim_end());
             write_fenced_body(w, formatted);
             w.text(self.closing);

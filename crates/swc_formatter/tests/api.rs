@@ -5356,6 +5356,23 @@ fn markdown_fence_dispatch() {
         swc_next_formatter_host::EmbeddedErrorKind::DepthLimit { max_depth: 1 }
     );
 
+    let stylesheet = "```css\n---\na:     1\n---\na{color:red}\n```\n";
+    let error = format(stylesheet, options).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        swc_next_formatter_host::EmbeddedErrorKind::DepthLimit { max_depth: 1 }
+    );
+
+    let invalid = "```css\na{\n```\n";
+    assert_eq!(format(invalid, options).unwrap(), invalid);
+
+    options.embedded.max_depth = 2;
+    let result = format(stylesheet, options).unwrap();
+    assert_eq!(
+        result,
+        "```css\n---\na: 1\n---\n\na {\n  color: red;\n}\n```\n"
+    );
+
     options.embedded.enabled = false;
     let unformatted = "```ts\nconst x:number=1\n```\n";
     assert_eq!(format(unformatted, options).unwrap(), unformatted);
