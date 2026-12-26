@@ -220,9 +220,28 @@ impl<'a> Formatter<'a> {
     }
 }
 
-// An odd run of backslashes escapes the next character in a double-quoted scalar.
+pub(super) fn has_closing_quote(text: &[u8], check_escape: bool) -> bool {
+    let [open, body @ .., close] = text else {
+        return false;
+    };
+    // Single quotes escape themselves. Exclude the opener even if the
+    // entire scalar consists of quotes.
+    let escape = if *open == b'"' { b'\\' } else { b'\'' };
+    open == close && !(check_escape && odd_trailing_run(body, escape))
+}
+
+fn odd_trailing_run(mut bytes: &[u8], byte: u8) -> bool {
+    // Removing complete pairs preserves the parity of the run.
+    while let Some((rest, chunk)) = bytes.split_last_chunk::<8>()
+        && chunk == &[byte; 8]
+    {
+        bytes = rest;
+    }
+    bytes.iter().rev().take_while(|&&b| b == byte).count() % 2 == 1
+}
+
 fn ends_with_escape(text: &str) -> bool {
-    text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+    odd_trailing_run(text.as_bytes(), b'\\')
 }
 
 fn trim_flow_line(line: &str, double: bool) -> &str {

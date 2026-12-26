@@ -4346,7 +4346,7 @@ fn yaml_ignore() {
 
 #[test]
 fn yaml_scalars() {
-    use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
+    use swc_next_formatter::yaml::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
     let output = format_yaml("\t%YAML\t1.1\n---\non\n", options);
@@ -4357,6 +4357,18 @@ fn yaml_scalars() {
 
     let output = format_yaml("? |-\n  hello  \n# note\n: value\n", options);
     assert_eq!(output, "? |-\n  hello  \n# note\n: value\n");
+
+    let error = format("x: 'abc''", options).unwrap_err();
+    assert_eq!(error.span, (3..9).into());
+
+    let error = format("x: \"abc\\\"", options).unwrap_err();
+    assert_eq!(error.span, (3..9).into());
+
+    let output = format_yaml("x: ''''", options);
+    assert_eq!(output, "x: \"'\"\n");
+
+    let output = format_yaml("x: \"abc\\\\\"", options);
+    assert_eq!(output, "x: \"abc\\\\\"\n");
 
     let output = format_yaml("x: \"hello\\   \n  world\"\n", options);
     assert_eq!(output, "x: \"hello\\ \n  world\"\n");
