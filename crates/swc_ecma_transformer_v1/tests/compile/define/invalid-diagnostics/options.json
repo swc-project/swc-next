@@ -1,0 +1,9 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "define": {
+      "a + b": "1",
+      "__DEV__": "const x = 1"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+if (false) {
+}
+const cfg = { a: 1, b: [2] };
+const obj = { __DEV__: false };
+foo((1, 2));
+const a = "object";
+const b = "string";

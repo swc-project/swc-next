@@ -1,0 +1,13 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "define": {
+      "__DEV__": "false",
+      "CFG": "{ a: 1, b: [2] }",
+      "SEQ": "1, 2",
+      "window": "{}",
+      "typeof window": "\"object\"",
+      "typeof process.env.NODE_ENV": "\"string\""
+    }
+  }
+}

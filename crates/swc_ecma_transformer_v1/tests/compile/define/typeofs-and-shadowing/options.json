@@ -2,9 +2,12 @@
   "filename": "input.js",
   "transformer": {
     "define": {
+      "__DEV__": "true",
+      "__KEY__": "\"k\"",
       "typeof window": "\"object\"",
       "process.env.x": "\"BAR\"",
-      "process.env": "{}"
+      "process.env": "{}",
+      "obj.prop": "\"ok\""
     }
   }
 }

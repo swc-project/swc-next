@@ -1,0 +1,23 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+[
+    Diagnostic {
+        severity: Error,
+        message: "Invalid define value",
+        span: 0..0,
+        help: Some(
+            "define value for `__DEV__` is not a valid expression: 'const' is reserved and cannot be used as an identifier",
+        ),
+        labels: [],
+    },
+    Diagnostic {
+        severity: Error,
+        message: "Invalid define key",
+        span: 0..0,
+        help: Some(
+            "`a + b` must be an identifier, static property chain, or `typeof` expression",
+        ),
+        labels: [],
+    },
+]

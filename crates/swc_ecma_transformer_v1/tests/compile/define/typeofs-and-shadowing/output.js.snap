@@ -2,9 +2,18 @@
 source: crates/swc_ecma_transformer_v1/tests/compile.rs
 ---
 const a = "object";
-function f(window) {
-  return typeof window;
+function f(window, __DEV__) {
+  return [typeof window, __DEV__];
 }
+function g() {
+  let process1 = {};
+  return process1.env.x;
+}
+const globalDev = true;
 process.env.x = "foo";
 delete process.env.x;
+process.env["k"] = 1;
+getObj("k").x = 2;
 const b = "BAR";
+const opt1 = obj?.prop;
+const opt2 = "ok"?.trim();

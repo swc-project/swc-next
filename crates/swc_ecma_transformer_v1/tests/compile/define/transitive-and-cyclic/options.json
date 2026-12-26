@@ -1,0 +1,12 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "define": {
+      "A": "B",
+      "B": "1",
+      "SELF": "SELF.b",
+      "CYCLE_A": "CYCLE_B",
+      "CYCLE_B": "CYCLE_A"
+    }
+  }
+}
