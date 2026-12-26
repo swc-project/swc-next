@@ -39,6 +39,7 @@ pub use printer::{CursorError, PrintResult};
 pub use writer::{FillEntry, FillSeparatorPolicy, GroupScope, IndentScope, Writer};
 
 use std::num::NonZeroU32;
+use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use crate::PrintOptions;
 use group::Group;
@@ -318,6 +319,17 @@ impl<'a> Fragment<'a> {
         }
     }
 
+    fn seal(
+        allocator: &'a Allocator,
+        instructions: &[Instruction<'a>],
+        summary: FragmentSummary,
+    ) -> Self {
+        // Only the sealed instructions need to live in the formatting arena.
+        let mut elements = ArenaVec::with_capacity_in(instructions.len(), allocator);
+        elements.extend_from_slice_copy(instructions);
+        Self::new(elements.into_bump_slice(), summary)
+    }
+
     fn elements(self) -> &'a [Instruction<'a>] {
         self.elements.get()
     }
@@ -492,7 +504,7 @@ pub struct FlatFragment<'a>(Fragment<'a>);
 
 pub struct Doc<'a> {
     /// Arena owning instruction storage; no Prettier field.
-    allocator: &'a swc_next_allocator::Allocator,
+    allocator: &'a Allocator,
     /// The root Prettier Doc represented as a complete flat scope.
     root: Fragment<'a>,
     /// Capacity for local group decisions; no Prettier field.
@@ -658,10 +670,7 @@ impl<'a> Doc<'a> {
     /// Distinct text ranges may consume at most eight times the byte length
     /// through the end of the string pool in decoding work. Exceeding this
     /// limit returns a resource error. This limit applies to decoding.
-    pub fn decode(
-        allocator: &'a swc_next_allocator::Allocator,
-        buffer: &'a [u8],
-    ) -> Result<Self, DocumentBufferError> {
+    pub fn decode(allocator: &'a Allocator, buffer: &'a [u8]) -> Result<Self, DocumentBufferError> {
         decode::decode(allocator, buffer)
     }
 

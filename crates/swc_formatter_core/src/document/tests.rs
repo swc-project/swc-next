@@ -3443,6 +3443,34 @@ fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> s
 }
 
 #[test]
+fn recording_scopes() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let result = writer.record_with_value(|outer| {
+        let inner = record(outer, |w| {
+            w.named_group(true, |w| w.hard_line());
+            w.label(LabelId(0), |w| w.text("discard"));
+        });
+        outer.write_fragment(inner);
+        Err::<(), _>(())
+    });
+    assert!(result.is_err());
+
+    let value = record(&mut writer, |outer| {
+        let inner = record(outer, |w| w.text("value"));
+        outer.write_fragment(inner);
+    });
+    assert!(value.try_neutral().is_some());
+    assert!(!value.has_labels());
+    assert!(!value.has_intrinsic_lines());
+
+    writer.write_fragment(value);
+    let doc = writer.finish();
+    assert_eq!(doc.group_count, 0);
+    assert_eq!(doc.print(PrintOptions::default()), "value");
+}
+
+#[test]
 fn text_queries() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
@@ -6600,6 +6628,10 @@ fn document_composition_shared_scopes() {
     });
     assert_eq!(Doc { ..document }.print(options), "pa\nb");
     assert_decoded_prints(document, options);
+
+    let mapped = child.map_text(|s| if s == "b" { "tail".into() } else { s.into() });
+    assert_eq!(Doc { ..mapped }.print(options), "a\ntail");
+    assert_decoded_prints(mapped, options);
 }
 
 #[test]

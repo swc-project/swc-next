@@ -1,7 +1,7 @@
 //! Logical operations over immutable instruction fragments.
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::{Allocator, vec::ArenaVec};
+use swc_next_allocator::Allocator;
 
 use super::{
     Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment, FragmentSummary, Group,
@@ -170,6 +170,10 @@ pub(super) fn rewrite<'a>(
     let mut mapped = FxHashMap::default();
     let mut nodes = FxHashMap::default();
     let mut texts = FxHashMap::default();
+    // Scopes finish in postorder. Only the sealed instructions survive a rewrite.
+    let mut updated = Vec::new();
+    let mut ends = Vec::new();
+    let mut groups = Vec::new();
     let mut pending = vec![Work::Enter {
         elements: root.elements(),
         summary: Some(root.summary),
@@ -252,8 +256,9 @@ pub(super) fn rewrite<'a>(
         };
         let lookup = |fragment: Fragment<'a>| mapped[&key(fragment.elements())];
         let mut changed = false;
-        let mut updated = Vec::with_capacity(capacity as usize);
-        let mut ends = Vec::new();
+        updated.clear();
+        updated.reserve(capacity as usize);
+        ends.clear();
         let mut source_index = 0;
         let mut skipped_label_depth = 0usize;
         for scope in scopes(elements) {
@@ -345,9 +350,9 @@ pub(super) fn rewrite<'a>(
         // identities also preserves their capabilities and cached measurements.
         let retained =
             original_summary.filter(|_| !changed || matches!(operation, Operation::Remap(_)));
-        let summary = retained.unwrap_or_else(|| summarize_elements(&mut updated));
+        let summary = retained.unwrap_or_else(|| summarize_elements(&mut updated, &mut groups));
         let result = if changed {
-            store(allocator, updated, summary)
+            Fragment::seal(allocator, &updated, summary)
         } else {
             Fragment::new(elements, summary)
         };
@@ -604,8 +609,8 @@ pub(super) fn summarize<'a>(
     allocator: &'a Allocator,
     mut elements: Vec<Instruction<'a>>,
 ) -> Fragment<'a> {
-    let summary = summarize_elements(&mut elements);
-    store(allocator, elements, summary)
+    let summary = summarize_elements(&mut elements, &mut Vec::new());
+    Fragment::seal(allocator, &elements, summary)
 }
 
 /// Construct fixed instruction sequences directly in the arena.
@@ -613,26 +618,18 @@ pub(super) fn summarize_array<'a, const N: usize>(
     allocator: &'a Allocator,
     mut elements: [Instruction<'a>; N],
 ) -> Fragment<'a> {
-    let summary = summarize_elements(&mut elements);
+    let summary = summarize_elements(&mut elements, &mut Vec::new());
     Fragment::new(allocator.alloc(elements), summary)
 }
 
-#[inline(always)]
-fn store<'a>(
-    allocator: &'a Allocator,
-    elements: Vec<Instruction<'a>>,
-    summary: FragmentSummary,
-) -> Fragment<'a> {
-    let mut stored = ArenaVec::with_capacity_in(elements.len(), allocator);
-    stored.extend(elements);
-    Fragment::new(stored.into_bump_slice(), summary)
-}
-
-fn summarize_elements(elements: &mut [Instruction<'_>]) -> FragmentSummary {
+fn summarize_elements(
+    elements: &mut [Instruction<'_>],
+    groups: &mut Vec<(usize, ScopeFacts)>,
+) -> FragmentSummary {
     use Instruction as I;
 
     let mut facts = Facts::default();
-    let mut groups = Vec::new();
+    groups.clear();
     for index in 0..elements.len() {
         match facts.observe(elements[index]) {
             GroupBoundary::Start => {
