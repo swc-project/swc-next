@@ -12,7 +12,7 @@ use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
 use crate::formatter::lists::{FollowingItem, ItemBoundary, ListLayout};
 use crate::formatter::suppression::ContentMode;
 use crate::{
-    FormatError,
+    FormatError, TrailingCommas,
     document::{FlatFragment, Fragment, Writer, WriterExt},
 };
 
@@ -20,9 +20,20 @@ pub(in crate::formatter) struct ImportArguments {
     pub(in crate::formatter) source: Expr,
     pub(in crate::formatter) options: Option<Expr>,
     pub(in crate::formatter) keyword_end: u32,
-    pub(in crate::formatter) modifier: Option<&'static str>,
+    pub(in crate::formatter) modifier: Option<ImportModifier>,
     pub(in crate::formatter) closing: u32,
     pub(in crate::formatter) last_mode: ContentMode,
+}
+
+pub(in crate::formatter) enum ImportModifier {
+    Phase(ImportPhase),
+    Sync,
+}
+
+struct ImportListLayout {
+    content: Span,
+    source_mode: ContentMode,
+    trailing_comma: bool,
 }
 
 /// The full source prefix determines suppression even after its comments are claimed.
@@ -69,13 +80,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source = node.source(ast);
         let options = node.options(ast);
         let modifier = if node.sync(ast) {
-            Some("sync")
+            Some(ImportModifier::Sync)
         } else {
-            match node.phase(ast) {
-                Some(ImportPhase::Source) => Some("source"),
-                Some(ImportPhase::Defer) => Some("defer"),
-                None => None,
-            }
+            node.phase(ast).map(ImportModifier::Phase)
         };
         writer.text("import");
         self.format_import_arguments(
@@ -95,10 +102,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_import_prefix(
         &mut self,
         keyword_end: u32,
-        modifier: Option<&'static str>,
+        modifier: Option<ImportModifier>,
         opening: ImportOpening<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        let modifier = modifier.map(|modifier| match modifier {
+            ImportModifier::Sync => "sync",
+            ImportModifier::Phase(ImportPhase::Source) => "source",
+            ImportModifier::Phase(ImportPhase::Defer) => "defer",
+        });
         if opening.prefix.is_empty() {
             if let Some(name) = modifier {
                 writer.text(".");
@@ -147,6 +159,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .ok_or_else(|| self.unsupported("import opening boundary", source))?;
         let content = Span::new(opening.token + 1, closing);
         let source_mode = self.content_mode(opening.prefix);
+        // Dynamic imports omit trailing commas for compatibility with older engines.
+        let trailing_comma = matches!(modifier, Some(ImportModifier::Sync))
+            && self.options.trailing_commas == TrailingCommas::All;
         self.format_import_prefix(keyword_end, modifier, opening, writer)?;
         let source = self.prepare_import_slot(source);
         let options = options.map(|expression| self.prepare_import_slot(expression));
@@ -181,8 +196,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source,
                     option,
                     object,
-                    content,
-                    source_mode,
+                    ImportListLayout {
+                        content,
+                        source_mode,
+                        trailing_comma,
+                    },
                     writer,
                 );
             }
@@ -214,7 +232,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         item_span,
                         following,
                         Span::new(end, content.end),
-                        false,
+                        !hugged && trailing_comma,
                         previous.as_ref(),
                         writer,
                     )?;
@@ -282,10 +300,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source: ImportSlot,
         options: ImportSlot,
         object: ObjectExpression,
-        content: Span,
-        source_mode: ContentMode,
+        layout: ImportListLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        let ImportListLayout {
+            content,
+            source_mode,
+            trailing_comma,
+        } = layout;
         let (prefix, item) = writer.record_with_value(|writer| {
             self.write_list_opening(Span::new(content.start, source.span.start), writer);
             let mut item = self.prepare_call_argument_item(
@@ -306,7 +328,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 options.span,
                 FollowingItem::End,
                 Span::new(boundary.end, content.end),
-                false,
+                trailing_comma,
                 Some(&boundary),
                 writer,
             )?;
