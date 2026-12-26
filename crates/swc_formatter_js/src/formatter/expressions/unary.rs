@@ -546,6 +546,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &target,
                 context
                     .with_expression_start(super::ExpressionStart::None)
+                    .with_lexical_head(None)
                     .with_content_mode(mode),
                 writer,
             )?;

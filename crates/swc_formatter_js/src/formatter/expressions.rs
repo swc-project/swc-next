@@ -1321,7 +1321,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Grammar is sufficient unless the expression starts a lexical head.
         if context.expression_start == ExpressionStart::None
             && context.computed_receiver.is_none()
-            && !matches!(context.expression_head, ExpressionHead::Iteration(_))
+            && !matches!(
+                context.expression_head,
+                ExpressionHead::Statement | ExpressionHead::Iteration(_)
+            )
         {
             return false;
         }
@@ -1342,27 +1345,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         computed_receiver: Option<Expr>,
         head: ExpressionHead,
     ) -> bool {
-        matches!(position, ExpressionPosition::TypeBinaryOperand)
-            && self.type_binary_head_needs_parentheses(data, start)
-            || self.lexical_identifier_head_needs_parentheses(data, computed_receiver)
-            || matches!(data, ExprData::ObjectExpression(_))
-                && (start.is_statement()
-                    || matches!(start, ExpressionStart::ArrowBody)
-                    || matches!(head, ExpressionHead::Iteration(_)))
-            || matches!(data, ExprData::Function(_) | ExprData::Class(_)) && start.is_statement()
-            || matches!((data, head), (ExprData::IdentifierReference(node), ExpressionHead::Iteration(head)) if node == head)
+        match data {
+            ExprData::IdentifierReference(identifier) => {
+                if let ExpressionHead::Iteration(target) = head {
+                    return identifier == target;
+                }
+                let name = self.ast.get_utf8(identifier.name(self.ast));
+                if matches!(position, ExpressionPosition::TypeBinaryOperand)
+                    && Self::type_binary_head_needs_parentheses(name, start)
+                {
+                    return true;
+                }
+                match name {
+                    // A new pair after JSDoc can turn a statement annotation into a cast.
+                    "await" => {
+                        head == ExpressionHead::Statement
+                            && !self.has_leading_jsdoc(identifier.span(self.ast).start)
+                    }
+                    "let" => computed_receiver.is_some_and(|receiver| {
+                        matches!(self.expression_data(receiver),
+                            ExprData::IdentifierReference(node) if node == identifier)
+                    }),
+                    _ => false,
+                }
+            }
+            ExprData::ObjectExpression(_) => {
+                start.is_statement()
+                    || start == ExpressionStart::ArrowBody
+                    || matches!(head, ExpressionHead::Iteration(_))
+            }
+            ExprData::Function(_) | ExprData::Class(_) => start.is_statement(),
+            _ => false,
+        }
     }
 
     /// Keep identifier heads that could start a declaration or a keyword expression.
-    fn type_binary_head_needs_parentheses(&self, data: ExprData, start: ExpressionStart) -> bool {
+    fn type_binary_head_needs_parentheses(name: &str, start: ExpressionStart) -> bool {
         let statement = start.is_statement();
         if !statement && start != ExpressionStart::ForInitializer {
             return false;
         }
-        let ExprData::IdentifierReference(identifier) = data else {
-            return false;
-        };
-        let name = self.ast.get_utf8(identifier.name(self.ast));
         match name {
             "await" | "using" | "yield" | "let" => true,
             "interface" | "module" | "namespace" | "type" => statement,
@@ -1373,23 +1395,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => false,
         }
-    }
-
-    /// The actual computed receiver owns the lexical pair, not its whole member.
-    fn lexical_identifier_head_needs_parentheses(
-        &self,
-        data: ExprData,
-        computed_receiver: Option<Expr>,
-    ) -> bool {
-        let Some(receiver) = computed_receiver else {
-            return false;
-        };
-        let ExprData::IdentifierReference(identifier) = data else {
-            return false;
-        };
-        self.ast.get_utf8(identifier.name(self.ast)) == "let"
-            && matches!(self.expression_data(receiver),
-                ExprData::IdentifierReference(node) if node == identifier)
     }
 
     fn expression_has_declaration_head(&self, mut data: ExprData, mode: ContentMode) -> bool {
