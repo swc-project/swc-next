@@ -2723,6 +2723,34 @@ fn literal_text_continuation(text: &'static str) -> String {
 }
 
 #[test]
+fn text_width_across_blocks() {
+    use super::text::Text;
+
+    for len in 0..=33 {
+        let ascii = "x".repeat(len);
+        assert_eq!(Text::new(&ascii).clean_ascii_width(), Some(len));
+
+        for offset in 0..=len {
+            let (head, tail) = ascii.split_at(offset);
+
+            let line = format!("{head}\n{tail}");
+            assert_eq!(Text::new(&line).clean_width(), None);
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), head);
+            assert_eq!(first.clean_ascii_width(), Some(offset));
+
+            let unicode = format!("{head}界{tail}");
+            assert_eq!(Text::new(&unicode).clean_width(), Some(len + 2));
+
+            let line = format!("{unicode}\r\n{tail}");
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), unicode);
+            assert_eq!(first.clean_width(), Some(len + 2));
+        }
+    }
+}
+
+#[test]
 fn text_line_measurement() {
     let ascii = super::text::Text::new("ASCII");
     assert_eq!(ascii.advance_column(3), 8);

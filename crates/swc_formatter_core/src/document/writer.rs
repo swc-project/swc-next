@@ -197,14 +197,21 @@ impl<'a> Writer<'a> {
             Cow::Borrowed(text) => text,
             Cow::Owned(text) => self.allocator.alloc_str(&text),
         };
-        while let Some(index) = memchr::memchr2(b'\r', b'\n', text.as_bytes()) {
-            self.text(&text[..index]);
+        while !text.is_empty() {
+            let line = Text::first_line(text);
+            let end = line.source().len();
+            if end != 0 {
+                // Only explicit literal lines below can mark the enclosing group.
+                self.elements.push(Instruction::text(line));
+            }
+            if end == text.len() {
+                break;
+            }
             self.literal_line();
             let crlf =
-                text.as_bytes()[index] == b'\r' && text.as_bytes().get(index + 1) == Some(&b'\n');
-            text = &text[index + 1 + usize::from(crlf)..];
+                text.as_bytes()[end] == b'\r' && text.as_bytes().get(end + 1) == Some(&b'\n');
+            text = &text[end + 1 + usize::from(crlf)..];
         }
-        self.text(text);
     }
 
     /// Writes a hard line and requests expansion of its enclosing groups.
