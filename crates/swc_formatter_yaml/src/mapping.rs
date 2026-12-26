@@ -1,6 +1,6 @@
 //! Layout of block and flow mapping pairs, including explicit keys.
 
-use swc_next_formatter_core::{ConditionTarget, GroupId, GroupRequest, Writer};
+use swc_next_formatter_core::{ConditionTarget, GroupRequest, Writer};
 use swc_next_yaml_parser::{CollectionKind, CollectionStyle, EventKind as Kind, span_text};
 
 use crate::{
@@ -22,6 +22,32 @@ struct PairLayout<'n> {
 }
 
 impl<'a> Formatter<'a> {
+    // Outside prose reflow a canonical plain pair can share one source span.
+    fn plain_pair(&self, key: &Node, value: &Node) -> Option<&'a str> {
+        (key.plain_line()
+            && value.plain_line()
+            && span_text(self.source, key.span.end..value.span.start) == ": ")
+            .then(|| span_text(self.source, key.span.start..value.span.end))
+    }
+
+    pub(super) fn plain_block_pair(&self, nodes: &[Node], column: u32) -> Option<&'a str> {
+        let [key, colon, value, rest @ ..] = nodes else {
+            return None;
+        };
+        // With an adjacent ": " the colon and value stay on the key line.
+        // Another plain key in the same column proves the entry is complete.
+        // Leave comments and indentless sequences to the full boundary scan.
+        if key.column != column
+            || colon.kind != Kind::MappingValue
+            || rest
+                .first()
+                .is_some_and(|next| next.column != column || !next.plain_line())
+        {
+            return None;
+        }
+        self.plain_pair(key, value)
+    }
+
     pub(super) fn pair(
         &self,
         w: &mut Writer<'a>,
@@ -65,15 +91,11 @@ impl<'a> Formatter<'a> {
             }
             return self.explicit_pair(w, key, value, nodes[0].column, false, false);
         }
-        // Borrow a canonical plain pair as one token. Neither scalar needs
-        // quote normalization, reflow, or its own layout instructions.
-        if let ([k], [v]) = (key, value)
+        if let ([key], [value]) = (key, value)
             && self.options.prose_wrap != ProseWrap::Always
-            && k.plain_line()
-            && v.plain_line()
-            && span_text(self.source, k.span.end..v.span.start) == ": "
+            && let Some(text) = self.plain_pair(key, value)
         {
-            w.text(span_text(self.source, k.span.start..v.span.end));
+            w.text(text);
             return Ok(());
         }
         let alias = key
@@ -86,9 +108,7 @@ impl<'a> Formatter<'a> {
                 return self.value(w, key);
             }
             if short_key && matches!(context, PairContext::Block { set: false, .. }) {
-                self.value(w, key)?;
-                w.text(separator);
-                return Ok(());
+                return self.implicit_key(w, key, parts.get(key.len()), separator);
             }
             w.text("? ");
             return self.indicator_value(w, key);
@@ -137,8 +157,7 @@ impl<'a> Formatter<'a> {
                 || first.kind == Kind::Comment
                 || first.kind == Kind::BlockHeader && value.len() == 1)
         {
-            self.value(w, key)?;
-            w.text(separator);
+            self.implicit_key(w, key, Some(colon), separator)?;
             if first.kind == Kind::BlockHeader {
                 self.block_scalar(w, first, ValuePosition::AfterColon);
                 return Ok(());
@@ -149,14 +168,31 @@ impl<'a> Formatter<'a> {
             });
         }
 
-        let (pair, ()) = w.record_with_value(|w| {
-            let key_group = self.mapping_key(w, key, short_key)?;
-            self.mapping_value(w, layout, key_group)
-        })?;
+        let write_pair = |w: &mut Writer<'a>| self.grouped_pair(w, key, short_key, layout);
+        // An ordinary group can choose the gap when the flow value has
+        // no comments or required line breaks to isolate.
+        if short_key && !flow && value.len() == 1 && self.inline_flow(first) {
+            return w.group(false, write_pair);
+        }
+        let (pair, ()) = w.record_with_value(write_pair)?;
         // A conditional group keeps a block value's internal hard lines from
         // forcing the preceding ':' and its first token onto separate lines.
         w.write_alternatives(&[], pair);
         Ok(())
+    }
+
+    fn inline_flow(&self, node: &Node) -> bool {
+        matches!(
+            node.kind,
+            Kind::CollectionStart {
+                style: CollectionStyle::Flow,
+                ..
+            }
+        ) && self.tree.children(node).last().is_none_or(|last| {
+            // A comment or an earlier multiline entry would push the
+            // last entry off the opening line.
+            node.line_start() == last.line_start() && self.single_line(last)
+        })
     }
 
     fn explicit_pair(
@@ -231,24 +267,25 @@ impl<'a> Formatter<'a> {
         self.indicator_value(w, value)
     }
 
-    fn mapping_key(
+    fn implicit_key(
         &self,
         w: &mut Writer<'a>,
         key: &[Node],
-        short_key: bool,
-    ) -> Result<Option<GroupId>, Error> {
-        let key_group = if short_key {
-            self.value(w, key)?;
-            None
+        colon: Option<&Node>,
+        separator: &'static str,
+    ) -> ResultDoc {
+        // A plain key and its adjacent colon can share one source span.
+        if let ([key], Some(colon)) = (key, colon)
+            && key.plain_line()
+            && key.span.end == colon.span.start
+            && self.options.prose_wrap != ProseWrap::Always
+        {
+            w.text(span_text(self.source, key.span.start..colon.span.end));
         } else {
-            let group = w.next_group_id();
-            w.group_with_id(GroupRequest::Auto, Some(group), |w| {
-                w.if_break("? ");
-                self.indicator_value(w, key)
-            })?;
-            Some(group)
-        };
-        Ok(key_group)
+            self.value(w, key)?;
+            w.text(separator);
+        }
+        Ok(())
     }
 
     fn value_gap(&self, w: &mut Writer<'a>, layout: &PairLayout<'_>) {
@@ -285,11 +322,12 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    fn mapping_value(
+    fn grouped_pair(
         &self,
         w: &mut Writer<'a>,
+        key: &[Node],
+        short_key: bool,
         layout: PairLayout<'_>,
-        key_group: Option<GroupId>,
     ) -> ResultDoc {
         let value = layout.value;
         let first = &value[0];
@@ -300,15 +338,14 @@ impl<'a> Formatter<'a> {
                 ..
             }
         ) {
-            self.tree.children(first).first().filter(|c| {
-                c.kind == Kind::Comment
-                    && !span_text(self.source, first.span.start..c.span.start)
-                        .contains(['\r', '\n'])
-            })
+            self.tree
+                .children(first)
+                .first()
+                .filter(|c| c.kind == Kind::Comment && first.span.start >= c.line_start())
         } else {
             None
         };
-        let (contents, ()) = w.record_with_value(|w| {
+        let write_value = |w: &mut Writer<'a>| {
             if let Some(comment) = opening_comment {
                 w.space();
                 self.comment(w, comment);
@@ -317,29 +354,42 @@ impl<'a> Formatter<'a> {
             } else {
                 self.value(w, value)
             }
+        };
+        let write_gap = |w: &mut Writer<'a>| {
+            if opening_comment.is_none() {
+                self.value_gap(w, &layout);
+            }
+        };
+        if short_key {
+            self.implicit_key(w, key, Some(layout.colon), layout.separator)?;
+            return w.indent_spaces(|w| {
+                write_gap(w);
+                write_value(w)
+            });
+        }
+
+        let id = w.next_group_id();
+        w.group_with_id(GroupRequest::Auto, Some(id), |w| {
+            w.if_break("? ");
+            self.indicator_value(w, key)
         })?;
-        let implicit = |w: &mut Writer<'a>| {
+        // Only a breakable key needs the same value in two layouts.
+        let (contents, ()) = w.record_with_value(write_value)?;
+        let (flat, ()) = w.record_with_value(|w| {
             w.text(layout.separator);
             w.indent_spaces(|w| {
-                if opening_comment.is_none() {
-                    self.value_gap(w, &layout);
-                }
+                write_gap(w);
                 w.write_fragment(contents);
             });
-            Ok::<_, crate::Error>(())
-        };
-        if let Some(id) = key_group {
-            let (flat, ()) = w.record_with_value(implicit)?;
-            let (broken, ()) = w.record_with_value(|w| {
-                w.hard_line();
-                w.text(": ");
-                w.align_spaces(2, |w| w.write_fragment(contents));
-                Ok::<_, crate::Error>(())
-            })?;
-            w.if_break_doc(ConditionTarget::Group(id), broken, flat);
-            Ok(())
-        } else {
-            implicit(w)
-        }
+            Ok::<_, Error>(())
+        })?;
+        let (broken, ()) = w.record_with_value(|w| {
+            w.hard_line();
+            w.text(": ");
+            w.align_spaces(2, |w| w.write_fragment(contents));
+            Ok::<_, Error>(())
+        })?;
+        w.if_break_doc(ConditionTarget::Group(id), broken, flat);
+        Ok(())
     }
 }

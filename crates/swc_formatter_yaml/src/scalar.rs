@@ -46,7 +46,7 @@ impl<'a> Formatter<'a> {
             return;
         }
 
-        let (quote, content) = quoted(text, scalar.style, self.options.single_quote);
+        let (quote, content) = quoted(text, scalar, self.options.single_quote);
         if fixed {
             // Keep unchanged quotes in the same source slice as the content.
             if text.starts_with(quote) {
@@ -62,6 +62,11 @@ impl<'a> Formatter<'a> {
         w.group(false, |w| {
             w.text(quote);
             let double = scalar.style == ScalarStyle::DoubleQuoted;
+            if !scalar.multiline {
+                self.paragraph(w, content, double);
+                w.text(quote);
+                return;
+            }
             let mut lines = split_lines(&content).peekable();
             let mut first = true;
             let mut join = false;
@@ -81,7 +86,7 @@ impl<'a> Formatter<'a> {
                     paragraph.push(' ');
                 } else if !first {
                     let preserve = paragraph.ends_with([' ', '\t']);
-                    self.paragraph(w, std::mem::take(&mut paragraph), double);
+                    self.paragraph(w, std::mem::take(&mut paragraph).into(), double);
                     if preserve {
                         w.literal_line_with_indent();
                     } else {
@@ -94,7 +99,7 @@ impl<'a> Formatter<'a> {
                     && !line.is_empty()
                     && !(double && ends_with_escape(line));
             }
-            self.paragraph(w, paragraph, double);
+            self.paragraph(w, paragraph.into(), double);
             w.text(quote);
         });
     }
@@ -171,7 +176,7 @@ impl<'a> Formatter<'a> {
                         paragraph.push(' ');
                         paragraph.push_str(next);
                     }
-                    self.paragraph(w, paragraph, false);
+                    self.paragraph(w, paragraph.into(), false);
                 } else {
                     w.text(line);
                 }
@@ -195,11 +200,17 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    fn paragraph(&self, w: &mut Writer<'a>, text: String, double: bool) {
+    fn paragraph(&self, w: &mut Writer<'a>, text: Cow<'a, str>, double: bool) {
         if self.options.prose_wrap != ProseWrap::Always || !text.contains(' ') {
             w.text(text);
             return;
         }
+        let word = |w: &mut Writer<'a>, range: std::ops::Range<usize>| {
+            w.fill_entry(|w| match &text {
+                Cow::Borrowed(s) => w.text(&s[range]),
+                Cow::Owned(s) => w.text_copied(&s[range]),
+            });
+        };
         // Only isolated interior spaces can fold. A neighboring space or
         // tab would become continuation whitespace after a break.
         w.fill(|w| {
@@ -210,12 +221,12 @@ impl<'a> Formatter<'a> {
                     && !bytes[2].is_ascii_whitespace()
                     && !(double && ends_with_escape(&text[..i + 1]))
                 {
-                    w.fill_entry(|w| w.text_copied(&text[start..i + 1]));
+                    word(w, start..i + 1);
                     w.fill_entry(Writer::line);
                     start = i + 2;
                 }
             }
-            w.fill_entry(|w| w.text_copied(&text[start..]));
+            word(w, start..text.len());
         });
     }
 }
@@ -286,40 +297,36 @@ fn block_break(w: &mut Writer<'_>, empty: bool) {
     }
 }
 
-fn quoted(text: &str, style: ScalarStyle, single: bool) -> (&'static str, Cow<'_, str>) {
-    if style == ScalarStyle::Plain {
+fn quoted(text: &str, scalar: Scalar, single: bool) -> (&'static str, Cow<'_, str>) {
+    if scalar.style == ScalarStyle::Plain {
         return ("", text.into());
     }
     let raw = &text[1..text.len() - 1];
-    let double = style == ScalarStyle::DoubleQuoted;
-    if double
-        && raw
-            .as_bytes()
-            .windows(2)
-            .any(|p| p[0] == b'\\' && p[1] != b'"')
+    // Only escapes can introduce the original delimiter into the body.
+    if scalar.style == ScalarStyle::SingleQuoted {
+        if (!scalar.has_escapes && single) || memchr::memchr2(b'"', b'\\', raw.as_bytes()).is_some()
+        {
+            return ("'", raw.into());
+        }
+        if scalar.has_escapes {
+            return ("\"", raw.replace("''", "'").into());
+        }
+        return ("\"", raw.into());
+    }
+    if !scalar.has_escapes {
+        let quote = if single && !raw.contains('\'') {
+            "'"
+        } else {
+            "\""
+        };
+        return (quote, raw.into());
+    }
+    if raw
+        .as_bytes()
+        .windows(2)
+        .any(|p| p[0] == b'\\' && p[1] != b'"')
     {
         return ("\"", raw.into());
     }
-    if !double && raw.contains('\\') {
-        return ("'", raw.into());
-    }
-    if raw.contains('"') {
-        let content = if double {
-            raw.replace("\\\"", "\"").replace('\'', "''").into()
-        } else {
-            raw.into()
-        };
-        return ("'", content);
-    }
-    if raw.contains('\'') {
-        return (
-            "\"",
-            if double {
-                raw.into()
-            } else {
-                raw.replace("''", "'").into()
-            },
-        );
-    }
-    (if single { "'" } else { "\"" }, raw.into())
+    ("'", raw.replace("\\\"", "\"").replace('\'', "''").into())
 }

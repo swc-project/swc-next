@@ -1,7 +1,9 @@
 use swc_next_formatter_core::Writer;
 use swc_next_yaml_parser::{CollectionKind, CollectionStyle, EventKind as Kind};
 
-use crate::{Formatter, Node, ResultDoc, lines::starts_with_blank_line, mapping::PairContext};
+use crate::{
+    Formatter, Node, ProseWrap, ResultDoc, lines::starts_with_blank_line, mapping::PairContext,
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum ValuePosition {
@@ -147,6 +149,10 @@ impl<'a> Formatter<'a> {
         entries: std::range::Range<usize>,
     ) -> ResultDoc {
         let nodes = self.tree.children(node);
+        // Indented root keys can become document markers in column zero.
+        let borrow_pairs = kind == CollectionKind::Mapping
+            && self.options.prose_wrap != ProseWrap::Always
+            && (node.column == 0 || !matches!(context, PairContext::Block { root: true, .. }));
         let mut i = entries.start;
         let mut ignore = false;
         while i < entries.end {
@@ -178,6 +184,14 @@ impl<'a> Formatter<'a> {
                 self.comment(w, first);
                 ignore = self.ignore(first);
                 i += 1;
+                continue;
+            }
+            if borrow_pairs
+                && !ignore
+                && let Some(text) = self.plain_block_pair(&nodes[i..], node.column)
+            {
+                w.text(text);
+                i += 3;
                 continue;
             }
             let start = i;

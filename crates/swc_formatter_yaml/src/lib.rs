@@ -97,10 +97,13 @@ impl YamlDocumentProducer {
     ) -> Result<Writer<'a>, Error> {
         let formatter = Formatter::new(context, source, options)?;
         let mut writer = Writer::new(context.allocator());
-        // Estimate one token and one spacing instruction per node. Long
-        // scalar text is borrowed, so its byte length is a poor size hint.
-        writer.reserve_instructions(formatter.tree.len().saturating_mul(2));
-        formatter.stream(&mut writer, &formatter.tree.roots, true)?;
+        // Estimate one token and one spacing instruction per node. Nonempty
+        // flow collections also open and close a group and an indentation
+        // scope, with one line opportunity inside each delimiter.
+        let nodes = formatter.tree.len().saturating_mul(2);
+        let flow = formatter.tree.nonempty_flows.saturating_mul(6);
+        writer.reserve_instructions(nodes.saturating_add(flow));
+        formatter.stream(&mut writer, formatter.tree.roots(), true)?;
         Ok(writer)
     }
 }

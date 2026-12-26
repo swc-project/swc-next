@@ -90,7 +90,7 @@ impl<'a> Formatter<'a> {
         context: FormatContext<'a, '_>,
         requested: Span,
     ) -> Result<Option<RangeDocument<'a>>, Error> {
-        let mut nodes = self.tree.roots.as_slice();
+        let mut nodes = self.tree.roots();
         let mut block = None;
         let entries = loop {
             let Some(entries) = self.selected_entries(nodes, block, requested) else {
