@@ -1580,6 +1580,35 @@ fn ignored_tuple_elements() {
 }
 
 #[test]
+fn union_annotations() {
+    let check = format_ts_as_needed;
+
+    let output = check("interface Options { mode?:\n/** fast */\n| Fast\n/** safe */\n| Safe; }");
+    assert_eq!(
+        output,
+        "interface Options {\n  mode?:\n    /** fast */\n    | Fast\n    /** safe */\n    | Safe\n}\n"
+    );
+
+    let output = check("declare function f(x?:\n/**\n * modes\n */\n| A\n/** safe */\n| B): void;");
+    assert_eq!(
+        output,
+        "declare function f(\n  x?:\n    /**\n     * modes\n     */\n    | A\n    /** safe */\n    | B,\n): void\n"
+    );
+
+    let output = check("declare function f(x:X):\n/** modes */\n(// kind\n| A\n/** safe */\n| B);");
+    assert_eq!(
+        output,
+        "declare function f(x: X):\n  /** modes */\n  // kind\n  | A\n  /** safe */\n  | B\n"
+    );
+
+    let output = check("interface T { k: /** @ts-expect-error */\nstring | Missing; }");
+    assert!(output.contains("/** @ts-expect-error */\n  string | Missing"));
+
+    let output = check("interface T { k:\n/** doc */\n/* prettier-ignore */\nN  . T | U; }");
+    assert!(output.contains("/** doc */\n    /* prettier-ignore */\n    N  . T | U"));
+}
+
+#[test]
 fn tuple_union_boundaries() {
     let ts = ParserOptions {
         lang: Lang::Ts,

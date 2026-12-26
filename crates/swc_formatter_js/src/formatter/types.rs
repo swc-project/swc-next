@@ -758,13 +758,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        if parentheses.movable
-            && !context.preserves_union_head(parentheses.child.node, self.ast)
-            && matches!(
-                self.comment_boundary_binding(after, parentheses.span),
-                CommentBinding::Unbound
-            )
-        {
+        let binding = (parentheses.movable
+            && !context.preserves_union_head(parentheses.child.node, self.ast))
+        .then(|| self.comment_boundary_binding(after, parentheses.span));
+        if let Some(CommentBinding::Unbound) = binding {
             writer.space();
             let start = parentheses.span.start;
             let recorded = self.record_type_head(
@@ -774,6 +771,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?;
             return self.format_recorded_type_head(recorded, context, layout, writer);
+        }
+        if let Some(CommentBinding::BoundTo(target)) = binding
+            && let Some(output) = self.format_bound_annotation_union(
+                parentheses.child,
+                target,
+                after,
+                context,
+                layout,
+                writer,
+            )?
+        {
+            return Ok(output);
         }
         self.format_type_comment_gap(after, FlatSeparator::Space, writer)?;
         self.format_prepared_type_parentheses_body(parentheses, context, layout, writer)
@@ -817,14 +826,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let pending = after.pending(&self.comments);
-        if node.source_owner.is_none()
+        let binding = (node.source_owner.is_none()
             && compound_head
-            && (!after.is_empty() || leading_head.is_some())
-            && matches!(
-                self.comment_boundary_binding(after, node.node.span(self.ast)),
-                CommentBinding::Unbound
-            )
-        {
+            && (!after.is_empty() || leading_head.is_some()))
+        .then(|| self.comment_boundary_binding(after, node.node.span(self.ast)));
+        if let Some(CommentBinding::Unbound) = binding {
             if pending.is_empty() {
                 // The transferred head has no comment left to supply its line break.
                 after
@@ -841,6 +847,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 layout,
                 writer,
             );
+        }
+        if let Some(CommentBinding::BoundTo(target)) = binding
+            && let Some(output) =
+                self.format_bound_annotation_union(node, target, &pending, context, layout, writer)?
+        {
+            return Ok(output);
         }
         self.format_type_comment_gap(&pending, FlatSeparator::Space, writer)?;
         self.format_prepared_type_body(node, context, layout, writer)
