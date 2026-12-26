@@ -566,6 +566,7 @@ trait IndentModel<'a>: Default {
     fn align(&mut self, state: Self::State, width: usize) -> Self::State;
     fn unalign(&mut self, state: Self::State, width: usize) -> Self::State;
     fn absolute(&mut self, state: Self::State, width: usize, options: PrintOptions) -> Self::State;
+    fn spaces(&mut self, state: Self::State, width: usize, options: PrintOptions) -> Self::State;
     fn align_text(
         &mut self,
         state: Self::State,
@@ -608,6 +609,11 @@ impl<'a> IndentModel<'a> for SimpleIndent {
     }
     fn absolute(&mut self, _: Indentation, width: usize, o: PrintOptions) -> Indentation {
         Indentation::absolute(width, o)
+    }
+    fn spaces(&mut self, mut s: Indentation, width: usize, o: PrintOptions) -> Indentation {
+        debug_assert_eq!(o.indent_style, IndentStyle::Space);
+        s.alignment += width;
+        s
     }
     fn align_text(&mut self, _: Indentation, _: &'a AlignText<'a>, _: PrintOptions) -> Indentation {
         unreachable!("rich indent flag is required")
@@ -658,6 +664,9 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
     }
     fn absolute(&mut self, s: Self::State, width: usize, o: PrintOptions) -> Self::State {
         self.absolute(s, width, o)
+    }
+    fn spaces(&mut self, s: Self::State, width: usize, o: PrintOptions) -> Self::State {
+        self.spaces(s, width, o)
     }
     fn align_text(&mut self, s: Self::State, t: &'a AlignText<'a>, o: PrintOptions) -> Self::State {
         self.text(s, t, o)
@@ -711,7 +720,10 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
 ) -> Result<PrintResult, CursorError> {
     let mut text = String::new();
     let _ = text.try_reserve_exact(capacity);
-    match (doc.root.has_source_groups(), doc.root.rich_indent()) {
+    match (
+        doc.root.has_source_groups(),
+        doc.root.rich_indent(options.indent_style),
+    ) {
         (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
             doc,
             options,
@@ -1196,6 +1208,13 @@ fn print_impl<
                 } else {
                     indent = output.model.unalign(indent, width as usize);
                 }
+            }
+            Instruction::StartSpaceIndent(width) => {
+                indents.push(indent);
+                let width = width.map_or(usize::from(options.indent_width.value().max(1)), |n| {
+                    n.get() as usize
+                });
+                indent = output.model.spaces(indent, width, options);
             }
             Instruction::StartAlignText(text) => {
                 indents.push(indent);
@@ -1917,6 +1936,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::EndIndent
                 | Instruction::StartAlign { .. }
                 | Instruction::EndAlign { .. }
+                | Instruction::StartSpaceIndent(_)
                 | Instruction::StartAlignText(_)
                 | Instruction::StartDedent
                 | Instruction::StartMarkRoot

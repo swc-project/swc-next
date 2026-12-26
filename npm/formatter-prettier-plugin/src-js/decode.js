@@ -61,6 +61,7 @@ function readFragment(view, offset, end, count, emit, visitReference) {
       case 6:
       case 19:
       case 29:
+      case 30:
         emit(op, integer());
         break;
       case 9:
@@ -247,6 +248,7 @@ function build(
       case 25:
       case 26:
       case 29:
+      case 30:
         if ((op === 3 || op === 7 || op === 8) && first > 1) throw invalid();
         if (op === 12 && stack.length !== 1 && stack.at(-1).op !== 11)
           throw invalid();
@@ -365,6 +367,14 @@ function build(
               contents: doc,
             });
             break;
+          case 30: {
+            // Zero requests one indent level. Keep syntax-required spaces
+            // literal so Prettier cannot merge them into a following tab.
+            const width = frame.first || Math.max(1, options.tabWidth ?? 2);
+            if (!Number.isInteger(width) || width > 65535) throw invalid();
+            append(b.align(" ".repeat(width), doc));
+            break;
+          }
           default:
             throw invalid();
         }

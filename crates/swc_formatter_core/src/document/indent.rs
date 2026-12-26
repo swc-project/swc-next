@@ -171,6 +171,14 @@ impl<'a> Rich<'a> {
         self.push(state, queue)
     }
 
+    pub(super) fn spaces(&mut self, state: State, width: usize, options: PrintOptions) -> State {
+        let mut queue = self.queue[state.queue];
+        self.flush(&mut queue, options);
+        queue.prefix = self.part(queue.prefix, Part::Spaces(width));
+        queue.width += width;
+        self.push(state, queue)
+    }
+
     pub(super) fn text(
         &mut self,
         state: State,

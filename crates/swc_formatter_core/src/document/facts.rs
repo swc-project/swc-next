@@ -29,6 +29,7 @@ impl Facts {
     const LAYOUT: u16 = FragmentSummary::SOURCE_GROUPS
         | FragmentSummary::NEEDS_GROUP_ANALYSIS
         | FragmentSummary::RICH_INDENT
+        | FragmentSummary::SPACE_INDENT
         | FragmentSummary::EXTENDED_PRINT
         | FragmentSummary::STRUCTURAL;
     const STATE: u16 = Self::LAYOUT | FragmentSummary::CONDITIONAL_LINES;
@@ -76,6 +77,11 @@ impl Facts {
     #[inline]
     pub(super) fn line_suffix(&mut self) {
         self.include_intrinsic_lines(true);
+    }
+
+    #[inline]
+    pub(super) fn space_indent(&mut self) {
+        self.scope.0 |= FragmentSummary::SPACE_INDENT;
     }
 
     #[inline]
@@ -158,6 +164,7 @@ impl Facts {
             }
             I::Trim => self.require_extended_print(),
             I::SoftLineIfGroupBreaks(_) => self.conditional_line(),
+            I::StartSpaceIndent(_) => self.space_indent(),
             I::StartAlignText(_) | I::StartDedent | I::StartMarkRoot => {
                 self.require_rich_indent();
             }

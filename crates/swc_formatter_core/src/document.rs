@@ -154,6 +154,7 @@ impl FragmentSummary {
     const HAS_LABELS: u16 = 1 << 8;
     const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
     const MULTILINE_TEXT: u16 = 1 << 10;
+    const SPACE_INDENT: u16 = 1 << 11;
 
     // Structural transforms visit even the inactive states of a source group.
     const STRUCTURAL: u16 = Self::HAS_LABELS | Self::MULTILINE_TEXT;
@@ -174,10 +175,6 @@ impl FragmentSummary {
 
     fn conditional_lines(self) -> bool {
         self.0 & Self::CONDITIONAL_LINES != 0
-    }
-
-    fn rich_indent(self) -> bool {
-        self.0 & Self::RICH_INDENT != 0
     }
 
     fn has_source_groups(self) -> bool {
@@ -289,6 +286,8 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             | Instruction::StartIndent
             | Instruction::StartAbsoluteIndent { .. }
             | Instruction::EndIndent
+            | Instruction::StartSpaceIndent(_)
+            | Instruction::EndRichIndent(RichIndentKind::SpaceIndent(_))
             | Instruction::StartAlign { .. }
             | Instruction::EndAlign { .. } => continue,
             _ => return None,
@@ -321,8 +320,11 @@ impl<'a> Fragment<'a> {
         self.elements.get()
     }
 
-    fn rich_indent(self) -> bool {
-        self.summary.rich_indent()
+    fn rich_indent(self, style: crate::IndentStyle) -> bool {
+        // Only mixed indentation needs to remember the order of spaces and tabs.
+        self.summary.0 & FragmentSummary::RICH_INDENT != 0
+            || (style == crate::IndentStyle::Tab
+                && self.summary.0 & FragmentSummary::SPACE_INDENT != 0)
     }
 
     fn has_source_groups(self) -> bool {

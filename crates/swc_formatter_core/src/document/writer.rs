@@ -1,6 +1,6 @@
 //! Direct instruction construction with stable borrowed and generated text.
 
-use std::{borrow::Cow, mem};
+use std::{borrow::Cow, mem, num::NonZeroU32};
 
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
@@ -588,6 +588,33 @@ impl<'a> Writer<'a> {
         self.elements.push(Instruction::StartAlign { width });
         let result = write(self);
         self.elements.push(Instruction::EndAlign { width });
+        result
+    }
+
+    /// Indents by one printed level, always using at least one space.
+    /// Nested indentation cannot turn these spaces into tabs.
+    pub fn indent_spaces<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.space_indent(None, write)
+    }
+
+    /// Aligns the scope by a fixed number of spaces, even under tab indentation.
+    pub fn align_spaces<T>(&mut self, width: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(width) = NonZeroU32::new(indentation_width(width)) else {
+            return write(self);
+        };
+        self.space_indent(Some(width), write)
+    }
+
+    fn space_indent<T>(
+        &mut self,
+        width: Option<NonZeroU32>,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.facts.space_indent();
+        self.elements.push(Instruction::StartSpaceIndent(width));
+        let result = write(self);
+        let kind = RichIndentKind::SpaceIndent(width);
+        self.elements.push(Instruction::EndRichIndent(kind));
         result
     }
 

@@ -203,12 +203,18 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     negate: flags != 0,
                 })
             }
-            6 | 19 => {
+            6 | 19 | 30 => {
                 let value = r.word()?;
                 stack.push(tag);
                 Op::Start(match tag {
                     6 => ScopeStart::Align(value),
                     19 => ScopeStart::AbsoluteIndent(value),
+                    30 if value > wire::MAX_SPACE_INDENT => {
+                        return Err(DocumentBufferError::LimitExceeded);
+                    }
+                    30 => {
+                        ScopeStart::RichIndent(RichIndentKind::SpaceIndent(NonZeroU32::new(value)))
+                    }
                     _ => unreachable!(),
                 })
             }
@@ -658,6 +664,9 @@ fn build<'a>(
                             RichIndentKind::Dedent => Instruction::StartDedent,
                             RichIndentKind::MarkRoot => Instruction::StartMarkRoot,
                             RichIndentKind::DedentToRoot => Instruction::StartDedentToRoot,
+                            RichIndentKind::SpaceIndent(width) => {
+                                Instruction::StartSpaceIndent(width)
+                            }
                             RichIndentKind::AlignText => {
                                 return Err(DocumentBufferError::InvalidDocument);
                             }

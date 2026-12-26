@@ -1475,6 +1475,64 @@ fn rich_indentation_document(options: PrintOptions, write: impl FnOnce(&mut Writ
 }
 
 #[test]
+fn space_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..spaces
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..tabs
+    };
+
+    let nested = doc(&allocator, |w| {
+        w.indent_spaces(|w| {
+            w.align_spaces(2, |w| {
+                w.indent(|w| {
+                    w.hard_line();
+                    w.text("x");
+                });
+            });
+            w.hard_line();
+            w.text("y");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n      x\n  y");
+    assert_eq!(Doc { ..nested }.print(tabs), "\n      \tx\n    y");
+    assert_eq!(nested.print(zero), "\n   \tx\n y");
+
+    let prefix = rich_indentation_document(tabs, |w| {
+        w.align_spaces(3, |w| {
+            w.align_text("> ", |w| {
+                w.hard_line();
+                w.text("x");
+            });
+        });
+    });
+    assert_eq!(prefix, "\n   > x");
+
+    let unaligned = rich_indentation_document(tabs, |w| w.align_spaces(0, Writer::hard_line));
+    assert_eq!(unaligned, "\n");
+
+    let limit = usize::from(u16::MAX);
+    let compact = doc(&allocator, |w| w.align_spaces(limit, Writer::hard_line));
+    let encoded = Doc { ..compact }.encode();
+    assert!(encoded.len() < limit);
+    let decoded = Doc::decode(&allocator, &encoded).unwrap();
+    assert_eq!(decoded.print(tabs).len(), 1 + limit);
+
+    let wide = doc(&allocator, |w| w.align_spaces(limit + 1, Writer::hard_line));
+    assert_decoded_prints(Doc { ..wide }, tabs);
+    assert_eq!(wide.print(tabs).len(), 2 + limit);
+}
+
+#[test]
 fn rich_indentation() {
     let spaces = PrintOptions::default();
     let tabs = PrintOptions {
@@ -1493,7 +1551,7 @@ fn rich_indentation() {
             w.text("outer");
         });
     });
-    assert!(!reset.root.rich_indent());
+    assert!(!reset.root.rich_indent(IndentStyle::Tab));
     assert_decoded_prints(Doc { ..reset }, tabs);
     assert_eq!(reset.print(tabs), "\nroot\n\touter");
 
@@ -5772,6 +5830,12 @@ fn decode_invalid_wire_scopes() {
 
     let bytes = document_buffer(&[&[4, 17, 3]], &[]);
     assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[30, 0, 0, 1, 0, 17, 30]], &[]);
+    assert!(matches!(
+        Doc::decode(&allocator, &bytes),
+        Err(super::DocumentBufferError::LimitExceeded)
+    ));
 
     let bytes = document_buffer(&[&[], &[9, 1, 0, 0, 0]], &[]);
     assert!(Doc::decode(&allocator, &bytes).is_err());

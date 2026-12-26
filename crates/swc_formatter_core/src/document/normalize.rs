@@ -230,6 +230,7 @@ impl<'a> Normalizer<'a> {
                 | I::StartAbsoluteIndent { .. }
                 | I::StartIndentIfBreak { .. }
                 | I::StartAlign { .. }
+                | I::StartSpaceIndent(_)
                 | I::StartAlignText(_)
                 | I::StartDedent
                 | I::StartMarkRoot
@@ -555,6 +556,7 @@ fn strip_tail<'a>(
                 | I::StartAbsoluteIndent { .. }
                 | I::StartIndentIfBreak { .. }
                 | I::StartAlign { .. }
+                | I::StartSpaceIndent(_)
                 | I::StartAlignText(_)
                 | I::StartDedent
                 | I::StartMarkRoot
@@ -584,6 +586,7 @@ fn strip_tail<'a>(
             *start,
             I::StartAbsoluteIndent { .. }
                 | I::StartAlign { .. }
+                | I::StartSpaceIndent(_)
                 | I::StartAlignText(_)
                 | I::StartDedent
                 | I::StartMarkRoot

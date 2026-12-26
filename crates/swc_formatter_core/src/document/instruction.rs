@@ -13,6 +13,8 @@
 //! Skip offsets, cached measurements, and construction summaries are native
 //! execution metadata. The codec maps these instructions to version-0 transport.
 
+use std::num::NonZeroU32;
+
 use super::{
     BreakEffect, ConditionTarget, FlatFragment, FlatSummary, Fragment, FragmentSummary, GroupId,
     GroupRequest, LabelId, LineMode, LineOptions,
@@ -23,6 +25,7 @@ use super::{
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum RichIndentKind {
+    SpaceIndent(Option<NonZeroU32>),
     AlignText,
     Dedent,
     MarkRoot,
@@ -143,6 +146,9 @@ pub(super) enum Instruction<'a> {
         /// Prettier `align`'s numeric `n`, interpreted under the indentation options.
         width: u32,
     },
+    /// A string alignment of spaces. `None` resolves to one printed level
+    /// with a minimum of one space. A fixed column count ignores tab width.
+    StartSpaceIndent(Option<NonZeroU32>),
     /// Opens string Prettier `align(prefix, contents)`; payload holds `n` and its cached width.
     StartAlignText(&'a AlignText<'a>),
     /// Opens Prettier `dedent(contents)`, i.e. `align(-1, contents)`.

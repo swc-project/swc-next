@@ -311,6 +311,19 @@ impl<'a> Encoder<'a> {
                     unreachable!("named indent scopes are encoded before projection")
                 }
                 Instruction::EndIndent => output.extend([17, 4]),
+                Instruction::StartSpaceIndent(width) => {
+                    let kind = super::RichIndentKind::SpaceIndent(width);
+                    let tag = super::wire::rich_indent_tag(kind);
+                    output.push(tag);
+                    let count = width.map_or(0, |n| n.get() as usize);
+                    if tag == 23 {
+                        // Very long range prefixes use the ordinary string alignment.
+                        // Only export needs to materialize these spaces.
+                        word(&mut output, self.strings.len());
+                        self.strings.extend(std::iter::repeat_n(b' ', count));
+                    }
+                    word(&mut output, count);
+                }
                 Instruction::StartAlignText(prefix) => {
                     let (start, length) = self.string(prefix.source);
                     output.push(23);
