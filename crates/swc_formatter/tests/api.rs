@@ -114,6 +114,27 @@ fn formatting_results(
     [source_result, ast_result, document_result]
 }
 
+#[test]
+fn jsx_text_entities() {
+    let options = FormatOptions::prettier();
+    let source = "const x = <p>&lt;B/&gt; {name}&#32;more</p>;\n";
+    for decode_jsx_html_entities in [false, true] {
+        let parser = ParserOptions {
+            lang: Lang::Tsx,
+            decode_jsx_html_entities,
+            ..Default::default()
+        };
+        for result in formatting_results(source, parser) {
+            assert_eq!(result.unwrap(), source);
+        }
+
+        let bytes = format_to_doc_buffer(source, parser, options).unwrap();
+        let session = FormatSession::new(options.into());
+        let document = session.decode(&bytes).unwrap();
+        assert_eq!(document.print(session.print_options()), source);
+    }
+}
+
 fn range_edit(
     source: &str,
     requested: impl Into<Range<u32>>,
@@ -588,6 +609,37 @@ fn range_offsets() {
         invalid,
         Err(FormatRangeError::Format(error)) if matches!(error.kind(), FormatErrorKind::Parse(_))
     ));
+}
+
+#[test]
+fn edited_jsx_text() {
+    fn format_edited(source: &str) -> String {
+        let allocator = Allocator::new();
+        let producer = EcmaDocumentProducer::new(ParserOptions {
+            lang: Lang::Tsx,
+            decode_jsx_html_entities: true,
+            ..Default::default()
+        });
+        let mut program = producer.parse(&allocator, source).unwrap();
+        program.with_mut(|ast| {
+            let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+            let expression = statement
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast);
+            let element = expression.as_jsx_element(ast).unwrap();
+            let child = element.children(ast).get_node(ast, 0).unwrap();
+            let text = child.as_jsx_text(ast).unwrap();
+            assert_eq!(ast.get_utf8(text.value(ast)), "a&b");
+            let value = ast.add_utf8("x");
+            text.set_value(ast, value);
+        });
+        format_ast(&program, FormatOptions::prettier()).unwrap()
+    }
+
+    assert_eq!(format_edited("<p>a&b</p>;"), "<p>x</p>;\n");
+
+    assert_eq!(format_edited("<p>a&amp;b</p>;"), "<p>x</p>;\n");
 }
 
 #[test]
