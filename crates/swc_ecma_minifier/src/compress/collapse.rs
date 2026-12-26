@@ -18,37 +18,28 @@ use std::cell::RefCell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
-    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
+    AstUtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
     ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
     LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
-    YieldExpression,
+    PropertyKey, PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
 };
-use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::Reference;
 
 use super::{
-    Compressor, ParameterStarts, ScopeInfo, annotations,
+    Compressor, annotations,
     booleans::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
     effects::may_have_side_effects,
-    is_initialized,
-    order::TreeOrder,
     statements,
     value::{Value, skip_parentheses},
 };
-#[cfg(debug_assertions)]
-use crate::node_flags::EXPR_LOCAL_REF;
 use crate::{
     dynamic::DynamicScopes,
     id_set::IdSet,
-    node_flags::{
-        BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED,
-        EXPR_COLLAPSE_STABLE, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE,
-        P_STABLE_BASE,
-    },
+    node_flags::{BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, NodeFlags},
 };
 
 /// The bindings and references that `collapse_vars` uses, decided before the
@@ -300,41 +291,11 @@ impl Collapse {
     }
 }
 
-const RULE_NONE: u32 = 0;
-const RULE_ALWAYS_STABLE: u32 = 1;
-const RULE_TAG_MASK: u32 = 0b11 << 30;
-const RULE_PAYLOAD_MASK: u32 = !RULE_TAG_MASK;
-const RULE_TAG_VAR: u32 = 0b01 << 30;
-const RULE_TAG_BLOCK_SCOPED: u32 = 0b10 << 30;
-const RULE_NO_FN: u32 = RULE_PAYLOAD_MASK;
-
-#[derive(Clone, Copy)]
-struct BlockScopedRule {
-    end: u32,
-    boundary: Option<ScopeId>,
-    #[cfg(debug_assertions)]
-    decl_scope: ScopeId,
-}
-
-/// Collects `Collapse` within the symbol and reference scans of the analysis.
+/// Collects unresolved/global and dynamic `Collapse` state during the initial
+/// reference scan. Per-symbol stability and assignability flags are stamped
+/// in the fused post-reduction pass in `Candidates::build`.
 #[derive(Default)]
 pub(super) struct Builder<'a> {
-    /// Per-symbol stability rule indexed by `SymbolId`:
-    /// - `RULE_NONE` (`0`): not eligible or written
-    /// - `RULE_ALWAYS_STABLE` (`1`): always stable (`Plain` or `Parameter` with `start == 0`)
-    /// - `2..=RULE_PAYLOAD_MASK`: `Parameter` / `catch` binding initialized from `rule - 1`
-    /// - `RULE_TAG_VAR | fn_id`: function-scoped `var` with enclosing function `fn_id`
-    /// - `RULE_TAG_BLOCK_SCOPED | idx`: local lexical binding in `block_scoped[idx]`
-    rules: Vec<u32>,
-    /// Whether `rules` has at least one initialized-symbol entry.
-    has_init_rules: bool,
-    /// Parameter symbols with their declaration scopes, cleared in `finish`
-    /// when their enclosing function uses `arguments`.
-    param_scopes: Vec<(SymbolId, ScopeId)>,
-    /// Local lexical bindings eligible for `stable_bases` if never written.
-    block_scoped: Vec<BlockScopedRule>,
-    /// Symbols whose writes `collapse_vars` can move.
-    assignable: IdSet<SymbolId>,
     /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
     /// Reads of [`stable_global_index`] globals, with the index of the name.
@@ -349,116 +310,11 @@ pub(super) struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    pub(super) fn new(pristine_globals: bool, symbol_count: usize) -> Self {
+    pub(super) fn new(pristine_globals: bool) -> Self {
         Self {
-            rules: vec![RULE_NONE; symbol_count],
-            assignable: IdSet::with_capacity(symbol_count),
             pristine_globals,
             ..Self::default()
         }
-    }
-
-    /// Classifies a used symbol with a single declaration that dynamic lookup
-    /// cannot see.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn symbol(
-        &mut self,
-        ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-        scopes: &ScopeInfo,
-        starts: &mut ParameterStarts<'_>,
-        symbol: SymbolId,
-        name: AstWtf8,
-        flags: SymbolFlags,
-        declaration: Declaration,
-        is_global: bool,
-    ) {
-        if is_global && declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
-            return;
-        }
-        // A write to a function expression's name is ignored outside strict
-        // code. An assignment in place of `__proto__` in `{ __proto__ }`
-        // would set the prototype.
-        if flags.intersects(
-            SymbolFlags::FUNCTION_SCOPED_VAR
-                | SymbolFlags::BLOCK_SCOPED_VAR
-                | SymbolFlags::PARAMETER
-                | SymbolFlags::CATCH_VAR
-                | SymbolFlags::FUNCTION,
-        ) && !flags.intersects(
-            SymbolFlags::FUNCTION_EXPRESSION
-                | SymbolFlags::CONST_VAR
-                | SymbolFlags::CLASS
-                | SymbolFlags::CLASS_EXPRESSION
-                | SymbolFlags::IMPORT
-                | SymbolFlags::IMPORT_EQUALS,
-        ) && (name.len() != 9 || ast.get_wtf8(name).as_bytes() != b"__proto__")
-        {
-            self.assignable.insert(symbol);
-        }
-        // A function declaration of a script is also a property of the
-        // global object, which other code can assign, so its reads are not
-        // stable. A call can resume a generator, which then runs the
-        // declarators of its `var` names; they are not write references.
-        if !is_initialized(flags)
-            || is_global && declaration.flags.contains(SymbolFlags::FUNCTION)
-            || flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                && scopes.in_generator(declaration.scope)
-        {
-            return;
-        }
-        let rule = if declaration
-            .flags
-            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-        {
-            let Some(start) = starts.get(ast, semantic, declaration.scope) else {
-                return;
-            };
-            if declaration.flags.contains(SymbolFlags::PARAMETER) {
-                self.param_scopes.push((symbol, declaration.scope));
-            }
-            if start == 0 {
-                RULE_ALWAYS_STABLE
-            } else {
-                debug_assert!(start < RULE_PAYLOAD_MASK);
-                start + 1
-            }
-        } else if flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
-            let fn_id = scopes
-                .enclosing_function(declaration.scope)
-                .map_or(RULE_NO_FN, |id| {
-                    let index = id.index() as u32;
-                    debug_assert!(index < RULE_NO_FN);
-                    index
-                });
-            RULE_TAG_VAR | fn_id
-        } else {
-            RULE_ALWAYS_STABLE
-        };
-        self.rules[symbol.index()] = rule;
-        self.has_init_rules = true;
-    }
-
-    /// Records a local lexical binding whose post-declaration reads in the
-    /// same function/class boundary become `stable_bases` if never written.
-    #[inline]
-    pub(super) fn record_block_scoped(
-        &mut self,
-        symbol: SymbolId,
-        end: u32,
-        boundary: Option<ScopeId>,
-        #[cfg(debug_assertions)] decl_scope: ScopeId,
-    ) {
-        let index = self.block_scoped.len() as u32;
-        debug_assert!(index <= RULE_PAYLOAD_MASK);
-        debug_assert_eq!(self.rules[symbol.index()], RULE_NONE);
-        self.block_scoped.push(BlockScopedRule {
-            end,
-            boundary,
-            #[cfg(debug_assertions)]
-            decl_scope,
-        });
-        self.rules[symbol.index()] = RULE_TAG_BLOCK_SCOPED | index;
     }
 
     /// Records a read shadowed by a `with` or direct `eval` scope.
@@ -510,43 +366,14 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Records a resolved write reference.
-    #[inline]
-    pub(super) fn record_write(
-        &mut self,
-        symbol: SymbolId,
-        node: NodeId,
-        flags_slice: &mut [u8],
-        any_assignable: &mut bool,
-    ) {
-        self.rules[symbol.index()] = RULE_NONE;
-        if self.assignable.contains(symbol) {
-            flags_slice[node.index()] |= EXPR_COLLAPSE_ASSIGNABLE;
-            *any_assignable = true;
-        }
-    }
-
-    /// Records the reads of symbols that nothing writes as stable, and fills
-    /// `stable_bases` for unwritten local lexical bindings by iterating active
-    /// symbol rules and their use lists.
-    ///
-    /// `arguments` aliases the parameters of the functions in
-    /// `own_arguments` outside strict code, so code that reaches it can
-    /// write them.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(
-        mut self,
-        semantic: &Semantic<'_>,
-        order: &TreeOrder,
-        scopes: &ScopeInfo,
+    /// Finalizes unresolved global stability flags, namespaces, and
+    /// `unassigned_globals`.
+    pub(super) fn finish_globals(
+        self,
         dynamic: &DynamicScopes,
-        in_function: &IdSet<SymbolId>,
-        own_arguments: &IdSet<NodeId>,
-        has_own_arguments: bool,
         node_count: usize,
         patched_globals: u32,
         safe_global_reads: &IdSet<NodeId>,
-        track_stable_bases: bool,
         collapse: &mut Collapse,
         flags: &mut NodeFlags,
     ) {
@@ -595,157 +422,6 @@ impl<'a> Builder<'a> {
                     collapse.namespaces.insert(node);
                 }
             }
-        }
-        if !self.has_init_rules && self.block_scoped.is_empty() {
-            return;
-        }
-        if has_own_arguments {
-            for (symbol, scope) in self.param_scopes {
-                if own_arguments.contains(semantic.scope(scope).node) {
-                    self.rules[symbol.index()] = RULE_NONE;
-                }
-            }
-        }
-        let slice = flags.bulk_mut(node_count, P_COLLAPSE_STABLE);
-        let mut any_captured = false;
-        let mut any_stable_base = false;
-        for (index, &rule) in self.rules.iter().enumerate() {
-            if rule == RULE_NONE {
-                continue;
-            }
-            let symbol = SymbolId::from_usize(index);
-            let uses = semantic.uses(symbol);
-            debug_assert!(!uses.is_empty());
-            if rule == RULE_ALWAYS_STABLE {
-                let stable_bits = if track_stable_bases && in_function.contains(symbol) {
-                    EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
-                } else {
-                    EXPR_COLLAPSE_STABLE
-                };
-                let mut marked = false;
-                for &ref_id in uses {
-                    let reference = semantic.reference(ref_id);
-                    debug_assert_eq!(reference.symbol, Some(symbol));
-                    if reference.flags.is_read_only() {
-                        #[cfg(debug_assertions)]
-                        debug_assert_eq!(
-                            track_stable_bases
-                                && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
-                            stable_bits & EXPR_STABLE_BASE != 0
-                        );
-                        slice[reference.node.index()] |= stable_bits;
-                        marked = true;
-                    }
-                }
-                if marked && stable_bits != EXPR_COLLAPSE_STABLE {
-                    any_stable_base = true;
-                }
-            } else {
-                match rule & RULE_TAG_MASK {
-                    RULE_TAG_BLOCK_SCOPED => {
-                        let info = self.block_scoped[(rule & RULE_PAYLOAD_MASK) as usize];
-                        let mut marked = false;
-                        for &ref_id in uses {
-                            let reference = semantic.reference(ref_id);
-                            debug_assert_eq!(reference.symbol, Some(symbol));
-                            if !reference.flags.is_read_only() {
-                                continue;
-                            }
-                            let same_boundary =
-                                scopes.enclosing_boundary(reference.scope) == info.boundary;
-                            #[cfg(debug_assertions)]
-                            debug_assert_eq!(
-                                !same_boundary,
-                                super::candidates::crosses_closure_or_class(
-                                    semantic,
-                                    reference.scope,
-                                    info.decl_scope
-                                )
-                            );
-                            if same_boundary && order.start(reference.node) >= info.end {
-                                slice[reference.node.index()] |= EXPR_STABLE_BASE;
-                                marked = true;
-                            }
-                        }
-                        if marked {
-                            any_stable_base = true;
-                        }
-                    }
-                    RULE_TAG_VAR => {
-                        let payload = rule & RULE_PAYLOAD_MASK;
-                        let declared_fn =
-                            (payload != RULE_NO_FN).then(|| ScopeId::from_usize(payload as usize));
-                        let stable_bits = if track_stable_bases && in_function.contains(symbol) {
-                            EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
-                        } else {
-                            EXPR_COLLAPSE_STABLE
-                        };
-                        let mut marked_stable = false;
-                        let mut marked_captured = false;
-                        for &ref_id in uses {
-                            let reference = semantic.reference(ref_id);
-                            debug_assert_eq!(reference.symbol, Some(symbol));
-                            if !reference.flags.is_read_only() {
-                                continue;
-                            }
-                            let ref_fn = scopes.enclosing_function(reference.scope);
-                            if ref_fn.is_some() && ref_fn != declared_fn {
-                                slice[reference.node.index()] |= EXPR_COLLAPSE_CAPTURED;
-                                marked_captured = true;
-                            } else {
-                                #[cfg(debug_assertions)]
-                                debug_assert_eq!(
-                                    track_stable_bases
-                                        && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
-                                    stable_bits & EXPR_STABLE_BASE != 0
-                                );
-                                slice[reference.node.index()] |= stable_bits;
-                                marked_stable = true;
-                            }
-                        }
-                        if marked_captured {
-                            any_captured = true;
-                        }
-                        if marked_stable && stable_bits != EXPR_COLLAPSE_STABLE {
-                            any_stable_base = true;
-                        }
-                    }
-                    _ => {
-                        let start = rule - 1;
-                        let stable_bits = if track_stable_bases && in_function.contains(symbol) {
-                            EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
-                        } else {
-                            EXPR_COLLAPSE_STABLE
-                        };
-                        let mut marked = false;
-                        for &ref_id in uses {
-                            let reference = semantic.reference(ref_id);
-                            debug_assert_eq!(reference.symbol, Some(symbol));
-                            if reference.flags.is_read_only()
-                                && order.start(reference.node) >= start
-                            {
-                                #[cfg(debug_assertions)]
-                                debug_assert_eq!(
-                                    track_stable_bases
-                                        && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
-                                    stable_bits & EXPR_STABLE_BASE != 0
-                                );
-                                slice[reference.node.index()] |= stable_bits;
-                                marked = true;
-                            }
-                        }
-                        if marked && stable_bits != EXPR_COLLAPSE_STABLE {
-                            any_stable_base = true;
-                        }
-                    }
-                }
-            }
-        }
-        if any_captured {
-            flags.mark_present(P_COLLAPSE_CAPTURED);
-        }
-        if any_stable_base {
-            flags.mark_present(P_STABLE_BASE);
         }
     }
 }

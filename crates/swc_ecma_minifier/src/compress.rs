@@ -93,9 +93,7 @@ use booleans::{
     AND_OPERAND, Branches, Context, KEPT_MEMBER, NAMING_POSITION, NEGATED, REFERENCE_POSITION,
     TRUTHY, TYPEOF_MEMBER, UNUSED,
 };
-use candidates::{
-    Candidates, ParameterStarts, ScopeInfo, is_global_var, is_initialized, parameters_end,
-};
+use candidates::{Candidates, ScopeInfo, is_global_var, is_initialized, parameters_end};
 use dead_code::Hoisted;
 use effects::may_have_side_effects;
 use fold::{

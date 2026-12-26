@@ -15,11 +15,10 @@ use swc_next_ecma_ast::{Ast, BindingIdentifier, SymbolId, VariableDeclaration, V
 use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
 use super::{ScopeInfo, dead_code::collect_bindings};
-use crate::{id_set::IdSet, node_flags::NodeFlags};
+use crate::node_flags::NodeFlags;
 
-/// Records a `const` symbol as kept when its flags, dynamic visibility, or
-/// global script declaration require it to stay `const`, or marks it in
-/// `check_refs` so the reference scan checks for writes and export specifiers.
+/// Records a `const` symbol as kept when its flags, dynamic visibility, global
+/// script declaration, or references require it to stay `const`.
 ///
 /// An assignment to a `const` throws, and dynamic lookup can try one. A `const`
 /// in the global scope of a script can be assigned by another script. Exported
@@ -35,11 +34,11 @@ pub(super) fn classify_const(
     is_module: bool,
     first_decl: Option<Declaration>,
     has_multiple_decls: bool,
-    has_uses: bool,
+    has_kept_ref: bool,
     kept: &mut NodeFlags,
-    check_refs: &mut IdSet<SymbolId>,
-) -> bool {
-    let keep = flags.contains(SymbolFlags::EXPORTED)
+) {
+    let keep = has_kept_ref
+        || flags.contains(SymbolFlags::EXPORTED)
         || is_dynamic
         || (!is_module
             && if has_multiple_decls {
@@ -53,12 +52,6 @@ pub(super) fn classify_const(
         for declaration in semantic.declarations(symbol) {
             kept.set_kept_const(declaration.node);
         }
-        false
-    } else if has_uses {
-        check_refs.insert(symbol);
-        true
-    } else {
-        false
     }
 }
 

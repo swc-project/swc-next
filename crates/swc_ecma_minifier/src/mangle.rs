@@ -893,15 +893,39 @@ impl Renames {
         (slot != KEPT).then_some(slot as usize)
     }
 
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
     /// Applies the planned renames directly to the AST's binding and reference
     /// nodes.
     pub(crate) fn apply(&self, ast: &mut Ast<'_>, semantic: &Semantic<'_>) {
         if self.names.is_empty() {
             return;
         }
-        let slots = self.slots.as_slice();
-        let names = self.names.as_slice();
-        assert_eq!(slots.len(), semantic.symbol_count());
+        self.apply_declarations(ast, semantic);
+        let (slots, names) = self.slots_and_names(semantic);
+        for entry in semantic.iter_references() {
+            if let Some(symbol) = entry.reference.symbol {
+                Self::apply_reference(ast, entry.reference, symbol, slots, names);
+            }
+        }
+        if !self.exports.is_empty() {
+            self.apply_exports(ast);
+        }
+    }
+
+    /// Returns `(slots, names)` after verifying `slots.len() == semantic.symbol_count()`.
+    #[inline]
+    pub(crate) fn slots_and_names(&self, semantic: &Semantic<'_>) -> (&[u32], &[AstUtf8]) {
+        assert_eq!(self.slots.len(), semantic.symbol_count());
+        (self.slots.as_slice(), self.names.as_slice())
+    }
+
+    #[inline(always)]
+    pub(crate) fn apply_declarations(&self, ast: &mut Ast<'_>, semantic: &Semantic<'_>) {
+        let (slots, names) = self.slots_and_names(semantic);
         for entry in semantic.iter_declarations() {
             let sym_idx = entry.declaration.symbol.index();
             // SAFETY: `slots.len() == semantic.symbol_count()` and every
@@ -920,29 +944,51 @@ impl Renames {
                 binding.set_name(ast, name);
             }
         }
-        for entry in semantic.iter_references() {
-            if let Some(symbol) = entry.reference.symbol {
-                // SAFETY: `slots.len() == semantic.symbol_count()` and every
-                // `SymbolId` in `semantic` is in bounds of `semantic`'s symbol table.
-                let slot = unsafe { *slots.get_unchecked(symbol.index()) };
-                if slot != KEPT {
-                    let node = entry.reference.node;
-                    if entry.reference.flags.space == ReferenceSpace::Any
-                        && ast.node_kind(node) == NodeKind::IdentifierName
-                    {
-                        continue;
-                    }
-                    debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
-                    debug_assert!((slot as usize) < names.len());
-                    // SAFETY: The only other renamable references are local
-                    // export names, handled above. No node kinds change before
-                    // this pass and every assigned slot indexes `names`.
-                    let ident = unsafe { IdentifierReference::from_node_id_unchecked(node) };
-                    let name = unsafe { *names.get_unchecked(slot as usize) };
-                    ident.set_name(ast, name);
-                }
+    }
+
+    /// Applies the planned rename (if any) to a single resolved reference.
+    ///
+    /// `slots` and `names` must come from [`Self::slots_and_names`] for the
+    /// same `Semantic` model.
+    #[inline(always)]
+    pub(crate) fn apply_reference(
+        ast: &mut Ast<'_>,
+        reference: swc_next_ecma_semantic::Reference,
+        symbol: SymbolId,
+        slots: &[u32],
+        names: &[AstUtf8],
+    ) {
+        // SAFETY: `slots.len() == semantic.symbol_count()` and every
+        // `SymbolId` in `semantic` is in bounds of `semantic`'s symbol table.
+        let slot = unsafe { *slots.get_unchecked(symbol.index()) };
+        if slot != KEPT {
+            let node = reference.node;
+            if reference.flags.space == ReferenceSpace::Any
+                && ast.node_kind(node) == NodeKind::IdentifierName
+            {
+                return;
             }
+            debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
+            debug_assert!((slot as usize) < names.len());
+            // SAFETY: The only other renamable references are local export
+            // names, handled by `apply_exports`. No node kinds change before
+            // this pass and every assigned slot indexes `names`.
+            let ident = unsafe { IdentifierReference::from_node_id_unchecked(node) };
+            let name = unsafe { *names.get_unchecked(slot as usize) };
+            ident.set_name(ast, name);
         }
+    }
+
+    #[inline]
+    pub(crate) fn apply_exports_if_any(&self, ast: &mut Ast<'_>) {
+        if !self.exports.is_empty() {
+            self.apply_exports(ast);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn apply_exports(&self, ast: &mut Ast<'_>) {
         for &(specifier, symbol) in &self.exports {
             if let Some(slot) = self.symbol_slot(symbol) {
                 // In `export { x }`, both sides can share one AST node.

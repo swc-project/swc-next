@@ -37,34 +37,6 @@ pub(crate) fn direct_eval(ast: &Ast<'_>, call: CallExpression) -> Option<Identif
     eval_reference(ast, call.callee(ast))
 }
 
-struct EvalCalls<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    scopes: &'b mut DynamicScopes,
-}
-
-impl<'a> Visit<'a> for EvalCalls<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_call_expression(&mut self, call: CallExpression) {
-        if let Some(callee) = direct_eval(self.ast, call)
-            && let Some(id) = self.semantic.reference_of(callee.node_id())
-        {
-            let scope_id = self.semantic.reference(id).scope;
-            let scope = self.semantic.scope(scope_id);
-            let hoist_target = (!scope.flags.contains(ScopeFlags::STRICT))
-                .then(|| self.semantic.scope_hoist_target(scope_id));
-            // Strict eval creates its own environment for declarations.
-            self.scopes.mark(self.semantic, scope_id, hoist_target);
-        }
-        call.visit_children_with(self);
-    }
-}
-
 /// Scopes whose names dynamic lookup can observe. Both lists are empty when
 /// the program has no dynamic lookup.
 #[derive(Default)]
@@ -77,44 +49,79 @@ pub(crate) struct DynamicScopes {
 }
 
 impl DynamicScopes {
-    pub(crate) fn build(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Self {
+    /// Collects scopes exposed to `with` statements in a single pass over
+    /// `semantic.scopes()`. Direct `eval` calls are added via
+    /// [`Self::collect_eval_calls`] only when a reference named `eval` is
+    /// observed during the main reference/symbol scans.
+    pub(crate) fn from_with_scopes(semantic: &Semantic<'_>) -> Self {
         let mut scopes = Self::default();
         for (id, scope) in semantic.scopes().iter_enumerated() {
             if scope.kind == ScopeKind::With {
                 scopes.mark(semantic, id, Some(id));
             }
         }
-        // A direct `eval` call reads a reference named `eval` (whether
-        // resolved to a local binding or unresolved). Scanning
-        // `reference_names` by length skips loading `Reference` entries
-        // and source text for non-4-byte references.
-        let has_eval = semantic
-            .reference_names()
-            .iter_enumerated()
-            .any(|(id, &name)| {
-                name.len() == 4
-                    && ast.get_utf8(name) == "eval"
-                    && semantic.reference(id).flags.is_read()
-            });
-        if has_eval {
-            ast.root_program().visit_with(&mut EvalCalls {
-                ast,
-                semantic,
-                scopes: &mut scopes,
-            });
+        scopes.propagate_shadowed(semantic);
+        scopes
+    }
+
+    /// Walks the AST for direct `eval` calls and marks their enclosing scopes.
+    /// Returns `true` if any direct `eval` call was found.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn collect_eval_calls(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) -> bool {
+        let mut found = false;
+        struct EvalVisitor<'a, 'b> {
+            ast: &'b Ast<'a>,
+            semantic: &'b Semantic<'a>,
+            scopes: &'b mut DynamicScopes,
+            found: &'b mut bool,
         }
-        if scopes.shadowed.is_empty() {
-            return scopes;
+        impl<'a> Visit<'a> for EvalVisitor<'a, '_> {
+            const VISIT_TS_TYPES: bool = false;
+
+            fn ast(&self) -> &Ast<'a> {
+                self.ast
+            }
+
+            fn visit_call_expression(&mut self, call: CallExpression) {
+                if let Some(callee) = direct_eval(self.ast, call)
+                    && let Some(id) = self.semantic.reference_of(callee.node_id())
+                {
+                    let scope_id = self.semantic.reference(id).scope;
+                    let scope = self.semantic.scope(scope_id);
+                    let hoist_target = (!scope.flags.contains(ScopeFlags::STRICT))
+                        .then(|| self.semantic.scope_hoist_target(scope_id));
+                    // Strict eval creates its own environment for declarations.
+                    self.scopes.mark(self.semantic, scope_id, hoist_target);
+                    *self.found = true;
+                }
+                call.visit_children_with(self);
+            }
+        }
+        ast.root_program().visit_with(&mut EvalVisitor {
+            ast,
+            semantic,
+            scopes: self,
+            found: &mut found,
+        });
+        if found {
+            self.propagate_shadowed(semantic);
+        }
+        found
+    }
+
+    fn propagate_shadowed(&mut self, semantic: &Semantic<'_>) {
+        if self.shadowed.is_empty() {
+            return;
         }
         // Scopes are created before their descendants, in id order.
         for (id, scope) in semantic.scopes().iter_enumerated() {
             if let Some(parent) = scope.parent
-                && scopes.shadowed[parent.index()]
+                && self.shadowed[parent.index()]
             {
-                scopes.shadowed[id.index()] = true;
+                self.shadowed[id.index()] = true;
             }
         }
-        scopes
     }
 
     /// Marks `scope` and its ancestors as visible and `shadowed` as the root
