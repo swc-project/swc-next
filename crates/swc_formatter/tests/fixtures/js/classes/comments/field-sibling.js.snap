@@ -23,7 +23,7 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  x = 1 + 2; /* prettier-ignore */ y=3+4;
+  x = 1 + 2; /* prettier-ignore */ y=3+4
 }
 
 ---------- Options ----------
@@ -32,7 +32,7 @@ class C {
 class C {
   x =
     1 +
-    2; /* prettier-ignore */ y=3+4;
+    2; /* prettier-ignore */ y=3+4
 }
 
 ---------- Options ----------
@@ -48,5 +48,5 @@ class C {
 {"indentStyle":"space","lineWidth":80,"quoteProperties":"preserve","semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  x = 1 + 2; /* prettier-ignore */ y=3+4;
+  x = 1 + 2; /* prettier-ignore */ y=3+4
 }

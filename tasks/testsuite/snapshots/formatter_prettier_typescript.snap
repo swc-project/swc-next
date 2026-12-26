@@ -1,22 +1,22 @@
-formatter * prettier 3.10.1 * typescript
+formatter * prettier 3.10.2 * typescript
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 698
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
+Fixture files: 699
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 785/807 (97.27%)
-Snapshot matched: 785/807
+Passed: 789/809 (97.53%)
+Snapshot matched: 789/809
 Range snapshots matched: 7/7
-AST parity: 807/807
-AST mismatched: 0/807
-AST format errors: 0/807
-Mismatched: 22/807
-Known mismatches: 13/807
-Unclassified mismatches: 9/807
-Format errors: 0/807
-Panicked: 0/807
-Not idempotent: 0/800
+AST parity: 809/809
+AST mismatched: 0/809
+AST format errors: 0/809
+Mismatched: 20/809
+Known mismatches: 13/809
+Unclassified mismatches: 7/809
+Format errors: 0/809
+Panicked: 0/809
+Not idempotent: 0/802
 Ignored files: 64
-Parse errors: 0/807
+Parse errors: 0/809
 Expected parser errors: 8
 Unsupported option sets: 0
 
@@ -71,6 +71,5 @@ Unsupported option sets: 0
 - typescript/class-comment/declare.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/class-comment/issue-16228.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/comments/before-body/before-body.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- typescript/prettier-ignore/no-semi/class-property.ts: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - typescript/top-level-await/test.cts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - typescript/type-alias/conditional.ts: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

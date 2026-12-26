@@ -1,6 +1,6 @@
-formatter * prettier 3.10.1 * json
+formatter * prettier 3.10.2 * json
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: whole-document and range format snapshots (files and snippets)
 Passed: 189/218 (86.70%)
 Snapshot matched: 189/218

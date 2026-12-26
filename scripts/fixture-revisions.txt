@@ -4,6 +4,6 @@ babel babel/babel 3b0ad9e9b72dee3a787a06e994d31f990bdcf8cb
 estree-conformance oxc-project/estree-conformance 11e0184f0fa661cd942c6cf17ffe739086c8cc72
 swc swc-project/swc 790b31ddb2b9f042473e96b5a5d9300865e3bdaa
 terser terser/terser bd270d079070403e398df8a3b6652de0ed4dcc20
-prettier prettier/prettier deda65fd47c285b974e2a4397f26a33cfc1746b8 fixed
+prettier prettier/prettier 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6 fixed
 prettier-plugin-astro withastro/prettier-plugin-astro 9819272971e57cb563740285d44cc29022234c83 fixed
 prettier-plugin-svelte sveltejs/prettier-plugin-svelte ae7a08a9864378c9acc096f0a0a6be046d794aa9 fixed

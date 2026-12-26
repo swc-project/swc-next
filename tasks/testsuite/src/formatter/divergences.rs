@@ -127,6 +127,15 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Use Prettier 3.10.2 semicolons for ignored statements in Astro frontmatter",
+        fixtures: &[markup_fixture(
+            "astro/other/prettier-ignore-js/input.astro",
+            ExpectedOutput::Sha256(
+                "576e130386ffd2f3b66e4c4218723338d306109b702b02975248511596e4ab8e",
+            ),
+        )],
+    },
+    Divergence {
         reason: "Keep punctuation attached to inline Astro links without adding visible whitespace",
         fixtures: &[markup_fixture(
             "astro/other/hugging/input.astro",

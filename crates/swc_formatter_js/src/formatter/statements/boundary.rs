@@ -561,15 +561,10 @@ impl<'ast> StatementGap<'_, 'ast> {
         let style = if semicolons == Semicolons::Always
             && matches!(
                 self.content,
-                StatementMode::Verbatim(VerbatimContent::FormattedTerminator(_) | VerbatimContent::UnterminatedSource(_))
+                StatementMode::Verbatim(VerbatimContent::UnterminatedSource(_))
             )
             // The preceding source separator can own the ignore packet and this head.
             && self.current.source_gap != Some(LineConstraint::SameLine)
-            && source.is_none()
-            && self
-                .current
-                .item
-                .preserves_missing_terminator(formatter.ast)
         {
             Semicolons::AsNeeded
         } else {
@@ -836,23 +831,6 @@ impl<'ast> StatementGap<'_, 'ast> {
 }
 
 impl StatementItem {
-    fn preserves_missing_terminator(self, ast: &Ast<'_>) -> bool {
-        // Variable declarations and jump/debugger statements format their own
-        // terminator. An ignored export wrapper owns the source of its declaration.
-        let Self::Statement(terminal) = self.terminal_statement(ast) else {
-            return true;
-        };
-        match ast.stmt_data(terminal) {
-            StmtData::BreakStatement(_)
-            | StmtData::ContinueStatement(_)
-            | StmtData::DebuggerStatement(_) => false,
-            StmtData::Declaration(decl) => {
-                !matches!(ast.decl_data(decl), DeclData::VariableDeclaration(_))
-            }
-            _ => true,
-        }
-    }
-
     fn contextual_successor(self, ast: &Ast<'_>) -> Option<ExpressionOpening> {
         let terminal = self.terminal_statement(ast);
         if terminal.bare_identifier(ast) == Some("global") {

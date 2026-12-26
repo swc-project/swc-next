@@ -39,7 +39,7 @@ pub use producer::{
 };
 
 /// Prettier version used as the output oracle for [`FormatOptions::prettier`].
-pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.1";
+pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.2";
 
 pub use swc_next_formatter_core::DOCUMENT_FORMAT_VERSION;
 

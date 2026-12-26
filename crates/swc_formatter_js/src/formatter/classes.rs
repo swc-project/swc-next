@@ -20,6 +20,7 @@ use super::comments::{
 use super::comments::{PunctuationDestination, PunctuationTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix, RemovedDecoratorHead};
 use super::expressions::assignment::{InitializerSource, RhsLayout};
+use super::expressions::raw_tail::raw_expression_has_open_type_end;
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionRightEdge, ExpressionStart,
     ExpressionTypeArguments, OperandIndent, TailOwner,
@@ -149,7 +150,7 @@ struct PreparedClassMember<'ast> {
 }
 
 enum ClassMemberContent<'ast> {
-    Verbatim,
+    Verbatim(ClassMemberTerminal),
     Method(SourceMethodHeader<'ast>),
     Bodyless(SourceBodylessClassMethod<'ast>),
     BodylessValue {
@@ -1392,7 +1393,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     following: next.is_some(),
                     layout,
                 };
-                if !matches!(current.content, ClassMemberContent::Verbatim) {
+                if !matches!(current.content, ClassMemberContent::Verbatim(_)) {
                     if let Some(head) = current.removed {
                         self.format_removed_decorator_head(head, writer)?;
                     }
@@ -1644,13 +1645,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ContentMode::Formatted
         };
         if mode == ContentMode::Verbatim {
+            let terminal = match member {
+                ClassElementData::PropertyDefinition(field) if !lint_mode => {
+                    self.verbatim_field_terminal(field, span, following, quoting)?
+                }
+                _ => ClassMemberTerminal::Source(span),
+            };
             return Ok(PreparedClassMember {
                 node,
                 span,
                 decorators,
                 removed: None,
                 core_start: native.start,
-                content: ClassMemberContent::Verbatim,
+                content: ClassMemberContent::Verbatim(terminal),
                 sibling,
             });
         }
@@ -1686,7 +1693,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ClassElementData::PropertyDefinition(field) => {
                 match self.source_class_field(field, sibling, core_start, quoting, following)? {
                     Some(field) => ClassMemberContent::Field(field),
-                    None => ClassMemberContent::Verbatim,
+                    None => ClassMemberContent::Verbatim(ClassMemberTerminal::Source(span)),
                 }
             }
             ClassElementData::StaticBlock(block) => {
@@ -1716,10 +1723,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ClassMemberOutput<'ast>, FormatError> {
         match content {
-            ClassMemberContent::Verbatim => {
-                return self
-                    .format_class_member_source(span, writer)
-                    .map(Into::into);
+            ClassMemberContent::Verbatim(terminal) => {
+                if let ClassMemberTerminal::Canonical { span: tail, .. } = terminal {
+                    self.format_remaining_verbatim(Span::new(span.start, tail.start), writer)?;
+                }
+                return self.format_class_member_terminal(
+                    terminal, None, None, following, boundary, writer,
+                );
             }
             ClassMemberContent::Method(header) => self.format_method_header(header, writer)?,
             ClassMemberContent::Bodyless(method) => {
@@ -1996,6 +2006,85 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(end)
     }
 
+    /// Ignoring the field preserves its body. The class still owns the separator,
+    /// unless the separator itself falls under a directive.
+    fn verbatim_field_terminal(
+        &self,
+        field: PropertyDefinition,
+        span: Span,
+        following: Option<ClassElement>,
+        quoting: PropertyKeyQuoting,
+    ) -> Result<ClassMemberTerminal, FormatError> {
+        let ast = self.ast;
+        let end = if let Some(value) = field.value(ast) {
+            value.span(ast).end
+        } else if let Some(annotation) = field.type_annotation(ast) {
+            annotation.span(ast).end
+        } else {
+            let key_end = field.key(ast).span(ast).end;
+            if let Some(suffix) = self.source_field_suffix(field, key_end, span.end)? {
+                suffix.end
+            } else if field.computed(ast) {
+                self.find_source_token(Span::new(key_end, span.end), "]")
+                    .ok_or_else(|| self.unsupported("computed field closing boundary", field))?
+                    + 1
+            } else {
+                key_end
+            }
+        };
+        let tail = Span::new(end, span.end);
+        if self.has_suppression_in(tail) || self.diagnostic_range_is_sensitive(tail) {
+            return Ok(ClassMemberTerminal::Source(span));
+        }
+        let separator =
+            self.class_field_separator(field, ContentMode::Verbatim, following, quoting);
+        let requires_fence = following.is_some()
+            && matches!(separator, MemberSeparator::Omit)
+            && field
+                .value(ast)
+                .is_some_and(|value| raw_expression_has_open_type_end(value, ast));
+        Ok(ClassMemberTerminal::Canonical {
+            span: tail,
+            separator: separator.require_if(requires_fence),
+        })
+    }
+
+    fn class_field_separator(
+        &self,
+        field: PropertyDefinition,
+        key_mode: ContentMode,
+        following: Option<ClassElement>,
+        quoting: PropertyKeyQuoting,
+    ) -> MemberSeparator {
+        let ast = self.ast;
+        let required = MemberSeparator::needs_requirement(self.options.semicolons)
+            && field.value(ast).is_none()
+            && match field.type_annotation(ast) {
+                Some(annotation) => type_requires_terminator(annotation.type_annotation(ast), ast),
+                None => {
+                    !field.optional(ast)
+                        && !field.definite(ast)
+                        && !field.computed(ast)
+                        && self.class_field_name_needs_separator(
+                            self.property_key_identifier(
+                                field.key(ast),
+                                ClassMemberPrefixOwner::Field(field).key_context(ast),
+                                key_mode,
+                                quoting,
+                            ),
+                            following,
+                            quoting,
+                        )
+                }
+            };
+        MemberSeparator::select(
+            MemberBody::Class,
+            self.options.semicolons,
+            following.is_some(),
+            required,
+        )
+    }
+
     fn source_class_field(
         &self,
         node: PropertyDefinition,
@@ -2005,7 +2094,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         following: Option<ClassElement>,
     ) -> Result<Option<SourceClassField<'ast>>, FormatError> {
         let ast = self.ast;
-        let followed_by_member = following.is_some();
         // TypeScript checks initialization of identifier fields and accessors, but
         // skips quoted declarations. Keep the original key kind in both directions.
         let quoting = if ast.lang().is_typescript()
@@ -2163,7 +2251,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let has_suffix = suffix.is_some();
         let mut value_tail_operator_prefix = false;
         let initializer = if let Some(right) = value {
             let right_start = right.span(ast).start;
@@ -2250,29 +2337,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key_mode = self.unquoted_key_mode(key, computed, key_context, key_mode, quoting);
         }
         let canonical_value_terminal = value_tail_operator_prefix && !tail_requires_source_terminal;
+        // A marker on the next field owns the gap after this separator.
+        // Preserve a comment packet that straddles both sides of the separator.
         let terminal = if tail_source && !canonical_value_terminal
-            || source_sibling.is_some() && semicolon.is_some()
+            || source_sibling.is_some()
+                && semicolon.is_some()
+                && self.source_has_comment_in_range(internal)
         {
             ClassMemberTerminal::Source(internal)
         } else {
             ClassMemberTerminal::Canonical {
                 span: Span::new(end, tail_end),
-                separator: MemberSeparator::select(
-                    MemberBody::Class,
-                    self.options.semicolons,
-                    followed_by_member,
-                    MemberSeparator::needs_requirement(self.options.semicolons)
-                        && initializer.is_none()
-                        && (annotation.is_some_and(|annotation| {
-                            type_requires_terminator(annotation.type_annotation(ast), ast)
-                        }) || !has_suffix
-                            && computed.is_none()
-                            && self.class_field_name_needs_separator(
-                                self.property_key_identifier(key, key_context, key_mode, quoting),
-                                following,
-                                quoting,
-                            )),
-                ),
+                separator: self.class_field_separator(node, key_mode, following, quoting),
             }
         };
         Ok(Some(SourceClassField {
@@ -2582,7 +2658,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> PropertyKeyQuoting {
         let ast = self.ast;
         if quoting != PropertyKeyQuoting::AsNeeded
-            || !matches!(previous.content, ClassMemberContent::Verbatim)
+            || !matches!(
+                previous.content,
+                ClassMemberContent::Verbatim(ClassMemberTerminal::Source(_))
+            )
             || !matches!(ast.class_element_data(previous.node),
                 ClassElementData::PropertyDefinition(field) if field.value(ast).is_some())
             || self.source(previous.span).ends_with(';')
@@ -2617,7 +2696,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn class_member_needs_field_separator(&self, member: &PreparedClassMember<'ast>) -> bool {
         if member.decorators.is_some() {
-            return matches!(member.content, ClassMemberContent::Verbatim)
+            return matches!(member.content, ClassMemberContent::Verbatim(_))
                 && self.source(member.span).starts_with('[');
         }
         match &member.content {
@@ -2642,7 +2721,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ClassMemberContent::Static(_) => false,
             ClassMemberContent::Index(index) => index.signature.starts_with_bracket(),
-            ClassMemberContent::Verbatim => {
+            ClassMemberContent::Verbatim(_) => {
                 let ast = self.ast;
                 match ast.class_element_data(member.node) {
                     ClassElementData::TsIndexSignature(index) => {

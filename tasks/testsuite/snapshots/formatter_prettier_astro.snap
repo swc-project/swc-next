@@ -2,10 +2,10 @@ formatter * prettier-plugin-astro 1.1.2 * astro
 ========================================
 Fixture revision: 9819272971e57cb563740285d44cc29022234c83
 Scope: whole-document input/output pairs
-Passed: 91/93 (97.85%)
-Snapshot matched: 91/93
-Mismatched: 2/93
-Known mismatches: 2/93
+Passed: 90/93 (96.77%)
+Snapshot matched: 90/93
+Mismatched: 3/93
+Known mismatches: 3/93
 Unexplained mismatches: 0/93
 Parse errors: 0/93
 Not idempotent: 0/93
@@ -42,3 +42,7 @@ Excluded: 19
 ## Preserve Sass nesting when inconsistent indentation makes property ownership ambiguous
 
 - astro/styles/with-indented-sass/input.astro
+
+## Use Prettier 3.10.2 semicolons for ignored statements in Astro frontmatter
+
+- astro/other/prettier-ignore-js/input.astro

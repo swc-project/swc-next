@@ -9,7 +9,7 @@ export const require = createRequire(import.meta.url)
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // prettier-ignore
-import { createRequire } from 'node:module'
+import { createRequire } from 'node:module';
 export const require = createRequire(import.meta.url);
 
 ---------- Options ----------

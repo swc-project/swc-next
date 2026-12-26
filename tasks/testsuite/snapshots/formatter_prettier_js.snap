@@ -1,22 +1,22 @@
-formatter * prettier 3.10.1 * js
+formatter * prettier 3.10.2 * js
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 954
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
+Fixture files: 956
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1187/1258 (94.36%)
-Snapshot matched: 1187/1258
+Passed: 1193/1262 (94.53%)
+Snapshot matched: 1193/1262
 Range snapshots matched: 46/49
-AST parity: 1258/1258
-AST mismatched: 0/1258
-AST format errors: 0/1258
-Mismatched: 71/1258
-Known mismatches: 43/1258
-Unclassified mismatches: 28/1258
-Format errors: 0/1258
-Panicked: 0/1258
-Not idempotent: 0/1209
+AST parity: 1262/1262
+AST mismatched: 0/1262
+AST format errors: 0/1262
+Mismatched: 69/1262
+Known mismatches: 43/1262
+Unclassified mismatches: 26/1262
+Format errors: 0/1262
+Panicked: 0/1262
+Not idempotent: 0/1213
 Ignored files: 154
-Parse errors: 0/1258
+Parse errors: 0/1262
 Expected parser errors: 136
 Unsupported option sets: 1
 
@@ -261,7 +261,6 @@ Unsupported option sets: 1
 - js/for-of-statement/comments-before-keyword.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/for-of-statement/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/ignore/semi/asi.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/ignore/semi/class-property.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/import-sync/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
