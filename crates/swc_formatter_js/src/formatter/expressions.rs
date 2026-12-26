@@ -562,6 +562,15 @@ impl<'ast> ExpressionContext<'ast> {
             .with_target_member_intent(self)
     }
 
+    /// The assignment owns the outer lookup. The optional chain owns its
+    /// nested lookups, even when the assignment target is a member.
+    fn chain_element(mut self) -> Self {
+        if self.member_layout == MemberLayout::RhsNonIdentifierTarget {
+            self.member_layout = MemberLayout::Rhs;
+        }
+        self
+    }
+
     fn with_target_member_intent(mut self, outer: Self) -> Self {
         if outer.member_chain_layout == MemberChainLayout::Local {
             self.member_layout = outer.member_layout;
@@ -1305,7 +1314,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.instantiation_operand_context(node, context, mode),
                     )
                 }
-                ExprData::ChainExpression(chain) => (chain.expression(self.ast), context),
+                ExprData::ChainExpression(chain) => {
+                    (chain.expression(self.ast), context.chain_element())
+                }
                 ExprData::ConditionalExpression(conditional) => {
                     let mut child_context = context;
                     child_context.position = ExpressionPosition::ConditionalTest;
@@ -2196,7 +2207,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 return self.format_expression_output(
                     chain.expression(self.ast),
-                    child_context,
+                    child_context.chain_element(),
                     writer,
                 );
             }

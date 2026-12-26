@@ -1092,7 +1092,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     parts.push(ChainPart::Parentheses(removed, current_context.position));
                 }
                 ExprData::ChainExpression(chain) => {
-                    if matches!(
+                    if !matches!(
                         current_context.position,
                         ExpressionPosition::MemberObject(AccessKind::Optional)
                             | ExpressionPosition::CallCallee {
@@ -1100,20 +1100,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 ..
                             }
                     ) {
-                        current = chain.expression(self.ast);
-                        head_content = None;
-                    } else if prepared_head
-                        && !self.expression_is_parenthesized(
-                            self.ast.expr_data(current),
-                            current_context,
-                        )
-                    {
-                        current = chain.expression(self.ast);
-                        head_content = None;
+                        if !prepared_head
+                            || self.expression_is_parenthesized(
+                                self.ast.expr_data(current),
+                                current_context,
+                            )
+                        {
+                            break;
+                        }
                         current_context.position = ExpressionPosition::Nested;
-                    } else {
-                        break;
                     }
+                    current = chain.expression(self.ast);
+                    current_context = current_context.chain_element();
+                    head_content = None;
                 }
                 _ => break,
             }
@@ -1211,6 +1210,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut context = context;
         let expression = match content.data {
             ExprData::ChainExpression(chain) => {
+                context = context.chain_element();
                 context.position = ExpressionPosition::Nested;
                 chain.expression(self.ast)
             }
@@ -1805,6 +1805,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // keep that break stable. A joined member can fit up to the object's first line.
         group.source_continuation = source.pending.is_none()
             && group.source_expanded()
+            && !group.facts.arguments.expands_inline_list
             && first_member.is_some_and(|start| self.layout_position_starts_line(start));
         Ok(group)
     }

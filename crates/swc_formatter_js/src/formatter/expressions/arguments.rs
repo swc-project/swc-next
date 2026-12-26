@@ -464,6 +464,7 @@ enum ArgumentBreaks {
 #[derive(Default)]
 pub(super) struct ChainArgumentFacts {
     pub(super) has_function: bool,
+    pub(super) expands_inline_list: bool,
     breaks: ArgumentBreaks,
 }
 
@@ -485,6 +486,7 @@ impl ChainArgumentFacts {
 
     pub(super) fn merge(&mut self, other: Self) {
         self.has_function |= other.has_function;
+        self.expands_inline_list |= other.expands_inline_list;
         self.breaks = self.breaks.max(other.breaks);
     }
 }
@@ -1811,10 +1813,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         // A fixed or structurally expanded argument frame already owns its
         // collection preferences; they must not expand the enclosing chain.
-        if (fixed_frame || expand)
-            && let Some(recording) = recording
-        {
-            recording.facts.breaks = ArgumentBreaks::Independent;
+        if let Some(recording) = recording {
+            if fixed_frame || expand {
+                recording.facts.breaks = ArgumentBreaks::Independent;
+            } else if !hugged && recording.facts.source_expanded_object() {
+                // An ordinary expanded list breaks after '('. An inline first
+                // argument rules out a break produced by that layout.
+                recording.facts.expands_inline_list = first.is_some_and(|argument| {
+                    !self.layout_position_starts_line(argument.node.span(ast).start)
+                });
+            }
         }
         Ok(FormattedArguments {
             tail,
