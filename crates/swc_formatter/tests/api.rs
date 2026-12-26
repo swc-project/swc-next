@@ -4261,6 +4261,20 @@ fn graphql_documents() {
     let output = format("# @prettier\nquery{a}", options).unwrap();
     assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
 
+    let output = format("\"\"\" a\n\"\"\" type T{f:Int}", options).unwrap();
+    assert_eq!(
+        output,
+        "\"\"\" a\r\n\"\"\"\r\ntype T {\r\n  f: Int\r\n}\r\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let output = format("{f(x:\"\"\"\n  a \n   \n  b\t\n\"\"\")}", options).unwrap();
+    assert_eq!(
+        output,
+        "{\r\n  f(\r\n    x: \"\"\"\r\n    a \r\n     \r\n    b\t\r\n    \"\"\"\r\n  )\r\n}\r\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
     let source = "query { f(x: \"😀\") ? }";
     let error = format(source, FormatOptions::default()).unwrap_err();
     assert_eq!(error.span, text_range(source, "?"));

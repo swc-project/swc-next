@@ -154,6 +154,25 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Preserve significant whitespace in GraphQL block string values",
+        fixtures: &[
+            Fixture {
+                path: "graphql/string/description.graphql",
+                options: DEFAULT,
+                output: Some(ExpectedOutput::Sha256(
+                    "baafa8d66caf8feb4a7d806543e0b152a7ce3ed3a2e67283c1186936efa07ff3",
+                )),
+            },
+            Fixture {
+                path: "graphql/string/string.graphql",
+                options: DEFAULT,
+                output: Some(ExpectedOutput::Sha256(
+                    "f22efd35bfdd5164d4888aa10cd91b2a90486119dc2f8eb39eaf0808c8ecd25e",
+                )),
+            },
+        ],
+    },
+    Divergence {
         reason: "Format selected CSS rules where Prettier leaves the range unchanged",
         fixtures: &[Fixture {
             path: "css/range/issue2267.css",

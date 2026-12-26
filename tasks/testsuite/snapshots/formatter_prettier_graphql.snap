@@ -2,9 +2,18 @@ formatter * prettier 3.10.2 * graphql
 ========================================
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: whole-document and range format snapshots (files and snippets)
-Passed: 118/118 (100.00%)
-Snapshot matched: 118/118
-Mismatched: 0/118
+Passed: 116/118 (98.31%)
+Snapshot matched: 116/118
+Mismatched: 2/118
+Known mismatches: 2/118
+Unexplained mismatches: 0/118
 Parse errors: 0/118
 Not idempotent: 0/117
 Migration from Prettier: 0/117 changed (0.00%)
+
+# Known divergences
+
+## Preserve significant whitespace in GraphQL block string values
+
+- graphql/string/description.graphql
+- graphql/string/string.graphql
