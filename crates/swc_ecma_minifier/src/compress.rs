@@ -1831,7 +1831,7 @@ impl Compressor {
                     ast.kind_data(replacement.node_id()),
                     NodeKindData::ExpressionStatement(_)
                 ) {
-                self.drop_statement_values(ast, replacement)
+                self.drop_compressed_statement_values::<true>(ast, replacement)
                     .unwrap_or(replacement)
             } else {
                 replacement
