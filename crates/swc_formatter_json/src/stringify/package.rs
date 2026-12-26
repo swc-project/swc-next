@@ -1,11 +1,9 @@
 //! Sort whole members by decoded names. Replay the original tokens even
 //! when two different spellings denote the same JavaScript property.
 
-use swc_next_json_parser::{
-    Error, Event,
-    EventKind::{self, *},
-    ParseOptions, parse, span_text,
-};
+use swc_next_json_parser::{Error, Event, EventKind::*, ParseOptions, Sink, parse, span_text};
+
+use super::{Layout, Part};
 
 // Default field order from https://github.com/keithamus/sort-package-json.
 // Unknown keys follow in UTF-16 order, with private keys last.
@@ -147,7 +145,12 @@ fn decode(quoted: &str, units: &mut Vec<u16>) {
             _ => u16::from(escape.as_bytes()[0]),
         });
     }
-    units.extend(rest.encode_utf16());
+    // Most package keys consist entirely of this unescaped ASCII suffix.
+    if rest.is_ascii() {
+        units.extend(rest.bytes().map(u16::from));
+    } else {
+        units.extend(rest.encode_utf16());
+    }
 }
 
 fn is_name(key: &[u16], ascii: &str) -> bool {
@@ -215,32 +218,39 @@ fn manifest(fields: &mut [Member], keys: &[u16]) {
     });
 }
 
-// Share a single UTF-16 buffer across all sorted objects. Once their order
-// is known only the original token slices are needed for printing.
-fn ordered<'a>(
+// Siblings share one buffer. The active object occupies its tail.
+struct Frame {
+    start: usize,
+    next: usize,
+}
+
+// The decoded names are only needed while sorting a single object. Each
+// parent keeps its ordered members while we visit the current child.
+fn order_members<'a>(
     source: &str,
     tokens: &'a [Token],
     order: Order,
     keys: &mut Vec<u16>,
-) -> Vec<(&'a [Token], Order)> {
+    fields: &mut Vec<Member<'a>>,
+) -> Frame {
     keys.clear();
-    let mut fields: Vec<_> = members(tokens)
-        .map(|tokens| {
-            let start = keys.len();
-            decode(span_text(source, tokens[0].event.span), keys);
-            Member {
-                name: (start..keys.len()).into(),
-                tokens,
-                rank: 0,
-                order: Order::Preserve,
-            }
-        })
-        .collect();
+    let first = fields.len();
+    fields.extend(members(tokens).map(|tokens| {
+        let start = keys.len();
+        decode(span_text(source, tokens[0].event.span), keys);
+        Member {
+            name: (start..keys.len()).into(),
+            tokens,
+            rank: 0,
+            order: Order::Preserve,
+        }
+    }));
+    let fields = &mut fields[first..];
     match order {
-        Order::Manifest => manifest(&mut fields, keys),
+        Order::Manifest => manifest(fields, keys),
         Order::Dependencies => fields.sort_by_key(|field| field.name(keys)),
         Order::Exports => {
-            for field in &mut fields {
+            for field in fields.iter_mut() {
                 field.order = Order::Exports;
             }
             // Preserve the priority of subpaths and of non-default conditions.
@@ -257,14 +267,16 @@ fn ordered<'a>(
         }
         Order::Preserve => unreachable!(),
     }
-    fields
-        .into_iter()
-        .map(|field| (field.tokens, field.order))
-        .collect()
+    Frame {
+        start: first,
+        next: first,
+    }
 }
 
 fn tokenize(source: &str) -> Result<Vec<Token>, Error> {
-    let mut tokens = Vec::new();
+    // Estimate one token per twelve bytes in a manifest. Limit the initial
+    // allocation when a few long strings dominate the input.
+    let mut tokens = Vec::with_capacity((source.len() / 12).min(4096));
     let mut open = Vec::new();
     parse(source, ParseOptions::JSON, |event| {
         let index = tokens.len();
@@ -281,12 +293,11 @@ fn tokenize(source: &str) -> Result<Vec<Token>, Error> {
     Ok(tokens)
 }
 
-pub(super) fn sorted<'a>(
-    source: &'a str,
-    mut emit: impl FnMut(EventKind, &'a str),
-) -> Result<(), Error> {
+pub(super) fn sorted<'a>(layout: &mut Layout<'a, impl FnMut(Part<'a>)>) -> Result<(), Error> {
+    let source = layout.source;
     let tokens = tokenize(source)?;
     let mut keys = Vec::new();
+    let mut fields = Vec::new();
 
     // Use an explicit stack, as the parser accepts arbitrary nesting.
     let mut stack = Vec::new();
@@ -294,30 +305,31 @@ pub(super) fn sorted<'a>(
     let mut order = Order::Manifest;
     loop {
         if value[0].event.kind == ObjectStart && !matches!(order, Order::Preserve) {
-            emit(ObjectStart, "{");
-            let fields = ordered(source, value, order, &mut keys);
-            stack.push(fields.into_iter().enumerate());
+            layout.open("{");
+            stack.push(order_members(source, value, order, &mut keys, &mut fields));
         } else {
             for token in value {
-                emit(token.event.kind, span_text(source, token.event.span));
+                layout.event(token.event);
             }
         }
         loop {
-            let Some(fields) = stack.last_mut() else {
+            let Some(frame) = stack.last_mut() else {
                 return Ok(());
             };
-            if let Some((index, (field, child))) = fields.next() {
-                if index != 0 {
-                    emit(Comma, ",");
+            if let Some(field) = fields.get(frame.next) {
+                if frame.next != frame.start {
+                    layout.comma();
                 }
-                emit(Key, span_text(source, field[0].event.span));
-                emit(Colon, ":");
-                value = &field[2..];
-                order = child;
+                layout.text(span_text(source, field.tokens[0].event.span));
+                layout.colon();
+                frame.next += 1;
+                value = &field.tokens[2..];
+                order = field.order;
                 break;
             }
+            fields.truncate(frame.start);
             stack.pop();
-            emit(ObjectEnd, "}");
+            layout.close("}");
         }
     }
 }

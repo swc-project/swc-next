@@ -5,7 +5,7 @@ mod package;
 
 use swc_next_formatter_core::{PrintOptions, Writer};
 use swc_next_formatter_host::FormatContext;
-use swc_next_json_parser::{Error, EventKind, ParseOptions, parse, span_text};
+use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, parse_with, span_text};
 
 use crate::printer::Output;
 
@@ -16,36 +16,75 @@ enum Part<'a> {
     Line,
 }
 
-fn layout<'a>(source: &'a str, sort: bool, mut emit: impl FnMut(Part<'a>)) -> Result<(), Error> {
-    use EventKind::*;
-
+struct Layout<'a, F> {
+    source: &'a str,
+    emit: F,
     // Defer the opening line until we know whether the container is empty.
-    let mut opened = false;
-    let mut token = |kind, text| {
-        let closing = matches!(kind, ObjectEnd | ArrayEnd);
-        if opened && !closing {
-            emit(Part::Indent);
-            emit(Part::Line);
-        } else if !opened && closing {
-            emit(Part::Dedent);
-            emit(Part::Line);
+    opened: bool,
+}
+
+impl<'a, F: FnMut(Part<'a>)> Layout<'a, F> {
+    fn text(&mut self, text: &'a str) {
+        if self.opened {
+            (self.emit)(Part::Indent);
+            (self.emit)(Part::Line);
+            self.opened = false;
         }
-        opened = matches!(kind, ObjectStart | ArrayStart);
-        match kind {
-            Colon => emit(Part::Text(": ")),
-            Comma => {
-                emit(Part::Text(","));
-                emit(Part::Line);
-            }
-            _ => emit(Part::Text(text)),
+        (self.emit)(Part::Text(text));
+    }
+
+    fn open(&mut self, text: &'a str) {
+        self.text(text);
+        self.opened = true;
+    }
+
+    fn close(&mut self, text: &'a str) {
+        if !self.opened {
+            (self.emit)(Part::Dedent);
+            (self.emit)(Part::Line);
         }
+        self.opened = false;
+        (self.emit)(Part::Text(text));
+    }
+
+    fn colon(&mut self) {
+        (self.emit)(Part::Text(": "));
+    }
+
+    fn comma(&mut self) {
+        (self.emit)(Part::Text(","));
+        (self.emit)(Part::Line);
+    }
+}
+
+impl<'a, F: FnMut(Part<'a>)> Sink for Layout<'a, F> {
+    // Specialize the layout at each emission site in the parser.
+    #[inline(always)]
+    fn event(&mut self, event: Event) {
+        use EventKind::*;
+
+        match event.kind {
+            ObjectStart => self.open("{"),
+            ArrayStart => self.open("["),
+            ObjectEnd => self.close("}"),
+            ArrayEnd => self.close("]"),
+            Comma => self.comma(),
+            Colon => self.colon(),
+            _ => self.text(span_text(self.source, event.span)),
+        }
+    }
+}
+
+fn layout<'a>(source: &'a str, sort: bool, emit: impl FnMut(Part<'a>)) -> Result<(), Error> {
+    let mut layout = Layout {
+        source,
+        emit,
+        opened: false,
     };
     if sort {
-        return package::sorted(source, token);
+        return package::sorted(&mut layout);
     }
-    parse(source, ParseOptions::JSON, |event| {
-        token(event.kind, span_text(source, event.span));
-    })
+    parse_with(source, ParseOptions::JSON, &mut layout)
 }
 
 #[inline(never)]
@@ -69,11 +108,17 @@ pub(super) fn write<'a>(
 ) -> Result<Writer<'a>, Error> {
     let mut writer = Writer::new(context.allocator());
     let mut indents = Vec::new();
-    layout(source, sort, |part| match part {
-        Part::Text(text) => writer.text(text),
-        Part::Indent => indents.push(writer.begin_indent()),
-        Part::Dedent => writer.end_indent(indents.pop().unwrap()),
-        Part::Line => writer.hard_line(),
-    })?;
+    layout(
+        source,
+        sort,
+        // Each layout operation emits a known part.
+        #[inline(always)]
+        |part| match part {
+            Part::Text(text) => writer.text(text),
+            Part::Indent => indents.push(writer.begin_indent()),
+            Part::Dedent => writer.end_indent(indents.pop().unwrap()),
+            Part::Line => writer.hard_line(),
+        },
+    )?;
     Ok(writer)
 }
