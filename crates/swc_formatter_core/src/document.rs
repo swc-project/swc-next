@@ -555,6 +555,12 @@ impl<'a> Doc<'a> {
         labels::in_order(self.root, count)
     }
 
+    /// Keep explicit group breaks and suppress optional wrapping in their children.
+    pub fn unwrapped(mut self) -> Self {
+        self.root = transform::rewrite(self.allocator, self.root, transform::Operation::Unwrap);
+        self
+    }
+
     /// Replaces ordinary lines with spaces and removes soft lines.
     /// Selects the flat branch of IfBreak and retains hard lines and groups.
     pub fn remove_lines(mut self) -> Self {

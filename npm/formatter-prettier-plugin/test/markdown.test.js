@@ -241,6 +241,19 @@ test("passes Markdown and MDX context to the SWC JavaScript printer", async () =
   assert.equal(standalone, "<Button />;\n");
 });
 
+test("keeps MDX block boundaries when flattening embedded JSX", async () => {
+  const options = {
+    parser: "swc-mdx",
+    printWidth: 10,
+    useTabs: true,
+    tabWidth: 4,
+  };
+  const source = "<A>\n<B>hello world</B>\n</A>next";
+  const output = await formatWithPlugin(source, options);
+  assert.equal(output, "<A>\n\t<B>hello world</B>\n</A>\nnext\n");
+  assert.equal(await formatWithPlugin(output, options), output);
+});
+
 test("MDX delegates JSX fences to the registered guest", async () => {
   const child = probe(undefined, () => "custom");
   child.languages[0].extensions = [".jsx"];

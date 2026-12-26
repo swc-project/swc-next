@@ -84,6 +84,7 @@ pub(super) enum Operation<'a, 'op> {
     RemoveLines,
     PreserveBlankIndent,
     Inline,
+    Unwrap,
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
     Labels(&'op [Option<Fragment<'a>>]),
@@ -181,6 +182,18 @@ pub(super) fn rewrite<'a>(
                 summary,
                 capacity,
             } => (elements, summary, Some(capacity)),
+        };
+        // Forced groups still own their line breaks. In their children
+        // only unforced groups and ordinary text are eligible for wrapping.
+        let operation = if matches!(operation, Operation::Unwrap) {
+            let forced = matches!(elements.first(), Some(Instruction::StartGroup { effect, .. }) if effect.preferred_breaks());
+            if forced {
+                Operation::Clean
+            } else {
+                Operation::Inline
+            }
+        } else {
+            operation
         };
         let id = key(elements);
         if mapped.contains_key(&id) {

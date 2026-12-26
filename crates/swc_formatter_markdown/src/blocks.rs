@@ -874,15 +874,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 InputKind::Fragment,
                 body,
             )? {
-                DispatchOutcome::Formatted(doc) if mixed => {
-                    let options = swc_next_formatter_core::PrintOptions {
-                        line_width: u16::MAX,
-                        line_ending: swc_next_formatter_core::LineEnding::Lf,
-                        ..self.context.print_options()
-                    };
-                    write_source_lines(writer, &doc.print(options));
+                DispatchOutcome::Formatted(doc) => {
+                    let doc = doc.replace_end_of_line();
+                    let doc = if mixed { doc.unwrapped() } else { doc };
+                    writer.write_doc(&doc);
                 }
-                DispatchOutcome::Formatted(doc) => writer.write_doc(&doc.replace_end_of_line()),
                 DispatchOutcome::Fallback(_) => self.raw_block(block, container, writer),
             }
         }

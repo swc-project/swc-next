@@ -1,4 +1,4 @@
-import { builders, printer, utils } from "prettier/doc";
+import { builders, utils } from "prettier/doc";
 import { decodeDoc } from "../decode.js";
 import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
@@ -29,18 +29,32 @@ export async function embedBlock(block, options, textToDoc) {
         parser: jsx ? "__js_expression" : "babel",
         rootMarker: jsx ? "mdx" : undefined,
         __onHtmlBindingRoot: jsx ? undefined : validateModule,
-        ...(mixed && { printWidth: 65535 }),
         [requestedRange]: undefined,
         __swcMarkdownEmbedDepth: depth + 1,
       });
       if (!mixed) return doc;
-      // Keep JSX text on the same logical lines as in the native host.
-      const { formatted } = printer.printDocToString(doc, {
-        ...options,
-        printWidth: 65535,
-        endOfLine: "lf",
+      // Preserve forced group breaks while keeping JSX text on its logical line.
+      const primary = utils.mapDoc(doc, (part) => {
+        if (part.type !== "group" || part.break || !part.expandedStates)
+          return part;
+        const { expandedStates, ...group } = part;
+        return group;
       });
-      return utils.replaceEndOfLine(formatted);
+      // At the MDX root, a fill separator next to an expanded child must
+      // break even at unlimited width. Leave nested JSX whitespace alone.
+      if (primary.type === "fill") {
+        const { parts } = primary;
+        let previous = false;
+        for (let i = 0; i < parts.length; i += 2) {
+          const current =
+            typeof parts[i] !== "string" && utils.willBreak(parts[i]);
+          const line = parts[i - 1];
+          if ((previous || current) && line?.type === "line" && !line.hard)
+            parts[i - 1] = builders.hardline;
+          previous = current;
+        }
+      }
+      return utils.removeLines(primary);
     } catch {
       // A partial tag or prose starting with "import" retains its source.
       return;
