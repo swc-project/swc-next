@@ -46,7 +46,7 @@ test("space-only scopes preserve their columns before a tab indent", () => {
 
 // Build native-only instructions without requiring a version-matched binding.
 const word = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
-const text = (start) => [0, ...word(start), ...word(1)];
+const text = (start, length = 1) => [0, ...word(start), ...word(length)];
 
 function document(pool, ...fragments) {
   const utf8 = new TextEncoder();
@@ -60,6 +60,54 @@ function document(pool, ...fragments) {
     ...strings,
   );
 }
+
+test("text references identify byte ranges within the string pool", () => {
+  const buffer = document("abé", [...text(0, 2), ...text(0, 4), ...text(2, 2)]);
+  assert.deepEqual(decodeDoc(buffer).doc, ["ab", "abé", "é"]);
+
+  const markers = document("\uFEFF\uFFFD", text(0, 6));
+  assert.equal(decodeDoc(markers).doc, "\uFEFF\uFFFD");
+
+  const unused = document("ab?", text(0, 2));
+  unused[unused.length - 1] = 0xff;
+  assert.equal(decodeDoc(unused).doc, "ab");
+
+  assert.throws(() => decodeDoc(document("é", text(0))));
+  assert.throws(() => decodeDoc(document("é", text(1))));
+  assert.throws(() => decodeDoc(document("a", text(1))));
+});
+
+test("fragments reject cycles and keep fill entries inside fills", () => {
+  const self = document("", [9, ...word(0)]);
+  assert.throws(() => decodeDoc(self));
+
+  const entry = [12, ...text(0), 17, 12];
+  const separator = [12, 2, 0, 17, 12];
+  const entries = [9, ...word(2), ...separator, 9, ...word(2)];
+  const ref = [9, ...word(1)];
+  const fill = document("x", [11, ...ref, 17, 11], entries, entry);
+  assert.deepEqual(
+    decodeDoc(fill).doc,
+    builders.fill(["x", builders.line, "x"]),
+  );
+
+  const pair = [12, ...text(0), ...text(1), 17, 12];
+  const single = document("xy", [11, ...pair, 17, 11]);
+  assert.deepEqual(decodeDoc(single).doc, builders.fill([["x", "y"]]));
+
+  const mixed = document(
+    "xy",
+    [11, ...pair, ...separator, ...ref, 17, 11],
+    entry,
+  );
+  assert.deepEqual(
+    decodeDoc(mixed).doc,
+    builders.fill([["x", "y"], builders.line, "x"]),
+  );
+
+  const indent = document("x", [4, ...ref, 17, 4], entries, entry);
+  assert.throws(() => decodeDoc(indent));
+});
 
 function choice(min, max) {
   const branch = [31, min, max, ...word(1), ...word(2)];
