@@ -82,6 +82,7 @@ pub(super) fn import_doc<'a>(
 #[derive(Clone, Copy)]
 pub(super) enum Operation<'a, 'op> {
     RemoveLines,
+    PreserveBlankIndent,
     Inline,
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
@@ -278,6 +279,16 @@ pub(super) fn rewrite<'a>(
                 }
             }
             if let [element] = scope {
+                if matches!(operation, Operation::PreserveBlankIndent)
+                    && matches!(element, Instruction::HardLine | Instruction::Trim)
+                    && restore_blank_root(&mut updated)
+                {
+                    changed = true;
+                    if matches!(element, Instruction::Trim) {
+                        source_index += 1;
+                        continue;
+                    }
+                }
                 if operation.can_copy(element) {
                     updated.push(*element);
                     source_index += 1;
@@ -332,6 +343,23 @@ pub(super) fn rewrite<'a>(
     mapped[&key(root.elements())]
 }
 
+// A blank row belongs to the host. Discard the guest's pending indentation
+// but keep the marked root, including any spaces after the last quote marker.
+fn restore_blank_root(elements: &mut [Instruction<'_>]) -> bool {
+    use Instruction as I;
+    for item in elements.iter_mut().rev() {
+        match item {
+            I::LiteralLineAtCurrentIndent | I::LiteralLine => {
+                *item = I::LiteralLine;
+                return true;
+            }
+            I::EndAlign { .. } | I::EndIndent | I::EndRichIndent(_) | I::BreakParent => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
 fn end_offset<'e>(element: &'e mut Instruction<'_>) -> Option<&'e mut u32> {
     match element {
         Instruction::StartGroup { end_offset, .. }
@@ -375,6 +403,10 @@ pub(super) fn map_element<'a>(
     texts: &mut FxHashMap<&'a str, Fragment<'a>>,
 ) -> Option<Instruction<'a>> {
     use Instruction as I;
+
+    if matches!(operation, Operation::PreserveBlankIndent) && matches!(element, I::HardLine) {
+        return Some(I::LiteralLineAtCurrentIndent);
+    }
 
     if operation.removes_lines() {
         match element {
