@@ -15,7 +15,7 @@ Unclassified mismatches: 16/807
 Format errors: 0/807
 Panicked: 0/807
 Not idempotent: 0/800
-Migration from Prettier: 10/800 changed (1.25%)
+Migration from Prettier: 9/800 changed (1.12%)
 Ignored files: 64
 Parse errors: 0/807
 Expected parser errors: 8
