@@ -98,6 +98,10 @@ impl<'a> Formatter<'a> {
     }
 
     fn item(&self, w: &mut Writer<'a>, mut item: &[Token], parent: K) {
+        if let [token] = item {
+            self.leaf(w, *token);
+            return;
+        }
         if item[0].description() {
             let raw = self.text(item[0]);
             string::write(w, raw);
@@ -282,14 +286,18 @@ impl<'a> Formatter<'a> {
         span_text(self.source, t.span)
     }
 
+    fn leaf(&self, w: &mut Writer<'a>, token: Token) {
+        if token.kind == K::String {
+            string::write(w, self.text(token));
+        } else {
+            w.text(self.text(token));
+        }
+    }
+
     fn token(&self, w: &mut Writer<'a>, tokens: &[Token], body_start: u32) {
         let first = tokens[0];
-        if first.kind == K::String {
-            string::write(w, self.text(first));
-            return;
-        }
         if first.width() == 1 {
-            w.text(self.text(first));
+            self.leaf(w, first);
             return;
         }
         let close = tokens[first.width() - 1];
@@ -347,13 +355,17 @@ fn spacing(prev: Token, t: Token) -> Separator {
 }
 
 fn blank_line(gap: &str) -> bool {
-    let Some(at) = gap.find(['\r', '\n']) else {
+    let mut bytes = gap.as_bytes().iter();
+    let Some(&first) = bytes.find(|&&byte| matches!(byte, b'\r' | b'\n')) else {
         return false;
     };
-    let next = &gap[at..];
-    let rest = next.strip_prefix("\r\n").unwrap_or(&next[1..]);
-    rest.trim_start_matches([' ', '\t'])
-        .starts_with(['\r', '\n'])
+    if first == b'\r' && bytes.as_slice().first() == Some(&b'\n') {
+        bytes.next();
+    }
+    matches!(
+        bytes.find(|&&byte| !matches!(byte, b' ' | b'\t')),
+        Some(b'\r' | b'\n')
+    )
 }
 
 fn before_item<'a>(
