@@ -1,5 +1,6 @@
 //! Next AST construction and syntax-context adapters.
 use crate::common::resolver::context::Resolver;
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::*;
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_typescript/src/utils.rs#L37>.
@@ -623,4 +624,123 @@ impl<'ast, F: FnMut(BindingIdentifier)> Visit<'ast> for BindingIdentifierVisitor
     ///
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
     fn visit_property_key(&mut self, _: PropertyKey) {}
+}
+
+pub(crate) enum FindQuery<'a> {
+    AnyPrivateName,
+    PrivateNameIn(&'a FxHashSet<String>),
+    YieldOrAwait,
+    Symbol {
+        resolver: &'a Resolver,
+        target: SymbolId,
+        include_bindings: bool,
+    },
+    IdentName(&'a str),
+    Super {
+        skip_nested: bool,
+    },
+}
+
+pub(crate) struct AstFinder<'a, 'ast> {
+    ast: &'a Ast<'ast>,
+    query: FindQuery<'a>,
+    found: bool,
+}
+
+impl<'a, 'ast> AstFinder<'a, 'ast> {
+    pub(crate) fn new(ast: &'a Ast<'ast>, query: FindQuery<'a>) -> Self {
+        Self {
+            ast,
+            query,
+            found: false,
+        }
+    }
+
+    pub(crate) fn found(&self) -> bool {
+        self.found
+    }
+}
+
+impl<'ast> Visit<'ast> for AstFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'ast> {
+        self.ast
+    }
+
+    fn visit_class(&mut self, node: Class) {
+        if !matches!(self.query, FindQuery::Super { skip_nested: true }) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_function(&mut self, node: Function) {
+        if !matches!(self.query, FindQuery::Super { skip_nested: true }) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_private_identifier(&mut self, ident: PrivateIdentifier) {
+        match self.query {
+            FindQuery::AnyPrivateName => self.found = true,
+            FindQuery::PrivateNameIn(names)
+                if names.contains(self.ast.get_utf8(ident.name(self.ast))) =>
+            {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_yield_expression(&mut self, node: YieldExpression) {
+        if matches!(self.query, FindQuery::YieldOrAwait) {
+            self.found = true;
+        } else {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_await_expression(&mut self, node: AwaitExpression) {
+        if matches!(self.query, FindQuery::YieldOrAwait) {
+            self.found = true;
+        } else {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_super(&mut self, _: Super) {
+        if matches!(self.query, FindQuery::Super { .. }) {
+            self.found = true;
+        }
+    }
+
+    fn visit_identifier_reference(&mut self, ident: IdentifierReference) {
+        match self.query {
+            FindQuery::Symbol {
+                resolver, target, ..
+            } if resolver.symbol(ident.node_id()) == Some(target) => {
+                self.found = true;
+            }
+            FindQuery::IdentName(sym) if self.ast.get_utf8(ident.name(self.ast)) == sym => {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, ident: BindingIdentifier) {
+        match self.query {
+            FindQuery::Symbol {
+                resolver,
+                target,
+                include_bindings: true,
+            } if resolver.symbol(ident.node_id()) == Some(target) => {
+                self.found = true;
+            }
+            FindQuery::IdentName(sym) if self.ast.get_utf8(ident.name(self.ast)) == sym => {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
 }

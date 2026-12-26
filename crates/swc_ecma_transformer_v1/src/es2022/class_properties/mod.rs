@@ -937,84 +937,32 @@ fn contains_ident(
     expr: Expr,
     target: BindingIdentifier,
 ) -> bool {
-    struct Finder<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        resolver: &'a Resolver,
-        target: BindingIdentifier,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
-            if self
-                .resolver
-                .same_symbol(id.node_id(), self.target.node_id())
-            {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        resolver,
-        target,
-        found: false,
+    let Some(target) = resolver.symbol(target.node_id()) else {
+        return false;
     };
+    let mut finder = b::AstFinder::new(
+        ast,
+        b::FindQuery::Symbol {
+            resolver,
+            target,
+            include_bindings: false,
+        },
+    );
     expr.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L1326>.
 fn contains_ident_sym(ast: &Ast<'_>, expr: Expr, sym: &str) -> bool {
-    struct Finder<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        sym: &'a str,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
-            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
-                self.found = true;
-            }
-        }
-        fn visit_binding_identifier(&mut self, id: BindingIdentifier) {
-            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        sym,
-        found: false,
-    };
+    let mut finder = b::AstFinder::new(ast, b::FindQuery::IdentName(sym));
     expr.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
-fn contains_super<'a, 'ast>(ast: &'a Ast<'ast>, key: PropertyKey) -> bool {
-    struct SuperVisitor<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for SuperVisitor<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_super(&mut self, _: Super) {
-            self.found = true;
-        }
-    }
-    let mut finder = SuperVisitor { ast, found: false };
+
+fn contains_super(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    let mut finder = b::AstFinder::new(ast, b::FindQuery::Super { skip_nested: false });
     key.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L267>.
 fn replace_class(
