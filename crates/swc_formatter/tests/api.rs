@@ -4089,6 +4089,38 @@ fn markup_documents() {
 }
 
 #[test]
+fn svelte_whitespace() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, HtmlWhitespaceSensitivity, format};
+
+    fn checked(source: &str, options: FormatOptions) -> String {
+        let output = format(source, options).unwrap();
+        assert_eq!(format(&output, options).unwrap(), output);
+        output
+    }
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Svelte;
+    options.syntax.bracket_same_line = true;
+    options.layout.line_width = 20;
+
+    let output = checked("<pre class='code-sample'> </pre>", options);
+    assert_eq!(output, "<pre\n  class=\"code-sample\"> </pre>\n");
+
+    let output = checked("<listing class='code-sample'>\n</listing>", options);
+    assert_eq!(output, "<listing\n  class=\"code-sample\">\n</listing>\n");
+
+    let output = checked("<script lang='ts' module> </script>", options);
+    assert!(output.contains(">\n</script>"));
+
+    options.syntax.html_whitespace_sensitivity = HtmlWhitespaceSensitivity::Ignore;
+    let output = checked("<textarea value='initial'></textarea>", options);
+    assert!(output.contains("></textarea"));
+
+    let output = checked("<div class='code-sample'></div>", options);
+    assert_eq!(output, "<div\n  class=\"code-sample\">\n</div>\n");
+}
+
+#[test]
 fn markdown_markup() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
