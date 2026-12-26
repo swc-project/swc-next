@@ -24,21 +24,27 @@ const result =
 ---------- Output ----------
 const result =
   // eslint-disable-next-line no-undef
-  firstUnresolvedValue || secondUnresolvedValue || thirdUnresolvedValue;
+  firstUnresolvedValue ||
+  secondUnresolvedValue ||
+  thirdUnresolvedValue;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 const result =
   // eslint-disable-next-line no-undef
-  firstUnresolvedValue || secondUnresolvedValue || thirdUnresolvedValue;
+  firstUnresolvedValue ||
+  secondUnresolvedValue ||
+  thirdUnresolvedValue;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 const result =
 	// eslint-disable-next-line no-undef
-	firstUnresolvedValue || secondUnresolvedValue || thirdUnresolvedValue;
+	firstUnresolvedValue ||
+	secondUnresolvedValue ||
+	thirdUnresolvedValue;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

@@ -7,10 +7,10 @@ const value = ! /* #__PURE__ */ (read() satisfies number);
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = !(
-  /* #__PURE__ */ read() satisfies number
+  /* #__PURE__ */ (read() satisfies number)
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value = !(/* #__PURE__ */ read() satisfies number);
+const value = !(/* #__PURE__ */ (read() satisfies number));

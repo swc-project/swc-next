@@ -11,8 +11,9 @@ foo(  1,2 ) };
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-result = { key
-  : /* first */ // second
+result = {
+  key /* first */ // second
+  :
     // prettier-ignore
     foo(  1,2 ),
 }
@@ -21,8 +22,9 @@ result = { key
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // @ts-ignore
-result = { key
-  : /* first */ // second
+result = {
+  key /* first */ // second
+  :
     // prettier-ignore
     foo(  1,2 ),
 };

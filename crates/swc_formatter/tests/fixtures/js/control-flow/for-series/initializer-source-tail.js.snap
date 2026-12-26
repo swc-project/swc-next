@@ -8,7 +8,9 @@ for ((left(), right() // tail
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 for (
-  left(), right(); // tail
+  (
+    left(), right() // tail
+  );
   false;
 );
 
@@ -16,7 +18,9 @@ for (
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 for (
-  left(), right(); // tail
+  (
+    left(), right() // tail
+  );
   false;
 );
 
@@ -24,7 +28,9 @@ for (
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  left(), right(); // tail
+  (
+    left(), right() // tail
+  );
   false;
 );
 
@@ -32,6 +38,8 @@ for (
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  left(), right(); // tail
+  (
+    left(), right() // tail
+  );
   false;
 );

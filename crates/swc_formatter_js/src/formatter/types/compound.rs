@@ -6,19 +6,20 @@ use swc_next_ecma_ast::{
 };
 
 use super::context::{TypeContext, TypeFrame};
+use super::tuple::TupleUnionOpening;
 use super::{
     Formatter, PreparedType, PreparedTypeParentheses, SourceTypeOperator, TypeBoundaryLayout,
     TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRoles, CommentRunLayout,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout,
     PreparedCommentAdjacency,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
-    document::{BodyOpening, Fragment, Writer},
+    document::{Fragment, Writer},
 };
 
 #[derive(Clone, Copy)]
@@ -44,12 +45,6 @@ struct CompoundHead<'ast> {
     single: bool,
 }
 
-#[derive(Clone, Copy)]
-enum UnionOpening<'ast> {
-    Line(LineConstraint),
-    Tuple(&'ast super::tuple::TupleUnionOpening<'ast>),
-}
-
 pub(in crate::formatter) struct PreparedUnion<'ast> {
     data: TsTypeData,
     /// The original target only while its raw content and attachment head allow transfer.
@@ -59,9 +54,8 @@ pub(in crate::formatter) struct PreparedUnion<'ast> {
     last: PreparedType,
     trailing: Option<CommentBoundary<'ast>>,
     first_start: u32,
-    opening: UnionOpening<'ast>,
+    tuple_opening: Option<&'ast TupleUnionOpening<'ast>>,
     hug: bool,
-    preserve_lines: bool,
 }
 
 pub(super) struct PreparedIntersection<'ast> {
@@ -118,12 +112,8 @@ enum IntersectionBoundary<'ast> {
         after: CommentBoundary<'ast>,
         leading_own_line: bool,
     },
-    Formatted {
-        before: CommentBoundary<'ast>,
-        after: CommentBoundary<'ast>,
-        member_start: u32,
+    Plain {
         leading_own_line: bool,
-        defer_line: bool,
     },
 }
 
@@ -144,13 +134,9 @@ enum IntersectionPrefix<'ast> {
         continuation: IntersectionContinuation,
     },
     Member {
-        boundary: CommentBoundary<'ast>,
-        member_start: u32,
         leading_own_line: bool,
         leading_operator: bool,
         continuation: IntersectionContinuation,
-        // This inline prefix leaves the formatted left owner's Line queued.
-        body_opening: BodyOpening,
     },
 }
 
@@ -181,7 +167,6 @@ enum UnionMemberPrefix<'ast> {
 pub(super) struct PreparedUnionHeadPrefix<'ast> {
     pub(super) boundary: CommentBoundary<'ast>,
     pub(super) next_start: u32,
-    pub(super) opening: LineConstraint,
 }
 
 impl UnionMemberPrefix<'_> {
@@ -227,18 +212,11 @@ impl UnionHug {
 
 impl<'ast> PreparedUnion<'ast> {
     pub(super) fn has_indented_opening(&self) -> bool {
-        !self.hug
-            && matches!(
-                self.opening,
-                UnionOpening::Line(LineConstraint::Unconstrained)
-            )
+        !self.hug && self.tuple_opening.is_none()
     }
 
-    pub(super) fn set_tuple_opening(
-        &mut self,
-        opening: &'ast super::tuple::TupleUnionOpening<'ast>,
-    ) {
-        self.opening = UnionOpening::Tuple(opening);
+    pub(super) fn set_tuple_opening(&mut self, opening: &'ast TupleUnionOpening<'ast>) {
+        self.tuple_opening = Some(opening);
     }
 
     pub(super) fn hug_head_start(&self) -> Option<u32> {
@@ -246,16 +224,15 @@ impl<'ast> PreparedUnion<'ast> {
     }
 
     pub(super) fn accepts_inline_head(&self) -> bool {
-        !self.preserve_lines
-            && match &self.leading {
-                UnionLeading::Empty => true,
-                UnionLeading::Formatted {
-                    before,
-                    after,
-                    retain_operator: false,
-                } => before.is_empty() && after.boundary().is_empty(),
-                _ => false,
-            }
+        match &self.leading {
+            UnionLeading::Empty => true,
+            UnionLeading::Formatted {
+                before,
+                after,
+                retain_operator: false,
+            } => before.is_empty() && after.boundary().is_empty(),
+            _ => false,
+        }
     }
 
     /// Keep the head's source successor even when an enclosing type was removed.
@@ -516,9 +493,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let leading = Span::new(span.start + 1, child_span.start);
                     let before = self.source_comments_in_range(leading);
                     if self.source_has_comment_in_range(Span::new(child_span.end, span.end - 1))
-                        || self.diagnostic_range_is_sensitive(span)
                         || !matches!(
-                            self.comment_binding(before, span, Some(child_span)),
+                            self.comment_binding(before, Some(child_span)),
                             CommentBinding::Unbound
                         )
                     {
@@ -562,7 +538,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let leading = Span::new(current.span(ast).start, first_span.start);
             let comments = self.source_comments_in_range(leading);
             if !matches!(
-                self.comment_binding(comments, leading, Some(first_span)),
+                self.comment_binding(comments, Some(first_span)),
                 CommentBinding::Unbound
             ) {
                 return None;
@@ -797,7 +773,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if node.source_head == Some(node.node) {
                 IntersectionPrefix::Source(leading)
             } else if matches!(
-                self.comment_binding(comments, leading, Some(current.node.span(self.ast))),
+                self.comment_binding(comments, Some(current.node.span(self.ast))),
                 CommentBinding::Unbound
             ) {
                 if self.find_token(leading, comments, "&").is_none() {
@@ -818,7 +794,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut current_object = self.intersection_member_is_object(current);
         let mut inline_indented = false;
-        let mut earlier_line = false;
         let mut links = Vec::with_capacity(members.size_hint().0);
         for (index, next) in members.enumerate() {
             let mut next = self.prepare_type(next, ContentMode::Formatted);
@@ -829,12 +804,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             );
             let mut boundary = self.prepare_intersection_boundary(gap, &mut current, &mut next)?;
             if current_object != next_object
-                && let IntersectionBoundary::Formatted {
-                    after,
-                    leading_own_line,
-                    ..
-                } = &mut boundary
-                && after.is_empty()
+                && let IntersectionBoundary::Plain { leading_own_line } = &mut boundary
                 && !*leading_own_line
             {
                 // A removable type frame can expose the same head that the
@@ -856,7 +826,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } | IntersectionBoundary::Bound {
                     leading_own_line: true,
                     ..
-                } | IntersectionBoundary::Formatted {
+                } | IntersectionBoundary::Plain {
                     leading_own_line: true,
                     ..
                 }
@@ -873,25 +843,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     indent: inline_indented,
                 }
             };
-            if earlier_line
-                && matches!(continuation, IntersectionContinuation::Inline { .. })
-                && let IntersectionBoundary::Formatted {
-                    before,
-                    after,
-                    defer_line,
-                    ..
-                } = &mut boundary
-                && after.is_empty()
-                && let [comment] = before.comments()
-                && comment.kind == CommentKind::Line
-                && !self.comment_run_has_own_line_tail(before.comments(), before.source_end())
-            {
-                // The body or enclosing tail owns the suffix. The suffix alone
-                // should not expand the intersection's earlier separators.
-                *defer_line = true;
-            }
-            earlier_line |= matches!(continuation, IntersectionContinuation::Line)
-                && matches!(&boundary, IntersectionBoundary::Formatted { .. });
             links.push(IntersectionLink {
                 left: IntersectionMember::Type(current),
                 boundary,
@@ -923,105 +874,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         };
         let split = comments.partition_point(|comment| comment.span.end <= operator);
-        let (before, after) = comments.split_at(split);
         let source = |leading_own_line| IntersectionBoundary::Source {
             operator: SourceTypeOperator::new(gap, Span::new(operator, operator + 1)),
             leading_own_line,
         };
         if !comments.is_empty() {
-            let lint_line = self.has_line_directive_in(gap);
-            let suppressed = self.has_suppression
-                && self
+            if self.has_suppression
+                && !self
                     .select_compound_boundary_suppression::<false>(
                         operator, comments, split, left, right,
                     )
-                    .is_some();
-            if suppressed || lint_line {
-                // Lint coverage remains in the operator gap with its continuation.
-                return Ok(source(
-                    lint_line && self.source_line_breaks(operator + 1, gap.end) != 0,
-                ));
+                    .is_empty()
+            {
+                return Ok(source(false));
             }
-        }
-        if !matches!(
-            self.comment_binding(comments, gap, Some(right.node.span(self.ast))),
-            CommentBinding::Unbound
-        ) {
+            let (split, after_start) = if split != 0
+                && self.options.experimental_operator_position != crate::OperatorPosition::Start
+                && self.comments_introduce_operand(comments)
+            {
+                (0, gap.start)
+            } else {
+                (split, operator + 1)
+            };
+            let (before, after) = comments.split_at(split);
             let leading_own_line = after
                 .last()
                 .is_some_and(|comment| self.line_breaks(comment.span.end, gap.end) != 0);
             return Ok(IntersectionBoundary::Bound {
                 before: self.prepare_comment_boundary(before, gap.start, operator),
-                after: self.prepare_comment_boundary(after, operator + 1, gap.end),
+                after: self.prepare_comment_boundary(after, after_start, gap.end),
                 leading_own_line,
             });
         }
-        let Some((trailing_count, leading_own_line)) =
-            self.intersection_comment_attachments(comments, gap.start, operator, gap.end)
-        else {
-            // Relocating interleaved owners would change comment identity order.
-            return Ok(source(false));
-        };
-        let (trailing, leading) = comments.split_at(trailing_count);
-        Ok(IntersectionBoundary::Formatted {
-            before: self.prepare_comment_boundary(trailing, gap.start, gap.end),
-            after: self.prepare_comment_boundary(leading, operator + 1, gap.end),
-            member_start: gap.end,
-            leading_own_line,
-            defer_line: false,
+        Ok(IntersectionBoundary::Plain {
+            leading_own_line: false,
         })
-    }
-
-    /// Classify bounded physical runs once, then carry the two real owners forward.
-    fn intersection_comment_attachments(
-        &self,
-        comments: &[Comment],
-        preceding_end: u32,
-        operator: u32,
-        member_start: u32,
-    ) -> Option<(usize, bool)> {
-        let mut trailing_count = 0;
-        let mut leading = false;
-        let mut leading_own_line = false;
-        let mut start = 0;
-        while let Some(first) = comments.get(start) {
-            let before_operator = first.span.end <= operator;
-            let mut end = start + 1;
-            let mut last = first;
-            while let Some(next) = comments.get(end) {
-                if (next.span.end <= operator) != before_operator
-                    || !self.source_comment_gap_is_run(*last, *next)
-                {
-                    break;
-                }
-                last = next;
-                end += 1;
-            }
-            let following = comments
-                .get(end)
-                .map_or(member_start, |next| next.span.start);
-            let following = if before_operator && following > operator {
-                operator
-            } else {
-                following
-            };
-            let ends_line = self.line_breaks(last.span.end, following) != 0;
-            let run_leading = self.layout_line_starts_line(first.span.start)
-                || !before_operator
-                    && (!ends_line
-                        || last.kind == CommentKind::Line
-                            && self.line_breaks(preceding_end, first.span.start) != 0);
-            if run_leading {
-                leading = true;
-                leading_own_line |= ends_line;
-            } else if leading {
-                return None;
-            } else {
-                trailing_count = end;
-            }
-            start = end;
-        }
-        Some((trailing_count, leading_own_line))
     }
 
     fn intersection_member_is_object(&self, node: PreparedType) -> bool {
@@ -1060,45 +947,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.group(false, |writer| {
             let mut prefix = intersection.leading;
             for link in intersection.links {
-                let tail = self.format_intersection_member(
-                    link.left,
-                    prefix,
-                    writer,
-                    |formatter, output, writer| {
-                        let tail = output.pending;
-                        if let Some(pending) = tail.as_ref()
-                            && let Some(cut) = formatter.intersection_tail_inline_prefix(pending)
-                        {
-                            return Ok(tail.map(|tail| (tail, cut)));
-                        }
-                        formatter.format_expression_tail(tail, writer)?;
-                        Ok(None)
-                    },
-                )?;
+                let output = self.format_intersection_member(link.left, prefix, true, writer)?;
+                let ends_line = output.pending.as_ref().is_some_and(|tail| {
+                    tail.comments
+                        .last()
+                        .is_some_and(|comment| comment.kind == CommentKind::Line)
+                });
+                self.format_expression_tail(output.pending, writer)?;
                 prefix = self.format_intersection_separator(
                     link.boundary,
                     link.continuation,
-                    tail,
+                    ends_line,
                     writer,
                 )?;
             }
-            self.format_intersection_member(intersection.last, prefix, writer, |_, output, _| {
-                Ok(output)
-            })
+            self.format_intersection_member(intersection.last, prefix, false, writer)
         })
     }
 
-    fn format_intersection_member<T>(
+    fn format_intersection_member(
         &mut self,
         node: IntersectionMember<'ast>,
         prefix: IntersectionPrefix<'ast>,
+        has_next: bool,
         writer: &mut Writer<'ast>,
-        finish: impl FnOnce(&mut Self, TypeOutput<'ast>, &mut Writer<'ast>) -> Result<T, FormatError>,
-    ) -> Result<T, FormatError> {
-        let body_opening = match &prefix {
-            IntersectionPrefix::Member { body_opening, .. } => *body_opening,
-            _ => BodyOpening::Plain,
-        };
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         let receives_head_line = match &prefix {
             IntersectionPrefix::Member {
                 continuation,
@@ -1174,12 +1047,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         });
                 }
                 IntersectionPrefix::Member {
-                    boundary,
-                    member_start,
                     leading_own_line,
                     leading_operator,
                     continuation,
-                    ..
                 } => {
                     if leading_operator {
                         writer.line();
@@ -1192,29 +1062,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             IntersectionContinuation::Inline { .. } => writer.space(),
                         }
                     }
-                    self.format_comment_boundary_with_layout(
-                        &boundary,
-                        CommentRunLayout::GroupedLeading(member_start),
-                        writer,
-                    )?;
                 }
             }
             let context = TypeContext::IntersectionMember {
                 line_continuation: receives_head_line,
-                body_opening,
+                has_next,
             };
-            let output = match node {
+            match node {
                 IntersectionMember::Type(node) => {
-                    self.format_prepared_type_body(node, context, TypeLayout::Root, writer)?
+                    self.format_prepared_type_body(node, context, TypeLayout::Root, writer)
                 }
                 IntersectionMember::Prepared(content) => self.format_prepared_type_content_body(
                     *content,
                     context,
                     TypeLayout::Root,
                     writer,
-                )?,
-            };
-            finish(self, output, writer)
+                ),
+            }
         };
         if indent {
             writer.indent(content)
@@ -1225,170 +1089,54 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_intersection_separator(
         &mut self,
-        mut boundary: IntersectionBoundary<'ast>,
+        boundary: IntersectionBoundary<'ast>,
         continuation: IntersectionContinuation,
-        tail: Option<(crate::formatter::comments::ExpressionTail<'ast>, usize)>,
+        tail_has_line: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<IntersectionPrefix<'ast>, FormatError> {
-        if let IntersectionBoundary::Formatted { before, after, .. }
-        | IntersectionBoundary::Bound { before, after, .. } = &mut boundary
-        {
-            if !before.is_empty() {
-                *before = before.pending(&self.comments);
-            }
-            if !after.is_empty() {
-                *after = after.pending(&self.comments);
-            }
-        }
-        if let (
-            Some((pending, cut)),
-            IntersectionBoundary::Formatted {
-                before,
-                after,
-                member_start,
-                ..
-            },
-        ) = (tail.as_ref(), &boundary)
-            && matches!(
-                self.comment_binding(
-                    pending.comments,
-                    Span::new(
-                        pending.source_end,
-                        pending
-                            .comments
-                            .last()
-                            .map_or(pending.source_end, |comment| comment.span.end)
-                    ),
-                    None,
-                ),
-                CommentBinding::Unbound,
-            )
-        {
-            let cut = *cut;
-            let source_end = pending.comments[..cut]
-                .last()
-                .map_or(pending.source_end, |comment| comment.span.end);
-            let remaining = pending.comments.len() - cut;
-            if cut != 0 {
-                let prefix = crate::formatter::comments::ExpressionTail {
-                    source_end: pending.source_end,
-                    comments: &pending.comments[..cut],
-                };
-                self.format_expression_tail(Some(prefix), writer)?;
-            }
-            let comments = self.comments.in_range(Span::new(source_end, *member_start));
-            debug_assert_eq!(
-                comments.len(),
-                remaining + before.comments().len() + after.comments().len()
-            );
-            let after = self.prepare_comment_boundary(comments, source_end, *member_start);
-            writer.space();
-            writer.text("&");
-            return Ok(IntersectionPrefix::Member {
-                boundary: after,
-                member_start: *member_start,
-                leading_own_line: true,
-                leading_operator: false,
-                continuation,
-                body_opening: BodyOpening::Plain,
-            });
-        }
-        let tail_has_line = tail.as_ref().is_some_and(|(tail, _)| {
-            tail.comments
-                .last()
-                .is_some_and(|comment| comment.kind == CommentKind::Line)
-        });
-        self.format_expression_tail(tail.map(|(tail, _)| tail), writer)?;
         if tail_has_line {
             writer.hard_line();
         }
-        let (before, after, member_start, leading_own_line, defer_line) = match boundary {
-            IntersectionBoundary::Source {
-                operator: source, ..
-            } => {
-                self.format_source_gap(source.prefix, writer)?;
-                return Ok(IntersectionPrefix::SourceMember {
-                    after: source.after,
+        match boundary {
+            IntersectionBoundary::Source { operator, .. } => {
+                self.format_source_gap(operator.prefix, writer)?;
+                Ok(IntersectionPrefix::SourceMember {
+                    after: operator.after,
                     continuation,
-                });
+                })
             }
             IntersectionBoundary::Bound { before, after, .. } => {
+                let before = before.pending(&self.comments);
                 self.format_intersection_before(&before, tail_has_line, writer)?;
-                before
-                    .line_constraint()
-                    .write(writer, FlatSeparator::Space, Writer::space);
+                if !tail_has_line || !before.is_empty() {
+                    before
+                        .line_constraint()
+                        .write(writer, FlatSeparator::Space, Writer::space);
+                }
                 writer.text("&");
-                return Ok(IntersectionPrefix::BoundMember {
-                    boundary: after,
+                Ok(IntersectionPrefix::BoundMember {
+                    boundary: after.pending(&self.comments),
                     continuation,
-                });
+                })
             }
-            IntersectionBoundary::Formatted {
-                before,
-                after,
-                member_start,
-                leading_own_line,
-                defer_line,
-            } => (before, after, member_start, leading_own_line, defer_line),
-        };
-        if defer_line && let [comment] = before.comments() {
-            self.format_intersection_line_suffix(before.comments(), *comment, writer)?;
-        } else {
-            self.format_intersection_before(&before, tail_has_line, writer)?;
+            IntersectionBoundary::Plain { leading_own_line } => {
+                let leading_operator = !tail_has_line
+                    && self.options.experimental_operator_position
+                        == crate::OperatorPosition::Start
+                    && matches!(continuation, IntersectionContinuation::Line);
+                if !leading_operator {
+                    if !tail_has_line {
+                        writer.space();
+                    }
+                    writer.text("&");
+                }
+                Ok(IntersectionPrefix::Member {
+                    leading_own_line,
+                    leading_operator,
+                    continuation,
+                })
+            }
         }
-        let before_has_line =
-            self.comment_run_has_own_line_tail(before.comments(), before.source_end());
-        let leading_operator = self.options.experimental_operator_position
-            == crate::OperatorPosition::Start
-            && matches!(continuation, IntersectionContinuation::Line)
-            && !before_has_line;
-        if before_has_line {
-            before
-                .line_constraint()
-                .write(writer, FlatSeparator::Space, Writer::space);
-        } else if !leading_operator {
-            writer.space();
-        }
-        if !leading_operator {
-            writer.text("&");
-        }
-        // A following leading run or line owns the handoff instead of the body.
-        let body_opening = if matches!(continuation, IntersectionContinuation::Inline { .. })
-            && !leading_own_line
-            && after.is_empty()
-            && before
-                .comments()
-                .last()
-                .is_some_and(|comment| comment.kind == CommentKind::Line)
-        {
-            BodyOpening::AfterOperatorLine
-        } else {
-            BodyOpening::Plain
-        };
-        Ok(IntersectionPrefix::Member {
-            boundary: after,
-            member_start,
-            leading_own_line,
-            leading_operator,
-            continuation,
-            body_opening,
-        })
-    }
-
-    #[cold]
-    fn format_intersection_line_suffix(
-        &mut self,
-        comments: &'ast [Comment],
-        comment: Comment,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.comments.claim(comments)?;
-        writer.line_suffix_boundary();
-        writer.line_suffix(|writer| {
-            writer.space();
-            writer.text(self.source(comment.span).trim_end());
-        });
-        Ok(())
     }
 
     fn format_intersection_before(
@@ -1408,30 +1156,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.format_comment_boundary(before, writer)
         }
-    }
-
-    /// The inline prefix remains with the left member; a following physical
-    /// run is prepared with the next member after the separator.
-    fn intersection_tail_inline_prefix(
-        &self,
-        tail: &crate::formatter::comments::ExpressionTail<'ast>,
-    ) -> Option<usize> {
-        let mut inline_end = tail.source_end;
-        let mut inline_count = 0;
-        let mut separated = false;
-        for (index, comment) in tail.comments.iter().enumerate() {
-            if !separated {
-                separated = self.line_breaks(inline_end, comment.span.start) != 0;
-                if !separated {
-                    inline_count = index + 1;
-                    inline_end = comment.span.end;
-                }
-            }
-            if comment.kind == CommentKind::Line {
-                return Some(inline_count);
-            }
-        }
-        separated.then_some(inline_count)
     }
 
     pub(super) fn prepare_union(
@@ -1488,7 +1212,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let member = current.node.span(self.ast);
             (member.start <= selected.start && selected.end <= member.end).then_some(owner)
         });
-        let preserve_lines = self.diagnostic_range_is_sensitive(span);
+
         let leading = if leading.start == leading.end {
             UnionLeading::Empty
         } else {
@@ -1504,25 +1228,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         leading,
                     ));
                 };
-                let resolve_head_binding = |comment| {
-                    let roles = self.comment_roles(comment);
-                    // Optimizer and cast annotations have no expression target in a type head.
-                    if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
-                        CommentBinding::SourceBound
-                    } else {
-                        CommentBinding::Unbound
-                    }
-                };
                 let split = comments.partition_point(|comment| comment.span.end <= operator);
                 let (before, after) = comments.split_at(split);
-                let before_binding =
-                    self.comment_run_binding(before.iter().copied(), resolve_head_binding);
-                let after_binding =
-                    self.comment_run_binding(after.iter().copied(), resolve_head_binding);
-                let binding = before_binding.combine(after_binding);
                 let after = self.prepare_comment_boundary(after, operator + 1, first_start);
-                let after = if !after.is_empty() && matches!(after_binding, CommentBinding::Unbound)
-                {
+                let after = if !after.is_empty() {
                     UnionMemberPrefix::Leading {
                         boundary: after,
                         member_start: first_start,
@@ -1533,14 +1242,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 UnionLeading::Formatted {
                     before: self.prepare_comment_boundary(before, leading.start, operator),
                     after,
-                    retain_operator: node.source_head.is_some()
-                        || preserve_lines
-                        || !matches!(binding, CommentBinding::Unbound),
+                    retain_operator: node.source_head.is_some(),
                 }
             }
         };
         let mut hug = match &leading {
-            _ if preserve_lines => UnionHug::Unavailable,
             UnionLeading::Empty => UnionHug::NoObject,
             UnionLeading::Formatted { before, after, .. }
                 if before.is_empty() && after.boundary().is_empty() =>
@@ -1592,9 +1298,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             last: current,
             trailing: None,
             first_start,
-            opening: UnionOpening::Line(self.line_constraint(span.start, span.start)),
+            tuple_opening: None,
             hug,
-            preserve_lines,
         })
     }
 
@@ -1644,19 +1349,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             links,
             last,
             trailing,
-            opening,
+            tuple_opening,
             hug,
-            preserve_lines,
             ..
         } = union;
-        // Optional parentheses cannot insert a line between a directive and its target.
-        let tuple_element = layout == TypeLayout::MultipleTupleElement && !preserve_lines;
+        let tuple_element = layout == TypeLayout::MultipleTupleElement;
         let content = |writer: &mut Writer<'ast>| {
             if let Some(head) = head {
                 writer.write_fragment(head);
             }
             let content = |writer: &mut Writer<'ast>| {
-                let leading = self.format_union_leading(leading, hug, preserve_lines, writer)?;
+                let leading = self.format_union_leading(leading, hug, writer)?;
                 let mut prefix = leading;
                 let mut prepared = None;
                 let mut links = links.into_iter().peekable();
@@ -1709,7 +1412,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Ok(output)
                 }
             };
-            let output = if hug || tuple_element || matches!(opening, UnionOpening::Tuple(_)) {
+            let output = if hug || tuple_element || tuple_opening.is_some() {
                 content(writer)?
             } else {
                 writer.group(false, content)?
@@ -1722,15 +1425,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(output)
             }
         };
-        let opening = match opening {
-            UnionOpening::Line(line) => line,
-            UnionOpening::Tuple(tuple) => return tuple.write(writer, content),
-        };
+        if let Some(tuple) = tuple_opening {
+            return tuple.write(writer, content);
+        }
         if hug {
             return content(writer);
         }
         match layout {
-            TypeLayout::MultipleTupleElement if tuple_element => writer.group(false, |writer| {
+            TypeLayout::MultipleTupleElement => writer.group(false, |writer| {
                 let tail = writer.indent(|writer| {
                     writer.if_break("(");
                     writer.soft_line();
@@ -1740,8 +1442,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.if_break(")");
                 Ok(tail)
             }),
-            TypeLayout::MultipleTupleElement
-            | TypeLayout::AliasRhs
+            TypeLayout::AliasRhs
             | TypeLayout::ContinuationRoot
             | TypeLayout::CallerIndented
             | TypeLayout::ConditionalTest
@@ -1751,7 +1452,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.group(false, |writer| {
                     writer.indent(|writer| {
                         if layout != TypeLayout::OpeningProvided {
-                            opening.write_breakable(writer, FlatSeparator::Empty);
+                            writer.soft_line();
                         }
                         content(writer)
                     })
@@ -1764,12 +1465,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         leading: UnionLeading<'ast>,
         hug: bool,
-        preserve_lines: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<UnionMemberPrefix<'ast>>, FormatError> {
-        // A source-sensitive union can inherit a broken group while its own
-        // separators remain on their original lines. Its leading operator must
-        // therefore come from the source rather than the surrounding group.
         match leading {
             UnionLeading::Source(span) => {
                 self.format_verbatim_with_comments(
@@ -1780,13 +1477,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 Ok(None)
             }
             UnionLeading::Empty => {
-                if !hug && !preserve_lines {
+                if !hug {
                     writer.if_break("| ");
                 }
                 Ok(None)
             }
             UnionLeading::MemberHead(prefix) => {
-                if !hug && !preserve_lines {
+                if !hug {
                     writer.if_break("| ");
                 }
                 Ok(Some(prefix))
@@ -1812,7 +1509,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 if retain_operator {
                     writer.text(operator);
-                } else if !hug && !preserve_lines {
+                } else if !hug {
                     writer.if_break(operator);
                 }
                 if after.boundary().is_empty() {
@@ -2082,7 +1779,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let movable = node.source_owner.is_none()
             && node.source_head.is_none()
             && matches!(
-                self.comment_binding(comments, leading, Some(first_span)),
+                self.comment_binding(comments, Some(first_span)),
                 CommentBinding::Unbound
             );
         if !movable {
@@ -2149,11 +1846,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || !union.accepts_inline_head()
             || !self.union_head_is_inline(pending.comments, pending.next_start)
             || !matches!(
-                self.comment_binding(
-                    pending.comments,
-                    Span::new(first.span.start, target.start),
-                    Some(target),
-                ),
+                self.comment_binding(pending.comments, Some(target),),
                 CommentBinding::Unbound
             )
         {
@@ -2295,11 +1988,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments
         };
         if matches!(pending.position, TypeHeadPosition::Emitted) {
-            self.format_comment_run(
-                comments,
-                CommentRunLayout::InlineLeading(next_start),
-                writer,
-            )
+            let layout = if pending.group == TypeHeadGroup::Caller {
+                self.inline_child_layout(comments, next_start)
+            } else {
+                CommentRunLayout::InlineLeading(next_start)
+            };
+            self.format_comment_run(comments, layout, writer)
         } else {
             self.format_relocated_type_head(comments, next_start, writer)
         }
@@ -2344,24 +2038,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (prefix, member) = comments.split_at(split);
         let first = member.first()?;
         if !matches!(
-            self.comment_binding(
-                member,
-                Span::new(first.span.start, target.start),
-                Some(target),
-            ),
+            self.comment_binding(member, Some(target),),
             CommentBinding::Unbound
         ) {
             return None;
         }
         let prefix = self.prepare_comment_boundary(prefix, boundary.source_end(), first.span.start);
-        let opening = self.line_constraint(boundary.source_end(), comments[0].span.start);
+
         let next_start = first.span.start;
         let member = self.prepare_comment_boundary(member, first.span.start, target.start);
         union.set_inline_head(member, target.start);
         Some(PreparedUnionHeadPrefix {
             boundary: prefix,
             next_start,
-            opening,
         })
     }
 
@@ -2676,7 +2365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let (before, after) = comments.split_at(split);
         if self.has_suppression {
-            let source = match kind {
+            let target = match kind {
                 CompoundTypeKind::Union => self.select_compound_boundary_suppression::<true>(
                     operator, comments, split, left, right,
                 ),
@@ -2685,10 +2374,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         operator, comments, split, left, right,
                     ),
             };
-            if let Some(target) = source {
+            if !target.is_empty() {
                 let right_span = right.node.span(self.ast);
                 if matches!(kind, CompoundTypeKind::Union)
-                    && matches!(target, TypeSuppressionTarget::Following)
+                    && target == TypeSuppressionTarget::FOLLOWING
                     && right.source_owner == Some(right.node)
                     && comments.first().is_some_and(|comment| {
                         let previous_end = if comment.span.start < operator {
@@ -2699,7 +2388,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.line_breaks(previous_end, comment.span.start) != 0
                     })
                     && self
-                        .comment_binding(comments, gap, Some(right_span))
+                        .comment_binding(comments, Some(right_span))
                         .allows_relocation(Some(right_span))
                 {
                     return Ok(TypeBoundaryLayout::Formatted {
@@ -2713,7 +2402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if matches!(kind, CompoundTypeKind::Union)
             && !comments.is_empty()
             && matches!(
-                self.comment_binding(comments, gap, Some(right.node.span(self.ast))),
+                self.comment_binding(comments, Some(right.node.span(self.ast))),
                 CommentBinding::Unbound
             )
         {
@@ -2781,43 +2470,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         split: usize,
         left: &mut PreparedType,
         right: &mut PreparedType,
-    ) -> Option<TypeSuppressionTarget> {
-        if !self.has_suppression {
-            return None;
-        }
+    ) -> TypeSuppressionTarget {
         let (before, after) = comments.split_at(split);
-        let mut target: Option<TypeSuppressionTarget> = None;
+        let mut targets = TypeSuppressionTarget::empty();
         let mut attachment = None;
-        for (_, position) in self.suppressed_comment_runs(before, operator) {
-            let selected = if matches!(position, SuppressionPosition::OwnLine) {
-                TypeSuppressionTarget::Following
-            } else {
-                TypeSuppressionTarget::Preceding
-            };
-            target = Some(target.map_or(selected, |target| target.combine(selected)));
-            if matches!(position, SuppressionPosition::OwnLine) {
-                if UNION {
-                    right.source_owner = Some(right.node);
-                } else {
-                    let attachment =
-                        attachment.get_or_insert_with(|| self.type_attachment_head(right.node));
-                    self.select_type_head_with_attachment(right, attachment, position);
-                }
-            } else {
-                left.source_owner = Some(left.node);
-            }
-        }
-        for (_, position) in self.suppressed_comment_runs(after, right.node.span(self.ast).start) {
-            let selected = if matches!(position, SuppressionPosition::EndOfLine) {
-                TypeSuppressionTarget::Preceding
-            } else {
-                TypeSuppressionTarget::Following
-            };
-            target = Some(target.map_or(selected, |target| target.combine(selected)));
-            if matches!(position, SuppressionPosition::EndOfLine) {
-                left.source_owner = Some(left.node);
-            } else {
-                if UNION {
+        let right_start = right.node.span(self.ast).start;
+        for (side, comments, end) in [
+            (TypeSuppressionTarget::PRECEDING, before, operator),
+            (TypeSuppressionTarget::FOLLOWING, after, right_start),
+        ] {
+            for (_, position) in self.suppressed_comment_runs(comments, end) {
+                let target = match position {
+                    SuppressionPosition::OwnLine => TypeSuppressionTarget::FOLLOWING,
+                    SuppressionPosition::EndOfLine => TypeSuppressionTarget::PRECEDING,
+                    SuppressionPosition::Inline => side,
+                };
+                targets |= target;
+                if target == TypeSuppressionTarget::PRECEDING {
+                    left.source_owner = Some(left.node);
+                } else if UNION {
                     right.source_owner = Some(right.node);
                 } else {
                     let attachment =
@@ -2829,7 +2500,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(attachment) = attachment {
             self.finalize_type_head(right, &attachment, comments);
         }
-        target
+        targets
     }
 
     fn format_compound_boundary(
@@ -2954,8 +2625,8 @@ mod tests {
                 let pair = [*left, *right];
                 let end = match &i.links[0].boundary {
                     IntersectionBoundary::Source { operator, .. } => Some(operator.prefix.end),
-                    IntersectionBoundary::Formatted { after, .. }
-                    | IntersectionBoundary::Bound { after, .. } => Some(after.source_end()),
+                    IntersectionBoundary::Plain { .. } => None,
+                    IntersectionBoundary::Bound { after, .. } => Some(after.source_end()),
                 };
                 (PreparedTypeContent::Intersection(i), pair, end)
             }

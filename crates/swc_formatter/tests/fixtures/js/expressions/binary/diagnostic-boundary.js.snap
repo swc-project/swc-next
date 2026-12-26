@@ -8,40 +8,47 @@ second + third;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third;
+  second +
+  third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third
+  second +
+  third
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third;
+  second +
+  third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third;
+  second +
+  third;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 first + // @ts-expect-error
-	second + third;
+	second +
+	third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third;
+  second +
+  third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 first + // @ts-expect-error
-  second + third;
+  second +
+  third;

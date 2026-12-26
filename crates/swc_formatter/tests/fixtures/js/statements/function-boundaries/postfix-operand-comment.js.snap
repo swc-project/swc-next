@@ -14,8 +14,8 @@ function f() {
 function f() {
   return (
     // line
-    first--
-  );
+    first
+  )--;
 }
 
 ---------- Options ----------
@@ -24,8 +24,8 @@ function f() {
 function f() {
   return (
     // line
-    first--
-  )
+    first
+  )--
 }
 
 ---------- Options ----------
@@ -34,8 +34,8 @@ function f() {
 function f() {
   return (
     // line
-    first--
-  );
+    first
+  )--;
 }
 
 ---------- Options ----------
@@ -44,6 +44,6 @@ function f() {
 function f() {
 	return (
 		// line
-		first--
-	);
+		first
+	)--;
 }

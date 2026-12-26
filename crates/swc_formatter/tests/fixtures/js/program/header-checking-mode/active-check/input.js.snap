@@ -9,12 +9,12 @@ missing;
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-check
-; // @ts-nocheck
+// @ts-nocheck
 missing
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // @ts-check
-; // @ts-nocheck
+// @ts-nocheck
 missing;

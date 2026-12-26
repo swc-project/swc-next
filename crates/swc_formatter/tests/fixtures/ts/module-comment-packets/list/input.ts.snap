@@ -7,10 +7,10 @@ export { value /* interior */ } /* suffix */ from "module";
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 export {
-  value /* interior */ /* suffix */,
-} from "module";
+  value /* interior */,
+} /* suffix */ from "module";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export { value /* interior */ /* suffix */ } from "module";
+export { value /* interior */ } /* suffix */ from "module";

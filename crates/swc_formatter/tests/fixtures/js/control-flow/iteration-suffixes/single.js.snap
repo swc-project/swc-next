@@ -7,8 +7,8 @@ for (var value = // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-for (var value = (name in object) in source)
-  // note
+for (var value = // note
+  (name in object) in source)
   consume(value);
 
 ---------- Options ----------

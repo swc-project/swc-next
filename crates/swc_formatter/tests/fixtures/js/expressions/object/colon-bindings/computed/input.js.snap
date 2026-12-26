@@ -9,7 +9,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  [name]:
-    /** @satisfies {number} */
-    value,
+  [name]
+  /** @satisfies {number} */
+  : value,
 });

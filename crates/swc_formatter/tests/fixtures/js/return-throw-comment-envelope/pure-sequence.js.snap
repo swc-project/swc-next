@@ -11,7 +11,8 @@ function f() {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function f() {
-  return (/* @__PURE__ */ make(),
+  return (
+    /* @__PURE__ */ make(),
     source
       // result member
       .value
@@ -22,7 +23,8 @@ function f() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return (/* @__PURE__ */ make(),
+  return (
+    /* @__PURE__ */ make(),
     source
       // result member
       .value
@@ -33,7 +35,8 @@ function f() {
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return (/* @__PURE__ */ make(),
+  return (
+    /* @__PURE__ */ make(),
     source
       // result member
       .value

@@ -11,6 +11,8 @@ let first: number; let second: string;
 let first: number;
 let second: string;
 ({
-  k:
+  k: (
     // @ts-ignore
-    /* tail */ (first = second), });
+    /* tail */ first = second
+  ),
+});

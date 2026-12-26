@@ -8,22 +8,30 @@ if (missing) { absent(); }
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-if (missing) { absent(); }
+if (missing) {
+  absent();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-if (missing) { absent() }
+if (missing) {
+  absent()
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-if (missing) { absent(); }
+if (missing) {
+  absent();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-if (missing) { absent() }
+if (missing) {
+  absent()
+}

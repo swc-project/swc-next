@@ -197,12 +197,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         condition: &mut Condition<'ast>,
     ) -> Option<ConditionLineSuffix<'ast>> {
-        let ConditionHeader::Canonical {
-            keyword_end,
-            opening,
-            ..
-        } = &condition.header
-        else {
+        let ConditionHeader::Canonical { opening, .. } = &condition.header else {
             return None;
         };
         if condition.mode != ContentMode::Formatted {
@@ -219,14 +214,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let comments = &condition.leading[..split];
         let suffix = ConditionLineSuffix::new(comments)?;
-        if !self
-            .comment_binding(
-                comments,
-                Span::new(*keyword_end, condition.expression.span(self.ast).start),
-                None,
-            )
-            .allows_relocation(None)
-        {
+        if !self.comment_binding(comments, None).allows_relocation(None) {
             return None;
         }
         condition.leading = &condition.leading[split..];
@@ -275,16 +263,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         if self.content_mode(before) == ContentMode::Verbatim {
-            let before_keyword = Span::new(gap.start, keyword.start);
             let body = statement.span(self.ast);
             // The body keeps its raw syntax, while an unbound keyword join can
             // use the same layout as an ordinary controlled-body tail.
             if boundary.preceding != ControlledBodyContent::SourceNode
                 || boundary.following == ContentMode::Verbatim
-                || self.has_line_directive_in(before_keyword)
-                || self.lint_line_intersects(Span::new(gap.start, keyword.end))
                 || !self
-                    .comment_binding(before, before_keyword, Some(body))
+                    .comment_binding(before, Some(body))
                     .allows_relocation(Some(body))
             {
                 boundary.source = Some(gap);

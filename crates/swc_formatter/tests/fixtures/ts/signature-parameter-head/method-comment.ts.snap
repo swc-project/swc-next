@@ -12,7 +12,8 @@ type Cache = {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 type Cache = {
-  provide<T>( // Load from the cache or compute a new entry.
+  provide<T>(
+    // Load from the cache or compute a new entry.
     key: string,
     callback: (value: T) => void,
   ): void;

@@ -184,7 +184,7 @@ fn non_null_statement_heads() {
 
     assert_statement_head("((value // note\n))!;", true, "(");
 
-    assert_statement_head("(value /* note */)!;", false, "value");
+    assert_statement_head("(value /* note */)!;", true, "(");
 
     assert_statement_head("(value) /* prettier-ignore */ !;", true, "(");
 }

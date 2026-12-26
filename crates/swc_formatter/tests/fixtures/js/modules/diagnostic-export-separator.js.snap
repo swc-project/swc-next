@@ -10,9 +10,7 @@ export { /* @ts-ignore */ a
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 export {
-  /* @ts-ignore */ a
-  , /* x */ // y
-
+  /* @ts-ignore */ a /* x */, // y
   t,
 };
 
@@ -20,9 +18,7 @@ export {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 export {
-  /* @ts-ignore */ a
-  , /* x */ // y
-
+  /* @ts-ignore */ a /* x */, // y
   t,
 };
 
@@ -30,8 +26,6 @@ export {
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":20,"quoteStyle":"single","semicolons":"as-needed"}
 ---------- Output ----------
 export {
-  /* @ts-ignore */ a
-  , /* x */ // y
-
+  /* @ts-ignore */ a /* x */, // y
   t,
 }

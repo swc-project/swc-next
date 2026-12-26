@@ -10,5 +10,5 @@ void
 ---------- Output ----------
 void (
   /* note */
-  /*#__PURE__*/ value.toFixed()
+  (/*#__PURE__*/ value).toFixed()
 );

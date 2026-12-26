@@ -8,15 +8,13 @@ const value: Map<string, Array<number>> = /* fallback */ (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value: Map<
-  string,
-  Array<number>
-> = /* fallback */ /* prettier-ignore */ read(  key  );
+const value: Map<string, Array<number>> = /* fallback */ (
+  /* prettier-ignore */ read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value: Map<
-  string,
-  Array<number>
-> = /* fallback */ /* prettier-ignore */ read(  key  )
+const value: Map<string, Array<number>> = /* fallback */ (
+  /* prettier-ignore */ read(  key  )
+)

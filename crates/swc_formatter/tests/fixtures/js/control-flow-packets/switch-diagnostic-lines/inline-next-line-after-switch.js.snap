@@ -10,7 +10,9 @@ missingAfter();
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ case 1: missingBody(); }
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody();
+}
 missingAfter();
 
 ---------- Options ----------
@@ -19,7 +21,9 @@ missingAfter();
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ case 1: missingBody() }
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody()
+}
 missingAfter()
 
 ---------- Options ----------
@@ -28,7 +32,9 @@ missingAfter()
 switch (kind) {
   case 0:
     break;
-  /* eslint-disable-next-line no-undef */ case 1: missingBody(); }
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody();
+}
 missingAfter();
 
 ---------- Options ----------
@@ -37,5 +43,7 @@ missingAfter();
 switch (kind) {
   case 0:
     break
-  /* eslint-disable-next-line no-undef */ case 1: missingBody() }
+  /* eslint-disable-next-line no-undef */ case 1:
+    missingBody()
+}
 missingAfter()

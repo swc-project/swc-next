@@ -8,22 +8,29 @@ first; // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 first; // @ts-ignore
-[second, third]; next;
+[second, third];
+next;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first // @ts-ignore
-;[second, third]; next
+;[second, third]
+next
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 first; // @ts-ignore
-[second, third]; next;
+[
+  second,
+  third,
+];
+next;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":80}
 ---------- Output ----------
 first; // @ts-ignore
-[second, third]; next;
+[second, third];
+next;

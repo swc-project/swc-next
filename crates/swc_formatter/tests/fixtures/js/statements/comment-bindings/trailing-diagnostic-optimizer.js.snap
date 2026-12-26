@@ -13,8 +13,8 @@ call(); // @ts-expect-error #__PURE__
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-call(); // @ts-expect-error #__PURE__
-(() => call())()
+call() // @ts-expect-error #__PURE__
+;(() => call())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -25,5 +25,5 @@ call(); // @ts-expect-error #__PURE__
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-call(); // @ts-expect-error #__PURE__
-(() => call())()
+call() // @ts-expect-error #__PURE__
+;(() => call())()

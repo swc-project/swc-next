@@ -11,18 +11,17 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(/* prettier-ignore */ <T>  ( value )
-) << right;
+(/* prettier-ignore */ <T>  ( value )) <<
+  right;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
-;(/* prettier-ignore */ <T>  ( value )
-) <<
+;(/* prettier-ignore */ <T>  ( value )) <<
   right
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
-(/* prettier-ignore */ <T>  ( value )
-) << right;
+(/* prettier-ignore */ <T>  ( value )) <<
+	right;

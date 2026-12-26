@@ -10,7 +10,8 @@ function f(){ // @ts-expect-error
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  /* first */ /* second */
+  /* first */
+  /* second */
 }
 
 ---------- Options ----------
@@ -18,7 +19,8 @@ function f() {
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  /* first */ /* second */
+  /* first */
+  /* second */
 }
 
 ---------- Options ----------
@@ -26,5 +28,6 @@ function f() {
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  /* first */ /* second */
+  /* first */
+  /* second */
 }

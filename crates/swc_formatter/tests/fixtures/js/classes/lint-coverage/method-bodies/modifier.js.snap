@@ -14,8 +14,7 @@ class Entry {
 ---------- Output ----------
 class Entry {
   // eslint-disable-next-line no-restricted-syntax
-  static /* modifier */
-  async update(
+  static /* modifier */ async update(
     value,
   ) {
     this.value =
@@ -28,8 +27,7 @@ class Entry {
 ---------- Output ----------
 class Entry {
   // eslint-disable-next-line no-restricted-syntax
-  static /* modifier */
-  async update(
+  static /* modifier */ async update(
     value,
   ) {
     this.value =

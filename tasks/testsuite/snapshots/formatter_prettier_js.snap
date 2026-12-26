@@ -3,19 +3,19 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 954
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1187/1258 (94.36%)
-Snapshot matched: 1187/1258
+Passed: 1146/1258 (91.10%)
+Snapshot matched: 1146/1258
 Range snapshots matched: 46/49
 AST parity: 1258/1258
 AST mismatched: 0/1258
 AST format errors: 0/1258
-Mismatched: 71/1258
-Known mismatches: 43/1258
-Unclassified mismatches: 28/1258
+Mismatched: 112/1258
+Known mismatches: 74/1258
+Unclassified mismatches: 38/1258
 Format errors: 0/1258
 Panicked: 0/1258
 Not idempotent: 0/1209
-Migration from Prettier: 23/1209 changed (1.90%)
+Migration from Prettier: 29/1209 changed (2.40%)
 Ignored files: 154
 Parse errors: 0/1258
 Expected parser errors: 136
@@ -157,6 +157,16 @@ Unsupported option sets: 1
 
 # Known divergences
 
+## Align `{}` with `export` after a line comment and keep alias comments after `as`
+
+- js/comments/export.js (default options)
+- js/comments/export.js (semi: false)
+
+## Avoid adding or removing JSDoc bindings on parenthesized expressions
+
+- js/comments-closure-typecast/non-casts.js (default options)
+- js/nullish-coalescing/comments.js (default options)
+
 ## Convert line endings only within the formatted range
 
 - js/eol/range-1.js (endOfLine: "cr", rangeEnd: 26, rangeStart: 10)
@@ -184,20 +194,71 @@ Unsupported option sets: 1
 
 - jsx/comments/in-end-tag.js (bracketSameLine: true)
 
+## Keep comments before `try`, `catch` and `finally` blocks outside those blocks
+
+- js/comments/try.js (default options)
+- js/comments/try.js (semi: false)
+- js/try-statement/try.js (default options)
+
+## Keep comments before the opening parenthesis outside the argument list
+
+- js/import-sync/comments.js (default options)
+- js/last-argument-expansion/edge_case.js (default options)
+
 ## Keep comments before their array elision comma
 
 - js/array-exprssion/numbers-with-holes.js (default options)
+
+## Keep comments between a label and its statement
+
+- js/label/comment.js (default options)
+
+## Keep comments between the optional call operator and the argument list
+
+- js/call-expression/no-argument/no-arguments.js (default options)
 
 ## Keep comments inside retained operand parentheses
 
 - js/comments/15661.js (default options)
 - js/comments/15661.js (semi: false)
 
+## Keep comments on their original side of `as` within import and export specifiers
+
+- js/comments/export-and-import.js (default options)
+- js/comments/export-and-import.js (semi: false)
+- js/import-statement/comments.js (default options)
+- js/import-statement/comments.js (bracketSpacing: false)
+
+## Keep comments on their original side of the `with` or `assert` keyword
+
+- js/import-assertions/keyword-detect.js (default options)
+- js/import-attributes/keyword-detect.js (default options)
+
+## Keep comments with the assignment target or value they describe
+
+- js/assignment-expression/comments/string.js (default options)
+- js/comments/assignment-pattern.js (default options)
+- js/comments/assignment-pattern.js (semi: false)
+- js/comments/assignment/variable-declarator.js (default options)
+
+## Keep control flow comments on their original side of operators and parentheses
+
+- js/comments/while-like/if.js (default options)
+- js/comments/while-like/switch.js (default options)
+- js/comments/while-like/while.js (default options)
+- js/comments/while-like/with.js (default options)
+
+## Keep dangling comments inside empty import attribute and assertion lists
+
+- js/import-assertions/empty.js (default options)
+- js/import-attributes/empty.js (default options)
+
 ## Keep ignore markers on their original verbatim target
 
 - js/ignore/issue-11077.js (default options)
 - js/ignore/issue-13737.js (default options)
 - js/ignore/issue-14404.js (default options)
+- js/ignore/issue-9335.js (default options)
 - js/ignore/semi/class-expression-decorator.js (default options)
 - js/ignore/semi/class-expression-decorator.js (semi: false)
 - js/ignore/semi/head-ignored.js (default options)
@@ -213,23 +274,33 @@ Unsupported option sets: 1
 
 ## Keep source parentheses around commented curried arrow bodies
 
+- js/arrow-function/arrow-chain-with-trailing-comments.js (arrowParens: "always")
+- js/arrow-function/arrow-chain-with-trailing-comments.js (arrowParens: "avoid")
 - js/arrow-function/currying-4.js (arrowParens: "always")
 - js/arrow-function/currying-4.js (arrowParens: "avoid")
+
+## Place commas before trailing block comments for clearer multiline lists
+
+- js/comments/last-arg.js (default options)
+- js/comments/last-arg.js (semi: false)
 
 ## Preserve class members when only their leading whitespace is selected
 
 - js/range/issue-3789-2.js (rangeEnd: 18, rangeStart: 17)
 
+## Preserve comment order around loop parentheses and the `for`, `await` and `using` keywords
+
+- js/comments/dangling_for.js (default options)
+- js/comments/dangling_for.js (semi: false)
+- js/explicit-resource-management/for-await-using-of-comments.js (default options)
+- js/explicit-resource-management/valid-await-using-comments.js (default options)
+
 ## Preserve comments on their original side of operator and terminator tokens
 
-- js/binary-expression/chain-expression.js (default options)
-- js/comments/binary-expressions.js (default options)
-- js/comments/binary-expressions.js (semi: false)
 - js/comments/empty-statements.js (default options)
 - js/comments/empty-statements.js (semi: false)
 - js/comments/variable-declarator.js (default options)
 - js/comments/variable-declarator.js (semi: false)
-- js/embeded/indention/indention.js (default options)
 
 ## Preserve the complete hashbang payload
 
@@ -240,36 +311,44 @@ Unsupported option sets: 1
 
 - js/unicode/nbsp-jsx.js (default options)
 
-## Preserve which lines TypeScript diagnostic directives cover
+## Preserve whitespace before the semicolon in ignored class fields
 
-- js/comments/issue-11050.js (default options)
-- js/comments/issue-11050.js (semi: false)
+- js/ignore/semi/class-property.js (default options)
 
 # Failed
 
-- js/arrow-function/arrow-chain-with-trailing-comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- js/array-exprssion/preserve_empty_lines.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/arrow-function/comments/multiple-comments-before-arrow.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/arrow-function/parenthesized-body/issue-19261.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/assignment-expression/comments/function.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/binary-expression/comment.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/binary-expression/inline-object-array.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- js/binary-expression/mutiple-comments/17192.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/binary-math/parens.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/class-comment/superclass-2.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/class-comment/superclass.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/iife-issue-5850-isolated.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/iife.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/issue-4124.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/member.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/nested.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments-closure-typecast/no-semi/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/comments-closure-typecast/nullish-coalescing.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/comments/dangling_for.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
-- js/comments/try.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
-- js/comments/while-like/switch.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/comments/binary-expressions-block-comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- js/comments/binary-expressions-parens.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- js/conditional-expression/comments.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
+- js/conditional-expression/postfix-ternary-regressions.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/decorators/export-comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/explicit-resource-management/for-await-using-of-comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/explicit-resource-management/valid-await-using-comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/for-of-statement/comments-before-keyword.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/for-of-statement/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/ignore/semi/asi.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/ignore/semi/class-property.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
-- js/import-sync/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/function/iife.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/ignore/semi/class-property.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/import-statement/empty-import/empty-import.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/long-module-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-sync/trailing-comma.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/nullish-coalescing/array-chain.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/sequence-expression/parenthesized-trailing-comment.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/sequence-expression/parenthesized.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
+- js/switch/comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/top-level-await/test.cjs: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/try-statement/try.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- jsx/comments/in-opening-tag-name.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 
 # Unsupported option sets
 

@@ -8,4 +8,6 @@ class C { field = 42; }
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // eslint-disable-next-line no-unused-vars, no-magic-numbers
-class C { field = 42; }
+class C {
+  field = 42;
+}

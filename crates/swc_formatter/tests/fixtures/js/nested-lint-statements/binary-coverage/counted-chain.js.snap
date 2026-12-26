@@ -13,8 +13,10 @@ const result = firstValue +
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(
     firstArgument,
     secondArgument,
@@ -26,8 +28,10 @@ const result =
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(
     firstArgument,
     secondArgument,
@@ -39,8 +43,10 @@ const result =
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(
     firstArgument,
     secondArgument,
@@ -52,8 +58,10 @@ const result =
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(
     firstArgument,
     secondArgument,
@@ -65,8 +73,10 @@ const result =
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(firstArgument, secondArgument);
 
 ---------- Options ----------
@@ -75,6 +85,8 @@ const result =
 const result =
   firstValue +
   /* c8 ignore next 2 */
-  secondValue + thirdValue +
-  fourthValue + fifthValue +
+  secondValue +
+  thirdValue +
+  fourthValue +
+  fifthValue +
   computeFree(firstArgument, secondArgument)

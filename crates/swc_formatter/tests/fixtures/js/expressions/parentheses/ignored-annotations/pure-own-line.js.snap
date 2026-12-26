@@ -9,8 +9,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
   (/*#__PURE__*/ (f)( value )
-    /* prettier-ignore */
-  ),
+/* prettier-ignore */),
 ];
 
 ---------- Options ----------
@@ -18,8 +17,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
   (/*#__PURE__*/ (f)( value )
-    /* prettier-ignore */
-  ),
+/* prettier-ignore */),
 ];
 
 ---------- Options ----------
@@ -27,8 +25,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ;[
   (/*#__PURE__*/ (f)( value )
-    /* prettier-ignore */
-  ),
+/* prettier-ignore */),
 ]
 
 ---------- Options ----------
@@ -36,6 +33,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ;[
   (/*#__PURE__*/ (f)( value )
-    /* prettier-ignore */
-  ),
+/* prettier-ignore */),
 ]

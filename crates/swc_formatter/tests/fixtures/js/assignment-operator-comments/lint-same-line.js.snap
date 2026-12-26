@@ -7,17 +7,16 @@ value = /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-value = /* eslint-disable-line no-undef */
-  read();
+value = /* eslint-disable-line no-undef */ read();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-value = /* eslint-disable-line no-undef */
+value =
+  /* eslint-disable-line no-undef */
   read();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-value = /* eslint-disable-line no-undef */
-  read()
+value = /* eslint-disable-line no-undef */ read()

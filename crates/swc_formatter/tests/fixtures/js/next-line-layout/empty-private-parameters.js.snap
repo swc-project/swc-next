@@ -11,7 +11,9 @@ class C { #m(
 class C {
   #m(
     /* eslint-disable-next-line no-undef */
-  ) { missingBody; }
+  ) {
+    missingBody;
+  }
 }
 
 ---------- Options ----------
@@ -20,23 +22,25 @@ class C {
 class C {
   #m(
     /* eslint-disable-next-line no-undef */
-  ) { missingBody }
+  ) {
+    missingBody
+  }
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 class C {
-  #m(
-    /* eslint-disable-next-line no-undef */
-  ) { missingBody; }
+  #m(/* eslint-disable-next-line no-undef */) {
+    missingBody;
+  }
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  #m(
-    /* eslint-disable-next-line no-undef */
-  ) { missingBody }
+  #m(/* eslint-disable-next-line no-undef */) {
+    missingBody
+  }
 }

@@ -8,12 +8,14 @@ interface T { readonly a?: // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 interface T {
-  readonly a?: B; // note
+  readonly a?: // note
+  B;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 interface T {
-  readonly a?: B // note
+  readonly a?: // note
+  B
 }

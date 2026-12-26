@@ -10,14 +10,12 @@ const {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const {
-  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */
-    value = missingDefault,
+  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */ value = missingDefault,
 } = source;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const {
-  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */
-    value = missingDefault,
+  [missingKey]: /* eslint-disable-next-line no-undef -- fallback is provided at runtime */ value = missingDefault,
 } = source

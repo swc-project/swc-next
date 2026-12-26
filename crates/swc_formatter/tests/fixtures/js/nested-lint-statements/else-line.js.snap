@@ -10,7 +10,9 @@ if (true) {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 if (true) {
-  missing(); } else { // eslint-disable-line no-undef
+  missing();
+} else {
+  // eslint-disable-line no-undef
   use();
 }
 
@@ -18,7 +20,9 @@ if (true) {
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 if (true) {
-  missing() } else { // eslint-disable-line no-undef
+  missing()
+} else {
+  // eslint-disable-line no-undef
   use()
 }
 
@@ -26,7 +30,9 @@ if (true) {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 if (true) {
-  missing(); } else { // eslint-disable-line no-undef
+  missing();
+} else {
+  // eslint-disable-line no-undef
   use();
 }
 
@@ -34,6 +40,8 @@ if (true) {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 if (true) {
-  missing() } else { // eslint-disable-line no-undef
+  missing()
+} else {
+  // eslint-disable-line no-undef
   use()
 }

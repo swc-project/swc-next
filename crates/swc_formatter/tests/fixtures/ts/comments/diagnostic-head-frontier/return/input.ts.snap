@@ -15,9 +15,7 @@ fn
 declare const fn: number;
 function f() {
   // @ts-expect-error
-  return (
-    fn
-  )();
+  return fn();
 }
 
 ---------- Options ----------
@@ -26,7 +24,5 @@ function f() {
 declare const fn: number
 function f() {
   // @ts-expect-error
-  return (
-    fn
-  )()
+  return fn()
 }

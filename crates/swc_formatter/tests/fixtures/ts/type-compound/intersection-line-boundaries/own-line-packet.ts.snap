@@ -9,7 +9,9 @@ type T = (A
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = A &
+type T = (
+  A
   /* b */
   // c
+) &
   B;

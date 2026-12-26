@@ -7,20 +7,20 @@ function read(){return (/** @returns {string} */ function(){return 1;}.call()).n
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function read() {
-  return /** @returns {string} */ function () {
-    return 1;
-  }
-    .call()
-    .next.finish();
+  return (
+    /** @returns {string} */ function () {
+      return 1;
+    }.call()
+  ).next.finish();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function read() {
-  return /** @returns {string} */ function () {
-    return 1
-  }
-    .call()
-    .next.finish()
+  return (
+    /** @returns {string} */ function () {
+      return 1
+    }.call()
+  ).next.finish()
 }

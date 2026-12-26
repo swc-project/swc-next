@@ -6,11 +6,9 @@ other /* prettier-ignore */ (  );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-other /* prettier-ignore */
-();
+other /* prettier-ignore */();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-other /* prettier-ignore */
-()
+other /* prettier-ignore */()

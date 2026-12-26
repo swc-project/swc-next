@@ -9,7 +9,5 @@ bad;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-f(
-  first /* @ts-ignore */,
-);
+f(first /* @ts-ignore */);
 bad;

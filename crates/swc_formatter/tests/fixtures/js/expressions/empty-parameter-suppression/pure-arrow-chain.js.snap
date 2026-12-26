@@ -11,25 +11,27 @@ a=>/*#__PURE__*/ ((/* prettier-ignore */)=>f())();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(a) =>
-  /*#__PURE__*/ ((/* prettier-ignore */)=>f())();
+(
+  a,
+) => /*#__PURE__*/ ((/* prettier-ignore */)=>f())();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1}
 ---------- Output ----------
 (
   a,
-) =>
-  /*#__PURE__*/ ((/* prettier-ignore */)=>f())();
+) => /*#__PURE__*/ ((/* prettier-ignore */)=>f())();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-;(a) =>
-  /*#__PURE__*/ ((/* prettier-ignore */)=>f())()
+;(
+  a
+) => /*#__PURE__*/ ((/* prettier-ignore */)=>f())()
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-(a) =>
-	/*#__PURE__*/ ((/* prettier-ignore */)=>f())();
+(
+	a,
+) => /*#__PURE__*/ ((/* prettier-ignore */)=>f())();

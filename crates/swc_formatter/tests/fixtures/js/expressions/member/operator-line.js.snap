@@ -7,23 +7,23 @@ property;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-object // reason
-.property;
+object. // reason
+property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-object // reason
-.property;
+object. // reason
+property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-object // reason
-.property;
+object. // reason
+property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-object // reason
-.property
+object. // reason
+property

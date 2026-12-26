@@ -7,7 +7,9 @@ class \u0043 extends /* prettier-ignore */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-class \u0043 /* prettier-ignore */ extends (Base + Other) {
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
+{
   m() {
     return 1 + 2;
   }
@@ -16,10 +18,8 @@ class \u0043 /* prettier-ignore */ extends (Base + Other) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-class \u0043
-  /* prettier-ignore */
-  extends (Base +
-    Other)
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
 {
   m() {
     return 1 + 2;
@@ -29,7 +29,9 @@ class \u0043
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-class \u0043 /* prettier-ignore */ extends (Base + Other) {
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
+{
   m() {
     return 1 + 2
   }
@@ -38,10 +40,8 @@ class \u0043 /* prettier-ignore */ extends (Base + Other) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-class \u0043
-  /* prettier-ignore */
-  extends (Base +
-    Other)
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
 {
   m() {
     return 1 + 2
@@ -51,10 +51,8 @@ class \u0043
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":2,"lineWidth":20}
 ---------- Output ----------
-class \u0043
-	/* prettier-ignore */
-	extends (Base +
-		Other)
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
 {
 	m() {
 		return 1 + 2;
@@ -64,7 +62,9 @@ class \u0043
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteProperties":"preserve","semicolons":"as-needed"}
 ---------- Output ----------
-class \u0043 /* prettier-ignore */ extends (Base + Other) {
+class \u0043 extends /* prettier-ignore */
+(Base + Other)
+{
   m() {
     return 1 + 2
   }

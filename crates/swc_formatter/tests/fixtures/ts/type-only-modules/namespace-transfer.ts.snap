@@ -6,14 +6,14 @@ export /* before type */ type /* star */ * /* as */ as /* namespace */ Models fr
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export type * as /* before type */ /* star */ /* as */ /* namespace */ Models from "m";
+export /* before type */ type /* star */ * /* as */ as /* namespace */ Models from "m";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-export type * as /* before type */ /* star */ /* as */ /* namespace */ Models from "m";
+export /* before type */ type /* star */ * /* as */ as /* namespace */ Models from "m";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-export type * as /* before type */ /* star */ /* as */ /* namespace */ Models from "m"
+export /* before type */ type /* star */ * /* as */ as /* namespace */ Models from "m"

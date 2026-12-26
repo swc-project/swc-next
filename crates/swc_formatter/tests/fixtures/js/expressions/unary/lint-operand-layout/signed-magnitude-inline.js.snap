@@ -6,19 +6,19 @@ x = -/* eslint-disable-line */   90;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-x = - /* eslint-disable-line */ 90;
+x = -(/* eslint-disable-line */ 90);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-x = - /* eslint-disable-line */ 90
+x = -(/* eslint-disable-line */ 90)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-x = - /* eslint-disable-line */ 90;
+x = -(/* eslint-disable-line */ 90);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-x = - /* eslint-disable-line */ 90
+x = -(/* eslint-disable-line */ 90)

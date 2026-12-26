@@ -6,4 +6,4 @@ x = cond ? (a /** @type {X} */) : <B>child</B>;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = cond ? (a /** @type {X} */) : <B>child</B>;
+x = cond ? a /** @type {X} */ : <B>child</B>;

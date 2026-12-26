@@ -6,30 +6,36 @@ left << (/** @type {number} */ (<T> value));
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << /** @type {number} */ (<T>value);
+left << (/** @type {number} */ (<T>value));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  /** @type {number} */ (
-    <T>value
+  (
+    /** @type {number} */ (
+      <T>value
+    )
   );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 left <<
-  /** @type {number} */ (
-    <
-      T
-    >value
+  (
+    /** @type {number} */ (
+      <
+        T
+      >value
+    )
   )
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	/** @type {number} */ (
-		<T>value
+	(
+		/** @type {number} */ (
+			<T>value
+		)
 	);

@@ -294,7 +294,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (expected_keyword, generator) = owner.prefix_tokens(ast);
         // A canonical AST prefix avoids locating its tokens individually.
         if comments.is_empty()
-            && !self.diagnostic_range_is_sensitive(span)
             && let Some(parts) = ClassMemberPrefixParts::canonical(
                 self.source(span),
                 span,
@@ -375,7 +374,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 PropertyKeyData::IdentifierName(_)
             ))
         .then_some(key.span(ast));
-        let binding = self.comment_binding(comments, span, target);
+        let binding = self.comment_binding(comments, target);
         let inline = !self.has_suppression
             || self
                 .suppression_positions(comments, span.end)
@@ -399,7 +398,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.line_breaks(span.start, span.end) != 0
             }
         });
-        let mode = if binding.allows_relocation(target) && inline && !has_line_terminator {
+        let mode = if binding.allows_relocation(target)
+            && inline
+            && !has_line_terminator
+            && comments.first().is_none_or(|c| c.span.start >= end)
+        {
             PrefixMode::Formatted
         } else {
             PrefixMode::Source
@@ -467,13 +470,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let leading = self.source_comments_in_range(boundary);
                 !leading.is_empty()
                     && leading.iter().all(|&comment| {
-                        comment.kind == CommentKind::Block
-                            && self.comment_roles(comment).is_empty()
-                            && !self.comment_is_jsdoc_binding(comment)
+                        comment.kind == CommentKind::Block && !self.has_suppression_in(comment.span)
                     })
-                    && self
-                        .comment_binding(leading, boundary, None)
-                        .allows_relocation(None)
+                    && self.comment_binding(leading, None).allows_relocation(None)
             };
         if !prefix.is_formatted() && !move_to_key {
             self.format_source_token_gap(source_end, key_start, space, writer)?;

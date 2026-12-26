@@ -9,12 +9,14 @@ import {first,
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 import {
-  first, // tail
-} from /* prettier-ignore */ '\u006d';
+  first,
+  /* prettier-ignore */ // tail
+} from '\u006d';
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 import {
-  first, // tail
-} from /* prettier-ignore */ '\u006d'
+  first,
+  /* prettier-ignore */ // tail
+} from '\u006d'

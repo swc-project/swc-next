@@ -9,8 +9,8 @@ continued */ value });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  // key comment
-  key: /* value comment
+  key: // key comment
+    /* value comment
 continued */ value,
 });
 
@@ -18,8 +18,8 @@ continued */ value,
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  // key comment
-  key: /* value comment
+  key: // key comment
+    /* value comment
 continued */ value,
 });
 
@@ -27,8 +27,8 @@ continued */ value,
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // key comment
-  key: /* value comment
+  key: // key comment
+    /* value comment
 continued */ value,
 });
 
@@ -36,7 +36,7 @@ continued */ value,
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;({
-  // key comment
-  key: /* value comment
+  key: // key comment
+    /* value comment
 continued */ value,
 })

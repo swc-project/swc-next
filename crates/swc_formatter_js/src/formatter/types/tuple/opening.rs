@@ -6,7 +6,6 @@ use super::{Formatter, PreparedTupleElement, PreparedType, TypeContext};
 use crate::FormatError;
 use crate::document::{ConditionTarget, Fragment, GroupRequest, GroupScope, Writer, record};
 use crate::formatter::comments::{CommentRunLayout, SourceSeparatorPacket};
-use crate::formatter::line_layout::LineConstraint;
 use crate::formatter::lists::{ItemOpening, PreparedItem};
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::conditional::PreparedConditionalType;
@@ -137,9 +136,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TupleMemberLine::BeforeLine(start)
         } else if last_comment.is_some_and(|last| {
             last.kind == CommentKind::Block
-                && self.comment_roles(last).is_empty()
+                && !self.has_suppression_in(last.span)
                 && self.line_breaks(last.span.end, gap.end) == 0
-                && self.line_constraint(last.span.end, gap.end) == LineConstraint::Unconstrained
         }) {
             TupleMemberLine::InlineBlock
         } else {
@@ -226,7 +224,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let end = item.leading_gap().end;
                 if let TupleMemberLine::BeforeLine(start) = line
                     && last.span.end <= start
-                    && self.comment_roles(last).is_empty()
+                    && !self.has_suppression_in(last.span)
                 {
                     // The union's opening softline supplies the last source break.
                     for _ in 1..self.comment_gap_after_lines(last, end, packet.as_ref()) {

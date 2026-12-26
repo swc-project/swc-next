@@ -16,47 +16,53 @@ target = (/** @type {number} */ (first), second)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target =
-  (/** @type {number} */ (
+target = (
+  /** @type {number} */ (
     first
   ),
-  second);
+  second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 target =
-  (/** @type {number} */ (
-    first
-  ),
-  second);
+  (
+    /** @type {number} */ (
+      first
+    ),
+    second
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target =
-    (/** @type {number} */ (
+target = (
+    /** @type {number} */ (
         first
     ),
-    second);
+    second
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target =
-	(/** @type {number} */ (
+target = (
+	/** @type {number} */ (
 		first
 	),
-	second);
+	second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
-target =
- (/** @type {number} */ (
+target = (
+ /** @type {number} */ (
   first
  ),
- second);
+ second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

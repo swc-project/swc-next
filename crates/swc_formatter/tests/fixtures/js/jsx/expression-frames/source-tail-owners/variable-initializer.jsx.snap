@@ -6,14 +6,12 @@ const node = (/* ordinary */ <Item value={61} /> /* source tail */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const node = (
-  /* ordinary */ <Item value={61} /> /* source tail */
-);
+const node = (/* ordinary */ <Item value={61} /> /* source tail */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const node = /* ordinary */ <Item value={61} /> /* source tail */
+const node = (/* ordinary */ <Item value={61} /> /* source tail */)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}

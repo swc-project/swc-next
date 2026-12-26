@@ -6,14 +6,14 @@ declare /* name */ var alpha: number;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-declare var /* name */ alpha: number;
+declare /* name */ var alpha: number;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-declare var /* name */ alpha: number;
+declare /* name */ var alpha: number;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-declare var /* name */ alpha: number
+declare /* name */ var alpha: number

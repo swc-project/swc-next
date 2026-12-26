@@ -25,21 +25,16 @@ useEffect(() => { run(); }, [value],
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-useEffect(
-  () => {
-    run();
-  },
-  [value],
-);
+useEffect(() => {
+  run();
+}, [value]);
 
 // @ts-expect-error
-useImperativeHandle(ref,
-  () => {
-    return { focus };
-  },
-  [focus],
-);
+useImperativeHandle(ref, () => {
+  return { focus };
+}, [focus]);
 
 // @ts-ignore
-useEffect(() => { run(); }, [value],
-);
+useEffect(() => {
+  run();
+}, [value]);

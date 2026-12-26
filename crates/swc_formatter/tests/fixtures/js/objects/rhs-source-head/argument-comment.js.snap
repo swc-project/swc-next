@@ -7,17 +7,16 @@ target = {longPropertyName: (/* ordinary */ object).method(/* argument */ second
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 target = {
-  longPropertyName: /* ordinary */ object.method(/* argument */ second()),
+  longPropertyName: (/* ordinary */ object).method(/* argument */ second()),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 target = {
-  longPropertyName:
-    /* ordinary */ object.method(
-      /* argument */ second(),
-    ),
+  longPropertyName: (
+    /* ordinary */ object
+  ).method(/* argument */ second()),
 };
 
 ---------- Options ----------
@@ -25,7 +24,9 @@ target = {
 ---------- Output ----------
 target = {
   longPropertyName:
-    /* ordinary */ object.method(
+    (
+      /* ordinary */ object
+    ).method(
       /* argument */ second(),
     ),
 };
@@ -34,7 +35,7 @@ target = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 target = {
-  longPropertyName: /* ordinary */ object.method(/* argument */ second()),
+  longPropertyName: (/* ordinary */ object).method(/* argument */ second()),
 }
 
 ---------- Options ----------
@@ -42,7 +43,9 @@ target = {
 ---------- Output ----------
 target = {
 	longPropertyName:
-		/* ordinary */ object.method(
+		(
+			/* ordinary */ object
+		).method(
 			/* argument */ second(),
 		),
 };

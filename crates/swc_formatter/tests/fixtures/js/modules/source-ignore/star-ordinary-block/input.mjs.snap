@@ -8,4 +8,6 @@ from 'm';
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export * from /* prettier-ignore */ /* c */ 'm';
+export *
+/* prettier-ignore */ /* c */
+from 'm';

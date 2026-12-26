@@ -9,6 +9,8 @@ v = a ? (b
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 v = a
-  ? b
-  : // c
-    /* d */ c;
+  ? (
+      b
+      // c
+    ) /* d */
+  : c;

@@ -8,22 +8,26 @@ type Choice = | /* first */ Missing | number;
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-type Choice = | /* first */ Missing | number;
+type Choice =
+  /* first */ Missing | number;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-type Choice = | /* first */ Missing | number;
+type Choice =
+	/* first */ Missing | number;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type Choice = | /* first */ Missing | number
+type Choice =
+  | /* first */ Missing
+  | number
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-type Choice = | /* first */ Missing | number;
+type Choice = /* first */ Missing | number;

@@ -46,8 +46,10 @@ insertRule(
 second line`,
 );
 insertRule(
-  `first line
-second line` /* tail */,
+  (
+    `first line
+second line` /* tail */
+  ),
 );
 insertRule(
   /* lead */ `first line
@@ -80,8 +82,10 @@ insertRule(
 second line`
 );
 insertRule(
-  `first line
+  (
+    `first line
 second line` /* tail */
+  )
 );
 insertRule(
   /* lead */ `first line

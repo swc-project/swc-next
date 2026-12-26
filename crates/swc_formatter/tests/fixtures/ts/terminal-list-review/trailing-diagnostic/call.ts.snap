@@ -8,7 +8,7 @@ consume("first", "second", /* @ts-ignore */);
 ---------- Output ----------
 consume(
   "first",
-  "second", /* @ts-ignore */
+  "second" /* @ts-ignore */,
 );
 
 ---------- Options ----------

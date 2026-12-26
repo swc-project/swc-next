@@ -16,7 +16,7 @@ use crate::formatter::comments::{
     CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::source::{is_source_horizontal_whitespace, split_line};
+use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError,
@@ -230,12 +230,6 @@ pub(super) struct SourceMember {
     pub(super) access: AccessKind,
     pub(super) receiver_mode: ContentMode,
     key_mode: ContentMode,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CoveredLookupContinuation {
-    receiver: Span,
-    lookup: Span,
 }
 
 pub(super) struct MemberBoundary<'ast> {
@@ -572,8 +566,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    /// Callers have proved the enclosing immutable comment and diagnostic span.
-    /// Actual source lines or suppression retain the complete punctuation owner.
     pub(super) fn source_clear_member_has_chain_barrier(
         &self,
         head: &MemberHead,
@@ -595,56 +587,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedMember<'ast>, FormatError> {
         let head = self.prepare_member_head(member)?;
         self.prepare_source_member(&head)
-    }
-
-    /// The covered lookup can keep its raw tokens at the current indent when
-    /// the receiver and brackets are separated by one comment-free source break.
-    pub(super) fn covered_lookup_continuation(
-        &self,
-        expression: Expr,
-        line: Span,
-    ) -> Option<CoveredLookupContinuation> {
-        let ExprData::MemberExpression(member) = self.ast.expr_data(expression) else {
-            return None;
-        };
-        let span = member.span(self.ast);
-        let receiver_end = member.object(self.ast).span(self.ast).end;
-        if !member.computed(self.ast)
-            || member.optional(self.ast)
-            || line.start <= receiver_end
-            || line.end < span.end
-        {
-            return None;
-        }
-        let PreparedMember::Formatted(source) = self.source_member(member).ok()? else {
-            return None;
-        };
-        let lookup_start = source.operator_span().start;
-        if lookup_start < line.start {
-            return None;
-        }
-        let (before, after) = split_line(self.source(Span::new(receiver_end, lookup_start)));
-        if !before
-            .chars()
-            .chain(after?.chars())
-            .all(is_source_horizontal_whitespace)
-        {
-            return None;
-        }
-        Some(CoveredLookupContinuation {
-            receiver: Span::new(span.start, receiver_end),
-            lookup: Span::new(lookup_start, span.end),
-        })
-    }
-
-    pub(super) fn format_covered_lookup_continuation(
-        &mut self,
-        continuation: CoveredLookupContinuation,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_remaining_verbatim(continuation.receiver, writer)?;
-        writer.hard_line();
-        self.format_remaining_verbatim(continuation.lookup, writer)
     }
 
     fn member_gap_comments(&self, gap: Span) -> &'ast [Comment] {
@@ -778,18 +720,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(in crate::formatter) fn member_lookup_comments(
         &self,
         comments: &'ast [Comment],
-        gap: Span,
         operator: u32,
         computed: bool,
     ) -> &'ast [Comment] {
         let split = comments.partition_point(|comment| comment.span.end <= operator);
         let move_lines = !computed
             && comments[split..]
-                .iter()
-                .any(|comment| comment.kind == CommentKind::Line)
-            && self
-                .comment_binding(comments, gap, None)
-                .allows_relocation(None);
+                .first()
+                .is_some_and(|first| self.layout_position_starts_line(first.span.start))
+            && self.comment_binding(comments, None).allows_relocation(None);
         &comments[..if move_lines { comments.len() } else { split }]
     }
 
@@ -817,7 +756,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_end = tail.as_ref().map_or(object_end, |tail| tail.source_end);
         let gap = Span::new(source_end, member.property_span.start);
         let comments = self.member_gap_comments(gap);
-        let before = self.member_lookup_comments(comments, gap, operator.start, computed);
+        let before = self.member_lookup_comments(comments, operator.start, computed);
         let owns_lookup_comments = !computed && self.member_lookup_starts_line(source_end, before);
         let after = &comments[before.len()..];
         let has_boundary_comments = match &member.punctuation {
@@ -834,9 +773,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             operator.start
         };
-        let before = CommentBoundary::new(before, source_end, |end| {
-            self.token_gap_constraint(end, next_start)
-        });
+        let before = self.prepare_comment_boundary(before, source_end, next_start);
         MemberBoundary {
             before,
             after,
@@ -875,8 +812,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         leading.partition_point(|comment| comment.span.end <= brackets.start);
                     let (before_bracket, after_bracket) = leading.split_at(split);
                     leading = after_bracket;
-                    let boundary = CommentBoundary::new(before_bracket, optional.end, |end| {
-                        self.token_gap_constraint(end, brackets.start)
+                    let boundary = CommentBoundary::new(before_bracket, optional.end, |_end| {
+                        LineConstraint::Unconstrained
                     });
                     let separator = if boundary.is_empty() {
                         FlatSeparator::Empty
@@ -918,18 +855,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source.following.write(writer, FlatSeparator::Empty, |_| {});
                 } else {
                     let after = self.comments.claim_pending(boundary.after)?;
-                    let next = after
-                        .first()
-                        .map_or(member.property_span.start, |comment| comment.span.start);
-                    if operator.end < next {
-                        self.token_gap_constraint(operator.end, next).write(
-                            writer,
-                            FlatSeparator::Empty,
-                            |_| {},
-                        );
+                    if let Some(first) = after.first() {
+                        self.comment_gap(operator.end, first.span.start, writer);
                     }
-                    // The dot and key share one tight run; source-only breaks must
-                    // not change a block comment's layout on the next pass.
                     self.format_comment_run(
                         after,
                         CommentRunLayout::FlatLeading(member.property_span.start),
@@ -1050,7 +978,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let ExprData::ParenthesizedExpression(parenthesized) = content.data else {
                 return matches!(content.data, ExprData::IdentifierReference(_));
             };
-            if self.parenthesis_has_type_cast(parenthesized.span(self.ast).start) {
+
+            // A retained commented pair is an explicit key boundary.
+            if self.source_has_comment_in_range(parenthesized.span(self.ast)) {
                 return false;
             }
             let Some(child) = self.ignored_parentheses_child(parenthesized, ContentMode::Formatted)
@@ -1074,15 +1004,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let compact = matches!(self.ast.expr_data(expression), ExprData::NumericLiteral(_));
         writer.group(false, |writer| {
             writer.text("[");
-            let (end, line_comment) = writer.indent(|writer| {
-                let first = leading
-                    .first()
-                    .map_or(expression_span.start, |comment| comment.span.start);
-                let opening = if opening == LineConstraint::Unconstrained {
-                    self.token_gap_constraint(span.start + 1, first)
-                } else {
-                    opening
-                };
+            let (_end, line_comment) = writer.indent(|writer| {
                 opening.write(writer, FlatSeparator::Empty, |writer| {
                     if !compact {
                         writer.soft_line();
@@ -1136,15 +1058,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if line_comment {
                 writer.hard_line();
             } else {
-                self.token_gap_constraint(end, span.end - 1).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    |writer| {
-                        if !compact {
-                            writer.soft_line();
-                        }
-                    },
-                );
+                if !compact {
+                    writer.soft_line();
+                };
             }
             writer.text("]");
             Ok(())
@@ -1247,8 +1163,8 @@ mod tests {
 
         assert_statement_head(
             "(client /* @__PURE__ */) /* prettier-ignore */ .field;",
-            false,
-            "client",
+            true,
+            "(",
         );
     }
 

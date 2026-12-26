@@ -9,9 +9,8 @@ const next: number = "bad";
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = 1
+const result = 1;
 // @ts-expect-error
-;
 const next: number = "bad";
 
 ---------- Options ----------
@@ -19,5 +18,4 @@ const next: number = "bad";
 ---------- Output ----------
 const result = 1
 // @ts-expect-error
-;
 const next: number = "bad"

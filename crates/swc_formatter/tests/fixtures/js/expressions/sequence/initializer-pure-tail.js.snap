@@ -16,42 +16,48 @@ const value = (first, /*#__PURE__*/ factory(), second /* tail */)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const value =
-  (first,
+const value = (
+  first,
   /*#__PURE__*/ factory(),
-  second /* tail */);
+  second /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 const value =
-  (first,
-  /*#__PURE__*/ factory(),
-  second /* tail */);
+  (
+    first,
+    /*#__PURE__*/ factory(),
+    second /* tail */
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-const value =
-    (first,
+const value = (
+    first,
     /*#__PURE__*/ factory(),
-    second /* tail */);
+    second /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-const value =
-	(first,
+const value = (
+	first,
 	/*#__PURE__*/ factory(),
-	second /* tail */);
+	second /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
-const value =
- (first,
+const value = (
+ first,
  /*#__PURE__*/ factory(),
- second /* tail */);
+ second /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

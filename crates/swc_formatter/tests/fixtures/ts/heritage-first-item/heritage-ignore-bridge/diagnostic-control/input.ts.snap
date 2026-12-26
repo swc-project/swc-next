@@ -9,13 +9,19 @@ implements Missing { value : T; }---------- Options ----------
 ---------- Output ----------
 class C
   extends B<T>
-// @ts-ignore
-implements Missing { value: T; }
+  // @ts-ignore
+  implements Missing
+{
+  value: T;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class C
   extends B<T>
-// @ts-ignore
-implements Missing { value: T }
+  // @ts-ignore
+  implements Missing
+{
+  value: T
+}

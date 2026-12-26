@@ -9,14 +9,10 @@ first
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 target = /* ordinary */ // @ts-expect-error
-  (
-    first
-  );
+  first;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 target = /* ordinary */ // @ts-expect-error
-  (
-    first
-  )
+  first

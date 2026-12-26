@@ -9,6 +9,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
   ,
-  // test
-  a ? b : c,
+  (
+    // test
+    a
+  )
+    ? b
+    : c,
 ];

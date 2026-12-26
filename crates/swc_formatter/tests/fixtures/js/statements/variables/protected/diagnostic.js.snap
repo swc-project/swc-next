@@ -9,26 +9,34 @@ unknownThird();
 {"indentStyle":"space","lineWidth":1}
 ---------- Output ----------
 // @ts-expect-error
-var first = unknownFirst, second = unknownSecond;
+var first =
+    unknownFirst,
+  second =
+    unknownSecond;
 unknownThird();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-var first = unknownFirst, second = unknownSecond
+var first =
+    unknownFirst,
+  second =
+    unknownSecond
 unknownThird()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-var first = unknownFirst, second = unknownSecond;
+var first = unknownFirst,
+  second = unknownSecond;
 unknownThird();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-var first = unknownFirst, second = unknownSecond
+var first = unknownFirst,
+  second = unknownSecond
 unknownThird()

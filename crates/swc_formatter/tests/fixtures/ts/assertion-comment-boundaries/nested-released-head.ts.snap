@@ -9,10 +9,11 @@ a + b) + c)) as T;
 ---------- Output ----------
 x = (
   /* outer */ a *
-  (
+  ((
     // inner
-    a + b + c
-  )
+    a + b
+  ) +
+    c)
 ) as T;
 
 ---------- Options ----------
@@ -20,8 +21,9 @@ x = (
 ---------- Output ----------
 x = (
   /* outer */ a *
-  (
+  ((
     // inner
-    a + b + c
-  )
+    a + b
+  ) +
+    c)
 ) as T;

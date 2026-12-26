@@ -6,13 +6,17 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/* @__PURE__ */ [
-  sideEffect(),
-];
+(
+  /* @__PURE__ */ [
+    sideEffect(),
+  ]
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-;/* @__PURE__ */ [
-  sideEffect(),
-]
+;(
+  /* @__PURE__ */ [
+    sideEffect(),
+  ]
+)

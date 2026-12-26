@@ -13,8 +13,11 @@ function f() {
   return (
     c
       ? a
-      : // @ts-ignore
-        a)(a.p);
+      : (
+          // @ts-ignore
+          a
+        )
+  )(a.p);
 }
 
 ---------- Options ----------
@@ -24,6 +27,9 @@ function f() {
   return (
     c
       ? a
-      : // @ts-ignore
-        a)(a.p);
+      : (
+          // @ts-ignore
+          a
+        )
+  )(a.p);
 }

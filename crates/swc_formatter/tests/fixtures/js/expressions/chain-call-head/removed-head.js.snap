@@ -11,11 +11,9 @@ create.read()
 ---------- Output ----------
 function read() {
   return (
-    create
-      .read// receiver
-      ()
-      .next.finish()
-  );
+    // receiver
+    create.read()
+  ).next.finish();
 }
 
 ---------- Options ----------
@@ -23,9 +21,7 @@ function read() {
 ---------- Output ----------
 function read() {
   return (
-    create
-      .read// receiver
-      ()
-      .next.finish()
-  )
+    // receiver
+    create.read()
+  ).next.finish()
 }

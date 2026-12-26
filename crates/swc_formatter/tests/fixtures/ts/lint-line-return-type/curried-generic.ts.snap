@@ -9,7 +9,9 @@ const make = async <T>(value: T) => (next) => { // eslint-disable-line no-unused
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const make =
-  async <T>(value: T) => (next) => { // eslint-disable-line no-unused-vars
+  async <T>(value: T) =>
+  (next) => {
+    // eslint-disable-line no-unused-vars
     return next;
   };
 
@@ -17,7 +19,9 @@ const make =
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const make =
-  async <T>(value: T) => (next) => { // eslint-disable-line no-unused-vars
+  async <T>(value: T) =>
+  (next) => {
+    // eslint-disable-line no-unused-vars
     return next
   }
 
@@ -25,7 +29,9 @@ const make =
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 const make =
-  async <T>(value: T) => (next) => { // eslint-disable-line no-unused-vars
+  async <T>(value: T) =>
+  (next) => {
+    // eslint-disable-line no-unused-vars
     return next;
   };
 
@@ -33,6 +39,8 @@ const make =
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 const make =
-  async <T>(value: T) => (next) => { // eslint-disable-line no-unused-vars
+  async <T>(value: T) =>
+  (next) => {
+    // eslint-disable-line no-unused-vars
     return next
   }

@@ -19,7 +19,8 @@ class Directive {
 ---------- Output ----------
 class Directive {
   // @ts-expect-error
-  value: number = "wrong"
+  value: number =
+    "wrong"
 }
 
 ---------- Options ----------
@@ -27,5 +28,6 @@ class Directive {
 ---------- Output ----------
 class Directive {
 	// @ts-expect-error
-	value: number = "wrong";
+	value: number =
+		"wrong";
 }

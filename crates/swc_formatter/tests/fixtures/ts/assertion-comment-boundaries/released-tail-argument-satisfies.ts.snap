@@ -10,18 +10,20 @@ f(a * (
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  (
-    a * b
-    // c
-  ) satisfies number,
+  (a *
+    (
+      b
+      // c
+    )) satisfies number,
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 f(
-  (
-    a * b
-    // c
-  ) satisfies number,
+  (a *
+    (
+      b
+      // c
+    )) satisfies number,
 );

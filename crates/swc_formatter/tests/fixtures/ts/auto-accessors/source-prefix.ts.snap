@@ -7,10 +7,12 @@ abstract class Prefix { public /* @ts-expect-error */ abstract override accessor
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 abstract class Prefix {
-  public /* @ts-expect-error */ abstract override accessor field: number; }
+  public /* @ts-expect-error */ abstract override accessor field: number;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 abstract class Prefix {
-  public /* @ts-expect-error */ abstract override accessor field: number }
+  public /* @ts-expect-error */ abstract override accessor field: number
+}

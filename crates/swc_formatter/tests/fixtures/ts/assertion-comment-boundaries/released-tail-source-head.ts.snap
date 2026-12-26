@@ -13,8 +13,11 @@ x = (
 ---------- Output ----------
 x = (
   // sum
-  a + b
-  // tail
+  a +
+  (
+    b
+    // tail
+  )
 ) as T;
 
 ---------- Options ----------
@@ -22,6 +25,9 @@ x = (
 ---------- Output ----------
 x = (
   // sum
-  a + b
-  // tail
+  a +
+  (
+    b
+    // tail
+  )
 ) as T;

@@ -23,42 +23,75 @@ invoke((
 ---------- Output ----------
 invoke(
   (
-    /* outer */ /* inner */ first, last
+    /* outer */
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ));
+  ),
+);
 
 invoke(
   (
-    /* inner */ first, last
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ));
+  ),
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 invoke(
   (
-    /* outer */ /* inner */ first, last
+    /* outer */
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ));
+  ),
+);
 
 invoke(
   (
-    /* inner */ first, last
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ));
+  ),
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 invoke(
   (
-    /* outer */ /* inner */ first, last
+    /* outer */
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ))
+  ),
+)
 
 invoke(
   (
-    /* inner */ first, last
+    (
+      /* inner */
+      first
+    ),
+    last
     // @ts-ignore
-  ))
+  ),
+)

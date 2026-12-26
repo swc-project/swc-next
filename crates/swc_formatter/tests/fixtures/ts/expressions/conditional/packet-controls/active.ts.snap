@@ -9,5 +9,8 @@ const v = a ? (b // inner
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-const v = a ? (b // inner
-    ) /* @ts-ignore */ : /* prettier-ignore */ missing(   );
+const v = a
+  ? (
+      b // inner
+    ) /* @ts-ignore */
+  : /* prettier-ignore */ missing(   );

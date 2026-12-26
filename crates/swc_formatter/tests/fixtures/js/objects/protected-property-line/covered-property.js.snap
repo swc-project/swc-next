@@ -9,7 +9,10 @@ const obj = {a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-nex
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing
+,
+  b: flag
+    ? longVeryVeryName
+    : otherMissing
 }
 
 ---------- Options ----------
@@ -17,7 +20,10 @@ const obj = {
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing,
+,
+  b: flag
+    ? longVeryVeryName
+    : otherMissing,
 };
 
 ---------- Options ----------
@@ -25,5 +31,6 @@ const obj = {
 ---------- Output ----------
 const obj = {
   a: (0 /* expression */) /* prettier-ignore */ // eslint-disable-next-line no-undef
-, b: flag ? longVeryVeryName : otherMissing,
+,
+  b: flag ? longVeryVeryName : otherMissing,
 };

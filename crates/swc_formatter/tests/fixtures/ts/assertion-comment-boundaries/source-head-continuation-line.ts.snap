@@ -10,7 +10,10 @@ a + (val // tt
 ---------- Output ----------
 x = (
   // outer
-  a + val // tt
+  a +
+  (
+    val // tt
+  )
 ) as T;
 
 ---------- Options ----------
@@ -18,5 +21,8 @@ x = (
 ---------- Output ----------
 x = (
   // outer
-  a + val // tt
+  a +
+  (
+    val // tt
+  )
 ) as T;

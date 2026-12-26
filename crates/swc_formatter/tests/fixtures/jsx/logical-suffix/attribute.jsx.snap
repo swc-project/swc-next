@@ -10,9 +10,8 @@ const a = <div f={() => x // c
 const a = (
   <div
     f={() =>
-      x || ( // c
-        <span>y</span>
-      )
+      x // c
+      || <span>y</span>
     }
   />
 );
@@ -23,9 +22,8 @@ const a = (
 const a = (
   <div
     f={() =>
-      x || ( // c
-        <span>y</span>
-      )
+      x // c
+      || <span>y</span>
     }
   />
 )

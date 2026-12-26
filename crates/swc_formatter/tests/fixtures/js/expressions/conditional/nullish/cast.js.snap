@@ -14,7 +14,7 @@ condition ? /** @type {number} */ (nullableValue ?? fallbackValue) : 0;
 condition
   ? /** @type {number} */ (
       nullableValue ??
-        fallbackValue
+      fallbackValue
     )
   : 0;
 
@@ -22,4 +22,3 @@ condition
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 condition ? /** @type {number} */ (nullableValue ?? fallbackValue) : 0
-

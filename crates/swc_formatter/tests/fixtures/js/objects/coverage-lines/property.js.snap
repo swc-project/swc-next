@@ -16,7 +16,8 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(),
+    fallback:
+      readFallback(),
     enabled: true,
   };
   return config;
@@ -28,7 +29,8 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next */
-    fallback: readFallback(),
+    fallback:
+      readFallback(),
     enabled: true,
   }
   return config

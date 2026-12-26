@@ -9,6 +9,6 @@ switch (a) { case 1: /* note */
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (a) {
-  case 1 /* note */:
+  case 1: /* note */
     break;
 }

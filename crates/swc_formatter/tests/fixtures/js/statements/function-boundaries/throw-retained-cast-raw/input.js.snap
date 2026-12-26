@@ -9,19 +9,23 @@ function f() { throw (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f() {
-  throw /** @type {number} */ (/* prettier-ignore */ first(  ));
+  throw (
+    /** @type {number} */ (/* prettier-ignore */ first(  ))
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  throw /** @type {number} */ (/* prettier-ignore */ first(  ))
+  throw (
+    /** @type {number} */ (/* prettier-ignore */ first(  ))
+  )
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  throw /** @type {number} */ (/* prettier-ignore */ first(  ));
+  throw (/** @type {number} */ (/* prettier-ignore */ first(  )));
 }

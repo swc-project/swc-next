@@ -14,10 +14,10 @@ call(
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
 call(
-  first
-    , /**
-     * Argument description.
-     */
+  first,
+  /**
+   * Argument description.
+   */
   // eslint-disable-next-line no-undef
   second,
 )
@@ -26,10 +26,10 @@ call(
 {"indentStyle":"space","lineWidth":10,"semicolons":"always"}
 ---------- Output ----------
 call(
-  first
-    , /**
-     * Argument description.
-     */
+  first,
+  /**
+   * Argument description.
+   */
   // eslint-disable-next-line no-undef
   second,
 );

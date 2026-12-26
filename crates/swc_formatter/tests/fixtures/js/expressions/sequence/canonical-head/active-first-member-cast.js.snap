@@ -16,8 +16,9 @@ x = (/* head */ /** @type {number} */ (a), y)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x =
-  (/* head */ /** @type {number} */ (
+x = (
+  /* head */ /** @type {number} */ (
     a
   ),
-  y);
+  y
+);

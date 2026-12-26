@@ -19,60 +19,80 @@ const allowed = enabled && ( /* fallback */
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-enabled = api.isEnabled(firstOption, secondOption) && (
-    config.active ||
-      legacyFallback
-  );
+enabled =
+  api.isEnabled(
+    firstOption,
+    secondOption,
+  ) &&
+  (config.active ||
+    legacyFallback);
 
 // eslint-disable-next-line no-undef
-const result = condition && (
+const result =
+  condition &&
+  (
     // Why the fallback exists
     value || fallback
   );
 
 // eslint-disable-next-line no-undef
-const allowed = enabled && (/* fallback */
+const allowed =
+  enabled &&
+  (
+    /* fallback */
     config.active ||
-      legacyFallback
+    legacyFallback
   );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-enabled = api.isEnabled(firstOption, secondOption) && (
-    config.active ||
-      legacyFallback
-  )
+enabled =
+  api.isEnabled(
+    firstOption,
+    secondOption,
+  ) &&
+  (config.active ||
+    legacyFallback)
 
 // eslint-disable-next-line no-undef
-const result = condition && (
+const result =
+  condition &&
+  (
     // Why the fallback exists
     value || fallback
   )
 
 // eslint-disable-next-line no-undef
-const allowed = enabled && (/* fallback */
+const allowed =
+  enabled &&
+  (
+    /* fallback */
     config.active ||
-      legacyFallback
+    legacyFallback
   )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-enabled = api.isEnabled(firstOption, secondOption) && (
-    config.active || legacyFallback
-  );
+enabled =
+  api.isEnabled(firstOption, secondOption) && (config.active || legacyFallback);
 
 // eslint-disable-next-line no-undef
-const result = condition && (
+const result =
+  condition &&
+  (
     // Why the fallback exists
     value || fallback
   );
 
 // eslint-disable-next-line no-undef
-const allowed = enabled && (/* fallback */
+const allowed =
+  enabled &&
+  (
+    /* fallback */
     config.active || legacyFallback
   );
 
@@ -80,17 +100,21 @@ const allowed = enabled && (/* fallback */
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-enabled = api.isEnabled(firstOption, secondOption) && (
-    config.active || legacyFallback
-  )
+enabled =
+  api.isEnabled(firstOption, secondOption) && (config.active || legacyFallback)
 
 // eslint-disable-next-line no-undef
-const result = condition && (
+const result =
+  condition &&
+  (
     // Why the fallback exists
     value || fallback
   )
 
 // eslint-disable-next-line no-undef
-const allowed = enabled && (/* fallback */
+const allowed =
+  enabled &&
+  (
+    /* fallback */
     config.active || legacyFallback
   )

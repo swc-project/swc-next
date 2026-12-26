@@ -8,6 +8,8 @@ object.value += (other = result)) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (object.value += other = result), });
+    object.value += other = result
+  ),
+});

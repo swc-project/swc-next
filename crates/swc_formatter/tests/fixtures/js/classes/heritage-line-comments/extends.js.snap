@@ -7,5 +7,6 @@ Base {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-class C // comment
-  extends Base {}
+class C
+  extends // comment
+  Base {}

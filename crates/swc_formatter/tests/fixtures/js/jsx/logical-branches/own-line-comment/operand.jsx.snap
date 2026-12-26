@@ -9,31 +9,39 @@ const element = ready && (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-const element = ready && (
-  // Directly above this element.
-  <Item />
-);
+const element =
+  ready &&
+  (
+    // Directly above this element.
+    <Item />
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-const element = ready && (
-  // Directly above this element.
-  <Item />
-)
+const element =
+  ready &&
+  (
+    // Directly above this element.
+    <Item />
+  )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const element = ready && (
-  // Directly above this element.
-  <Item />
-);
+const element =
+  ready &&
+  (
+    // Directly above this element.
+    <Item />
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const element = ready && (
-  // Directly above this element.
-  <Item />
-)
+const element =
+  ready &&
+  (
+    // Directly above this element.
+    <Item />
+  )

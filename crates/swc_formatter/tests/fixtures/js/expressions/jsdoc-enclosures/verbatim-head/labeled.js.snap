@@ -9,7 +9,7 @@ label: /* note */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* note */
-label: (/*#__PURE__*/ a
+label: /* note */
+(/*#__PURE__*/ a
 // prettier-ignore
 ).b;

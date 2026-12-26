@@ -9,8 +9,8 @@ target
 value;---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target =
-  /* own left */
-  // right
+target
+/* own left */
+= // right
   /* next */
   value;

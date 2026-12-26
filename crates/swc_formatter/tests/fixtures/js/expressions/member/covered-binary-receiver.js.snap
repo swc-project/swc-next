@@ -7,7 +7,8 @@ const result = (/* c8 ignore next */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const result = (/* c8 ignore next */
+const result = (
+  /* c8 ignore next */
   primary() +
   secondary() +
   fallback()
@@ -16,21 +17,24 @@ const result = (/* c8 ignore next */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-const result = (/* c8 ignore next */
+const result = (
+  /* c8 ignore next */
   primary() + secondary() + fallback()
 )[key];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = (/* c8 ignore next */
+const result = (
+  /* c8 ignore next */
   primary() + secondary() + fallback()
 )[key];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = (/* c8 ignore next */
+const result = (
+  /* c8 ignore next */
   primary() +
   secondary() +
   fallback()

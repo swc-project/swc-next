@@ -6,23 +6,23 @@ const view = () => (/* head */ /*#__PURE__*/ <Panel />);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const view = () => (/* head */ /*#__PURE__*/ <Panel />);
+const view = () => /* head */ /*#__PURE__*/ <Panel />;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const view =
-  () => (/* head */ /*#__PURE__*/ <Panel />
-  );
+const view = () => (
+  /* head */ /*#__PURE__*/ <Panel />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const view = () => (/* head */ /*#__PURE__*/ <Panel />)
+const view = () => /* head */ /*#__PURE__*/ <Panel />
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-const view =
-  () => (/* head */ /*#__PURE__*/ <Panel />
-  )
+const view = () => (
+  /* head */ /*#__PURE__*/ <Panel />
+)

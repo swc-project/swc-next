@@ -9,17 +9,17 @@ const x = (a.b
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = a.b(
+const x = (
+  a.b
   // first
   /* second */
-  y,
-)
+)(y)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-const x = a.b(
+const x = (
+  a.b
   // first
   /* second */
-  y,
-);
+)(y);

@@ -11,7 +11,10 @@ throw missingLongName + otherLongName;
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  throw missingLongName + otherLongName;
+  throw (
+    missingLongName +
+    otherLongName
+  );
 }
 
 ---------- Options ----------
@@ -19,7 +22,10 @@ function f() {
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  throw missingLongName + otherLongName
+  throw (
+    missingLongName +
+    otherLongName
+  )
 }
 
 ---------- Options ----------

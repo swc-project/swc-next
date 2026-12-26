@@ -6,5 +6,4 @@ const object = { [/*#__PURE__*/ removed() ?? 0 ? yes : no]: value };
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const object = { [/*#__PURE__*/ removed() ?? 0 ? yes : no]: value };
-
+const object = { [/*#__PURE__*/ (removed() ?? 0) ? yes : no]: value };

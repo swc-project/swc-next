@@ -7,10 +7,7 @@ condition ? /* @__NO_SIDE_EFFECTS__ */ (() => { run(); }) ?? fallback : fallback
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 condition
-  ? (
-      /* @__NO_SIDE_EFFECTS__ */ (() => {
-        run();
-      }) ?? fallback
-    )
+  ? /* @__NO_SIDE_EFFECTS__ */ ((() => {
+      run();
+    }) ?? fallback)
   : fallback;
-

@@ -10,54 +10,57 @@ comment */ (/* ordinary */ object).method(second()) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 target = {
-  key:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  key
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object).method(second()),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 target = {
-  key:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(
-      second(),
-    ),
+  key
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object)
+    .method(second()),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 target = {
-  key:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(
-      second(),
-    ),
+  key
+  /** @type {number} */
+  : /* multiline
+comment */ (
+    /* ordinary */ object
+  ).method(
+    second(),
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 target = {
-  key:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  key
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object).method(second()),
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 target = {
-	key:
-		/** @type {number} */
-		/* multiline
-comment */ /* ordinary */ object.method(
-			second(),
-		),
+	key
+	/** @type {number} */
+	: /* multiline
+comment */ (
+		/* ordinary */ object
+	).method(
+		second(),
+	),
 };

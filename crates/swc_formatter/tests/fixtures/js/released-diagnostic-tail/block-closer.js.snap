@@ -13,7 +13,8 @@ if (x) {
   (
     a
     // @ts-ignore
-  ); }
+  );
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -22,4 +23,5 @@ if (x) {
   ;(
     a
     // @ts-ignore
-  ) }
+  )
+}

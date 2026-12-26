@@ -1,15 +1,14 @@
 //! Enum declarations retain real member names, initializer expressions and comma owners.
 
 use swc_next_ecma_ast::{
-    BindingIdentifier, CommentKind, Expr, GetSpan, PropertyKey, Span, SubRange, TsEnumBody,
-    TsEnumDeclaration, TsEnumMember, TsEnumMemberName, TsEnumMemberNameData,
+    BindingIdentifier, Expr, GetSpan, PropertyKey, Span, SubRange, TsEnumBody, TsEnumDeclaration,
+    TsEnumMember, TsEnumMemberName, TsEnumMemberNameData,
 };
 
 use super::Formatter;
 use super::declarations::AmbientDeclarationHead;
 use crate::formatter::bindings::InitializerLayout;
 use crate::formatter::comments::{CommentBoundary, CommentRunLayout, ExpressionTail};
-use crate::formatter::expressions::assignment::RhsLayout;
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::{
@@ -143,7 +142,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.content_mode(prefix_comments)
         };
-        let binding = self.comment_binding(prefix_comments, prefix_span, Some(name_span));
+        let binding = self.comment_binding(prefix_comments, Some(name_span));
         let prefix = if binding.allows_relocation(Some(name_span)) {
             EnumPrefix::Name(self.prepare_comment_boundary(
                 prefix_comments,
@@ -215,8 +214,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let multiline = comments.len() > 1;
                 writer.group(multiline, |writer| {
                     writer.indent(|writer| {
-                        self.opening_line_constraint(content)
-                            .write_breakable(writer, FlatSeparator::Empty);
+                        FlatSeparator::Empty.write_breakable(writer);
                         self.format_comment_run(
                             comments,
                             if multiline {
@@ -253,12 +251,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut member = self.prepare_enum_member(first, content.start)?;
         writer.group(true, |writer| {
             writer.text("{");
-            let end = writer.indent(|writer| {
-                self.opening_line_constraint(content).write(
-                    writer,
-                    FlatSeparator::Empty,
-                    Writer::line,
-                );
+            writer.indent(|writer| {
+                writer.line();
                 let mut previous: Option<ItemBoundary> = None;
                 loop {
                     let previous_end = previous.map_or(content.start, |boundary| boundary.end);
@@ -267,20 +261,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .map(|node| self.prepare_enum_member(node, member.span.end))
                         .transpose()?;
                     if let Some(boundary) = previous {
-                        let next_start = self
-                            .comments
-                            .in_range(Span::new(previous_end, member.span.start))
-                            .first()
-                            .map_or(member.span.start, |comment| comment.span.start);
-                        ListLayout::Lines.separator(
-                            boundary.separator,
-                            self.source_separator_constraint(
-                                previous_end,
-                                next_start,
-                                boundary.transition.as_ref(),
-                            ),
-                            writer,
-                        );
+                        ListLayout::Lines.separator(boundary.separator, writer);
                     }
                     let following = next
                         .as_ref()
@@ -312,11 +293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 Ok::<_, FormatError>(previous.map_or(content.start, |boundary| boundary.end))
             })?;
-            self.line_constraint(end, content.end).write(
-                writer,
-                FlatSeparator::Empty,
-                Writer::line,
-            );
+            writer.line();
             writer.text("}");
             Ok(())
         })
@@ -383,7 +360,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .ok_or_else(|| self.unsupported("enum initializer boundary", member.node))?;
         let position = ExpressionPosition::EnumInitializer;
         let content = self.expression_content_for_position(right, position);
-        let rhs = self.assignment_rhs(right, &content).in_list_item(item);
+        let rhs = self.assignment_rhs(right, &content);
         let initializer_context = ExpressionContext::at(position);
         let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
@@ -393,18 +370,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             equals.source,
             initializer_context,
         )?;
-        let value_end = content.expression.span(ast).end;
-        let rhs_layout = if !boundary.trailing.is_empty()
-            && self.enum_value_has_multiline_tail(Span::new(value_end, item.suffix_end()))
-        {
-            // Moving the line comment to the value would split the member's
-            // trailing block from its comma and change attachment on reparse.
-            RhsLayout::Fluid
-        } else if boundary.rhs_requires_line() {
-            RhsLayout::BreakAfterOperator
-        } else {
-            RhsLayout::NeverBreakAfterOperator
-        };
+        let rhs_layout = boundary.compact_rhs_layout();
         self.format_enum_member_key(&member.key, left_mode, quoting, writer)?;
         self.format_initializer_right(
             key_end,
@@ -416,22 +382,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             initializer_context,
             writer,
         )
-    }
-
-    /// Inspect the value's inline block packet up to its actual comma.
-    fn enum_value_has_multiline_tail(&self, span: Span) -> bool {
-        let mut end = span.start;
-        for comment in self.source_comments_in_range(span) {
-            let gap = self.source(Span::new(end, comment.span.start));
-            if comment.kind != CommentKind::Block || gap.contains([',', '\r', '\n']) {
-                return false;
-            }
-            if self.line_breaks(comment.span.start, comment.span.end) != 0 {
-                return true;
-            }
-            end = comment.span.end;
-        }
-        false
     }
 
     fn format_enum_member_key(

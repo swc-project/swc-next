@@ -9,22 +9,28 @@ const text = `before${(read()
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const text = `before${
-  read()
-  // tail
+  (
+    read()
+    // tail
+  )
 }after${value}`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 const text = `before${
-  read()
-  // tail
+  (
+    read()
+    // tail
+  )
 }after${value}`
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 const text = `before${
-  read()
-  // tail
+  (
+    read()
+    // tail
+  )
 }after${value}`;

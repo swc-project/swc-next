@@ -18,8 +18,11 @@ const element = (
   <div
     {
       ...{} /*
- // @ts-ignore */ /* prettier-ignore */}
-    invalidProp="invalid" />);
+ // @ts-ignore */ /* prettier-ignore */
+    }
+    invalidProp="invalid"
+  />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -36,5 +39,8 @@ const element = (
   <div
     {
       ...{} /*
- // @ts-ignore */ /* prettier-ignore */}
-    invalidProp="invalid" />);
+ // @ts-ignore */ /* prettier-ignore */
+    }
+    invalidProp="invalid"
+  />
+);

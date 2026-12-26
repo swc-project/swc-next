@@ -9,7 +9,4 @@ const [
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const [
-  ,
-  missing,
-] = value;
+const [, missing] = value;

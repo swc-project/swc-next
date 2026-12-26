@@ -7,4 +7,5 @@ foo?. /* comment */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-foo?.(/* comment */ y + 1);
+foo?. /* comment */
+(y + 1);

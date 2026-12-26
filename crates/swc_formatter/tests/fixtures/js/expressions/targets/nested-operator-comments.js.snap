@@ -6,23 +6,37 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/* outer (= */ /* inner )++ */ object.property /* inner end (= */ /* outer end */ /* before = */ +=
+(
+  /* outer (= */ (
+    /* inner )++ */ object.property /* inner end (= */
+  ) /* outer end */
+) /* before = */ +=
   /* after ) */ value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-/* outer (= */ /* inner )++ */ object.property /* inner end (= */ /* outer end */ /* before = */ +=
-  /* after ) */ value;
+(
+  /* outer (= */ (
+    /* inner )++ */ object.property /* inner end (= */
+  ) /* outer end */
+) /* before = */ += /* after ) */ value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* outer (= */ /* inner )++ */ object.property /* inner end (= */ /* outer end */ /* before = */ +=
-  /* after ) */ value;
+(
+  /* outer (= */ (
+    /* inner )++ */ object.property /* inner end (= */
+  ) /* outer end */
+) /* before = */ += /* after ) */ value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-/* outer (= */ /* inner )++ */ object.property /* inner end (= */ /* outer end */ /* before = */ +=
+;(
+  /* outer (= */ (
+    /* inner )++ */ object.property /* inner end (= */
+  ) /* outer end */
+) /* before = */ +=
   /* after ) */ value

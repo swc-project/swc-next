@@ -280,7 +280,8 @@ consume(
     secondValue: number,
   ) {
     // @ts-expect-error
-    const rejected: string = secondValue;
+    const rejected: string =
+      secondValue;
     return [
       firstValue.amount,
       rejected,

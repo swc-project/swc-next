@@ -8,4 +8,4 @@ first, /* outer */ // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (first /* outer */, // @ts-ignore
-  /* inner */ missing);
+  (/* inner */ missing));

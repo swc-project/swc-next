@@ -9,23 +9,29 @@ type T = (B
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = B &
+type T = (
+  B
   /* a */
-  // l
+) // l
+&
   C;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type T = B &
+type T = (
+  B
   /* a */
-  // l
+) // l
+&
   C;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-type T = B &
+type T = (
+  B
   /* a */
-  // l
+) // l
+&
   C

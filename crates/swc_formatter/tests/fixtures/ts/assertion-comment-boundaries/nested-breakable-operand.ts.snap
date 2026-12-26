@@ -9,16 +9,18 @@ x = (/* outer */ <U>(value
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = (
-  /* outer */ <U>value
-  // tail
+  /* outer */ <U>(
+    value
+    // tail
+  )
 ) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = (
-  /* outer */ <
-    U
-  >value
-  // tail
+  /* outer */ <U>(
+    value
+    // tail
+  )
 ) as T;

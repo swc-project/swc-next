@@ -10,7 +10,8 @@ b;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-(missing // @ts-ignore
+(
+  missing // @ts-ignore
 ); /** @type {x} */
 b;
 
@@ -18,6 +19,7 @@ b;
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-;(missing // @ts-ignore
-); /** @type {x} */
+;(
+  missing // @ts-ignore
+) /** @type {x} */
 b

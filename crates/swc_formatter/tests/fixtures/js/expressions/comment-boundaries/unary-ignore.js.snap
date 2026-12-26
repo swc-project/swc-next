@@ -8,6 +8,8 @@ a, b);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-! // prettier-ignore
-// @ts-expect-error
-(a, b);
+!(
+  // prettier-ignore
+  // @ts-expect-error
+  (a, b)
+);

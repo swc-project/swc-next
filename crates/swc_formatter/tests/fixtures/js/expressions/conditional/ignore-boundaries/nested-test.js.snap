@@ -9,8 +9,8 @@ third) ? fourth : fifth;
 ---------- Output ----------
 ;(
   first
-    ? 1.0e+00 // prettier-ignore
-    : third
+    ? 1.0e+00 : // prettier-ignore
+      third
 )
   ? fourth
   : fifth
@@ -20,8 +20,8 @@ third) ? fourth : fifth;
 ---------- Output ----------
 (
   first
-    ? 1.0e+00 // prettier-ignore
-    : third
+    ? 1.0e+00 : // prettier-ignore
+      third
 )
   ? fourth
   : fifth;

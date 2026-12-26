@@ -6,20 +6,18 @@ new Ctor /* prettier-ignore */ ( first(  ), second( ) );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-new Ctor(
-  /* prettier-ignore */ first(  ),
+new Ctor /* prettier-ignore */(first(  ),
   second(),
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-new Ctor(/* prettier-ignore */ first(  ), second());
+new Ctor /* prettier-ignore */(first(  ), second());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-new Ctor(
-  /* prettier-ignore */ first(  ),
+new Ctor /* prettier-ignore */(first(  ),
   second(),
 )

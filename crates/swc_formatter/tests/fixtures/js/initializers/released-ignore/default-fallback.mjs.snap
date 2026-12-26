@@ -15,8 +15,10 @@ const {
 const {
   x =
     /* fallback */
+    (
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 } = source;
 
 ---------- Options ----------
@@ -25,6 +27,8 @@ const {
 const {
   x =
     /* fallback */
+    (
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 } = source

@@ -13,7 +13,8 @@ function settings() {
 function settings() {
   return (
     cachedSettings ||
-    readCurrentSettings() /* c8 ignore next */);
+    readCurrentSettings() /* c8 ignore next */
+  );
 }
 
 ---------- Options ----------
@@ -22,5 +23,6 @@ function settings() {
 function settings() {
   return (
     cachedSettings ||
-    readCurrentSettings() /* c8 ignore next */);
+    readCurrentSettings() /* c8 ignore next */
+  )
 }

@@ -7,4 +7,5 @@ function named() {};
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = /** doc */ function named() {};
+const value = /** doc */
+  function named() {};

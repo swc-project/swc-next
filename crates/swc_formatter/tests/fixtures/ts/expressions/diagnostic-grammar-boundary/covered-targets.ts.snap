@@ -22,7 +22,10 @@ export function evaluate(
   const value = !(
     first &&
     // @ts-expect-error
-    missingRhs /* tail */) ? missingConsequent : missingAlternate;
+    missingRhs /* tail */
+  )
+    ? missingConsequent
+    : missingAlternate;
   const outsideSentinel: number =
     "outside";
   return value;

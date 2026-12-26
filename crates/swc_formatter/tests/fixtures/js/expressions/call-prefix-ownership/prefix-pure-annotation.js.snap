@@ -6,13 +6,11 @@ object.method /* prettier-ignore */ /*#__PURE__*/ ( first(  ) );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-object.method(
-  /* prettier-ignore */ /*#__PURE__*/ first(  ),
+object.method /* prettier-ignore */ /*#__PURE__*/(first(  ),
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-object.method(
-  /* prettier-ignore */ /*#__PURE__*/ first(  ),
+object.method /* prettier-ignore */ /*#__PURE__*/(first(  ),
 );

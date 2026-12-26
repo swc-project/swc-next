@@ -7,27 +7,35 @@ target // left
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = first + second; // left
+target // left
+=
+  first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-target = // left
+target // left
+=
   first +
   second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-target = first + second; // left
+target // left
+=
+  first + second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-target = first + second // left
+target // left
+=
+  first + second
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target = // left
+target // left
+=
 	first + second;

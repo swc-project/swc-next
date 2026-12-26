@@ -10,9 +10,11 @@ if (!(a && (b
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 if (!(
-  a && b
-  // note
-  /* block:
+  a &&
+  (
+    b
+    // note
+  ) /* block:
 && false //*/
 ))
   f();
@@ -21,9 +23,11 @@ if (!(
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 if (!(
-  a && b
-  // note
-  /* block:
+  a &&
+  (
+    b
+    // note
+  ) /* block:
 && false //*/
 ))
   f()
@@ -32,9 +36,11 @@ if (!(
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 if (!(
-  a && b
-  // note
-  /* block:
+  a &&
+  (
+    b
+    // note
+  ) /* block:
 && false //*/
 ))
   f()
@@ -43,9 +49,11 @@ if (!(
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 if (!(
-	a && b
-	// note
-	/* block:
+	a &&
+	(
+		b
+		// note
+	) /* block:
 && false //*/
 ))
 	f();

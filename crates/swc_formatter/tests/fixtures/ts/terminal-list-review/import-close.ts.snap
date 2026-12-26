@@ -9,16 +9,18 @@ import { a, b // @ts-ignore
 ---------- Output ----------
 import {
   a,
-  b // @ts-ignore
-  /* d */ } from "missing";
+  b, // @ts-ignore
+  /* d */
+} from "missing";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 import {
   a,
-  b // @ts-ignore
-  /* d */ } from "missing";
+  b, // @ts-ignore
+  /* d */
+} from "missing";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
@@ -26,4 +28,5 @@ import {
 import {
   a,
   b // @ts-ignore
-  /* d */ } from "missing";
+  /* d */
+} from "missing";

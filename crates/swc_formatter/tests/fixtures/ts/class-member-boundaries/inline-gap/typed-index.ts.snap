@@ -9,4 +9,6 @@ Missing; y = 1 }
 ---------- Output ----------
 class A {
   [key: string]: // @ts-ignore
-  Missing; y = 1 }
+  Missing
+  y = 1
+}

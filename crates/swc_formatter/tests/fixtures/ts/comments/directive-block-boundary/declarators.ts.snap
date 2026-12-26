@@ -8,13 +8,15 @@ const x = a // @ts-expect-error
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const x = a, // @ts-expect-error
+const x = a // @ts-expect-error
+  ,
   /* d
  e */ y = 2;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = a, // @ts-expect-error
+const x = a // @ts-expect-error
+  ,
   /* d
  e */ y = 2

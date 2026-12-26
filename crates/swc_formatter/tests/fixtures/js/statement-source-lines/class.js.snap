@@ -6,4 +6,7 @@ unknown(); class C { /* eslint-disable-line no-undef */ value = Missing; }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-unknown(); class C { /* eslint-disable-line no-undef */ value = Missing; }
+unknown();
+class C {
+  /* eslint-disable-line no-undef */ value = Missing;
+}

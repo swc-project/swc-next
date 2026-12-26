@@ -9,14 +9,12 @@ b;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (a /* prettier-ignore */
-);
-/** @type {x} */
+); /** @type {x} */
 b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(a /* prettier-ignore */
-)
-/** @type {x} */
+) /** @type {x} */
 b

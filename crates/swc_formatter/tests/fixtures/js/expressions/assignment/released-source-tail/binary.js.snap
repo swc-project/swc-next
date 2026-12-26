@@ -7,11 +7,16 @@ left + right /* tail */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = left + right; /* tail */ // note
+target = (
+  // note
+  left + right /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target = // note
+target = (
+  // note
   left +
-  right; /* tail */
+  right /* tail */
+);

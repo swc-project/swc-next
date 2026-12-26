@@ -7,25 +7,43 @@ const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumen
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
-  + third(
-    argumentThree,
-  );
+const result =
+  someFunctionName(
+    argumentNumberOne,
+  ) +
+  anotherFunctionName(
+    argumentNumberTwo,
+  ) // eslint-disable-line no-restricted-syntax
+  +
+  third(argumentThree);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
-  + third(argumentThree)
+const result =
+  someFunctionName(
+    argumentNumberOne,
+  ) +
+  anotherFunctionName(
+    argumentNumberTwo,
+  ) // eslint-disable-line no-restricted-syntax
+  +
+  third(argumentThree)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
-  + third(argumentThree);
+const result =
+  someFunctionName(argumentNumberOne) +
+  anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
+  +
+  third(argumentThree);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = someFunctionName(argumentNumberOne) + anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
-  + third(argumentThree)
+const result =
+  someFunctionName(argumentNumberOne) +
+  anotherFunctionName(argumentNumberTwo) // eslint-disable-line no-restricted-syntax
+  +
+  third(argumentThree)

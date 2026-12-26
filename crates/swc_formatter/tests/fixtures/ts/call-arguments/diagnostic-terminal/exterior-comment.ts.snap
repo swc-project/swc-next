@@ -7,34 +7,49 @@ missing) /* outside */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-const last = read<T>(
-  // @ts-ignore
-  missing); /* outside */
+const last = (
+  read<T>(
+    // @ts-ignore
+    missing,
+  ) /* outside */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const last = read<T>(
-  // @ts-ignore
-  missing) /* outside */
+const last = (
+  read<T>(
+    // @ts-ignore
+    missing,
+  ) /* outside */
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const last = read<T>(
-  // @ts-ignore
-  missing); /* outside */
+const last = (
+  read<T>(
+    // @ts-ignore
+    missing,
+  ) /* outside */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const last = read<T>(
-  // @ts-ignore
-  missing) /* outside */
+const last = (
+  read<T>(
+    // @ts-ignore
+    missing,
+  ) /* outside */
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"trailingCommas":"none"}
 ---------- Output ----------
-const last = read<T>(
-  // @ts-ignore
-  missing); /* outside */
+const last = (
+  read<T>(
+    // @ts-ignore
+    missing
+  ) /* outside */
+);

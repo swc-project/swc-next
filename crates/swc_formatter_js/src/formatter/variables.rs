@@ -12,13 +12,12 @@ use super::Formatter;
 use super::bindings::{
     BindingGroup, BindingInitializerOwner, InitializerLayout, PreparedBindingInitializer,
 };
-use super::comments::{CommentBinding, CommentRoles, ExpressionTail};
+use super::comments::ExpressionTail;
 use super::comments::{PunctuationDestination, PunctuationTail};
 use super::expressions::assignment::{RhsByLeft, RhsLayout};
 use super::expressions::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, ForInitializerGrammar, TailBoundary,
 };
-use super::line_layout::FlatSeparator;
 use super::lists::{FollowingItem, ListLayout, PreparedItem, Separator, TrailingCommaPolicy};
 use super::statements::{DeclarationKeyword, StatementSourceTail};
 use super::suppression::ContentMode;
@@ -140,59 +139,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // The actual declarator resolves this proof using its prepared RHS.
         let definition_owner =
             (kind == VariableKind::Const && remaining.is_empty()).then_some(first);
-        let trivia_start = if kind == VariableKind::AwaitUsing {
+        let (trivia_start, prefix_mode) = if kind == VariableKind::AwaitUsing {
             let gap = Span::new(start + 5, first.span(ast).start);
             let comments = self.source_comments_in_range(gap);
             let using = self
                 .find_token(gap, comments, "using")
                 .ok_or_else(|| self.unsupported("await using keyword boundary", declaration))?;
-            let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-                let roles = self.comment_roles(comment);
-                if roles.intersects(CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE) {
-                    CommentBinding::SourceBound
-                } else if roles.contains(CommentRoles::SUPPRESSION) {
-                    CommentBinding::BoundTo(first.span(ast))
-                } else {
-                    // Neither keyword trivia nor a binding head supplies a cast
-                    // or optimizer expression target.
-                    CommentBinding::Unbound
-                }
-            });
-            if !self.diagnostic_range_is_sensitive(gap)
-                && binding.allows_relocation(Some(first.span(ast)))
-            {
-                writer.text(kind.as_str());
-                // The first declarator owns both keyword-adjacent packets.
-                // Keep their actual source start, not the printed prefix width.
-                gap.start
-            } else {
-                writer.text("await");
-                self.format_source_token_gap(start + 5, using, true, writer)?;
-                writer.text("using");
-                using + 5
-            }
+            writer.text("await");
+            self.format_source_token_gap(start + 5, using, true, writer)?;
+            writer.text("using");
+            (
+                using + 5,
+                self.source_content_mode(Span::new(gap.start, using)),
+            )
         } else {
             writer.text(kind.as_str());
-            start + kind.as_str().len() as u32
+            (start + kind.as_str().len() as u32, ContentMode::Formatted)
         };
         let trivia_start = keyword.map_or(trivia_start, DeclarationKeyword::name_prefix_start);
         let comments = self
             .comments
             .in_range(Span::new(trivia_start, first.span(ast).start));
-        let first_start = comments
-            .first()
-            .map_or(first.span(ast).start, |comment| comment.span.start);
+
         let indent_first = !remaining.is_empty() || !comments.is_empty();
-        self.line_constraint(trivia_start, first_start).write(
-            writer,
-            FlatSeparator::Space,
-            Writer::space,
-        );
+        writer.space();
         writer.group(false, |writer| {
             let mut previous_end = trivia_start;
             let mut transition = None;
             let mut separator = Separator::Line;
-            let mut following_mode = None;
+            let mut following_mode = (prefix_mode == ContentMode::Verbatim).then_some(prefix_mode);
             let mut first_item = true;
             while let Some(declarator) = declarators.next() {
                 let span = declarator.span(ast);
@@ -207,38 +182,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 let mut write = |writer: &mut Writer<'ast>| {
                     if !first_item {
-                        let next = self
-                            .comments
-                            .in_range(Span::new(previous_end, span.start))
-                            .first()
-                            .map_or(span.start, |comment| comment.span.start);
                         if matches!(context, VariableContext::Statement(_))
                             && has_value
                             && !matches!(separator, Separator::Source(_))
                         {
-                            self.source_separator_constraint(
-                                previous_end,
-                                next,
-                                transition.as_ref(),
-                            )
-                            .write(
-                                writer,
-                                FlatSeparator::Space,
-                                Writer::hard_line,
-                            );
+                            writer.hard_line();
                         } else {
-                            let constraint = if matches!(context, VariableContext::ForInitializer)
-                                && transition.is_none()
-                            {
-                                self.token_gap_constraint(previous_end, next)
-                            } else {
-                                self.source_separator_constraint(
-                                    previous_end,
-                                    next,
-                                    transition.as_ref(),
-                                )
-                            };
-                            ListLayout::Lines.separator(separator, constraint, writer);
+                            ListLayout::Lines.separator(separator, writer);
                         }
                     }
                     let mut item = self.prepare_delimited_item(
@@ -374,7 +324,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .variable_initializer_context(right, context)
             .with_punctuation_destination(punctuation_destination)
             .with_decorated_function_call(decorated_function);
-        let rhs = self.assignment_rhs(right, &content).in_list_item(item);
+        let rhs = self.assignment_rhs(right, &content);
         let left_mode = equals.left_mode;
         let boundary = self.prepare_initializer_boundary(
             left.span(ast),
@@ -510,7 +460,7 @@ mod tests {
                 .prepare_initializer_boundary(left, &rhs, equals.operator, equals.source, context)
                 .unwrap();
             assert!(boundary.mode == ContentMode::Verbatim);
-            assert!(boundary.rhs_requires_line());
+            assert!(!boundary.rhs_requires_line());
         });
         assert_output_after_claims(source, "read(  key  )");
     }

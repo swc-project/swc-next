@@ -8,5 +8,7 @@ third, ( // @ts-expect-error /** @type {number} */ (first) );---------- Op
 ;(third,
   (
     // @ts-expect-error
-    /** @type {number} */ (first)
+    /** @type {number} */ (
+      first
+    )
   ))

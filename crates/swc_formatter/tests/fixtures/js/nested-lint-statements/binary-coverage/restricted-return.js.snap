@@ -17,7 +17,7 @@ function amount() {
   return (
     // Use the old rate if the current one is absent.
     currentRate ??
-      defaultRate()
+    defaultRate()
   );
 }
 
@@ -29,7 +29,7 @@ function amount() {
   return (
     // Use the old rate if the current one is absent.
     currentRate ??
-      defaultRate()
+    defaultRate()
   )
 }
 
@@ -41,7 +41,7 @@ function amount() {
   return (
     // Use the old rate if the current one is absent.
     currentRate ??
-      defaultRate()
+    defaultRate()
   );
 }
 
@@ -53,7 +53,7 @@ function amount() {
   return (
     // Use the old rate if the current one is absent.
     currentRate ??
-      defaultRate()
+    defaultRate()
   )
 }
 

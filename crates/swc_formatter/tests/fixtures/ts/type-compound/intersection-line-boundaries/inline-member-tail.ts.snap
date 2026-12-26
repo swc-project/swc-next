@@ -7,4 +7,6 @@ type Tail = A & B // tail
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type Tail = A & B & { value: string }; // tail
+type Tail = A &
+  B // tail
+& { value: string };

@@ -10,19 +10,22 @@ interface T {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 interface T {
-  a: A<B<C>>; // member
+  a: // member
+  A<B<C>>;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 interface T {
-  a: A<B<C>>; // member
+  a: // member
+  A<B<C>>;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 interface T {
-  a: A<B<C>> // member
+  a: // member
+  A<B<C>>
 }

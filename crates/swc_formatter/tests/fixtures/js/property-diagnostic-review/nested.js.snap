@@ -9,25 +9,37 @@ second = third)) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (first = (// @ts-expect-error
-      second = third)), });
+    first = (
+      // @ts-expect-error
+      second = third
+    )
+  ),
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (first = (// @ts-expect-error
-      second = third)), });
+    first = (
+      // @ts-expect-error
+      second = third
+    )
+  ),
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 ({
-  k:
+  k: (
     // @ts-ignore
-    (first = (// @ts-expect-error
-      second = third)), });
+    first = (
+      // @ts-expect-error
+      second = third
+    )
+  ),
+});

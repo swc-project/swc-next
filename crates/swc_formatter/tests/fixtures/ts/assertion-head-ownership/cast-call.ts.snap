@@ -6,16 +6,16 @@ left << <T>(/** @type {Function} */ (receiver))();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << ((<T>/** @type {Function} */ (receiver)()));
+left << ((<T>(/** @type {Function} */ (receiver))()));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  ((<
-    T
-  >/** @type {Function} */ (
-    receiver
+  ((<T>(
+    /** @type {Function} */ (
+      receiver
+    )
   )()));
 
 ---------- Options ----------
@@ -24,16 +24,18 @@ left <<
 left <<
   ((<
     T
-  >/** @type {Function} */ (
-    receiver
+  >(
+    /** @type {Function} */ (
+      receiver
+    )
   )()))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	((<
-		T
-	>/** @type {Function} */ (
-		receiver
+	((<T>(
+		/** @type {Function} */ (
+			receiver
+		)
 	)()));

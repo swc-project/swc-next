@@ -11,6 +11,6 @@ condition ? (<Item /> // inner
 condition ? (
   <Item /> // inner
 )
-: (
-  /* outer */ next()
+/* outer */ : (
+  next()
 );

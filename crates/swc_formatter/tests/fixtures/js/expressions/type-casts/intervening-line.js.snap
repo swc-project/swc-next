@@ -34,7 +34,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 /** @type {number} */ // ordinary
 (
   first +
-    second
+  second
 );
 
 ---------- Options ----------

@@ -8,15 +8,17 @@ first(  ));
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-f(
-  /* prettier-ignore */ // leading
+f
+/* prettier-ignore */(
+  // leading
   first(  ),
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-f(
-  /* prettier-ignore */ // leading
+f
+/* prettier-ignore */(
+  // leading
   first(  ),
 );

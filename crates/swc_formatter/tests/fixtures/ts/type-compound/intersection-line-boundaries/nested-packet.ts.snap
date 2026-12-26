@@ -7,5 +7,6 @@ type T = ((A // first
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = A & // first
-  /* second */ B;
+type T = A // first
+/* second */ &
+  B;

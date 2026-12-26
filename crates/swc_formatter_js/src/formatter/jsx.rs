@@ -1,7 +1,6 @@
 //! JSX names, attributes and brace containers retain their actual source owners.
 
 mod children;
-mod diagnostics;
 
 use std::borrow::Cow;
 
@@ -40,7 +39,6 @@ struct JsxBraceEnd {
 impl JsxBraceEnd {
     fn write_closing(
         self,
-        formatter: &Formatter<'_, '_>,
         gap: Span,
         constraint: LineConstraint,
         hug: bool,
@@ -49,7 +47,7 @@ impl JsxBraceEnd {
         let constraint = if self.position == gap.start {
             constraint
         } else {
-            formatter.jsx_closer_constraint(self.position, gap.end)
+            LineConstraint::Unconstrained
         };
         constraint.write(writer, FlatSeparator::Empty, |writer| {
             if self.line_comment {
@@ -144,7 +142,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let opening_doc = self.record_jsx_opening(opening, writer)?;
         self.format_jsx_paired_children(
             children,
-            (opening.span(ast), closing.span(ast)),
             opening_doc,
             multiple_opening_attributes,
             writer,
@@ -165,7 +162,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (slash, comments) = self
             .source_delimiter(prefix, b'/')
             .ok_or_else(|| FormatError::unsupported("JSX closing slash", None, prefix))?;
-        let binding = self.comment_binding(comments, prefix, None);
+        let binding = self.comment_binding(comments, None);
         if matches!(binding, CommentBinding::Unbound) {
             writer.text("</");
             self.format_jsx_name_head(name, comments, true, writer)?;
@@ -203,9 +200,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return None;
         }
         let (doc, layout) = writer
-            .record_with_value(|writer| {
-                self.format_jsx_children(root.children(ast), false, true, writer)
-            })
+            .record_with_value(|writer| self.format_jsx_children(root.children(ast), true, writer))
             .ok()?;
         layout.write(doc, writer);
         self.comments.first().is_none().then_some(())
@@ -227,7 +222,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.record_with_value(|writer| self.format_jsx_fragment_opening(opening, writer))?;
         self.format_jsx_paired_children(
             node.children(ast),
-            (opening, closing),
             opening_doc,
             false,
             writer,
@@ -238,31 +232,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_jsx_paired_children(
         &mut self,
         children: SubRange<JsxChild>,
-        (opening, closing): (Span, Span),
         opening_doc: Fragment<'ast>,
         multiple_opening_attributes: bool,
         writer: &mut Writer<'ast>,
         write_closing: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
-        let fixed_line =
-            self.line_constraint(opening.start, closing.end) == LineConstraint::SameLine;
-        let (children_doc, layout) = writer.record_with_value(|writer| {
-            self.format_jsx_children(children, fixed_line, false, writer)
-        })?;
-        let opening_constraint = layout.source.map_or_else(
-            || self.line_constraint(opening.end, closing.start),
-            |source| self.line_constraint(opening.end, source.start),
-        );
-        let closing_constraint = layout
-            .source
-            .map_or(LineConstraint::Unconstrained, |source| {
-                self.jsx_closer_constraint(source.end, closing.start)
-            });
+        let (children_doc, layout) =
+            writer.record_with_value(|writer| self.format_jsx_children(children, false, writer))?;
         if layout.template_only {
             writer.write_fragment(opening_doc);
-            opening_constraint.write(writer, FlatSeparator::Empty, |_| {});
             writer.write_fragment(children_doc);
-            closing_constraint.write(writer, FlatSeparator::Empty, |_| {});
             return write_closing(self, writer);
         }
         let expand = layout.has_content
@@ -276,20 +255,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.write_fragment(opening_doc);
             if layout.has_content {
                 writer.indent(|writer| {
-                    opening_constraint.write(writer, FlatSeparator::Empty, |writer| {
-                        layout.leading_line.write(writer);
-                    });
+                    layout.leading_line.write(writer);
                     layout.write(children_doc, writer);
                 });
             } else {
-                opening_constraint.write(writer, FlatSeparator::Empty, |_| {});
                 layout.write(children_doc, writer);
             }
-            closing_constraint.write(writer, FlatSeparator::Empty, |writer| {
-                if layout.has_content {
-                    layout.trailing_line.write(writer);
-                }
-            });
+            if layout.has_content {
+                layout.trailing_line.write(writer);
+            }
             write_closing(self, writer)
         })
     }
@@ -316,7 +290,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .source_delimiter(prefix, b'/')
             .ok_or_else(|| FormatError::unsupported("JSX closing slash", None, prefix))?;
         if !matches!(
-            self.comment_binding(comments, prefix, None),
+            self.comment_binding(comments, None),
             CommentBinding::Unbound
         ) {
             writer.text("<");
@@ -393,16 +367,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Fragment<'ast>, FormatError> {
         let (opening, ()) = writer.record_with_value(|writer| {
             writer.group(false, |writer| {
-                if self.has_lint_line_directives() {
-                    let start = node.span(self.ast).start;
-                    self.with_lint_continuation(
-                        start + 1,
-                        node.name(self.ast).span(self.ast).start,
-                        |formatter, _| formatter.format_jsx_opening_content(node, writer),
-                    )
-                } else {
-                    self.format_jsx_opening_content(node, writer)
-                }
+                self.format_jsx_opening_content(node, writer)
             })
         })?;
         Ok(opening)
@@ -449,10 +414,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && first_attribute.is_some_and(|(attribute, _, string_has_lf)| {
                 let span = attribute.span(ast);
                 string_has_lf == Some(false)
-                    && !matches!(
-                        self.line_constraint(head_end, span.start),
-                        LineConstraint::NewLine(_)
-                    )
                     && !self
                         .source_has_comment_in_range(Span::new(node.span(ast).start, span.start))
                     && !self.source_has_comment_in_range(Span::new(span.end, node.span(ast).end))
@@ -465,7 +426,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .is_some_and(|(_, prefix)| prefix.left_mode == ContentMode::Verbatim);
         let name_head_is_unbound = matches!(
-            self.comment_binding(name_head, name_prefix, None),
+            self.comment_binding(name_head, None),
             CommentBinding::Unbound
         );
         writer.text("<");
@@ -485,37 +446,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_type_arguments(arguments, mode, writer)?;
         }
         let mut end = head_end;
+        let self_closing = node.self_closing(ast);
+        let closing_flat = FlatSeparator::space_if(self_closing);
         if attributes.is_empty() {
             let comments = self.source_comments_in_range(Span::new(end, closing));
             let boundary = self.prepare_comment_boundary(comments, end, closing);
             self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-            if node.self_closing(ast) {
-                boundary
-                    .line_constraint()
-                    .write(writer, FlatSeparator::Space, |writer| {
-                        let head_blocks = name_head_is_unbound
-                            && !name_head.is_empty()
-                            && name_head
-                                .iter()
-                                .all(|comment| comment.kind == CommentKind::Block);
-                        if comments.is_empty() && !head_blocks {
-                            writer.space();
-                        } else {
-                            writer.line();
-                        }
-                    });
-                self.format_jsx_opening_end(closing, greater_than, writer)?;
-            } else {
-                boundary
-                    .line_constraint()
-                    .write(writer, FlatSeparator::Empty, |writer| {
-                        if !comments.is_empty() || name_head_is_unbound && !name_head.is_empty() {
-                            writer.soft_line();
-                        }
-                    });
-                writer.text(">");
-            }
-            return Ok(());
+            boundary
+                .line_constraint()
+                .write(writer, closing_flat, |writer| {
+                    if !comments.is_empty() || name_head_is_unbound && !name_head.is_empty() {
+                        closing_flat.write_breakable(writer);
+                    } else if self_closing {
+                        writer.space();
+                    }
+                });
+            return self.format_jsx_opening_end(closing, greater_than, writer);
         }
         let format_attributes = |writer: &mut Writer<'ast>| {
             let mut after_attribute = false;
@@ -560,20 +506,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer.hard_line();
                     }
                 } else {
-                    self.line_constraint(separator_start, first).write(
-                        writer,
-                        FlatSeparator::Space,
-                        |writer| {
-                            if after_attribute && self.next_line_is_empty(separator_start, first) {
-                                writer.hard_line();
-                                writer.hard_line();
-                            } else if single_attribute_per_line {
-                                writer.hard_line();
-                            } else {
-                                writer.line();
-                            }
-                        },
-                    );
+                    if after_attribute && self.next_line_is_empty(separator_start, first) {
+                        writer.hard_line();
+                        writer.hard_line();
+                    } else if single_attribute_per_line {
+                        writer.hard_line();
+                    } else {
+                        writer.line();
+                    };
                 }
                 if string_has_lf == Some(true) {
                     writer.break_parent();
@@ -609,26 +549,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let comments = self.source_comments_in_range(Span::new(end, closing));
             let boundary = self.prepare_comment_boundary(comments, end, closing);
             self.format_comment_boundary(&boundary.pending(&self.comments), writer)?;
-            Ok::<_, FormatError>(
-                self.release_jsx_closer(boundary.end(), boundary.line_constraint()),
-            )
+            Ok::<_, FormatError>(boundary.line_constraint())
         };
         let closing_gap = if single_string {
             format_attributes(writer)
         } else {
             writer.indent(format_attributes)
         }?;
-        let closing_flat = if node.self_closing(ast) {
-            FlatSeparator::Space
-        } else {
-            FlatSeparator::Empty
-        };
         closing_gap.write(writer, closing_flat, |writer| {
             if single_string {
-                if node.self_closing(ast) {
+                if self_closing {
                     writer.space();
                 }
-            } else if node.self_closing(ast) {
+            } else if self_closing {
                 writer.line();
             } else if !self.options.bracket_same_line {
                 writer.soft_line();
@@ -686,7 +619,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for &comment in comments {
             if comment.kind != CommentKind::Block
                 || self.source_line_breaks(end, comment.span.start) != 0
-                || !self.comment_roles(comment).is_empty()
+                || self.has_suppression_in(comment.span)
             {
                 break;
             }
@@ -732,7 +665,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.hard_line();
             }
         } else {
-            if closing && !comments.is_empty() {
+            if !comments.is_empty() {
                 writer.space();
             }
             write(writer)?;
@@ -960,7 +893,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let leading = self.source_comments_in_range(Span::new(opening, expression_span.start));
         let mode = self.jsx_braced_operand_mode(leading, Span::new(expression_span.end, closing));
-        let closing_constraint = self.jsx_closer_constraint(expression_span.end, closing);
+
         let mut content = content;
         let (hug, hug_arrow, callback) = if mode == ContentMode::Formatted {
             let data = content
@@ -987,9 +920,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .is_empty()
                 && self.jsx_expression_hugs(data, role);
             // A source-constrained closing gap belongs to the container alone.
-            let hug_arrow = hug
-                && matches!(data, ExprData::ArrowFunctionExpression(_))
-                && closing_constraint == LineConstraint::Unconstrained;
+            let hug_arrow = hug && matches!(data, ExprData::ArrowFunctionExpression(_));
             if hug_arrow && content.is_none() {
                 content = Some(ExpressionContent::bare(expression, data));
             }
@@ -1006,10 +937,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
         writer.group(false, |writer| {
             writer.text("{");
-            let first = leading
-                .first()
-                .map_or(expression_span.start, |comment| comment.span.start);
-            let opening_constraint = self.line_constraint(opening, first);
             let inspect_tail = hug && !self.source_comments_in_range(expression_span).is_empty();
             let leading = self.comments.claim_pending(leading)?;
             let format_content = |writer: &mut Writer<'ast>| {
@@ -1025,16 +952,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_jsx_operand_tail(tail, Span::new(expression_span.end, closing), writer)
             };
             let (end, hug) = Self::format_jsx_brace_content(
-                opening_constraint,
+                LineConstraint::Unconstrained,
                 hug,
                 inspect_tail,
                 writer,
                 format_content,
             )?;
             end.write_closing(
-                self,
                 Span::new(expression_span.end, closing),
-                closing_constraint,
+                LineConstraint::Unconstrained,
                 hug,
                 writer,
             );
@@ -1090,38 +1016,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         let body_span = operand.span;
         let leading = operand.leading;
-        let (before, after) = leading.split_at(before_count);
-        // A bound head moves only with the complete source operand it still targets.
-        let (prefix, head, prefix_end) = if operand.move_head_before_spread {
-            (leading, &[][..], body_span.start)
-        } else {
-            (before, after, marker)
-        };
+        let (prefix, head) = leading.split_at(before_count);
         let has_comments = !leading.is_empty()
             || operand.has_inner_comments
             || !self
                 .source_comments_in_range(Span::new(body_span.end, closing))
                 .is_empty();
-        let first = prefix.first().map_or(marker, |comment| comment.span.start);
-        let opening_constraint = self.line_constraint(opening, first);
-        let closing_constraint = self.jsx_closer_constraint(span.end, closing);
+
         let hug = !has_comments;
         let inspect_tail = hug && !self.source_comments_in_range(body_span).is_empty();
         writer.group(false, |writer| {
             writer.text("{");
             let format_inner = |writer: &mut Writer<'ast>| {
                 let prefix = self.comments.claim_pending(prefix)?;
-                self.format_comment_run(
-                    prefix,
-                    CommentRunLayout::GroupedLeading(prefix_end),
-                    writer,
-                )?;
+                self.format_comment_run(prefix, CommentRunLayout::GroupedLeading(marker), writer)?;
                 writer.text("...");
-                let first = head
-                    .first()
-                    .map_or(body_span.start, |comment| comment.span.start);
-                self.line_constraint(marker + 3, first)
-                    .write(writer, FlatSeparator::Empty, |_| {});
                 let head = self.comments.claim_pending(head)?;
                 let head = NodeHead {
                     comments: head,
@@ -1133,16 +1042,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.format_jsx_operand_tail(tail, Span::new(body_span.end, closing), writer)
             };
             let (end, hug) = Self::format_jsx_brace_content(
-                opening_constraint,
+                LineConstraint::Unconstrained,
                 hug,
                 inspect_tail,
                 writer,
                 format_inner,
             )?;
             end.write_closing(
-                self,
                 Span::new(body_span.end, closing),
-                closing_constraint,
+                LineConstraint::Unconstrained,
                 hug,
                 writer,
             );

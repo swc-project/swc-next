@@ -8,20 +8,16 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 /** @satisfies {X} */
-(
-  function () {
-    a();
-    b();
-  }
-)();
+(function () {
+  a();
+  b();
+})();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;/** @satisfies {X} */
-(
-  function () {
-    a()
-    b()
-  }
-)()
+(function () {
+  a()
+  b()
+})()

@@ -8,19 +8,22 @@ z = [x // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 z = [
-  x // @ts-ignore
-  /* c */];
+  x, // @ts-ignore
+  /* c */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 z = [
   x // @ts-ignore
-  /* c */];
+  /* c */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 z = [
-  x // @ts-ignore
-  /* c */]
+  x, // @ts-ignore
+  /* c */
+]

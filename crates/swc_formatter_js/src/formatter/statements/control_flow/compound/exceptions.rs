@@ -1,6 +1,6 @@
 //! Try blocks, catch bindings, and finally boundaries retain distinct owners.
 
-use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
+use super::{CompoundBlock, CompoundGap, Formatter};
 use crate::formatter::bindings::{BindingGroup, PreparedAnnotatedBinding};
 use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::line_layout::FlatSeparator;
@@ -83,17 +83,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = node.span(ast);
         if let Some(handler) = node.handler(ast)
-            && let Some(parameter) = handler.param(ast)
-        {
-            let head = Span::new(handler.span(ast).start + 5, parameter.span(ast).start);
-            if self.has_comment_directive_in(head) {
-                self.format_verbatim(span, writer)?;
-                return Ok(StatementBoundary::SourceEnd {
-                    end: span.end,
-                    has_terminator: false,
-                });
-            }
-        }
+            && let Some(_parameter) = handler.param(ast)
+        {}
         let mut body = CompoundBlock::new(node.block(ast), EmptyBlock::Expanded);
         let head = self.exception_gap(Span::new(span.start + 3, body.node.span(ast).start));
         self.prepare_block_head(head, &mut body);
@@ -126,17 +117,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.prepare_finally(Span::new(start, finalizer.node.span(ast).start))
             })
             .transpose()?;
-        // The next clause can share a directive line with the last statement
-        // of this block, even when the directive belongs to a nested statement.
-        if let Some(following) = handler
-            .map(|handler| handler.span(ast).start + 5)
-            .or_else(|| finally_head.as_ref().map(|head| head.keyword.end))
-        {
-            body.control_header = Some(Span::new(span.start, following));
-        }
         if let (Some(boundary), Some(finalizer)) = (finally_head.as_ref(), finalizer.as_mut()) {
-            finalizer.control_header =
-                Some(Span::new(boundary.keyword.start, boundary.keyword.end));
             if boundary.before.has_suppression() {
                 for position in
                     self.suppression_positions(boundary.before.comments, boundary.before.span.end)
@@ -203,14 +184,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn exception_gap(&self, span: Span) -> CompoundGap<'ast> {
-        let mut gap = self.compound_gap(span);
-        if !gap.retains_source()
-            && !gap.comments.is_empty()
-            && (self.has_line_directive_in(span) || self.lint_line_intersects(span))
-        {
-            gap.layout = GapLayout::LintLines;
-        }
-        gap
+        self.compound_gap(span)
     }
 
     fn prepare_catch(
@@ -234,10 +208,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             },
         );
         let body_start = body.node.span(ast).start;
-        body.control_header = Some(Span::new(
-            node.span(ast).start,
-            following_keyword_end.unwrap_or(keyword_end),
-        ));
         let binding = if let Some(pattern) = node.param(ast) {
             if let Some(annotation) = node.type_annotation(ast) {
                 Some(CatchBinding::Annotated(
@@ -270,7 +240,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .comments
                     .partition_point(|comment| comment.span.end <= closing);
                 let (parameter_tail, after_close) = tail.comments.split_at(split);
-                let mut mode = self.catch_binding_mode(span);
+                let mut mode = self.catch_binding_mode();
                 if self.has_suppression {
                     if head.has_suppression()
                         || self.content_mode(parameter_tail) == ContentMode::Verbatim
@@ -291,7 +261,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .partition_point(|comment| comment.span.end <= opening);
                 let before_opening = &head.comments[..head_split];
                 let relocate = self
-                    .comment_binding(before_opening, head.span, Some(span))
+                    .comment_binding(before_opening, Some(span))
                     .allows_relocation(Some(span));
                 let leading = if relocate {
                     head.comments
@@ -377,7 +347,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let before_close = tail_comments.partition_point(|comment| comment.span.end <= closing);
         let (parameter_tail, body_comments) = tail_comments.split_at(before_close);
-        let mut mode = self.catch_binding_mode(span);
+        let mut mode = self.catch_binding_mode();
         if self.has_suppression {
             // Preserve the binding and block targets independently of the closing delimiter.
             let body_line = body_comments.partition_point(|comment| {
@@ -395,7 +365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let head = if self
-            .comment_binding(head_comments, head_span, Some(span))
+            .comment_binding(head_comments, Some(span))
             .allows_relocation(Some(span))
         {
             CatchParameterHead::Parameter {
@@ -407,7 +377,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             CatchParameterHead::Source(head_span)
         };
         let tail = if self
-            .comment_binding(tail_comments, tail_span, Some(span))
+            .comment_binding(tail_comments, Some(span))
             .allows_relocation(Some(span))
         {
             CatchParameterTail::Parameter {
@@ -453,14 +423,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn catch_binding_mode(&self, span: Span) -> ContentMode {
-        // The binding and its body can share the covered catch line. The
-        // pattern cannot expand out of it while the brace stays on that line.
-        if self.lint_line_intersects(span) {
-            ContentMode::Verbatim
-        } else {
-            ContentMode::Formatted
-        }
+    fn catch_binding_mode(&self) -> ContentMode {
+        ContentMode::Formatted
     }
 
     fn format_annotated_catch_binding(
@@ -559,14 +523,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                 } else {
-                    self.line_constraint(
-                        binding.head.span.start,
-                        binding
-                            .before_opening
-                            .first()
-                            .map_or(binding.opening, |comment| comment.span.start),
-                    )
-                    .write(writer, FlatSeparator::Space, Writer::space);
+                    writer.space();
                     let pending = self.comments.claim_pending(binding.before_opening)?;
                     self.format_comment_run(
                         pending,
@@ -607,7 +564,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         Ok::<_, FormatError>((end, line))
                     }
                 };
-                let (end, line) = if binding.expanded {
+                let (_end, line) = if binding.expanded {
                     writer.indent(parameter)?
                 } else {
                     parameter(writer)?
@@ -620,17 +577,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )?;
                 } else {
-                    self.line_constraint(end, binding.closing).write(
-                        writer,
-                        FlatSeparator::Empty,
-                        |writer| {
-                            if line {
-                                writer.hard_line();
-                            } else if binding.expanded {
-                                writer.soft_line();
-                            }
-                        },
-                    );
+                    if line {
+                        writer.hard_line();
+                    } else if binding.expanded {
+                        writer.soft_line();
+                    };
                     writer.text(")");
                     self.format_compound_gap(
                         handler.body_head,

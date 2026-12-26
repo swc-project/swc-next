@@ -8,7 +8,11 @@ if ((// test
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 if (
-  // test
-  a ? b : c
+  (
+    // test
+    a
+  )
+    ? b
+    : c
 )
   d();

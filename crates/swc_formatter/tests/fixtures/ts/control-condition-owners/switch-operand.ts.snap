@@ -6,7 +6,9 @@ switch (((/* prettier-ignore */ check(  input  )))) { case first: break; }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-switch (/* prettier-ignore */ check(  input  )) {
+switch (
+  (/* prettier-ignore */ check(  input  ))
+) {
   case first:
     break;
 }
@@ -14,7 +16,9 @@ switch (/* prettier-ignore */ check(  input  )) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (/* prettier-ignore */ check(  input  )) {
+switch (
+  (/* prettier-ignore */ check(  input  ))
+) {
   case first:
     break
 }
@@ -22,7 +26,7 @@ switch (/* prettier-ignore */ check(  input  )) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-switch (/* prettier-ignore */ check(  input  )) {
+switch ((/* prettier-ignore */ check(  input  ))) {
   case first:
     break;
 }
@@ -30,7 +34,7 @@ switch (/* prettier-ignore */ check(  input  )) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (/* prettier-ignore */ check(  input  )) {
+switch ((/* prettier-ignore */ check(  input  ))) {
   case first:
     break
 }

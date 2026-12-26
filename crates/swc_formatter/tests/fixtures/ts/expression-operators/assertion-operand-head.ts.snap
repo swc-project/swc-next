@@ -15,9 +15,11 @@ const value = <LongType>(
 ---------- Output ----------
 const value = <
   LongType
->/* operand head */ receiver.method(
-  firstArgument,
-  secondArgument,
+>(
+  /* operand head */ receiver.method(
+    firstArgument,
+    secondArgument,
+  )
 );
 
 ---------- Options ----------
@@ -26,9 +28,11 @@ const value = <
 const value =
   <
     LongType
-  >/* operand head */ receiver.method(
-    firstArgument,
-    secondArgument,
+  >(
+    /* operand head */ receiver.method(
+      firstArgument,
+      secondArgument,
+    )
   )
 
 ---------- Options ----------
@@ -36,7 +40,9 @@ const value =
 ---------- Output ----------
 const value = <
 	LongType
->/* operand head */ receiver.method(
-	firstArgument,
-	secondArgument,
+>(
+	/* operand head */ receiver.method(
+		firstArgument,
+		secondArgument,
+	)
 );

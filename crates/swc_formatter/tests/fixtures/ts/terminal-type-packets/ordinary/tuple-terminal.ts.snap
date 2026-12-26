@@ -9,21 +9,24 @@ type T = [A, B // @ts-ignore
 ---------- Output ----------
 type T = [
   A,
-  B // @ts-ignore
-  /* d */];
+  B, // @ts-ignore
+  /* d */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type T = [
   A,
-  B // @ts-ignore
-  /* d */];
+  B, // @ts-ignore
+  /* d */
+];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 type T = [
   A,
-  B // @ts-ignore
-  /* d */]
+  B, // @ts-ignore
+  /* d */
+]

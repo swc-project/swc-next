@@ -6,17 +6,15 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* #__PURE__ */ ;
-(() => effect())();
+/* #__PURE__ */ (() => effect())();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-/* #__PURE__ */ ;
-;(() => effect())()
+/* #__PURE__ */ ;(() => effect())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-/* #__PURE__ */ ;
-;(() => effect())()
+/* #__PURE__ */ ;(() =>
+  effect())()

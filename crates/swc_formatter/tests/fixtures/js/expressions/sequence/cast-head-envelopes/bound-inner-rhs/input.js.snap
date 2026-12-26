@@ -7,11 +7,15 @@ target = (/** @type {number} */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = (/** @type {number} */ (first), third);
+target = (
+  /** @type {number} */
+  (first), third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-target =
-  (/** @type {number} */ (first),
-  third);
+target = (
+  /** @type {number} */
+  (first), third
+);

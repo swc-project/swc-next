@@ -11,7 +11,8 @@ number;
 ---------- Output ----------
 const chosen = input satisfies /*
  * choose type
- */ number;
+ */
+number;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -19,18 +20,21 @@ const chosen = input satisfies /*
 const chosen =
   input satisfies /*
    * choose type
-   */ number
+   */
+  number
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":40}
 ---------- Output ----------
 const chosen = input satisfies /*
  * choose type
- */ number;
+ */
+number;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
 ---------- Output ----------
 const chosen = input satisfies /*
  * choose type
- */ number
+ */
+number

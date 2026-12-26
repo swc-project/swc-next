@@ -9,7 +9,8 @@ const name=process.env.NAME ??
 {"indentStyle":"space","lineWidth":28,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
+const name =
+  process.env.NAME ??
   getFallback(
     firstArgument,
     secondArgument,
@@ -19,7 +20,8 @@ const name = process.env.NAME ??
 {"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
+const name =
+  process.env.NAME ??
   getFallback(
     firstArgument,
     secondArgument,
@@ -29,7 +31,8 @@ const name = process.env.NAME ??
 {"indentStyle":"space","lineWidth":29,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
+const name =
+  process.env.NAME ??
   getFallback(
     firstArgument,
     secondArgument,
@@ -39,7 +42,8 @@ const name = process.env.NAME ??
 {"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
+const name =
+  process.env.NAME ??
   getFallback(
     firstArgument,
     secondArgument,
@@ -49,12 +53,10 @@ const name = process.env.NAME ??
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
-  getFallback(firstArgument, secondArgument);
+const name = process.env.NAME ?? getFallback(firstArgument, secondArgument);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 /* c8 ignore next */
-const name = process.env.NAME ??
-  getFallback(firstArgument, secondArgument)
+const name = process.env.NAME ?? getFallback(firstArgument, secondArgument)

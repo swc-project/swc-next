@@ -35,7 +35,6 @@ pub(super) struct JsxChildrenLayout {
     trailing_space: bool,
     only_space: bool,
     single_quote: bool,
-    fixed_line: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -45,17 +44,14 @@ enum JsxLeadingSpace {
 }
 
 impl JsxChildrenLayout {
-    fn space_layout(&self) -> JsxSpaceLayout {
-        if self.fixed_line {
-            JsxSpaceLayout::Fixed
-        } else {
-            JsxSpaceLayout::Conditional(ConditionTarget::Current)
-        }
-    }
-
     pub(super) fn write<'ast>(&self, content: Fragment<'ast>, writer: &mut Writer<'ast>) {
         if self.only_space {
-            write_jsx_space(self.single_quote, None, self.space_layout(), writer);
+            write_jsx_space(
+                self.single_quote,
+                None,
+                JsxSpaceLayout::Conditional(ConditionTarget::Current),
+                writer,
+            );
             return;
         }
         let write = |writer: &mut Writer<'ast>| {
@@ -63,7 +59,7 @@ impl JsxChildrenLayout {
                 write_jsx_space(
                     self.single_quote,
                     Some(following),
-                    self.space_layout(),
+                    JsxSpaceLayout::Conditional(ConditionTarget::Current),
                     writer,
                 );
             }
@@ -235,20 +231,14 @@ impl JsxChildrenStream {
                 }
                 JsxTextChunk::Separator(separator) => {
                     meaningful |= matches!(separator, JsxSeparator::Space);
-                    self.separator(separator, source, formatter, writer);
+                    self.separator(separator, source);
                 }
             }
         }
         meaningful
     }
 
-    fn separator(
-        &mut self,
-        separator: JsxSeparator,
-        source: Span,
-        formatter: &Formatter<'_, '_>,
-        writer: &mut Writer<'_>,
-    ) {
+    fn separator(&mut self, separator: JsxSeparator, source: Span) {
         // A lone physical line break between children has no JSX value. Keep
         // the boundary selected by those children, including after a space literal.
         if matches!(separator, JsxSeparator::Newline { empty_line: false })
@@ -258,16 +248,6 @@ impl JsxChildrenStream {
                 })
         {
             return;
-        }
-        if let Some((JsxSeparator::Space, previous)) = self.pending
-            && matches!(separator, JsxSeparator::Space)
-            && matches!(
-                formatter.line_constraint(previous.end, source.start),
-                LineConstraint::NewLine(_)
-            )
-        {
-            self.pending = None;
-            self.space_literal(previous, formatter, writer);
         }
         match (&mut self.pending, separator) {
             (Some((JsxSeparator::Space, span)), JsxSeparator::Space) => {
@@ -360,7 +340,7 @@ impl JsxChildrenStream {
                 let layout = if matches!(before, LineConstraint::NewLine(_)) {
                     JsxSpaceLayout::Explicit
                 } else {
-                    self.layout.space_layout()
+                    JsxSpaceLayout::Conditional(ConditionTarget::Current)
                 };
                 write_jsx_space(self.layout.single_quote, Some(following), layout, writer);
             }
@@ -370,14 +350,13 @@ impl JsxChildrenStream {
                 constraint.write_breakable(writer, FlatSeparator::Space);
             }
             Some((JsxSeparator::Newline { empty_line }, _)) => {
-                let constraint = formatter.line_constraint(previous_end, source.start);
-                constraint.write(writer, FlatSeparator::Empty, |writer| {
+                {
                     writer.hard_line();
                     if empty_line {
                         writer.hard_line();
                         self.has_empty_line = true;
                     }
-                });
+                };
             }
             Some((JsxSeparator::TextLine, _)) | None => {
                 let text_line = pending.is_some();
@@ -426,12 +405,9 @@ impl JsxChildrenStream {
                 let layout = if matches!(before, LineConstraint::NewLine(_)) {
                     JsxSpaceLayout::Explicit
                 } else {
-                    self.layout.group = (!self.layout.fixed_line).then(|| writer.next_group_id());
-                    self.layout
-                        .group
-                        .map_or(self.layout.space_layout(), |group| {
-                            JsxSpaceLayout::Conditional(ConditionTarget::Group(group))
-                        })
+                    let group = writer.next_group_id();
+                    self.layout.group = Some(group);
+                    JsxSpaceLayout::Conditional(ConditionTarget::Group(group))
                 };
                 writer.extend_fill_entry(entry, |writer| {
                     before.write(writer, FlatSeparator::Empty, |_| {});
@@ -456,9 +432,8 @@ fn jsx_line_constraint(
     end: u32,
     touches_space: bool,
 ) -> LineConstraint {
-    let constraint = formatter.line_constraint(start, end);
-    if constraint != LineConstraint::Unconstrained || !touches_space {
-        return constraint;
+    if !touches_space {
+        return LineConstraint::Unconstrained;
     }
     // Moving a physical line can activate or trim significant text whitespace.
     if formatter.line_breaks(start, end) == 0 {
@@ -471,7 +446,6 @@ fn jsx_line_constraint(
 #[derive(Clone, Copy)]
 enum JsxSpaceLayout {
     Explicit,
-    Fixed,
     Conditional(ConditionTarget),
 }
 
@@ -488,7 +462,6 @@ fn write_jsx_space<'ast>(
     } else {
         match layout {
             JsxSpaceLayout::Explicit => writer.text(space),
-            JsxSpaceLayout::Fixed => writer.text(" "),
             JsxSpaceLayout::Conditional(target) => {
                 writer.if_break_for(target, space);
                 writer.if_flat_for(target, " ");
@@ -518,19 +491,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_jsx_children(
         &mut self,
         children: SubRange<JsxChild>,
-        fixed_line: bool,
         mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         self.with_recursion_scope(|formatter| {
-            formatter.format_jsx_children_inner(children, fixed_line, mdx_root, writer)
+            formatter.format_jsx_children_inner(children, mdx_root, writer)
         })
     }
 
     fn format_jsx_children_inner(
         &mut self,
         children: SubRange<JsxChild>,
-        fixed_line: bool,
         mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
@@ -540,7 +511,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ..Default::default()
         };
         stream.layout.single_quote = self.options.quote_style == QuoteStyle::Single;
-        stream.layout.fixed_line = fixed_line;
         let prepare_text = children.len() > 1
             && children.iter().any(|id| {
                 let child = ast.get_node_in_sub_range(id);
@@ -607,7 +577,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if touches_text_space {
                         stream.space_literal(child.span(ast), self, writer);
                     } else {
-                        stream.separator(JsxSeparator::Space, child.span(ast), self, writer);
+                        stream.separator(JsxSeparator::Space, child.span(ast));
                     }
                     continue;
                 }
@@ -751,14 +721,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if self.ast.get_wtf8(literal.value(self.ast)).as_str() == Some(" ")
                     && self
                         .source_comments_in_range(container.span(self.ast))
-                        .is_empty()
-                    && !matches!(
-                        self.line_constraint(
-                            container.span(self.ast).start,
-                            container.span(self.ast).end,
-                        ),
-                        LineConstraint::NewLine(_)
-                    ) =>
+                        .is_empty() =>
             {
                 JsxChildExpressionKind::Space
             }

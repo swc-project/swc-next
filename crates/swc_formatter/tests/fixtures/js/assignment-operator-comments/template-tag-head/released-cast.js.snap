@@ -8,31 +8,35 @@ const text = ( // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const text =
+const text = (
   // note
   /** @type {(parts: TemplateStringsArray) => string} */ (
     tag
-  )`raw  twice`;
+  )
+)`raw  twice`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const text =
+const text = (
   // note
   /** @type {(parts: TemplateStringsArray) => string} */ (
     tag
-  )`raw  twice`
+  )
+)`raw  twice`
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  /** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`;
+  /** @type {(parts: TemplateStringsArray) => string} */ (tag)
+)`raw  twice`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  /** @type {(parts: TemplateStringsArray) => string} */ (tag)`raw  twice`
+  /** @type {(parts: TemplateStringsArray) => string} */ (tag)
+)`raw  twice`

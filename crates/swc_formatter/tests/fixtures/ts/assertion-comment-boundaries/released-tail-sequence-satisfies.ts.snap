@@ -8,15 +8,17 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
+(a,
 (
-  a, b
+  b
   // tail
-) satisfies T;
+)) satisfies T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
+(a,
 (
-  a, b
+  b
   // tail
-) satisfies T;
+)) satisfies T;

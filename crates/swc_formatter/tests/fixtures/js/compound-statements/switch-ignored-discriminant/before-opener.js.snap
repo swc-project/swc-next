@@ -6,25 +6,25 @@ switch /* prettier-ignore */ ((left  +  right /* Tail */)) {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-switch /* prettier-ignore */ (left  +  right /* Tail */) {
+switch /* prettier-ignore */ ((left  +  right /* Tail */)) {
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 switch /* prettier-ignore */ (
-left  +  right /* Tail */) {
+(left  +  right /* Tail */)) {
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
-switch /* prettier-ignore */ (left  +  right /* Tail */) {
+switch /* prettier-ignore */ ((left  +  right /* Tail */)) {
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 switch /* prettier-ignore */ (
-left  +  right /* Tail */) {
+(left  +  right /* Tail */)) {
 }

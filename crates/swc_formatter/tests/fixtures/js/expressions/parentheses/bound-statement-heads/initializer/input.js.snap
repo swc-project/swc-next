@@ -6,6 +6,8 @@ const result = (/** @param {number} value */ function (value) { return value; })
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = /** @param {number} value */ function (value) {
-  return value;
-}.name;
+const result = (
+  /** @param {number} value */ function (value) {
+    return value;
+  }
+).name;

@@ -12,9 +12,9 @@ new F(a
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 new F(
-  a
+  a,
   // c
-  ,
+
   // @ts-ignore
 )
 
@@ -22,8 +22,8 @@ new F(
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 new F(
-  a
+  a,
   // c
-  ,
+
   // @ts-ignore
 );

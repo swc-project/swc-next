@@ -9,5 +9,6 @@ class C { value = // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  value = 1; /* tail */ // note
+  value = // note
+    1; /* tail */
 }

@@ -10,13 +10,18 @@ type Reversed = /*#__NO_SIDE_EFFECTS__*/
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type Reference = /*#__PURE__*/
-  A | null;
-type Cast = /** @type {A} */
-  A | null;
-type Object = /*@__PURE__*/
-  { a: 1 } | void;
-type Reversed = /*#__NO_SIDE_EFFECTS__*/
+type Reference =
+  | /*#__PURE__*/ A
+  | null;
+type Cast =
+  /** @type {A} */ A | null;
+type Object =
+  | /*@__PURE__*/ {
+      a: 1;
+    }
+  | void;
+type Reversed =
+  /*#__NO_SIDE_EFFECTS__*/
   null | A;
 
 ---------- Options ----------
@@ -25,4 +30,6 @@ type Reversed = /*#__NO_SIDE_EFFECTS__*/
 type Reference = /*#__PURE__*/ A | null;
 type Cast = /** @type {A} */ A | null;
 type Object = /*@__PURE__*/ { a: 1 } | void;
-type Reversed = /*#__NO_SIDE_EFFECTS__*/ null | A;
+type Reversed =
+  /*#__NO_SIDE_EFFECTS__*/
+  null | A;

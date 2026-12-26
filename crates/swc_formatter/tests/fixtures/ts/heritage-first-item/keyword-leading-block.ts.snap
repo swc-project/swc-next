@@ -9,17 +9,17 @@ class A extends Base<T> implements
 ---------- Output ----------
 class A
   extends Base<T>
-  /* head */
-  implements First, Second {}
+  implements
+    /* head */ First,
+    Second {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class A
   extends Base<T>
-  /* head */
   implements
-    First,
+    /* head */ First,
     Second {}
 
 ---------- Options ----------
@@ -27,5 +27,6 @@ class A
 ---------- Output ----------
 class A
 	extends Base<T>
-	/* head */
-	implements First, Second {}
+	implements
+		/* head */ First,
+		Second {}

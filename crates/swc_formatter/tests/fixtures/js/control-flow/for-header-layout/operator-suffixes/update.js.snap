@@ -11,8 +11,9 @@ for (;; a = 1, b = // operator
 for (
   ;
   ;
-  a = 1, b = 2 // operator
-  // value
+  a = 1,
+    b = // operator
+      2 // value
 ) {}
 
 ---------- Options ----------
@@ -21,6 +22,7 @@ for (
 for (
 	;
 	;
-	a = 1, b = 2 // operator
-	// value
+	a = 1,
+		b = // operator
+			2 // value
 ) {}

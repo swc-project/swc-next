@@ -11,7 +11,10 @@ result: Missing) { return done(result); });
 it("test", function (
   done,
   // @ts-expect-error
-  result: Missing) { return done(result); });
+  result: Missing,
+) {
+  return done(result);
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}
@@ -19,7 +22,10 @@ it("test", function (
 it("test", function (
   done,
   // @ts-expect-error
-  result: Missing) { return done(result); });
+  result: Missing,
+) {
+  return done(result);
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
@@ -27,4 +33,9 @@ it("test", function (
 it("test", function (
   done,
   // @ts-expect-error
-  result: Missing) { return done(result) })
+  result: Missing,
+) {
+  return done(
+    result,
+  )
+})

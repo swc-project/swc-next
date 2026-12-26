@@ -9,8 +9,9 @@ function f() { return (tag // first
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return tag // first
-  // next
+  return (
+    tag // first
+  ) // next
   `raw`;
 }
 
@@ -18,8 +19,9 @@ function f() {
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return tag // first
-  // next
+  return (
+    tag // first
+  ) // next
   `raw`
 }
 
@@ -27,7 +29,8 @@ function f() {
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 function f() {
-	return tag // first
-	// next
+	return (
+		tag // first
+	) // next
 	`raw`;
 }

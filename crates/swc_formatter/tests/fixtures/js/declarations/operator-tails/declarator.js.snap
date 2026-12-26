@@ -8,5 +8,5 @@ let value // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let value = 1; // note
-// tail
+let value // note
+= 1; // tail

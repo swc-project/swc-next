@@ -12,8 +12,7 @@ function f(
 ---------- Output ----------
 function f(
   // @ts-expect-error unresolved props
-  value:
-    A | B | C = defaults,
+  value: A | B | C = defaults,
 ) {}
 
 ---------- Options ----------
@@ -21,8 +20,7 @@ function f(
 ---------- Output ----------
 function f(
   // @ts-expect-error unresolved props
-  value:
-    A | B | C = defaults,
+  value: A | B | C = defaults,
 ) {}
 
 ---------- Options ----------
@@ -30,8 +28,7 @@ function f(
 ---------- Output ----------
 function f(
 	// @ts-expect-error unresolved props
-	value:
-		A | B | C = defaults,
+	value: A | B | C = defaults,
 ) {}
 
 ---------- Options ----------
@@ -39,6 +36,5 @@ function f(
 ---------- Output ----------
 function f(
 	// @ts-expect-error unresolved props
-	value:
-		A | B | C = defaults,
+	value: A | B | C = defaults,
 ) {}

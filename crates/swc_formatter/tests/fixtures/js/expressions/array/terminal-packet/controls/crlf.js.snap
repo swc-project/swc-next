@@ -8,5 +8,6 @@ z = [x // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 z = [
-  x // @ts-ignore
-  /* c */];
+  x, // @ts-ignore
+  /* c */
+];

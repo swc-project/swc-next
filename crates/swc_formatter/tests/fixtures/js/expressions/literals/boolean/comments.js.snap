@@ -8,7 +8,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false, // after
 ];
 
@@ -16,7 +16,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false, // after
 ]
 
@@ -24,7 +24,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 [
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false, // after
 ];
 
@@ -32,7 +32,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":19}
 ---------- Output ----------
 [
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false, // after
 ];
 
@@ -40,7 +40,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 [
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false, // after
 ];
 
@@ -48,7 +48,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":10,"trailingCommas":"none"}
 ---------- Output ----------
 [
-  /* before */ true /* between */,
+  /* before */ true, /* between */
   false // after
 ];
 
@@ -56,6 +56,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"tab","indentWidth":4,"lineWidth":10}
 ---------- Output ----------
 [
-	/* before */ true /* between */,
+	/* before */ true, /* between */
 	false, // after
 ];

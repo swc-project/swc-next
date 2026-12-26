@@ -7,4 +7,7 @@ value });
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-({ /* after */ key: value });
+({
+  key: /* after */
+    value,
+});

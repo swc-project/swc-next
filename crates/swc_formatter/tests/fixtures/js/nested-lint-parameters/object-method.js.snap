@@ -9,14 +9,22 @@ const callbacks = {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 const callbacks = {
-  method(firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
+  method(
+    firstParameter,
+    secondParameter,
+    thirdParameter,
+  ) {}, // eslint-disable-line no-unused-vars
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const callbacks = {
-  method(firstParameter, secondParameter, thirdParameter) {}, // eslint-disable-line no-unused-vars
+  method(
+    firstParameter,
+    secondParameter,
+    thirdParameter,
+  ) {}, // eslint-disable-line no-unused-vars
 }
 
 ---------- Options ----------

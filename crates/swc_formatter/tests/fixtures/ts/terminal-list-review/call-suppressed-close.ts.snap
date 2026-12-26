@@ -11,8 +11,9 @@ f(1, /* prettier-ignore */ 2 // @ts-ignore
 declare function f(...a: number[]): { bar: 1 };
 f(
   1,
-  /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* prettier-ignore */ 2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -22,8 +23,9 @@ declare function f(
 ): { bar: 1 };
 f(
   1,
-  /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* prettier-ignore */ 2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
@@ -32,4 +34,5 @@ declare function f(...a: number[]): { bar: 1 };
 f(
   1,
   /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* d */
+).foo;

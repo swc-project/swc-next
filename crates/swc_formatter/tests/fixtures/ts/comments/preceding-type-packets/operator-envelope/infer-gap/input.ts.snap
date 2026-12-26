@@ -7,7 +7,7 @@ type T = X extends infer \u004b extends /* prettier-ignore */ /* ordinary */
 {"indentStyle":"space","lineWidth":18}
 ---------- Output ----------
 type T =
-  X extends infer \u004b /* prettier-ignore */ /* ordinary */ extends
+  X extends infer \u004b extends /* prettier-ignore */ /* ordinary */
     A & B
     ? Y
     : Z;

@@ -18,8 +18,11 @@ const element = (
   <div
     {
       ...{} /*
- // @ts-ignore */ /* prettier-ignore */}
-    invalidProp="invalid" />);
+ // @ts-ignore */ /* prettier-ignore */
+    }
+    invalidProp="invalid"
+  />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
@@ -36,8 +39,11 @@ const element = (
   <div
     {
       ...{} /*
- // @ts-ignore */ /* prettier-ignore */}
-    invalidProp="invalid" />);
+ // @ts-ignore */ /* prettier-ignore */
+    }
+    invalidProp="invalid"
+  />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -51,5 +57,8 @@ const element = (
   <div
     {
       ...{} /*
- // @ts-ignore */ /* prettier-ignore */}
-    invalidProp="invalid" />)
+ // @ts-ignore */ /* prettier-ignore */
+    }
+    invalidProp="invalid"
+  />
+)

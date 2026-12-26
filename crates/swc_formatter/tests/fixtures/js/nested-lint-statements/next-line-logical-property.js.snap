@@ -12,8 +12,8 @@ const flags = {
 ---------- Output ----------
 const flags = {
   // eslint-disable-next-line no-undef
-  enabled: isEnabled &&
-    flag,
+  enabled:
+    isEnabled && flag,
 };
 
 ---------- Options ----------
@@ -21,8 +21,8 @@ const flags = {
 ---------- Output ----------
 const flags = {
   // eslint-disable-next-line no-undef
-  enabled: isEnabled &&
-    flag,
+  enabled:
+    isEnabled && flag,
 }
 
 ---------- Options ----------
@@ -30,8 +30,7 @@ const flags = {
 ---------- Output ----------
 const flags = {
   // eslint-disable-next-line no-undef
-  enabled: isEnabled &&
-    flag,
+  enabled: isEnabled && flag,
 };
 
 ---------- Options ----------
@@ -39,6 +38,5 @@ const flags = {
 ---------- Output ----------
 const flags = {
   // eslint-disable-next-line no-undef
-  enabled: isEnabled &&
-    flag,
+  enabled: isEnabled && flag,
 }

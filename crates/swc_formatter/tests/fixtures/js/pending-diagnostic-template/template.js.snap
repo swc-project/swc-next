@@ -10,6 +10,7 @@ x = `${a // @ts-ignore
 ---------- Output ----------
 x = `${
   a // @ts-ignore
-} ${/* c
+} ${
+  /* c
  d */ b
 }`;

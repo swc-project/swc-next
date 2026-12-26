@@ -9,28 +9,40 @@ a) && b || c ? 1 : 2; }
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function f() {
-  return (
+  return ((
     // note
-    (a && b) || c ? 1 : 2
-  );
+    a
+  ) &&
+    b) ||
+    c
+    ? 1
+    : 2;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return (
+  return ((
     // note
-    (a && b) || c ? 1 : 2
-  );
+    a
+  ) &&
+    b) ||
+    c
+    ? 1
+    : 2;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return (
+  return ((
     // note
-    (a && b) || c ? 1 : 2
-  )
+    a
+  ) &&
+    b) ||
+    c
+    ? 1
+    : 2
 }

@@ -10,24 +10,21 @@ comment */ (/* ordinary */ object).method(second()) });
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 target = {
-  [object.method(first()) /* key end */]:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  [object.method(first()) /* key end */]
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object).method(second()),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 target = {
-  [object.method(
-    first(),
-  ) /* key end */]:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(
-      second(),
-    ),
+  [object.method(first()) /* key end */]
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object)
+    .method(second()),
 };
 
 ---------- Options ----------
@@ -36,22 +33,24 @@ comment */ /* ordinary */ object.method(
 target = {
   [object.method(
     first(),
-  ) /* key end */]:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(
-      second(),
-    ),
+  ) /* key end */]
+  /** @type {number} */
+  : /* multiline
+comment */ (
+    /* ordinary */ object
+  ).method(
+    second(),
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 target = {
-  [object.method(first()) /* key end */]:
-    /** @type {number} */
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  [object.method(first()) /* key end */]
+  /** @type {number} */
+  : /* multiline
+comment */ (/* ordinary */ object).method(second()),
 }
 
 ---------- Options ----------
@@ -60,10 +59,12 @@ comment */ /* ordinary */ object.method(second()),
 target = {
 	[object.method(
 		first(),
-	) /* key end */]:
-		/** @type {number} */
-		/* multiline
-comment */ /* ordinary */ object.method(
-			second(),
-		),
+	) /* key end */]
+	/** @type {number} */
+	: /* multiline
+comment */ (
+		/* ordinary */ object
+	).method(
+		second(),
+	),
 };

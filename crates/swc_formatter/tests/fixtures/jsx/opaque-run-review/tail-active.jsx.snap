@@ -10,7 +10,9 @@ v = a ? (<B />)// @ts-ignore
 v = a ? (
   <B />
 ) // @ts-ignore
-: (h(x));
+: (
+  h(x)
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -18,4 +20,6 @@ v = a ? (
 v = a ? (
   <B />
 ) // @ts-ignore
-: (h(x));
+: (
+  h(x)
+);

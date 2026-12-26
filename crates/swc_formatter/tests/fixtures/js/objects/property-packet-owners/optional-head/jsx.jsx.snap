@@ -10,25 +10,29 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  // h
-  k: (
-    /* a */ /* b */ /* c */
-    /* d */ <Component
-      first={first}
-      second={
-        second
-      }
-    />
-  ),
+  k
+  /* a */: // h
+    (
+      /* b */ /* c */
+      /* d */ <Component
+        first={
+          first
+        }
+        second={
+          second
+        }
+      />
+    ),
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  // h
-  k: (
-    /* a */ /* b */ /* c */
-    /* d */ <Component first={first} second={second} />
-  ),
+  k
+  /* a */: // h
+    (
+      /* b */ /* c */
+      /* d */ <Component first={first} second={second} />
+    ),
 });

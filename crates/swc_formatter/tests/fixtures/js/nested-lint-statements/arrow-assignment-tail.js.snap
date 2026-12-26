@@ -8,22 +8,26 @@ const f = () => {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 const f = () => {
-  missing(); }; // eslint-disable-line no-undef
+  missing();
+}; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const f = () => {
-  missing() } // eslint-disable-line no-undef
+  missing()
+} // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const f = () => {
-  missing(); }; // eslint-disable-line no-undef
+  missing();
+}; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const f = () => {
-  missing() } // eslint-disable-line no-undef
+  missing()
+} // eslint-disable-line no-undef

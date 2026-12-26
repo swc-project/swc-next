@@ -9,7 +9,7 @@ do { run(); } while (((!(firstConditionWithLongName || secondConditionWithLongNa
 do {
   run();
 } while (
-  !(firstConditionWithLongName || secondConditionWithLongName) /* root tail */
+  (!(firstConditionWithLongName || secondConditionWithLongName) /* root tail */)
 );
 
 ---------- Options ----------
@@ -18,10 +18,12 @@ do {
 do {
   run();
 } while (
-  !(
-    firstConditionWithLongName ||
-    secondConditionWithLongName
-  ) /* root tail */
+  (
+    !(
+      firstConditionWithLongName ||
+      secondConditionWithLongName
+    ) /* root tail */
+  )
 );
 
 ---------- Options ----------
@@ -30,7 +32,7 @@ do {
 do {
   run()
 } while (
-  !(firstConditionWithLongName || secondConditionWithLongName) /* root tail */
+  (!(firstConditionWithLongName || secondConditionWithLongName) /* root tail */)
 )
 
 ---------- Options ----------
@@ -39,10 +41,12 @@ do {
 do {
   run()
 } while (
-  !(
-    firstConditionWithLongName ||
-    secondConditionWithLongName
-  ) /* root tail */
+  (
+    !(
+      firstConditionWithLongName ||
+      secondConditionWithLongName
+    ) /* root tail */
+  )
 )
 
 ---------- Options ----------
@@ -51,10 +55,12 @@ do {
 do {
 	run();
 } while (
-	!(
-		firstConditionWithLongName ||
-		secondConditionWithLongName
-	) /* root tail */
+	(
+		!(
+			firstConditionWithLongName ||
+			secondConditionWithLongName
+		) /* root tail */
+	)
 );
 
 ---------- Options ----------
@@ -63,8 +69,10 @@ do {
 do {
   run();
 } while (
-  !(
-    firstConditionWithLongName ||
-    secondConditionWithLongName
-  ) /* root tail */
+  (
+    !(
+      firstConditionWithLongName ||
+      secondConditionWithLongName
+    ) /* root tail */
+  )
 );

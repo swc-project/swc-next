@@ -7,16 +7,23 @@ const s = (tag
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const s = tag /* first */ /* next */ `raw`;
+const s = (
+  tag
+  /* first */
+) /* next */ `raw`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const s = tag
-/* first */ /* next */ `raw`
+const s = (
+  tag
+  /* first */
+) /* next */ `raw`
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
-const s = tag
-/* first */ /* next */ `raw`;
+const s = (
+	tag
+	/* first */
+) /* next */ `raw`;

@@ -10,7 +10,8 @@ condition ? <Item />
 ---------- Output ----------
 condition ? (
   <Item />
-) : (
-  // note
+)
+// note
+: (
   next()
 );

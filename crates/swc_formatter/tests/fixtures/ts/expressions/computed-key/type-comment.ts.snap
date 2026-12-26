@@ -9,6 +9,5 @@ type T = {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = {
-  [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa +
-    /* comment */ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]: number;
+  [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + /* comment */ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]: number;
 };

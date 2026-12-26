@@ -18,8 +18,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
   i < n,
-  j.k
-    > /* rhs */ value,
+  j.k > /* rhs */ value,
 ];
 
 ---------- Options ----------

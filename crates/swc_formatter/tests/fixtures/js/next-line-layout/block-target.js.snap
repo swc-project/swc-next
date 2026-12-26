@@ -8,30 +8,38 @@ function readValue() { return (read(key) /* eslint-disable-next-line no-undef */
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 function readValue() {
-  return read(
-    key,
-  ); /* eslint-disable-next-line no-undef */
+  return (
+    read(
+      key,
+    ) /* eslint-disable-next-line no-undef */
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function readValue() {
-  return read(
-    key,
-  ) /* eslint-disable-next-line no-undef */
+  return (
+    read(
+      key,
+    ) /* eslint-disable-next-line no-undef */
+  )
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function readValue() {
-  return read(key); /* eslint-disable-next-line no-undef */
+  return (
+    read(key) /* eslint-disable-next-line no-undef */
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function readValue() {
-  return read(key) /* eslint-disable-next-line no-undef */
+  return (
+    read(key) /* eslint-disable-next-line no-undef */
+  )
 }

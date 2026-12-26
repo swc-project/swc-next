@@ -9,12 +9,16 @@ enum E { A = (
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 enum E {
-  A = /* prettier-ignore */ read(  key  ),
+  A = (
+  /* prettier-ignore */ read(  key  )
+),
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 enum E {
-  A = /* prettier-ignore */ read(  key  ),
+  A = (
+  /* prettier-ignore */ read(  key  )
+),
 }

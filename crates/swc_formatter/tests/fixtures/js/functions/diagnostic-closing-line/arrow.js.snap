@@ -10,7 +10,8 @@ outsideMissing;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const f = (
-  /* @ts-expect-error */ /* packet */
+  /* @ts-expect-error */
+  /* packet */
 ) => insideMissing;
 outsideMissing;
 
@@ -18,6 +19,7 @@ outsideMissing;
 {"indentStyle":"space","lineWidth":36,"semicolons":"as-needed"}
 ---------- Output ----------
 const f = (
-  /* @ts-expect-error */ /* packet */
+  /* @ts-expect-error */
+  /* packet */
 ) => insideMissing
 outsideMissing

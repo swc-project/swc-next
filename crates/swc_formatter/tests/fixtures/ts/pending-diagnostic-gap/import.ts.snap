@@ -9,7 +9,7 @@ import { a // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 import {
-  a // @ts-ignore
-  , /* c
+  a, // @ts-ignore
+  /* c
  d */ b,
 } from "m";

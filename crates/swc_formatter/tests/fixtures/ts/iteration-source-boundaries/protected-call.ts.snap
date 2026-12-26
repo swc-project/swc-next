@@ -8,30 +8,26 @@ read(  key  ))) visit(item);
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 for (const item of (// prettier-ignore
-  read(  key  )
-))
+read(  key  )))
   visit(item);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 for (const item of (// prettier-ignore
-  read(  key  )
-))
+read(  key  )))
   visit(item)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 for (const item of (// prettier-ignore
-  read(  key  )
-))
+read(  key  )))
   visit(item);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 for (const item of (// prettier-ignore
-  read(  key  )
-))
+read(  key  )))
   visit(item)

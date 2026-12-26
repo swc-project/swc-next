@@ -9,8 +9,7 @@ class C { #read /* eslint-disable-next-line no-undef */
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 class C {
-  #read /* eslint-disable-next-line no-undef */
-  () {}
+  #read /* eslint-disable-next-line no-undef */() {}
   [missingKey]() {}
 }
 
@@ -18,8 +17,7 @@ class C {
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  #read /* eslint-disable-next-line no-undef */
-  () {}
+  #read /* eslint-disable-next-line no-undef */() {}
   [missingKey]() {}
 }
 
@@ -27,8 +25,7 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 class C {
-  #read /* eslint-disable-next-line no-undef */
-  () {}
+  #read /* eslint-disable-next-line no-undef */() {}
   [missingKey]() {}
 }
 
@@ -36,7 +33,6 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  #read /* eslint-disable-next-line no-undef */
-  () {}
+  #read /* eslint-disable-next-line no-undef */() {}
   [missingKey]() {}
 }

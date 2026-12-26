@@ -8,7 +8,8 @@ async function f() { (await (/*#__PURE__*/ factory()))(first()); return second()
 ---------- Output ----------
 async function f() {
   (
-    await (/*#__PURE__*/ factory()
+    await (
+      /*#__PURE__*/ factory()
     )
   )(first());
   return second();
@@ -19,7 +20,8 @@ async function f() {
 ---------- Output ----------
 async function f() {
   ;(
-    await (/*#__PURE__*/ factory()
+    await (
+      /*#__PURE__*/ factory()
     )
   )(first())
   return second()

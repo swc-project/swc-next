@@ -16,14 +16,8 @@ use crate::formatter::suppression::{ContentMode, ListPredecessor};
 
 #[derive(Default)]
 pub(in crate::formatter) struct ComparisonList {
-    operators: Vec<(u32, ComparisonOperatorGap)>,
+    break_before: Vec<u32>,
     parentheses: Vec<u32>,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ComparisonOperatorGap {
-    BreakBefore,
-    RetainCommentBoundary,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,7 +38,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return format(self);
         }
         let list = self.prepare_comparison_list(items, end);
-        if list.operators.is_empty() {
+        if list.break_before.is_empty() && list.parentheses.is_empty() {
             return format(self);
         }
         self.comparison_lists.push(list);
@@ -94,15 +88,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 if self.comparison_requires_fence(greater, mode) {
                     list.parentheses.push(less.right(ast).span(ast).start);
-                    list.operators.push((
-                        greater.right(ast).span(ast).start,
-                        ComparisonOperatorGap::RetainCommentBoundary,
-                    ));
                 } else if greater.operator(ast) == BinaryOperator::GreaterThan {
-                    list.operators.push((
-                        greater.right(ast).span(ast).start,
-                        ComparisonOperatorGap::BreakBefore,
-                    ));
+                    list.break_before.push(greater.right(ast).span(ast).start);
                 }
                 opening = None;
                 angles = 0;
@@ -121,7 +108,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 angles = 0;
             }
         }
-        list.operators.sort_unstable_by_key(|entry| entry.0);
+        list.break_before.sort_unstable();
         list.parentheses.sort_unstable();
         list
     }
@@ -554,7 +541,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .any(|comment| comment.kind != CommentKind::Block)
             || self.source_line_breaks(operator + token.len() as u32, gap.end) != 0
             || !matches!(
-                self.comment_binding(comments, gap, Some(right_span)),
+                self.comment_binding(comments, Some(right_span)),
                 CommentBinding::Unbound
             )
     }
@@ -583,7 +570,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 comment.kind == CommentKind::Line
                     || self.source_line_breaks(comment.span.start, gap.end) != 0
             }) || !matches!(
-                self.comment_binding(comments, gap, Some(target)),
+                self.comment_binding(comments, Some(target)),
                 CommentBinding::Unbound
             ))
     }
@@ -661,24 +648,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .any(|list| list.parentheses.binary_search(&start).is_ok())
     }
 
-    pub(super) fn comparison_list_operator_gap(
-        &self,
-        binary: BinaryLike,
-    ) -> Option<ComparisonOperatorGap> {
+    pub(super) fn comparison_breaks_before_operator(&self, binary: BinaryLike) -> bool {
         if self.comparison_lists.is_empty()
-            || !matches!(binary.operator, BinaryOperatorKind::Binary(operator)
-                if comparison_closing_operator(operator))
+            || binary.operator != BinaryOperatorKind::Binary(BinaryOperator::GreaterThan)
         {
-            return None;
+            return false;
         }
         let start = binary.right.span(self.ast).start;
-        self.comparison_lists.iter().rev().find_map(|list| {
-            let index = list
-                .operators
-                .binary_search_by_key(&start, |entry| entry.0)
-                .ok()?;
-            Some(list.operators[index].1)
-        })
+        self.comparison_lists
+            .iter()
+            .rev()
+            .any(|list| list.break_before.binary_search(&start).is_ok())
     }
 }
 

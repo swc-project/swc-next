@@ -10,28 +10,30 @@ assert(conditionOne &&
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-assert(conditionOne &&
+assert(
+  conditionOne &&
     conditionTwo &&
-    conditionThree);
+    conditionThree,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-assert(conditionOne &&
+assert(
+  conditionOne &&
     conditionTwo &&
-    conditionThree)
+    conditionThree,
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-assert(conditionOne &&
-    conditionTwo && conditionThree);
+assert(conditionOne && conditionTwo && conditionThree);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-assert(conditionOne &&
-    conditionTwo && conditionThree)
+assert(conditionOne && conditionTwo && conditionThree)

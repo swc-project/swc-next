@@ -10,7 +10,7 @@ class C { a // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  a = 1; // note
-  // @ts-ignore
+  a // note
+  = 1; // @ts-ignore
   b: string = 2;
 }

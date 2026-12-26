@@ -8,13 +8,15 @@ const value = target = ((// @ts-expect-error
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const value =
-  (target =
-    (// @ts-expect-error
-      missing).field);
+  (target = (
+    // @ts-expect-error
+    missing
+  ).field);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = (target =
-  (// @ts-expect-error
-    missing).field);
+const value = (target = (
+  // @ts-expect-error
+  missing
+).field);

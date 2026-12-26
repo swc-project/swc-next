@@ -10,11 +10,13 @@ first; other;
 ---------- Output ----------
 first; /*
 @ts-ignore */
-first; other;
+first;
+other;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first /*
 @ts-ignore */
-first; other
+first
+other

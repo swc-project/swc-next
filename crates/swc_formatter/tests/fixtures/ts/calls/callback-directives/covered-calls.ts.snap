@@ -32,7 +32,9 @@ const definitions = {
 };
 
 // @ts-ignore
-useEffect(() => { run(); }, [value]);
+useEffect(() => {
+  run();
+}, [value]);
 
 /* @ts-ignore */
 useImperativeHandle(ref, () => {

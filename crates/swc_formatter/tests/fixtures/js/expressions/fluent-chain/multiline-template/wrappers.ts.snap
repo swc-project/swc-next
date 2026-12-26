@@ -20,9 +20,11 @@ second`)
 );
 
 function read() {
-  return /* leading */ getClient().query(`first
+  return (
+    /* leading */ getClient().query(`first
 second`).save(`another
-message`);
+message`)
+  );
 }
 
 ---------- Options ----------
@@ -35,7 +37,9 @@ second`)
 )
 
 function read() {
-  return /* leading */ getClient().query(`first
+  return (
+    /* leading */ getClient().query(`first
 second`).save(`another
 message`)
+  )
 }

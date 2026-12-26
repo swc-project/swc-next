@@ -13,7 +13,12 @@ class Entry {
 ---------- Output ----------
 class Entry {
   // eslint-disable-next-line max-params
-  constructor(first, second, third, fourth) {
+  constructor(
+    first,
+    second,
+    third,
+    fourth,
+  ) {
     if (first) {
       this.value =
         second;
@@ -26,7 +31,12 @@ class Entry {
 ---------- Output ----------
 class Entry {
   // eslint-disable-next-line max-params
-  constructor(first, second, third, fourth) {
+  constructor(
+    first,
+    second,
+    third,
+    fourth,
+  ) {
     if (first) {
       this.value =
         second

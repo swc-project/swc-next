@@ -12,7 +12,11 @@ consume(tag /* first */ // last
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const values = [tag /* inline */ `one`, tag /* own */ `two`];
+const values = [
+  tag /* inline */
+  `one`,
+  tag /* own */ `two`,
+];
 
 consume(
   tag /* first */ // last
@@ -37,7 +41,8 @@ consume(
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 const values = [
-	tag /* inline */ `one`,
+	tag /* inline */
+	`one`,
 	tag /* own */ `two`,
 ];
 

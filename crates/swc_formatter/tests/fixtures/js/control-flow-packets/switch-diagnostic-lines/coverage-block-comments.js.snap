@@ -32,7 +32,7 @@ switch (x) {
     // explanation
 
     /* c8 ignore next */
-    work();
+    work()
     done()
   }
 }
@@ -58,7 +58,7 @@ switch (x) {
     // explanation
 
     /* c8 ignore next */
-    work();
+    work()
     done()
   }
 }

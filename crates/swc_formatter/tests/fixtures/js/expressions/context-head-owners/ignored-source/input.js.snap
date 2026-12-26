@@ -8,10 +8,10 @@ const value = (target = (/* prettier-ignore */ (source  +  extra))).field;
 ---------- Output ----------
 const value =
   (target =
-    /* prettier-ignore */ source  +  extra)
+    (/* prettier-ignore */ (source  +  extra)))
     .field;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = (target = /* prettier-ignore */ source  +  extra).field;
+const value = (target = (/* prettier-ignore */ (source  +  extra))).field;

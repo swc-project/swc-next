@@ -109,7 +109,7 @@ const a9 = (
 );
 const a10 = <Box> </Box>;
 const a11 = <Box> </Box>;
-const a12 = <Box>{/* value */ " "}</Box>;
+const a12 = <Box>{(/* value */ " ")}</Box>;
 const a13 = (
   <Box>
     {"  "}
@@ -241,7 +241,9 @@ const a11 = (
 const a12 = (
   <Box>
     {
-      /* value */ " "
+      (
+        /* value */ " "
+      )
     }
   </Box>
 );

@@ -8,7 +8,7 @@ f("first-long-module-name", /* block */
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 f(
-  "first-long-module-name" /* block */,
+  "first-long-module-name", /* block */
   "second-long-module-name",
 );
 
@@ -21,6 +21,6 @@ f("first-long-module-name" /* block */, "second-long-module-name");
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 f(
-  "first-long-module-name" /* block */,
+  "first-long-module-name", /* block */
   "second-long-module-name"
 )

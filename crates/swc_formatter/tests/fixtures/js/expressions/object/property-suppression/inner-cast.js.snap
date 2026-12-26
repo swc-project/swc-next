@@ -7,8 +7,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  key: (/* prettier-ignore */ /** @type {number} */ (value)
-  ),
+  key: (/* prettier-ignore */ /** @type {number} */ (value)),
 });
 
 ---------- Options ----------
@@ -20,6 +19,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;({
-  key: (/* prettier-ignore */ /** @type {number} */ (value)
-  ),
+  key: (/* prettier-ignore */ /** @type {number} */ (value)),
 })

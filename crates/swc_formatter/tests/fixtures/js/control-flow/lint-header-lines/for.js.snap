@@ -10,7 +10,15 @@ for (let index = 0; target.hasOwnProperty(firstArgument, secondArgument, thirdAr
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-for (let index = 0; target.hasOwnProperty(firstArgument, secondArgument, thirdArgument); index++) {
+for (
+  let index = 0;
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  );
+  index++
+) {
   work();
 }
 
@@ -18,6 +26,14 @@ for (let index = 0; target.hasOwnProperty(firstArgument, secondArgument, thirdAr
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-prototype-builtins
-for (let index = 0; target.hasOwnProperty(firstArgument, secondArgument, thirdArgument); index++) {
+for (
+  let index = 0;
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  );
+  index++
+) {
   work()
 }

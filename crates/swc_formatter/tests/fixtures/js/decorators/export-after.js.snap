@@ -6,20 +6,16 @@ export /* export */ default /* default */ @dec /* decorator */ class C {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export /* export */ default /* default */
-@dec /* decorator */
-class C {}
+export /* export */ default /* default */ @dec /* decorator */ class C {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-export /* export */ default /* default */
-@dec /* decorator */
+export /* export */ default /* default */ @dec /* decorator */
 class C {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
-export /* export */ default /* default */
-@dec /* decorator */
+export /* export */ default /* default */ @dec /* decorator */
 class C {}

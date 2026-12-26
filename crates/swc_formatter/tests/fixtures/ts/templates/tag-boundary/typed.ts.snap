@@ -10,7 +10,8 @@ consume(tag<string> /* first */ // last
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = tag<{ first: string; second: number }> /* quasi */ `value`;
+const value = tag<{ first: string; second: number }> /* quasi */
+`value`;
 
 consume(
   tag<string> /* first */ // last

@@ -9,18 +9,21 @@ x = { k: // @ts-ignore
 ---------- Output ----------
 x = {
   k: // @ts-ignore
-    (a = b), };
+    (a = b),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = {
   k: // @ts-ignore
-    (a = b), };
+    (a = b),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 x = {
   k: // @ts-ignore
-    (a = b), };
+    (a = b),
+};

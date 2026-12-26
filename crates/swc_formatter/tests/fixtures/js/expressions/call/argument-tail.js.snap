@@ -7,20 +7,24 @@ callee((argument /* tail */), next);
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 callee(
-  argument /* tail */,
+  (
+    argument /* tail */
+  ),
   next,
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-callee(argument /* tail */, next);
+callee((argument /* tail */), next);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 callee(
-  argument /* tail */,
+  (
+    argument /* tail */
+  ),
   next,
 )
 
@@ -28,6 +32,8 @@ callee(
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"es5"}
 ---------- Output ----------
 callee(
-  argument /* tail */,
+  (
+    argument /* tail */
+  ),
   next
 );

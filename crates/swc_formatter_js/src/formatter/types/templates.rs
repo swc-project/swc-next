@@ -50,7 +50,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .map_or(span.start, |comment| comment.span.start);
             self.source_line_constraint(slot.interior.start, start)
         } else {
-            self.line_constraint(slot.interior.start, span.start)
+            crate::formatter::line_layout::LineConstraint::Unconstrained
         };
         let after = self.prepare_comment_boundary(trailing, span.end, slot.interior.end);
         let layout = if node.source_owner.is_some() {

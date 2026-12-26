@@ -13,8 +13,10 @@ x = (
 ---------- Output ----------
 x = (
   // head
-  <U>a
-  // tail
+  <U>(
+    a
+    // tail
+  )
 ) as T;
 
 ---------- Options ----------
@@ -22,6 +24,8 @@ x = (
 ---------- Output ----------
 x = (
   // head
-  <U>a
-  // tail
+  <U>(
+    a
+    // tail
+  )
 ) as T;

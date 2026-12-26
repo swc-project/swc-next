@@ -9,4 +9,6 @@ test ? // @ts-expect-error
 ---------- Output ----------
 test
   ? // @ts-expect-error
-    (first = second) : other;
+    (first =
+      second)
+  : other;

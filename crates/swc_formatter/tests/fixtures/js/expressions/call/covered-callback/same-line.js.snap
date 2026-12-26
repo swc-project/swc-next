@@ -8,22 +8,23 @@ teardown(() => { // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-teardown(() => { // eslint-disable-line no-undef
+teardown(() => {
+  // eslint-disable-line no-undef
   cleanup();
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-teardown(() => { // eslint-disable-line no-undef
-    cleanup();
-  },
-);
+teardown(() => {
+  // eslint-disable-line no-undef
+  cleanup();
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-teardown(() => { // eslint-disable-line no-undef
-    cleanup()
-  },
-)
+teardown(() => {
+  // eslint-disable-line no-undef
+  cleanup()
+})

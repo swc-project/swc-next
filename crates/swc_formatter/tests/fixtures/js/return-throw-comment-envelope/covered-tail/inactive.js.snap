@@ -32,12 +32,16 @@ function readSettings() {
 {"indentStyle":"space","lineWidth":120}
 ---------- Output ----------
 function readSettings() {
-  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse(); /* c8 ignore note */
+  return (
+    cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore note */
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"as-needed"}
 ---------- Output ----------
 function readSettings() {
-  return cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore note */
+  return (
+    cachedSettingsFromPreviousServerResponse || readSettingsFromCurrentServerResponse() /* c8 ignore note */
+  )
 }

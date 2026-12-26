@@ -6,4 +6,5 @@ first();/* eslint-disable-line no-undef */second();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-first();/* eslint-disable-line no-undef */second();
+first();
+/* eslint-disable-line no-undef */ second();

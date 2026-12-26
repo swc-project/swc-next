@@ -1,8 +1,7 @@
 //! Restricted operand boundaries prepared before their keyword is emitted.
 
 use swc_next_ecma_ast::{
-    AssignmentTargetData, Comment, CommentKind, Expr, ExprData, GetSpan, ParenthesizedExpression,
-    Span,
+    AssignmentTargetData, Comment, CommentKind, Expr, ExprData, GetSpan, Span,
 };
 
 use super::Formatter;
@@ -15,8 +14,6 @@ use super::expressions::{
     ExpressionContext, ExpressionHeadStep, ExpressionOutput, ExpressionPosition, OperandIndent,
     SourceTailOwner, TailOwner,
 };
-use super::line_layout::{FlatSeparator, LineConstraint};
-use super::lint_lines::CommentDirective;
 use super::suppression::ContentMode;
 use crate::formatter::comments::PunctuationDestination;
 use crate::{
@@ -28,7 +25,6 @@ use crate::{
 enum ArgumentEnvelope {
     Inline,
     Source,
-    Covered(ParenthesizedExpression),
     Breakable,
     Required,
 }
@@ -40,23 +36,25 @@ enum RestrictedGrammar {
 }
 
 impl RestrictedGrammar {
+    fn position(self) -> ExpressionPosition {
+        match self {
+            Self::ReturnOrThrow => ExpressionPosition::RestrictedArgument,
+            Self::Yield => ExpressionPosition::YieldArgument,
+        }
+    }
+
     fn argument_context<'ast>(
         self,
         envelope: ArgumentEnvelope,
         mode: ContentMode,
     ) -> ExpressionContext<'ast> {
-        let position = match self {
-            Self::ReturnOrThrow => ExpressionPosition::RestrictedArgument,
-            Self::Yield => ExpressionPosition::YieldArgument,
-        };
         let indent = match envelope {
             ArgumentEnvelope::Inline => OperandIndent::Expression,
-            ArgumentEnvelope::Source
-            | ArgumentEnvelope::Covered(_)
-            | ArgumentEnvelope::Breakable
-            | ArgumentEnvelope::Required => OperandIndent::Parent,
+            ArgumentEnvelope::Source | ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
+                OperandIndent::Parent
+            }
         };
-        let context = ExpressionContext::at(position)
+        let context = ExpressionContext::at(self.position())
             .with_source_tail_owner(SourceTailOwner::Enclosure)
             .with_operand_indent(indent)
             .with_content_mode(mode)
@@ -117,7 +115,6 @@ impl<'ast> RestrictedHeadComments<'ast> {
 struct RestrictedArgument<'ast> {
     argument: Expr,
     head: RestrictedHead<'ast>,
-    keyword_end: u32,
     mode: ContentMode,
     envelope: ArgumentEnvelope,
     grammar: RestrictedGrammar,
@@ -171,14 +168,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let span = argument.span(self.ast);
         let leading = self.comments.between(Span::new(keyword_end, span.start))?;
         let mode = self.content_mode(leading);
-        let content = self.expression_content(argument);
-        let protected_opening = self.diagnostic_line_is_sensitive(span.start)
-            || matches!(
-                content.data,
-                ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
-            ) && self
-                .coverage_lines
-                .retains_gap(Span::new(span.start, span.start));
+        let content = self.expression_content_for_position(argument, grammar.position());
         let mut head = RestrictedHead {
             start: span.start,
             comments: leading,
@@ -189,19 +179,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ExprData::ParenthesizedExpression(_)
             )
             && self
-                .restricted_enclosed_head(argument, span, content.expression, grammar)?
+                .restricted_enclosed_head(argument, span, grammar)?
                 .is_some()
         {
             ArgumentEnvelope::Source
-        } else if protected_opening || mode == ContentMode::Verbatim {
+        } else if mode == ContentMode::Verbatim {
             if matches!(content.data, ExprData::ParenthesizedExpression(_)) {
                 ArgumentEnvelope::Source
             } else {
                 ArgumentEnvelope::Inline
             }
         } else {
-            let enclosed_head =
-                self.restricted_enclosed_head(argument, span, content.expression, grammar)?;
+            let enclosed_head = self.restricted_enclosed_head(argument, span, grammar)?;
             if let Some(start) = enclosed_head {
                 head = RestrictedHead {
                     start,
@@ -214,12 +203,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 ArgumentEnvelope::Required
             } else {
                 match content.data {
-                    ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_)
-                        if self.lint_header_line_end(keyword_end).is_none_or(|end| {
-                            content.expression.span(self.ast).start >= end.get()
-                        }) =>
-                    {
-                        self.restricted_binary_envelope(argument, span, content.expression)
+                    ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_) => {
+                        ArgumentEnvelope::Breakable
                     }
                     ExprData::ConditionalExpression(node)
                         if self.options.experimental_ternaries
@@ -236,58 +221,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let prepared = RestrictedArgument {
             argument,
             head,
-            keyword_end,
             mode,
             envelope,
             grammar,
             destination,
         };
-        if !protected_opening
-            && mode == ContentMode::Formatted
+        if mode == ContentMode::Formatted
             && matches!(
                 content.data,
                 ExprData::CallExpression(_) | ExprData::MemberExpression(_)
             )
         {
-            self.format_restricted_chain(prepared, &content, write_keyword, writer)
+            self.format_restricted_chain(prepared, content, write_keyword, writer)
         } else {
             write_keyword(writer);
-            self.format_restricted_expression(prepared, writer)
+            self.format_restricted_expression(prepared, content, writer)
         }
-    }
-
-    fn restricted_binary_envelope(
-        &self,
-        argument: Expr,
-        span: Span,
-        operand: Expr,
-    ) -> ArgumentEnvelope {
-        if argument == operand || self.coverage_lines.is_empty() {
-            return ArgumentEnvelope::Breakable;
-        }
-        let tail_start = operand.span(self.ast).end;
-        let tail = self.source_comments_in_range(Span::new(tail_start, span.end));
-        if tail
-            .iter()
-            .find(|&&comment| {
-                matches!(
-                    self.comment_directive(comment),
-                    Some(CommentDirective::Coverage(_))
-                )
-            })
-            .is_some_and(|comment| {
-                self.coverage_lines.covers_single_line(
-                    self.ast.source(),
-                    Span::new(tail_start, comment.span.start + 1),
-                )
-            })
-            && let Some(pair) = argument.as_parenthesized_expression(self.ast)
-        {
-            // The marker covers the operand's final source line. A real pair
-            // keeps that line with its operand even when the expression fits.
-            return ArgumentEnvelope::Covered(pair);
-        }
-        ArgumentEnvelope::Breakable
     }
 
     /// A chain plan belongs only to this branch, including plans whose head
@@ -295,14 +244,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_restricted_chain(
         &mut self,
         mut prepared: RestrictedArgument<'ast>,
-        content: &ExpressionContent,
+        content: ExpressionContent,
         write_keyword: impl FnOnce(&mut Writer<'ast>),
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let start = prepared.head.start;
         let chain: Option<PreparedChain<'ast>> = self.prepare_restricted_fluent_chain(
             prepared.argument,
-            content,
+            &content,
             prepared
                 .grammar
                 .argument_context(prepared.envelope, prepared.mode),
@@ -318,7 +267,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )?;
         let Some(mut chain) = chain else {
             write_keyword(writer);
-            return self.format_restricted_expression(prepared, writer);
+            return self.format_restricted_expression(prepared, content, writer);
         };
         if chain.has_call_operation_head() {
             // This is an optional readability frame for the actual call
@@ -348,6 +297,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_restricted_expression(
         &mut self,
         prepared: RestrictedArgument<'ast>,
+        content: ExpressionContent,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         self.format_restricted_envelope(
@@ -368,25 +318,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let context = prepared
                     .grammar
                     .argument_context(prepared.envelope, prepared.mode);
-                if let ArgumentEnvelope::Covered(pair) = prepared.envelope {
-                    formatter.format_comment_run(
-                        prepared.head.comments,
-                        CommentRunLayout::FlatLeading(content_start),
-                        writer,
-                    )?;
-                    return formatter.format_covered_source_parentheses(pair, context, writer);
-                }
-                formatter.format_expression_with_leading_comments_and_raw_end(
+                let head = NodeHead {
+                    comments: prepared.head.comments,
+                    content_start,
+                    layout: if matches!(prepared.envelope, ArgumentEnvelope::Required) {
+                        CommentRunLayout::GroupedLeading(content_start)
+                    } else {
+                        CommentRunLayout::FlatLeading(content_start)
+                    },
+                    gap_end: None,
+                };
+                formatter.format_prepared_expression_with_resolved_head_and_raw_end(
                     prepared.argument,
-                    NodeHead {
-                        comments: prepared.head.comments,
-                        content_start,
-                        layout: if matches!(prepared.envelope, ArgumentEnvelope::Required) {
-                            CommentRunLayout::GroupedLeading(content_start)
-                        } else {
-                            CommentRunLayout::FlatLeading(content_start)
-                        },
-                        gap_end: None,
+                    content,
+                    ResolvedExpressionHead {
+                        binding: formatter
+                            .expression_head_binding(head.comments, prepared.argument),
+                        head,
                     },
                     context,
                     writer,
@@ -409,33 +357,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let RestrictedArgument {
             argument,
             head,
-            keyword_end,
             envelope,
             ..
         } = prepared;
         let content_start = head.start;
-        let (first, closing) = match envelope {
-            ArgumentEnvelope::Inline | ArgumentEnvelope::Source | ArgumentEnvelope::Covered(_) => (
-                head.comments
-                    .first()
-                    .map_or(content_start, |comment| comment.span.start),
-                LineConstraint::Unconstrained,
-            ),
-            ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
-                let span = argument.span(self.ast);
-                (span.start, self.line_constraint(span.end, span.end))
-            }
-        };
-        self.line_constraint(*keyword_end, first).write(
-            writer,
-            FlatSeparator::Space,
-            Writer::space,
-        );
+        writer.space();
         match envelope {
-            ArgumentEnvelope::Inline | ArgumentEnvelope::Source | ArgumentEnvelope::Covered(_) => {
+            ArgumentEnvelope::Inline | ArgumentEnvelope::Source => {
                 write_argument(self, content_start, writer)
             }
             ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
+                let _scope = self.generated_frame_scope(*argument)?;
                 let required = matches!(envelope, ArgumentEnvelope::Required);
                 let source_pair = argument.is_parenthesized_expression(self.ast);
                 // Only the flat alternative can delegate an inline tail to
@@ -466,11 +398,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         if let Some(group) = flat_tail
                             && !self.operand_tail_needs_line(&pending)
                             && self
-                                .comment_binding(
-                                    pending.comments,
-                                    Span::new(pending.source_end, argument.span(self.ast).end),
-                                    None,
-                                )
+                                .comment_binding(pending.comments, None)
                                 .allows_relocation(None)
                         {
                             output.punctuation_tail =
@@ -480,13 +408,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.format_operand_tail_on_source_lines(Some(pending), writer)?;
                         Ok(ExpressionOutput::closed(None))
                     })?;
-                    closing.write(writer, FlatSeparator::Empty, |writer| {
-                        if required {
-                            writer.hard_line();
-                        } else {
-                            writer.soft_line();
-                        }
-                    });
+                    if required {
+                        writer.hard_line();
+                    } else {
+                        writer.soft_line();
+                    }
                     if required {
                         writer.text(")");
                     } else {
@@ -502,7 +428,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         mut expression: Expr,
         span: Span,
-        scope: Expr,
         grammar: RestrictedGrammar,
     ) -> Result<Option<u32>, FormatError> {
         let mut comments = RestrictedHeadComments {
@@ -511,11 +436,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.remaining.is_empty() {
             return Ok(None);
         }
-        let scope = scope.span(self.ast);
-        let mut context = ExpressionContext::at(match grammar {
-            RestrictedGrammar::ReturnOrThrow => ExpressionPosition::RestrictedArgument,
-            RestrictedGrammar::Yield => ExpressionPosition::YieldArgument,
-        });
+
+        let mut context = ExpressionContext::at(grammar.position());
         let mut requires_envelope = false;
         let mut released_comment_end = None;
         loop {
@@ -572,12 +494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             inner: child.span(self.ast),
                             inner_target: ParenthesisInner::Expression(child),
                         };
-                        if !self.parentheses_are_removable_for_owner(
-                            boundary,
-                            None,
-                            Some(scope),
-                            None,
-                        ) {
+                        if !self.parentheses_are_removable(boundary) {
                             break;
                         }
                         child
@@ -618,7 +535,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let Some(operator) = self.find_token(gap, comments, token) else {
                             return Err(self.unsupported("member operator boundary", member));
                         };
-                        let lookup = self.member_lookup_comments(comments, gap, operator, false);
+                        let lookup = self.member_lookup_comments(comments, operator, false);
                         requires_envelope |= self.member_lookup_starts_line(source_end, lookup)
                             || lookup.iter().any(|comment| {
                                 self.source_line_breaks(comment.span.start, comment.span.end) != 0

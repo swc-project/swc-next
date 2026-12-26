@@ -31,5 +31,7 @@ type M = {
 type M = {
   readonly
   // @ts-expect-error
-  [K in Missing]: number
+  [
+    K in Missing
+  ]: number
 }

@@ -13,9 +13,7 @@ while (
 ---------- Output ----------
 while (
   // @ts-ignore
-  (
-    () => missing()
-  )
+  () => missing()
 ) {}
 
 ---------- Options ----------
@@ -23,7 +21,5 @@ while (
 ---------- Output ----------
 while (
   // @ts-ignore
-  (
-    () => missing()
-  )
+  () => missing()
 ) {}

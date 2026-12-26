@@ -6,19 +6,25 @@ class Derived extends (makeBase() /* note */) {}
 ---------- Options ----------
 {"lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-class Derived extends makeBase() /* note */ {}
+class Derived
+	extends (
+		makeBase() /* note */
+	) {}
 
 ---------- Options ----------
 {"lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-class Derived extends makeBase() /* note */ {}
+class Derived
+	extends (
+		makeBase() /* note */
+	) {}
 
 ---------- Options ----------
 {"lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-class Derived extends makeBase() /* note */ {}
+class Derived extends (makeBase() /* note */) {}
 
 ---------- Options ----------
 {"lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-class Derived extends makeBase() /* note */ {}
+class Derived extends (makeBase() /* note */) {}

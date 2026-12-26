@@ -9,5 +9,8 @@ outsideMissing;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-class C extends (@missingDecorator class {}) {}
+class C extends (
+  @missingDecorator
+  class {}
+) {}
 outsideMissing;

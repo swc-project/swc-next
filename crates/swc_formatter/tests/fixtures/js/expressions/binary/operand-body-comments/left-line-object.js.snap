@@ -7,9 +7,5 @@ const x = someLongConditionName // c
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const x = someLongConditionName && // c
-{
-  aLongPropertyName: 1,
-  anotherLongPropertyName: 2,
-  third: 3,
-};
+const x = someLongConditionName // c
+&& { aLongPropertyName: 1, anotherLongPropertyName: 2, third: 3 };

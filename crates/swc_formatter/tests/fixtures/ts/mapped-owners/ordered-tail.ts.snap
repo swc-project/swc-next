@@ -8,18 +8,14 @@ type M<T> = { [K in keyof T] /* before */; // after
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type M<T> = {
-  [
-    K in keyof T /* before */ // after
-  ];
+  [K in keyof T] /* before */; // after
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}
 ---------- Output ----------
 type M<T> = {
-  [
-    K in keyof T /* before */ // after
-  ];
+  [K in keyof T] /* before */; // after
 };
 
 ---------- Options ----------
@@ -27,6 +23,6 @@ type M<T> = {
 ---------- Output ----------
 type M<T> = {
   [
-    K in keyof T /* before */ // after
-  ]
+    K in keyof T
+  ] /* before */ // after
 }

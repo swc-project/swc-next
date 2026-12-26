@@ -6,4 +6,4 @@ type G = <T> /* c */ (a: T) => T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-type G = <T>(/* c */ a: T) => T;
+type G = <T> /* c */(a: T) => T;

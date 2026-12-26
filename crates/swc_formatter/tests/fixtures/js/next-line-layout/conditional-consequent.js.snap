@@ -10,34 +10,38 @@ x = cond ? () => {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? () => {
-  g();
-}
+x = cond
+  ? () => {
+      g();
+    }
   : b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? () => {
-  g()
-}
+x = cond
+  ? () => {
+      g()
+    }
   : b
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? () => {
-  g();
-}
+x = cond
+  ? () => {
+      g();
+    }
   : b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? () => {
-  g()
-}
+x = cond
+  ? () => {
+      g()
+    }
   : b

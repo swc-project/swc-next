@@ -8,14 +8,22 @@ a, b)) { return value; }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f(
-  value =
+  value = (
     // @ts-expect-error
-    (a, b)) { return value; }
+    a, b
+  ),
+) {
+  return value;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(
-  value =
+  value = (
     // @ts-expect-error
-    (a, b)) { return value }
+    a, b
+  ),
+) {
+  return value
+}

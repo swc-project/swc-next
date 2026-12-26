@@ -7,10 +7,8 @@ type T = import("x", { with: { "resolution-mode": "import" } }) // comment
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = import(
-  "x",
-  { with: { "resolution-mode": "import" } } // comment
-).A;
+type T = import("x", { with: { "resolution-mode": "import" } }) // comment
+.A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -22,5 +20,6 @@ type T = import(
       "resolution-mode":
         "import",
     },
-  } // comment
-).A;
+  }
+) // comment
+.A;

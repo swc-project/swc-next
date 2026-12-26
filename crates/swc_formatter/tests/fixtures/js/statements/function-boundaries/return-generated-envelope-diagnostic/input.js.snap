@@ -11,7 +11,10 @@ return missingLongName + otherLongName;
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  return missingLongName + otherLongName;
+  return (
+    missingLongName +
+    otherLongName
+  );
 }
 
 ---------- Options ----------
@@ -19,7 +22,10 @@ function f() {
 ---------- Output ----------
 function f() {
   // @ts-expect-error
-  return missingLongName + otherLongName
+  return (
+    missingLongName +
+    otherLongName
+  )
 }
 
 ---------- Options ----------

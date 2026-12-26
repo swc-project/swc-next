@@ -11,16 +11,12 @@ function f() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return /* @ts-ignore */ (
-    /** @type {number} */ (first)
-  );
+  return /* @ts-ignore */ (/** @type {number} */ (first));
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return /* @ts-ignore */ (
-    /** @type {number} */ (first)
-  )
+  return /* @ts-ignore */ (/** @type {number} */ (first))
 }

@@ -9,17 +9,27 @@ left + (right
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = /* outer */ (
-  // inner
-  left + right
-  // tail
-).value as T;
+x = (
+  /* outer */ (
+    // inner
+    left +
+    (
+      right
+      // tail
+    )
+  ).value
+) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x = /* outer */ (
-  // inner
-  left + right
-  // tail
-).value as T;
+x = (
+  /* outer */ (
+    // inner
+    left +
+    (
+      right
+      // tail
+    )
+  ).value
+) as T;

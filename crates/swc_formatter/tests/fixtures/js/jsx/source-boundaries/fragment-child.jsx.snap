@@ -24,10 +24,16 @@ coveredLast}
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <>{coveredFirst}{coveredSecond}</>;
+const value0 = (
+  <>
+    {coveredFirst}
+    {coveredSecond}
+  </>
+);
 
 // @ts-ignore
-const value1 = (<>
+const value1 = (
+  <>
     {uncoveredFirst}
     {
       uncoveredSecond
@@ -36,7 +42,16 @@ const value1 = (<>
 );
 
 // @ts-ignore
-const value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;
+const value2 = (
+  <MissingPanel>
+    <>
+      {coveredFirst}
+      {
+        coveredSecond
+      }
+    </>
+  </MissingPanel>
+);
 
 const value3 = (
   <MissingPanel>
@@ -64,17 +79,30 @@ const value4 = (
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <>{coveredFirst}{coveredSecond}</>;
+const value0 = (
+  <>
+    {coveredFirst}
+    {coveredSecond}
+  </>
+);
 
 // @ts-ignore
-const value1 = (<>
+const value1 = (
+  <>
     {uncoveredFirst}
     {uncoveredSecond}
   </>
 );
 
 // @ts-ignore
-const value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;
+const value2 = (
+  <MissingPanel>
+    <>
+      {coveredFirst}
+      {coveredSecond}
+    </>
+  </MissingPanel>
+);
 
 const value3 = (
   <MissingPanel>
@@ -102,17 +130,30 @@ const value4 = (
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <>{coveredFirst}{coveredSecond}</>;
+const value0 = (
+  <>
+    {coveredFirst}
+    {coveredSecond}
+  </>
+);
 
 // @ts-ignore
-const value1 = (<>
+const value1 = (
+  <>
     {uncoveredFirst}
     {uncoveredSecond}
   </>
 );
 
 // @ts-ignore
-const value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;
+const value2 = (
+  <MissingPanel>
+    <>
+      {coveredFirst}
+      {coveredSecond}
+    </>
+  </MissingPanel>
+);
 
 const value3 = (
   <MissingPanel>
@@ -140,21 +181,45 @@ const value4 = (
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <>{coveredFirst}{coveredSecond}</>
+const value0 =
+	(
+		<>
+			{
+				coveredFirst
+			}
+			{
+				coveredSecond
+			}
+		</>
+	)
 
 // @ts-ignore
-const value1 = (<>
-		{
-			uncoveredFirst
-		}
-		{
-			uncoveredSecond
-		}
-	</>
-)
+const value1 =
+	(
+		<>
+			{
+				uncoveredFirst
+			}
+			{
+				uncoveredSecond
+			}
+		</>
+	)
 
 // @ts-ignore
-const value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>
+const value2 =
+	(
+		<MissingPanel>
+			<>
+				{
+					coveredFirst
+				}
+				{
+					coveredSecond
+				}
+			</>
+		</MissingPanel>
+	)
 
 const value3 =
 	(
@@ -184,17 +249,30 @@ const value4 =
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <>{coveredFirst}{coveredSecond}</>;
+const value0 = (
+  <>
+    {coveredFirst}
+    {coveredSecond}
+  </>
+);
 
 // @ts-ignore
-const value1 = (<>
+const value1 = (
+  <>
     {uncoveredFirst}
     {uncoveredSecond}
   </>
 );
 
 // @ts-ignore
-const value2 = <MissingPanel><>{coveredFirst}{coveredSecond}</></MissingPanel>;
+const value2 = (
+  <MissingPanel>
+    <>
+      {coveredFirst}
+      {coveredSecond}
+    </>
+  </MissingPanel>
+);
 
 const value3 = (
   <MissingPanel>

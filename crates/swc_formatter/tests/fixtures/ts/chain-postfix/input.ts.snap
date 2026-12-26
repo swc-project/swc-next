@@ -54,7 +54,8 @@ result =
     .property.final;
 consume(
   collection.read(1).select(2)[0]! // @ts-expect-error
-    .missing.value);
+    .missing.value,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -75,7 +76,8 @@ result = collection
 result = collection.read(1).select(2)[0] /* prettier-ignore */ !.property.final;
 consume(
   collection.read(1).select(2)[0]! // @ts-expect-error
-    .missing.value);
+    .missing.value,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":52,"semicolons":"as-needed"}
@@ -115,4 +117,5 @@ result =
     .property.final
 consume(
   collection.read(1).select(2)[0]! // @ts-expect-error
-    .missing.value)
+    .missing.value,
+)

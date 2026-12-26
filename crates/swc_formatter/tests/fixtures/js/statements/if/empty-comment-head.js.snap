@@ -20,13 +20,11 @@ if (enabled) /* body */ ;
 ---------- Output ----------
 if (
   enabled
-) /* body */
-;
+) /* body */ ;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 if (
 	enabled
-) /* body */
-;
+) /* body */ ;

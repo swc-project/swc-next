@@ -20,7 +20,9 @@ namespace Example {
   ${`
        ${"firstLongName" | "secondLongName"}
   `}
-   ${/* head */ "firstLongName" | "secondLongName" /* tail */}
+   ${
+     /* head */ "firstLongName" | "secondLongName" /* tail */
+   }
 `;
 }
 

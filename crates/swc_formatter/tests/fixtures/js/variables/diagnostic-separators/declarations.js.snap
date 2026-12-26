@@ -9,13 +9,15 @@ second;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
-let first,
+let first
   // @ts-ignore
+  ,
   second
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"always"}
 ---------- Output ----------
-let first,
+let first
   // @ts-ignore
+  ,
   second;

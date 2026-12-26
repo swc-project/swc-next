@@ -11,8 +11,9 @@ new F(1, 2 // @ts-ignore
 declare function F(...a: number[]): { bar: 1 };
 new F(
   1,
-  2 // @ts-ignore
-  /* d */).foo;
+  2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -22,8 +23,9 @@ declare function F(
 ): { bar: 1 };
 new F(
   1,
-  2 // @ts-ignore
-  /* d */).foo;
+  2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
@@ -32,4 +34,5 @@ declare function F(...a: number[]): { bar: 1 };
 new F(
   1,
   2 // @ts-ignore
-  /* d */).foo;
+  /* d */
+).foo;

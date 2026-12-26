@@ -12,8 +12,8 @@ receiver.method()
 function f() {
   return (
     /** @type {unknown} */
-    receiver.method().next()
-  );
+    receiver.method()
+  ).next();
 }
 
 ---------- Options ----------
@@ -22,6 +22,6 @@ function f() {
 function f() {
   return (
     /** @type {unknown} */
-    receiver.method().next()
-  )
+    receiver.method()
+  ).next()
 }
