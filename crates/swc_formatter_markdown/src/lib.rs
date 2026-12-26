@@ -24,7 +24,7 @@ pub use document::{
 };
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
 pub use swc_next_formatter_core::ProseWrap;
-use swc_next_formatter_core::{Doc, Writer};
+use swc_next_formatter_core::{Doc, Fragment, IndentWidth, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 pub use swc_next_markdown_parser::{
     Dialect, Inline, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
@@ -175,7 +175,9 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
             slots,
             prefix_columns: 0,
             blank_prefix: BlankPrefix::Empty,
-            lists_aligned: true,
+            tab_widths: 0..=IndentWidth::MAX,
+            lists_aligned: u16::MAX,
+            shared_blocks: Default::default(),
             original_item_widths: true,
             prose_buffers: inline::ProseBuffers::default(),
         }
@@ -189,7 +191,11 @@ struct Formatter<'a, 'services, 'slots> {
     slots: Option<&'slots mut Vec<DeferredBlock<'a>>>,
     prefix_columns: usize,
     blank_prefix: BlankPrefix,
-    lists_aligned: bool,
+    // Nested list branches only need choices still reachable in their parent.
+    tab_widths: std::ops::RangeInclusive<u8>,
+    // Bit n enables ordered marker padding at a tab width of n.
+    lists_aligned: u16,
+    shared_blocks: std::collections::HashMap<u32, Fragment<'a>>,
     original_item_widths: bool,
     prose_buffers: inline::ProseBuffers,
 }

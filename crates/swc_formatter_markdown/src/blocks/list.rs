@@ -1,11 +1,13 @@
 use std::{borrow::Cow, num::NonZeroU32};
 
 use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
-use swc_next_formatter_core::Writer;
+use swc_next_formatter_core::{IndentWidth, Writer};
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
     Dialect, Ignore, Task, interrupts_paragraph, is_table_delimiter_row,
 };
+
+mod spacing;
 
 use super::{
     BlockLayout, Container, QuoteEnd, has_blank_line, indentation_before_code, inline_math_width,
@@ -17,6 +19,11 @@ pub(super) fn source_marker_len(item: &ListItem) -> usize {
     (item.marker.end - item.marker.start) as usize
 }
 
+fn ordered_marker_width(number: u32) -> usize {
+    // Zero has one digit. The delimiter occupies one more column.
+    number.checked_ilog10().unwrap_or(0) as usize + 2
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ListLayout {
     pub(super) alternate_marker: bool,
@@ -25,6 +32,21 @@ pub(super) struct ListLayout {
     empty_item_minimum_indent: usize,
     opening_bullets: BulletRun,
     first_leading_limit: usize,
+}
+
+impl ListLayout {
+    // The enclosing item supplies the outer prefix. A single paragraph or
+    // heading after a bullet has no numbering or hanging margin to adjust.
+    pub(super) fn fixed_bullets(&self, list: &List) -> bool {
+        !list.ordered
+            && self.minimum_indent == 0
+            && list.items.iter().all(|item| {
+                let [block] = item.blocks.as_slice() else {
+                    return false;
+                };
+                matches!(block.kind, BlockKind::Paragraph(_) | BlockKind::Heading(_))
+            })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +110,116 @@ impl BulletRun {
 
     fn forms_thematic_break(self, alternate: bool) -> bool {
         self.count >= 2 && self.alternate == alternate
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ItemSpacing {
+    marker: usize,
+    leading: usize,
+    padding: usize,
+    continuation: usize,
+}
+
+impl ItemSpacing {
+    fn indent(self) -> usize {
+        self.leading + self.marker + self.padding
+    }
+}
+
+struct MarkerLayout {
+    width: usize,
+    source_width: usize,
+    minimum_indent: usize,
+    max_padding: usize,
+    leading_limit: usize,
+    aligned: u16,
+    starts_with_list: bool,
+    needs_continuation: bool,
+    needs_delimiter: bool,
+    last: bool,
+}
+
+impl MarkerLayout {
+    fn spacing(&self, tab_width: usize, previous_limit: usize) -> ItemSpacing {
+        // An ordered marker can keep source zeroes to protect a following
+        // code block. Extra padding can also signal alignment on reparse.
+        let margin = if self.needs_delimiter {
+            1
+        } else if self.last {
+            previous_limit + self.max_padding
+        } else {
+            self.minimum_indent
+        };
+        let marker = self
+            .minimum_indent
+            .saturating_sub(margin)
+            .min(self.source_width)
+            .max(self.width);
+        let aligned_padding =
+            if tab_width < u16::BITS as usize && self.aligned & (1 << tab_width) != 0 {
+                marker_padding(marker, tab_width)
+            } else {
+                1
+            };
+        let padding = self
+            .minimum_indent
+            .saturating_sub(marker)
+            .max(aligned_padding)
+            .min(self.max_padding);
+        let limit = if self.last {
+            self.leading_limit
+        } else {
+            previous_limit
+        };
+        let leading = self
+            .minimum_indent
+            .saturating_sub(marker + padding)
+            .min(limit);
+        let hanging = tab_width.saturating_sub(leading + marker + padding).min(3);
+        // A leading child list takes its hanging margin from the marker
+        // padding. Other siblings need a separate continuation prefix.
+        let (padding, continuation) = if self.starts_with_list {
+            ((padding + hanging).min(self.max_padding), 0)
+        } else if self.needs_continuation {
+            (padding, hanging)
+        } else {
+            (padding, 0)
+        };
+        ItemSpacing {
+            marker,
+            leading,
+            padding,
+            continuation,
+        }
+    }
+
+    fn fixed_spacing(&self) -> Option<ItemSpacing> {
+        if self.aligned != 0 || self.starts_with_list || self.needs_continuation {
+            return None;
+        }
+        if self.minimum_indent == 0 {
+            return Some(ItemSpacing {
+                marker: self.width,
+                leading: 0,
+                padding: 1,
+                continuation: 0,
+            });
+        }
+        // If marker padding alone reaches the minimum, no leading spaces
+        // depend on the previous item's content column.
+        (self.minimum_indent <= self.width + self.max_padding).then(|| self.spacing(0, 0))
+    }
+
+    fn last_width(&self) -> u8 {
+        // Above the last possible marker padding, the three-column hanging
+        // margin saturates. Account for leading spaces and retained zeroes
+        // only when the following block requires a wider item.
+        if self.minimum_indent == 0 {
+            (self.width + 5) as u8
+        } else {
+            (self.source_width.max(self.width) + 3 + 4 + 3).min(IndentWidth::MAX as usize) as u8
+        }
     }
 }
 
@@ -213,6 +345,13 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
+    fn item_number(&self, item: &ListItem) -> Option<u32> {
+        self.text(item.marker)
+            .trim_end_matches(['.', ')'])
+            .parse::<u32>()
+            .ok()
+    }
+
     pub(super) fn list(
         &mut self,
         list: &List,
@@ -221,12 +360,7 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let start = list.start().unwrap_or(1);
-        let item_number = |item: &ListItem| {
-            self.text(item.marker)
-                .trim_end_matches(['.', ')'])
-                .parse::<u32>()
-                .ok()
-        };
+        let item_number = |item: &ListItem| self.item_number(item);
         let use_ones = list.ordered
             && list.items.get(1).and_then(item_number) == Some(1)
             && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
@@ -238,9 +372,24 @@ impl<'a> Formatter<'a, '_, '_> {
             }
         };
         let parent_aligned = self.lists_aligned;
-        self.lists_aligned = parent_aligned
-            && block.list.minimum_indent == 0
-            && self.is_aligned_list(list, number_at);
+        if block.list.minimum_indent != 0 || list.ordered {
+            self.lists_aligned = 0;
+        }
+        if block.list.minimum_indent == 0 && list.ordered {
+            // Even the widest marker cannot reach a tab stop beyond its
+            // digits, delimiter and four allowed padding spaces.
+            let largest = start.max(number_at(list.items.len().saturating_sub(1)));
+            let max_marker = ordered_marker_width(largest) as u8;
+            for width in
+                (*self.tab_widths.start()).max(2)..=(*self.tab_widths.end()).min(max_marker + 4)
+            {
+                let bit = 1 << width;
+                if parent_aligned & bit != 0 && self.is_aligned_list(list, number_at, width.into())
+                {
+                    self.lists_aligned |= bit;
+                }
+            }
+        }
         // Only a list whose opening depends on a delimiter needs a root
         // boundary. Keep its first-item rules out of the ordinary item loop.
         let result = if block.list.delimiter.is_some() {
@@ -263,10 +412,13 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let layout = block.list;
-        let tab_width = usize::from(self.context.print_options().indent_width.value());
+        // An ordinary item writes a marker, space, alignment pair, paragraph
+        // and line break. Reserve once for the list, including recorded lists.
+        writer.reserve_instructions(6 * list.items.len());
         let mut separated = false;
         let leading_limit = 3usize.saturating_sub(before_marker);
-        let mut max_leading = layout.first_leading_limit.min(leading_limit);
+        let mut max_leading =
+            [layout.first_leading_limit.min(leading_limit) as u8; IndentWidth::MAX as usize + 1];
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
             let needs_delimiter = index == 0 && PRESERVE_OPENING;
@@ -354,7 +506,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }) if self.document.dialect() == Dialect::Extended => {
                     let padding = self.math_padding(body);
                     let widest_marker = if list.ordered {
-                        marker_len.max(number_at(index).checked_ilog10().unwrap_or(0) as usize + 2)
+                        marker_len.max(ordered_marker_width(number_at(index)))
                     } else {
                         1
                     };
@@ -379,120 +531,111 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 _ => (4, false),
             };
-            let marker = if list.ordered {
-                let number = number_at(index);
-                let delimiter = if layout.alternate_marker { ')' } else { '.' };
-                // Only the final nonempty item can absorb a following code block.
-                // Keep enough digits when the available leading spaces, delimiter,
-                // and the permitted separator still fall short.
-                let digits = if needs_delimiter {
-                    // Extra padding would signal an aligned list on the next pass.
-                    minimum_indent
-                        .saturating_sub(2)
-                        .min(marker_len.saturating_sub(1))
-                } else if index + 1 == list.items.len() && first.is_some() {
-                    minimum_indent
-                        .saturating_sub(max_leading + 1 + max_padding)
-                        .min(marker_len.saturating_sub(1))
+            let number = list.ordered.then(|| number_at(index));
+            let marker = MarkerLayout {
+                width: number.map_or(1, ordered_marker_width),
+                source_width: if list.ordered && first.is_some() {
+                    marker_len
                 } else {
-                    0
-                };
-                Cow::Owned(format!("{number:0digits$}{delimiter}"))
-            } else if layout.alternate_marker {
-                Cow::Borrowed("*")
-            } else {
-                Cow::Borrowed("-")
+                    1
+                },
+                minimum_indent,
+                max_padding,
+                leading_limit,
+                aligned: if list.ordered { self.lists_aligned } else { 0 },
+                starts_with_list: first
+                    .is_some_and(|child| matches!(child.kind, BlockKind::List(_))),
+                needs_continuation: blocks.len() > 1,
+                needs_delimiter,
+                last: next.is_none(),
             };
-            let aligned_padding = if list.ordered && self.lists_aligned {
-                marker_padding(marker.len(), tab_width)
-            } else {
-                1
-            };
-            let padding = minimum_indent
-                .saturating_sub(marker.len())
-                .max(aligned_padding)
-                .min(max_padding);
-            // Only the last item needs the full margin protecting the next block.
-            let limit = if next.is_none() {
-                leading_limit
-            } else {
-                max_leading
-            };
-            let leading = minimum_indent
-                .saturating_sub(marker.len() + padding)
-                .min(limit);
-            let marker_end = leading + marker.len();
-            let hanging = tab_width.saturating_sub(marker_end + padding).min(3);
-            let starts_with_list =
-                first.is_some_and(|child| matches!(child.kind, BlockKind::List(_)));
-            let (padding, continuation) = if starts_with_list {
-                // The opening child list sets the column for its siblings. Only
-                // spaces that fit in the outer marker padding belong to that column.
-                ((padding + hanging).min(max_padding), 0)
-            } else {
-                (padding, hanging)
-            };
-            let indent = marker_end + padding;
-            // Keep the next marker outside this item's content column.
-            max_leading = indent.saturating_sub(1).min(leading_limit);
-            writer.text(&"   "[..leading]);
-            writer.text(marker);
-            if let Some(first) = first {
-                if !starts_on_next_line {
-                    writer.text(&"    "[..padding]);
-                }
-                let preceding_bullets = if index == 0 {
-                    layout.opening_bullets
-                } else {
-                    BulletRun::default()
-                };
-                let opening_bullets = if list.ordered {
-                    BulletRun::default()
-                } else {
-                    preceding_bullets.push(layout.alternate_marker)
-                };
-                let mut item_layout = ItemLayout {
-                    loose,
-                    needs_loose_separator: false,
-                    quote_end: if next.is_none() {
-                        block.quote_end
+            let delimiter = if layout.alternate_marker { ')' } else { '.' };
+            let original_marker = number.and_then(|n| {
+                let source = self.text(item.marker);
+                (source.ends_with(delimiter) && self.item_number(item) == Some(n)).then_some(source)
+            });
+            let write = |formatter: &mut Self, writer: &mut Writer<'a>, columns: ItemSpacing| {
+                let ItemSpacing {
+                    marker: width,
+                    leading,
+                    padding,
+                    continuation,
+                } = columns;
+                let indent = columns.indent();
+                let marker = if let Some(number) = number {
+                    if let Some(original) = original_marker.filter(|s| s.len() == width) {
+                        Cow::Borrowed(original)
                     } else {
-                        QuoteEnd::None
-                    },
-                    alternate_marker: layout.alternate_marker,
-                    opening_bullets: (!starts_on_next_line).then_some(opening_bullets),
-                    continuation_indent: &"   "[..continuation],
-                    task: item.task,
-                };
-                // A blank anywhere in the list preserves its paragraph wrappers.
-                // Only the last item can need a gap between two child lists.
-                if adjacent_lists && loose && !separated && next.is_none() {
-                    item_layout.needs_loose_separator =
-                        !self.has_item_separator(blocks, item_layout);
-                }
-                let container = Container::Item(item_layout);
-                let changed_width = may_replay_html
-                    && self.original_item_widths
-                    && !self.item_width_matches(item, first, before_marker + indent);
-                if changed_width {
-                    self.original_item_widths = false;
-                }
-                let result = self.aligned(Prefix::Columns(indent), writer, |formatter, writer| {
-                    if starts_on_next_line {
-                        writer.hard_line();
+                        let digits = width - 1;
+                        Cow::Owned(format!("{number:0digits$}{delimiter}"))
                     }
-                    let delimiter = if index == 0 {
-                        layout.delimiter.or(block.inherited_delimiter)
+                } else if layout.alternate_marker {
+                    Cow::Borrowed("*")
+                } else {
+                    Cow::Borrowed("-")
+                };
+                writer.text(&"   "[..leading]);
+                writer.text(marker);
+                if let Some(first) = first {
+                    if !starts_on_next_line {
+                        writer.text(&"    "[..padding]);
+                    }
+                    let preceding_bullets = if index == 0 {
+                        layout.opening_bullets
                     } else {
-                        None
+                        BulletRun::default()
                     };
-                    formatter.nested_blocks(blocks, container, delimiter, writer)
-                });
-                if changed_width {
-                    self.original_item_widths = true;
+                    let opening_bullets = if list.ordered {
+                        BulletRun::default()
+                    } else {
+                        preceding_bullets.push(layout.alternate_marker)
+                    };
+                    let mut item_layout = ItemLayout {
+                        loose,
+                        needs_loose_separator: false,
+                        quote_end: if next.is_none() {
+                            block.quote_end
+                        } else {
+                            QuoteEnd::None
+                        },
+                        alternate_marker: layout.alternate_marker,
+                        opening_bullets: (!starts_on_next_line).then_some(opening_bullets),
+                        continuation_indent: &"   "[..continuation],
+                        task: item.task,
+                    };
+                    // A blank anywhere in the list preserves its paragraph wrappers.
+                    // Only the last item can need a gap between two child lists.
+                    if adjacent_lists && loose && !separated && next.is_none() {
+                        item_layout.needs_loose_separator =
+                            !formatter.has_item_separator(blocks, item_layout);
+                    }
+                    let container = Container::Item(item_layout);
+                    let changed_width = may_replay_html
+                        && formatter.original_item_widths
+                        && !formatter.item_width_matches(item, first, before_marker + indent);
+                    if changed_width {
+                        formatter.original_item_widths = false;
+                    }
+                    let result =
+                        formatter.aligned(Prefix::Columns(indent), writer, |formatter, writer| {
+                            if starts_on_next_line {
+                                writer.hard_line();
+                            }
+                            let delimiter = if index == 0 {
+                                layout.delimiter.or(block.inherited_delimiter)
+                            } else {
+                                None
+                            };
+                            formatter.nested_blocks(blocks, container, delimiter, writer)
+                        });
+                    if changed_width {
+                        formatter.original_item_widths = true;
+                    }
+                    result?;
                 }
-                result?;
-            }
+                Ok(())
+            };
+            self.item_variants(writer, marker, &mut max_leading, write)?;
             if next.is_some() {
                 writer.literal_line_with_indent();
                 // At the parent margin a blank after the opening item can
@@ -548,12 +691,13 @@ impl<'a> Formatter<'a, '_, '_> {
                 .is_some_and(|prefix| prefix.len() == width && !prefix.contains(&b'\t'))
     }
 
-    fn is_aligned_list(&self, list: &List, number_at: impl Fn(usize) -> u32) -> bool {
-        if !list.ordered {
-            return true;
-        }
-        let tab_width = usize::from(self.context.print_options().indent_width.value());
-        let marker_width = |index| number_at(index).checked_ilog10().unwrap_or(0) as usize + 2;
+    fn is_aligned_list(
+        &self,
+        list: &List,
+        number_at: impl Fn(usize) -> u32,
+        tab_width: usize,
+    ) -> bool {
+        let marker_width = |index| ordered_marker_width(number_at(index));
         // Two markers reaching the same tab stop already form an aligned
         // column. Compare the numbers we will print, including a change of
         // digit count, so a later item doesn't decide the layout for them.

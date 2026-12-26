@@ -165,6 +165,44 @@ fn blocks() {
 }
 
 #[test]
+fn list_indentation() {
+    let defaults = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..defaults
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..defaults
+    };
+    let syntax = SyntaxOptions::default();
+    let encode = |source: &str, layout| {
+        FormatSession::new(layout)
+            .produce(&MarkdownDocumentProducer, source, &syntax)
+            .unwrap()
+            .encode()
+    };
+    let session = FormatSession::default();
+    let reprint = |source: &str, bytes: &[u8], layout| {
+        assert_eq!(encode(source, layout), bytes);
+        Doc::decode(session.allocator(), bytes)
+            .unwrap()
+            .print(layout)
+    };
+
+    let source = "- parent\n  - child\n";
+    let bytes = encode(source, defaults);
+    assert_eq!(reprint(source, &bytes, tabs), "- parent\n    - child\n");
+    assert_eq!(reprint(source, &bytes, zero), source);
+
+    let source = "1.  first\n2.  second\n";
+    let bytes = encode(source, tabs);
+    assert_eq!(reprint(source, &bytes, defaults), source);
+    assert_eq!(reprint(source, &bytes, zero), "1. first\n2. second\n");
+}
+
+#[test]
 fn list_items() {
     let layout = PrintOptions::default();
     let wider = PrintOptions {
@@ -2626,6 +2664,21 @@ fn fence_slots() {
     assert_eq!(
         formatted,
         "λ\n\n> ```short flags\n> α\n> ```\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n"
+    );
+
+    let source = "- parent\n\n  ```short\n  body\n  ```\n";
+    let syntax = SyntaxOptions::default();
+    let (fallback, slots) = plugin_document(&parse(source), context, syntax).unwrap();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(fallback.print(context.print_options()), source);
+
+    let result = context
+        .produce(&MarkdownDocumentProducer, source, &syntax)
+        .unwrap();
+    assert_eq!(dispatcher.calls.get(), 1);
+    assert_eq!(
+        result.print(context.print_options()),
+        "- parent\n\n  ```short\n  short\n  ```\n"
     );
 }
 

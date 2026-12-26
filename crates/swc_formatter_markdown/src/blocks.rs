@@ -496,7 +496,55 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
+    #[inline(always)]
     fn block(
+        &mut self,
+        block: &Block,
+        container: Container<'_>,
+        previous: Option<&Block>,
+        layout: &BlockLayout,
+        alignment: &str,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        // List alternatives share blocks whose contents do not depend on
+        // the enclosing item's spacing. Dispatch each guest only once.
+        const ALL_WIDTHS: std::ops::RangeInclusive<u8> =
+            0..=swc_next_formatter_core::IndentWidth::MAX;
+        let shared = self.tab_widths != ALL_WIDTHS
+            && match &block.kind {
+                BlockKind::Fence(_)
+                | BlockKind::Extension(BlockExtension::MdxEsm | BlockExtension::MdxJsx { .. }) => {
+                    true
+                }
+                BlockKind::Paragraph(_) | BlockKind::Heading(_) => {
+                    alignment.is_empty() && !self.text(block.span()).contains('\t')
+                }
+                BlockKind::List(list) => {
+                    layout.list.fixed_bullets(list) && !self.text(block.span()).contains('\t')
+                }
+                _ => false,
+            };
+        if !shared {
+            return self.block_contents(block, container, previous, layout, alignment, writer);
+        }
+        let start = block.span().start;
+        if let Some(&fragment) = self.shared_blocks.get(&start) {
+            writer.write_fragment(fragment);
+            return Ok(());
+        }
+        // Record a fixed list as one unit without caching each child.
+        let widths = std::mem::replace(&mut self.tab_widths, ALL_WIDTHS);
+        let recorded = writer.record_with_value(|writer| {
+            self.block_contents(block, container, previous, layout, alignment, writer)
+        });
+        self.tab_widths = widths;
+        let (fragment, ()) = recorded?;
+        self.shared_blocks.insert(start, fragment);
+        writer.write_fragment(fragment);
+        Ok(())
+    }
+
+    fn block_contents(
         &mut self,
         block: &Block,
         container: Container<'_>,
