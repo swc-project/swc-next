@@ -114,6 +114,35 @@ test("transform forwards transformer v1 options", () => {
     assert.doesNotMatch(moduleOptions.code, /__esModule/);
     assert.match(moduleOptions.code, /import\("bar"\)/);
 
+    const defined = transform(
+      'const a = __DEV__; const b = process.env.NODE_ENV; const c = typeof window;',
+      {
+        transformer: {
+          define: {
+            __DEV__: "false",
+            "process.env.NODE_ENV": JSON.stringify("production"),
+            "typeof window": JSON.stringify("object"),
+          },
+        },
+      },
+    );
+    assert.equal(
+      defined.code,
+      'const a = false;\nconst b = "production";\nconst c = "object";\n',
+    );
+
+    assert.throws(
+      () =>
+        transform("const x = 1;", {
+          transformer: { define: { __DEV__: "const x = 1" } },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
+
     assert.throws(
       () =>
         transform("export const x = 1;", {
@@ -208,6 +237,10 @@ test("transform validates configuration values", () => {
       () => transform("", { transformer: { typescript: { preserveConstEnums: true } } }),
       TypeError,
     );
+
+    assert.throws(() => transform("", { transformer: { define: false } }), TypeError);
+
+    assert.throws(() => transform("", { transformer: { define: { __DEV__: true } } }), TypeError);
   }
 });
 

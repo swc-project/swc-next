@@ -12,6 +12,7 @@ use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 use swc_next_ecma_transformer_v1::{
     Transformer, TransformerOptions,
     decorators::{DecoratorOptions, DecoratorVersion},
+    define::DefineOptions,
     env::{Engine, EnvConfig, EnvOptions, EsVersion, Target, Version},
     es2022::ClassFieldsUseSetOptions,
     jsx::{JsxOptions, JsxRuntime as V1JsxRuntime, ReactRefreshOptions},
@@ -170,8 +171,9 @@ fn resolve_polyfill(
 pub(super) fn to_options(
     config: JsTransformerConfig,
     filename: Option<String>,
-) -> Result<TransformerOptions, Diagnostic> {
-    let mut env = resolve_env(config.target.as_ref(), config.features.as_ref())?;
+) -> Result<TransformerOptions, Vec<Diagnostic>> {
+    let mut env = resolve_env(config.target.as_ref(), config.features.as_ref())
+        .map_err(|diagnostic| vec![diagnostic])?;
     let assumptions = config.assumptions.unwrap_or_default();
     apply_assumptions(&mut env, assumptions);
 
@@ -200,10 +202,15 @@ pub(super) fn to_options(
         let mut diagnostic = Diagnostic::error("Invalid decorator configuration", DUMMY_SP);
         diagnostic.help =
             Some("`decorators.metadata` requires `decorators.version` to be \"legacy\"".into());
-        return Err(diagnostic);
+        return Err(vec![diagnostic]);
     }
 
-    let polyfill = resolve_polyfill(config.polyfill, config.target.as_ref())?;
+    let polyfill = resolve_polyfill(config.polyfill, config.target.as_ref())
+        .map_err(|diagnostic| vec![diagnostic])?;
+    let define = match config.define {
+        Some(defines) if !defines.is_empty() => Some(DefineOptions::new(defines)?),
+        _ => None,
+    };
 
     Ok(TransformerOptions {
         filename: config.filename.or(filename),
@@ -213,6 +220,7 @@ pub(super) fn to_options(
         typescript,
         module,
         polyfill,
+        define,
     })
 }
 
@@ -580,8 +588,8 @@ fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
                 return Ok(output);
             }
         }
-        Err(diagnostic) => {
-            output.diagnostics.push(diagnostic);
+        Err(diagnostics) => {
+            output.diagnostics.extend(diagnostics);
             return Ok(output);
         }
     }

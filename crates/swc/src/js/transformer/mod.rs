@@ -90,7 +90,13 @@ pub struct JsTransformerConfig {
     /// @default false
     #[cfg_attr(feature = "bridge", bridge(ts_type = "false | PolyfillConfig"))]
     pub polyfill: Option<BoolOr<JsPolyfillConfig>>,
-    // pub define: Option<BTreeMap<String, String>>, // Global expression replacements.
+    /// Replace unshadowed global identifiers, static property chains, and `typeof`
+    /// expressions with parsed JavaScript expressions.
+    ///
+    /// Values are parsed as JavaScript expressions, so string literal replacements
+    /// must be quoted (for example `JSON.stringify("production")`).
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "Record<string, string>"))]
+    pub define: Option<BTreeMap<String, String>>,
     // pub helpers: Option<JsHelpers>, // Defaults to inline helpers.
 }
 

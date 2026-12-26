@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+if (foo.debug) {
+}
+console.log(true);
+if (true) {
+  console.log("Pass");
+}
+console.log("foo");
+console.log({}, "production", "production", "prod");

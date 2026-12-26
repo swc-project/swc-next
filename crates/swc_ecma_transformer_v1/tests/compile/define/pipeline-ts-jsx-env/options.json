@@ -1,0 +1,10 @@
+{
+  "filename": "input.tsx",
+  "transformer": {
+    "target": "es2019",
+    "define": {
+      "__MY_HOST__": "'https://swc.rs/'",
+      "FALLBACK": "a ?? b"
+    }
+  }
+}

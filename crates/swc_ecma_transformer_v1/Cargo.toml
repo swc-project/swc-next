@@ -18,8 +18,9 @@ indexmap           = { workspace = true }
 memchr             = { workspace = true }
 rustc-hash         = { workspace = true }
 sha1               = { workspace = true }
-swc_next_allocator = { workspace = true }
-swc_next_ecma_ast  = { workspace = true }
+swc_next_allocator   = { workspace = true }
+swc_next_ecma_ast    = { workspace = true }
+swc_next_ecma_parser = { workspace = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true }
@@ -28,7 +29,6 @@ getrandom = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-insta                 = { workspace = true, features = ["glob"] }
-serde_json            = { workspace = true }
-swc_next              = { workspace = true, features = ["js_transformer_v1", "serde"] }
-swc_next_ecma_parser  = { workspace = true }
+insta      = { workspace = true, features = ["glob"] }
+serde_json = { workspace = true }
+swc_next   = { workspace = true, features = ["js_transformer_v1", "serde"] }
