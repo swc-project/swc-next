@@ -48,7 +48,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
-let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, bindingEnds, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -75,7 +75,7 @@ const CTX_IMPORT_TYPE = 1 << 2;
 function clearState() {
   // Uncached buffers must not remain reachable through the module state.
   spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
-  paramSpans = pureCallSet = asciiSource = undefined;
+  paramSpans = bindingEnds = pureCallSet = asciiSource = undefined;
   baseOffset = 0;
   hasExternalSource = false;
 }
@@ -98,6 +98,13 @@ function ensureNodes() {
   new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
   payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
 }
+
+function bindingEnd(node) {
+  // Respect explicit range edits made by a plugin.
+  const saved = bindingEnds?.get(node.start);
+  return saved !== undefined && saved[0] === node.end ? saved[1] : node.end;
+}
+
 function allocNode(kind, start, end) {
   ensureNodes();
   const index = nodeCount++;
@@ -447,7 +454,7 @@ function encPrivateIdentifier(n) {
 
 function encBindingIdentifier(n) {
   const v_0 = n.name;
-  const index = allocNode(13, n.start, n.end);
+  const index = allocNode(13, n.start, bindingEnd(n));
   encStr(v_0, payload, index * 8 + 0);
   return index;
 }
@@ -3006,6 +3013,7 @@ function _encode(program, options) {
       : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
+  bindingEnds = metadata?.bindingEnds;
   pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.

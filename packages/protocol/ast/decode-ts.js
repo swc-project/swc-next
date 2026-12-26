@@ -46,6 +46,7 @@ let sourceBytes;
 let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
+let spanMetadata;
 let pureCalls;
 let semNodeSemantic;
 let semNodesById;
@@ -57,6 +58,16 @@ let payloadsI32 = 0;
 let extraI32 = 0;
 let strings = 0;
 let sourceType = "module";
+
+// ESTree includes the optional marker and type annotation in a binding's
+// range. Preserve the token end for source maps, including cloned nodes.
+function setPatternEnd(pattern, end) {
+  if (spanMetadata !== undefined && pattern.end < end &&
+      pattern.start < pattern.end && pattern.type === "Identifier") {
+    (spanMetadata.bindingEnds ??= new Map()).set(pattern.start, [end, pattern.end]);
+  }
+  pattern.end = end;
+}
 
 const str = (start, end) => start === end
   ? ""
@@ -133,7 +144,7 @@ const nodeArrayHolesRest = (start, end, restIndex) => {
 };
 function attachTypeAnnotation(target, typeAnnotation) {
   target.typeAnnotation = typeAnnotation;
-  target.end = typeAnnotation.end;
+  setPatternEnd(target, typeAnnotation.end);
 }
 function formalParameter(index) {
   const spanI32 = 10 + (index << 1);
@@ -150,7 +161,7 @@ function formalParameter(index) {
       if (f_initializer === null) {
         f_pattern.optional = f_optional;
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
+        setPatternEnd(f_pattern, end);
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
         result = f_pattern;
       } else {
@@ -158,9 +169,9 @@ function formalParameter(index) {
         left.optional = f_optional;
         if (f_typeAnnotation !== null) {
           left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
+          setPatternEnd(left, f_typeAnnotation.end);
         } else if (f_optional) {
-          left.end += 1;
+          setPatternEnd(left, left.end + 1);
         }
         result = {
           type: "AssignmentPattern", start: left.start, end,
@@ -1101,7 +1112,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
       if (f_initializer === null) {
         f_pattern.optional = f_optional;
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
+        setPatternEnd(f_pattern, end);
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
         result = f_pattern;
       } else {
@@ -1109,9 +1120,9 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
         left.optional = f_optional;
         if (f_typeAnnotation !== null) {
           left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
+          setPatternEnd(left, f_typeAnnotation.end);
         } else if (f_optional) {
-          left.end += 1;
+          setPatternEnd(left, left.end + 1);
         }
         result = {
           type: "AssignmentPattern", start: left.start, end,
@@ -2036,6 +2047,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
     fromTransform = transformed;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
+    spanMetadata = paramSpans === undefined ? undefined : options.metadata;
     pureCalls = pureCallSet;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
@@ -2071,6 +2083,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
       fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
+      spanMetadata = undefined;
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;
