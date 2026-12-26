@@ -438,12 +438,19 @@ enum BindingAnnotationPrefix<'ast> {
     },
 }
 struct AnnotationGeometry<'ast> {
-    gap: Span,
     colon: Span,
-    before: &'ast [Comment],
-    after: &'ast [Comment],
-    before_mode: ContentMode,
+    comments: &'ast [Comment],
 }
+
+impl<'ast> AnnotationGeometry<'ast> {
+    fn split_comments(&self) -> (&'ast [Comment], &'ast [Comment]) {
+        let split = self
+            .comments
+            .partition_point(|comment| comment.span.end <= self.colon.start);
+        self.comments.split_at(split)
+    }
+}
+
 enum AnnotationContent {
     Source(TsTypeAnnotation),
     Formatted(PreparedType),
@@ -511,32 +518,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let node = annotation.type_annotation(ast);
         let gap = Span::new(preceding_end, node.span(ast).start);
-        let Some(geometry) = self.annotation_geometry(gap) else {
+        let Some(geometry) = self.annotation_geometry(annotation, gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let content = if geometry.before_mode == ContentMode::Verbatim {
+        let (before, after) = geometry.split_comments();
+        let content = if self.content_mode(before) == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
             let mut prepared = self.prepare_type(node, ContentMode::Formatted);
-            self.select_type_head_comments(&mut prepared, geometry.after, geometry.gap.end);
+            self.select_type_head_comments(&mut prepared, after, gap.end);
             AnnotationContent::Formatted(prepared)
         };
-        let prefix =
-            match self.annotation_source_prefix(&content, geometry.gap.end, geometry.gap.start) {
-                Some(span) => TypeBoundaryLayout::Source(span),
-                None => TypeBoundaryLayout::Formatted {
-                    before: self.prepare_comment_boundary(
-                        geometry.before,
-                        geometry.gap.start,
-                        geometry.colon.start,
-                    ),
-                    after: self.prepare_child_boundary(
-                        geometry.after,
-                        geometry.colon.end,
-                        geometry.gap.end,
-                    ),
-                },
-            };
+        let prefix = match self.annotation_source_prefix(&content, gap.end, gap.start) {
+            Some(span) => TypeBoundaryLayout::Source(span),
+            None => TypeBoundaryLayout::Formatted {
+                before: self.prepare_comment_boundary(before, gap.start, geometry.colon.start),
+                after: self.prepare_child_boundary(after, geometry.colon.end, gap.end),
+            },
+        };
         Ok(PreparedAnnotation { content, prefix })
     }
 
@@ -4781,22 +4780,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_recorded_type_head(recorded, context, layout, writer)
     }
 
-    fn annotation_geometry(&self, gap: Span) -> Option<AnnotationGeometry<'ast>> {
-        let comments = self.source_comments_in_range(gap);
-        let start = self.find_token(gap, comments, ":")?;
-        let colon = Span::new(start, start + 1);
-        let split = comments.partition_point(|comment| comment.span.end <= colon.start);
-        let (before, after) = comments.split_at(split);
+    fn annotation_geometry(
+        &self,
+        annotation: TsTypeAnnotation,
+        gap: Span,
+    ) -> Option<AnnotationGeometry<'ast>> {
+        // A colon annotation starts at the delimiter, even after an optional marker.
+        let start = annotation.span(self.ast).start;
+        if !(gap.start..gap.end).contains(&start)
+            || self.ast.source().as_bytes().get(start as usize) != Some(&b':')
+        {
+            return None;
+        }
         Some(AnnotationGeometry {
-            gap,
-            colon,
-            before,
-            after,
-            before_mode: if self.has_suppression {
-                self.content_mode(before)
-            } else {
-                ContentMode::Formatted
-            },
+            colon: Span::new(start, start + 1),
+            comments: self.source_comments_in_range(gap),
         })
     }
 
@@ -4825,13 +4823,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedBindingAnnotation<'ast>, FormatError> {
         let node = annotation.type_annotation(self.ast);
         let gap = Span::new(preceding_end, node.span(self.ast).start);
-        let Some(geometry) = self.annotation_geometry(gap) else {
+        let Some(geometry) = self.annotation_geometry(annotation, gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let leading = geometry.before;
+        let (leading, after) = geometry.split_comments();
+        let before_mode = self.content_mode(leading);
         let colon = geometry.colon.start;
 
-        let leading_source_gap = if geometry.before_mode == ContentMode::Verbatim {
+        let leading_source_gap = if before_mode == ContentMode::Verbatim {
             Some(
                 self.source_line_constraint(
                     leading
@@ -4843,11 +4842,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let content = if geometry.before_mode == ContentMode::Verbatim {
+        let content = if before_mode == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
             let mut prepared = self.prepare_type(node, ContentMode::Formatted);
-            self.select_type_head_comments(&mut prepared, geometry.after, geometry.gap.end);
+            self.select_type_head_comments(&mut prepared, after, gap.end);
             if prepared.source_owner == Some(prepared.node) {
                 let mut selected = prepared.node;
                 let mut data = prepared.data;
@@ -4859,12 +4858,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             AnnotationContent::Formatted(prepared)
         };
-        let prefix = match self.annotation_source_prefix(&content, geometry.gap.end, colon) {
+        let prefix = match self.annotation_source_prefix(&content, gap.end, colon) {
             Some(span) => BindingAnnotationPrefix::Source(span),
             None => BindingAnnotationPrefix::Formatted {
                 colon: geometry.colon,
-                comments: geometry.after,
-                end: geometry.gap.end,
+                comments: after,
+                end: gap.end,
             },
         };
         Ok(PreparedBindingAnnotation {

@@ -1101,12 +1101,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut type_node =
                     self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted);
                 let gap = Span::new(key.end, type_node.node.span(ast).start);
-                let comments = self.source_comments_in_range(gap);
-                let Some(colon) = self.find_token(gap, comments, ":") else {
+                let Some(geometry) = self.annotation_geometry(annotation, gap) else {
                     return Err(self.unsupported("type property colon", node));
                 };
-                let (before, after) = comments
-                    .split_at(comments.partition_point(|comment| comment.span.end <= colon));
+                let colon = geometry.colon.start;
+                let (before, after) = geometry.split_comments();
                 if self.has_suppression {
                     let mut attachment = None;
                     let before = if key.computed.is_some() {
@@ -1133,7 +1132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.resolve_type_head_comments(&mut type_node, attachment, after, gap.end);
                     }
                     if let Some(attachment) = attachment {
-                        self.finalize_type_head(&mut type_node, &attachment, comments);
+                        self.finalize_type_head(&mut type_node, &attachment, geometry.comments);
                     }
                 }
                 let type_node = self.normalize_type_head(type_node)?;
@@ -1142,7 +1141,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else if type_node.source_owner.is_some() {
                     PropertyAnnotationPrefix::SourceType(super::SourceTypeOperator::new(
                         gap,
-                        Span::new(colon, colon + 1),
+                        geometry.colon,
                     ))
                 } else {
                     let (before, start) = if node.optional(ast) && !before.is_empty() {
@@ -1566,47 +1565,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_property_key(key.node, key.computed, key.mode, context, quoting, writer)
     }
 
+    #[inline]
     fn format_type_member(
         &mut self,
-        mut member: PreparedMember<'ast>,
+        prepared: PreparedMember<'ast>,
         quoting: PropertyKeyQuoting,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        let before_separator = member.before_separator.take();
-        let tail = self.format_type_member_content(member.content, quoting, writer)?;
-        if let Some(before) = before_separator {
-            match (tail, before) {
-                (Some(tail), TypeGap::Formatted(boundary)) => {
-                    let comments = self
-                        .comments
-                        .in_range(Span::new(tail.source_end, boundary.end()));
-                    debug_assert!(comments.starts_with(tail.comments));
-                    debug_assert!(
-                        comments.ends_with(self.comments.pending_suffix(boundary.comments()))
-                    );
-                    Ok(Some(ExpressionTail {
-                        source_end: tail.source_end,
-                        comments,
-                    }))
-                }
-                (tail, before) => {
-                    self.format_expression_tail(tail, writer)?;
-                    self.format_type_gap(before, FlatSeparator::Empty, writer)?;
-                    Ok(None)
-                }
-            }
-        } else {
-            Ok(tail)
-        }
-    }
-
-    fn format_type_member_content(
-        &mut self,
-        content: MemberContent<'ast>,
-        quoting: PropertyKeyQuoting,
-        writer: &mut Writer<'ast>,
-    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
-        match content {
+        let tail = match prepared.content {
             MemberContent::Source(span) => {
                 self.format_verbatim_with_comments(
                     span,
@@ -1618,55 +1584,92 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             MemberContent::Property(property) => {
                 self.format_property_member(property, quoting, writer)
             }
-            MemberContent::Signature(mut signature) => {
-                let group_return = signature.key.is_some();
-                if let Some(key) = &mut signature.key {
-                    self.format_type_member_leading(key.leading.take(), writer)?;
-                }
-                writer.group(false, |writer| {
-                    if let Some(key) = signature.key {
-                        self.format_type_member_key(
-                            key,
-                            PropertyKeyContext::TypeMethod,
-                            quoting,
-                            writer,
-                        )?;
-                    } else if signature.construct {
-                        writer.text("new");
-                    }
-                    if let Some(before) = signature.optional_before {
-                        self.format_type_gap(before, FlatSeparator::Empty, writer)?;
-                    }
-                    if signature.optional && matches!(signature.prefix, TypeGap::Formatted(_)) {
-                        writer.text("?");
-                    }
-                    self.format_type_gap(
-                        signature.prefix,
-                        if signature.construct {
-                            FlatSeparator::Space
-                        } else {
-                            FlatSeparator::Empty
-                        },
-                        writer,
-                    )?;
-                    self.format_callable_signature_contents(
-                        signature.parameters,
-                        signature.result,
-                        signature.generics.map(|(node, mode, following)| {
-                            SignatureGenerics::WithParameters {
-                                node,
-                                mode,
-                                following,
-                            }
-                        }),
-                        group_return,
-                        writer,
-                    )
-                    .map(|output| output.pending)
-                })
+            MemberContent::Signature(signature) => {
+                self.format_signature_member(signature, quoting, writer)
             }
             MemberContent::Index(index) => self.format_index_signature(index, writer),
+        }?;
+
+        match prepared.before_separator {
+            Some(before) => self.format_member_before_separator(tail, before, writer),
+            None => Ok(tail),
         }
+    }
+
+    fn format_member_before_separator(
+        &mut self,
+        tail: Option<ExpressionTail<'ast>>,
+        before: TypeGap<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        match (tail, before) {
+            (Some(tail), TypeGap::Formatted(boundary)) => {
+                let comments = self
+                    .comments
+                    .in_range(Span::new(tail.source_end, boundary.end()));
+                debug_assert!(comments.starts_with(tail.comments));
+                debug_assert!(
+                    comments.ends_with(self.comments.pending_suffix(boundary.comments()))
+                );
+                Ok(Some(ExpressionTail {
+                    source_end: tail.source_end,
+                    comments,
+                }))
+            }
+            (tail, before) => {
+                self.format_expression_tail(tail, writer)?;
+                self.format_type_gap(before, FlatSeparator::Empty, writer)?;
+                Ok(None)
+            }
+        }
+    }
+
+    fn format_signature_member(
+        &mut self,
+        mut signature: SignatureMember<'ast>,
+        quoting: PropertyKeyQuoting,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        let group_return = signature.key.is_some();
+        if let Some(key) = &mut signature.key {
+            self.format_type_member_leading(key.leading.take(), writer)?;
+        }
+        writer.group(false, |writer| {
+            if let Some(key) = signature.key {
+                self.format_type_member_key(key, PropertyKeyContext::TypeMethod, quoting, writer)?;
+            } else if signature.construct {
+                writer.text("new");
+            }
+            if let Some(before) = signature.optional_before {
+                self.format_type_gap(before, FlatSeparator::Empty, writer)?;
+            }
+            if signature.optional && matches!(signature.prefix, TypeGap::Formatted(_)) {
+                writer.text("?");
+            }
+            self.format_type_gap(
+                signature.prefix,
+                if signature.construct {
+                    FlatSeparator::Space
+                } else {
+                    FlatSeparator::Empty
+                },
+                writer,
+            )?;
+            self.format_callable_signature_contents(
+                signature.parameters,
+                signature.result,
+                signature.generics.map(|(node, mode, following)| {
+                    SignatureGenerics::WithParameters {
+                        node,
+                        mode,
+                        following,
+                    }
+                }),
+                group_return,
+                writer,
+            )
+            .map(|output| output.pending)
+        })
     }
 
     fn format_property_member(
