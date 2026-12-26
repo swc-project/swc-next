@@ -73,6 +73,13 @@ function readFragment(view, offset, end, count, emit, visitReference) {
         emit(op, Array.from({ length }, reference));
         break;
       }
+      case 31: {
+        const min = byte();
+        const max = byte();
+        if (min > max || max > 64) throw invalid();
+        emit(op, min, max, reference(), reference());
+        break;
+      }
       case 21:
         emit(op, integer(), reference(), reference());
         break;
@@ -125,8 +132,12 @@ function indexDocument(buffer) {
   };
 }
 
-// Fragments are complete scopes, so their Docs can share caller-independent state.
-export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
+// Project native indentation choices using Prettier's tab width and style.
+// Prettier's printer decides which layouts fit the available line width.
+export function decodeDoc(buffer, options = {}, labels = []) {
+  const { tabWidth = 2 } = options;
+  if (!Number.isInteger(tabWidth) || tabWidth < 0 || tabWidth > 64)
+    throw new RangeError("Invalid tab width");
   const { view, fragments, order, stringPool, labelData } =
     indexDocument(buffer);
   const strings = new Map();
@@ -154,7 +165,14 @@ export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
   const docs = new Array(fragments.length);
   const entryLists = new WeakSet();
   const hasEntries = (doc) => doc instanceof FillEntry || entryLists.has(doc);
-  const context = { text, group, options, label, entryLists, hasEntries };
+  const context = {
+    text,
+    group,
+    tabWidth,
+    label,
+    entryLists,
+    hasEntries,
+  };
   for (const id of order) {
     docs[id] = build(view, fragments[id], docs, context);
   }
@@ -207,7 +225,7 @@ function build(
   view,
   { start, end },
   docs,
-  { text, group, options, label, entryLists, hasEntries },
+  { text, group, tabWidth, label, entryLists, hasEntries },
 ) {
   const stack = [{ op: -1, parts: [] }];
   const append = (doc) => stack.at(-1).parts.push(doc);
@@ -273,6 +291,14 @@ function build(
       case 28:
         append(b.cursor);
         break;
+      case 31: {
+        if (hasEntries(docs[third]) || hasEntries(docs[fourth]))
+          throw invalid();
+        // Only the selected branch participates in breakParent propagation.
+        const matches = first <= tabWidth && tabWidth <= second;
+        append(docs[matches ? third : fourth]);
+        break;
+      }
       case 21:
         if (hasEntries(docs[second]) || hasEntries(docs[third]))
           throw invalid();
@@ -343,8 +369,8 @@ function build(
             break;
           case 19:
             append(
-              frame.first > 0 && options.tabWidth > 0
-                ? b.addAlignmentToDoc(doc, frame.first, options.tabWidth)
+              frame.first > 0 && tabWidth > 0
+                ? b.addAlignmentToDoc(doc, frame.first, tabWidth)
                 : b.dedentToRoot(b.align(frame.first, doc)),
             );
             break;
@@ -370,8 +396,8 @@ function build(
           case 30: {
             // Zero requests one indent level. Keep syntax-required spaces
             // literal so Prettier cannot merge them into a following tab.
-            const width = frame.first || Math.max(1, options.tabWidth ?? 2);
-            if (!Number.isInteger(width) || width > 65535) throw invalid();
+            const width = frame.first || Math.max(1, tabWidth);
+            if (width > 65535) throw invalid();
             append(b.align(" ".repeat(width), doc));
             break;
           }

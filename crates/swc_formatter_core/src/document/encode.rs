@@ -7,7 +7,10 @@
 //! opaque records in label ID order. Integers are little endian.
 use rustc_hash::FxHashMap;
 
-use super::{ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, Instruction};
+use super::{
+    Condition, ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, IndentRange,
+    Instruction,
+};
 
 pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
     let (mut output, _) = encode_layout(&document, &[]);
@@ -262,24 +265,29 @@ impl<'a> Encoder<'a> {
                     self.text(&mut output, source.as_str());
                     output.extend([17, 8]);
                 }
-                Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                    output.push(21);
-                    group(
-                        &mut output,
-                        match conditional.target {
-                            ConditionTarget::Current => None,
-                            ConditionTarget::Group(id) => Some(id),
-                        },
-                    );
-                    let flat = matches!(element, Instruction::FlatIfBreak(_));
+                Instruction::Conditional(conditional)
+                | Instruction::FlatConditional(conditional) => {
+                    match conditional.test {
+                        Condition::Break(target) => {
+                            output.push(21);
+                            group(
+                                &mut output,
+                                match target {
+                                    ConditionTarget::Current => None,
+                                    ConditionTarget::Group(id) => Some(id),
+                                },
+                            );
+                        }
+                        Condition::IndentWidth(IndentRange { min, max }) => {
+                            output.extend([31, min, max])
+                        }
+                    }
+                    let flat = matches!(element, Instruction::FlatConditional(_));
                     word(
                         &mut output,
-                        self.reference(conditional.broken.elements(), flat),
+                        self.reference(conditional.yes.elements(), flat),
                     );
-                    word(
-                        &mut output,
-                        self.reference(conditional.flat.elements(), flat),
-                    );
+                    word(&mut output, self.reference(conditional.no.elements(), flat));
                 }
                 Instruction::LineSuffixBoundary => output.push(15),
                 Instruction::IndentedLineGroup(id) => {

@@ -3,7 +3,8 @@
 use std::{fmt, range::Range};
 
 use super::{
-    AlignText, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction, indent,
+    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction,
+    indent,
     layout::Mode,
     text::{Text, Width},
 };
@@ -445,6 +446,20 @@ impl ConditionTarget {
     }
 }
 
+impl Condition {
+    fn matches(
+        self,
+        current: Mode,
+        groups: &[Option<Mode>],
+        options: PrintOptions,
+    ) -> Option<bool> {
+        match self {
+            Self::Break(target) => target.mode(current, groups).map(|mode| mode == Mode::Break),
+            Self::IndentWidth(range) => Some(range.contains(options.indent_width)),
+        }
+    }
+}
+
 /// Reuses print scopes without copying unrelated ancestors into each fit probe.
 struct BorrowedStack<'parents, 'scratch, P, T> {
     parents: &'parents [P],
@@ -721,7 +736,7 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
     let mut text = String::new();
     let _ = text.try_reserve_exact(capacity);
     match (
-        doc.root.has_source_groups(),
+        doc.root.has_source_groups() || doc.root.requires_group_analysis(),
         doc.root.rich_indent(options.indent_style),
     ) {
         (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
@@ -800,12 +815,13 @@ fn print_impl<
     let group_modes = group_modes.into_bump_slice_mut();
     let mut mode = Mode::Break;
     let mut probe = Probe::<SOURCE, EXTENDED> {
+        options,
         modes: Vec::new(),
         frames: Vec::new(),
         fills: Vec::new(),
         entries: Vec::new(),
         group_effects: (SOURCE && root.requires_group_analysis())
-            .then(|| super::breaks::analyze(elements)),
+            .then(|| super::breaks::analyze(elements, options)),
     };
     let mut cursor = Cursor {
         current: Frame::new(elements),
@@ -993,15 +1009,14 @@ fn print_impl<
                     output.write(Text::from_parts(source, width), options);
                 }
             }
-            Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                let fragment = match conditional.target.mode(mode, group_modes) {
-                    Some(Mode::Break) => conditional.broken,
-                    Some(Mode::Flat) => conditional.flat,
-                    None => continue,
+            Instruction::Conditional(conditional) | Instruction::FlatConditional(conditional) => {
+                let Some(selected) = conditional.test.matches(mode, group_modes, options) else {
+                    continue;
                 };
+                let fragment = conditional.branch(selected);
                 cursor.enter(
                     fragment.elements(),
-                    matches!(element, Instruction::FlatIfBreak(_)),
+                    matches!(element, Instruction::FlatConditional(_)),
                     None,
                 );
             }
@@ -1502,8 +1517,8 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     }
 }
 
-// Source-free printers use cached effects directly. A source-bearing document
-// consults graph facts only when qualification required that analysis.
+// Use cached effects unless source group states or indentation choices
+// require a graph traversal for this print configuration.
 #[inline(always)]
 fn group_expands<const SOURCE: bool>(
     effects: &Option<rustc_hash::FxHashMap<usize, bool>>,
@@ -1582,6 +1597,7 @@ impl ProbeKind for PreparedGroup {
 
 #[derive(Default)]
 struct Probe<'a, const SOURCE: bool, const EXTENDED: bool> {
+    options: PrintOptions,
     modes: Vec<GroupState>,
     frames: Vec<Frame<'a>>,
     fills: Vec<FillContext>,
@@ -1609,6 +1625,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             entries: parent_entries,
         } = request;
         let Self {
+            options,
             modes,
             frames,
             fills,
@@ -1797,21 +1814,19 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         mode = Mode::Flat;
                     }
                 }
-                Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                    if matches!(conditional.target, ConditionTarget::Group(_))
-                        && kind.layout_dependency()
-                    {
+                Instruction::Conditional(conditional)
+                | Instruction::FlatConditional(conditional) => {
+                    if conditional.test.is_named() && kind.layout_dependency() {
                         return true;
                     }
-                    let fragment =
-                        if conditional.target.mode(mode, committed_groups) == Some(Mode::Break) {
-                            conditional.broken
-                        } else {
-                            conditional.flat
-                        };
+                    let selected = conditional
+                        .test
+                        .matches(mode, committed_groups, *options)
+                        .unwrap_or(false);
+                    let fragment = conditional.branch(selected);
                     cursor.enter(
                         fragment.elements(),
-                        matches!(element, Instruction::FlatIfBreak(_)),
+                        matches!(element, Instruction::FlatConditional(_)),
                         None,
                     );
                 }

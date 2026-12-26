@@ -43,3 +43,57 @@ test("space-only scopes preserve their columns before a tab indent", () => {
   assert.equal(print(alignment(3), 2), "parent\n\t\tchild");
   assert.throws(() => decodeDoc(spaces(65536)));
 });
+
+// Build native-only instructions without requiring a version-matched binding.
+const word = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
+const text = (start) => [0, ...word(start), ...word(1)];
+
+function document(pool, ...fragments) {
+  const utf8 = new TextEncoder();
+  const strings = utf8.encode(pool);
+  return Uint8Array.of(
+    ...utf8.encode("SWCD"),
+    ...word(0),
+    ...word(fragments.length),
+    ...word(strings.length),
+    ...fragments.flatMap((ops) => [...word(ops.length), ...ops]),
+    ...strings,
+  );
+}
+
+function choice(min, max) {
+  const branch = [31, min, max, ...word(1), ...word(2)];
+  return document("yn", branch, text(0), text(1));
+}
+
+test("indentation choices select one branch at the Prettier boundary", () => {
+  const width = choice(2, 4);
+  assert.equal(decodeDoc(width, { tabWidth: 1 }).doc, "n");
+  assert.equal(decodeDoc(width, { tabWidth: 2 }).doc, "y");
+  assert.equal(decodeDoc(width, { tabWidth: 4 }).doc, "y");
+  assert.equal(decodeDoc(width, { tabWidth: 5 }).doc, "n");
+  assert.equal(decodeDoc(choice(0, 0), { tabWidth: 0 }).doc, "y");
+
+  // Only the wider indent requests a break in the enclosing group.
+  const branch = [31, 0, 2, ...word(1), ...word(2)];
+  const group = [3, 0, ...word(0), ...text(0), 2, 0, ...branch, 17, 3];
+  const buffer = document("xy", group, text(1), [16, ...text(1)]);
+  assert.equal(render(buffer, 2), "x y");
+  assert.equal(render(buffer, 4), "x\ny");
+});
+
+test("both indentation branches must be valid even when one is unused", () => {
+  assert.throws(() => decodeDoc(choice(3, 2)));
+  assert.throws(() => decodeDoc(choice(0, 65)));
+
+  const cycle = document("x", [31, 0, 64, ...word(1), ...word(0)], text(0));
+  assert.throws(() => decodeDoc(cycle));
+  const missing = document("x", [31, 0, 64, ...word(1), ...word(2)], text(0));
+  assert.throws(() => decodeDoc(missing));
+});
+
+function render(buffer, tabWidth, useTabs = false) {
+  const options = { tabWidth, useTabs, printWidth: 80 };
+  const { doc } = decodeDoc(buffer, options);
+  return printer.printDocToString(doc, options).formatted;
+}

@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use swc_next_allocator::Allocator;
 
 use super::{
-    BreakEffect, Doc, Fragment, Group, GroupRequest, IfBreak, Instruction as I, Text,
+    BreakEffect, Conditional, Doc, Fragment, Group, GroupRequest, Instruction as I, Text,
     transform::{FragmentKey, Operation, children, key, map_element, summarize, summarize_array},
 };
 
@@ -680,17 +680,17 @@ fn strip_node<'a>(
                 _ => I::text_if_flat(text),
             })
         }
-        I::IfBreak(c) | I::FlatIfBreak(c) => {
-            let broken = lookup(c.broken);
-            let flat = lookup(c.flat);
-            if !different(c.broken, broken) && !different(c.flat, flat) {
+        I::Conditional(c) | I::FlatConditional(c) => {
+            let yes = lookup(c.yes);
+            let no = lookup(c.no);
+            if !different(c.yes, yes) && !different(c.no, no) {
                 return None;
             }
-            let conditional = allocator.alloc(IfBreak { broken, flat, ..*c });
-            Some(if matches!(element, I::IfBreak(_)) {
-                I::IfBreak(conditional)
+            let conditional = allocator.alloc(Conditional { yes, no, ..*c });
+            Some(if matches!(element, I::Conditional(_)) {
+                I::Conditional(conditional)
             } else {
-                I::FlatIfBreak(conditional)
+                I::FlatConditional(conditional)
             })
         }
         I::CompactGroup(group) => strip_group(allocator, group, lookup),

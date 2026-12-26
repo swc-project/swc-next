@@ -3,12 +3,13 @@ use std::{collections::HashMap, fmt, num::NonZeroU32};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    AlignText, BreakEffect, ConditionTarget, Doc, Fragment, Group, GroupId, GroupRequest, IfBreak,
-    Instruction, LabelId, RichIndentKind,
+    AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, Fragment, Group, GroupId,
+    GroupRequest, IndentRange, Instruction, LabelId, RichIndentKind,
     facts::{Facts, ScopeFacts},
     text::Text,
     wire,
 };
+use crate::IndentWidth;
 
 /// An invalid, unsupported, or resource-limited document buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +53,7 @@ enum Op {
         states: Option<Vec<usize>>,
     },
     IfBreak(u32, usize, usize),
+    IfIndentWidth(IndentRange, usize, usize),
     Simple(u8),
 }
 
@@ -282,6 +284,18 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                 }
                 Op::End
             }
+            31 => {
+                let min = r.byte()?;
+                let max = r.byte()?;
+                if min > max || max > IndentWidth::MAX {
+                    return Err(DocumentBufferError::InvalidDocument);
+                }
+                Op::IfIndentWidth(
+                    IndentRange { min, max },
+                    reference(&mut r, count)?,
+                    reference(&mut r, count)?,
+                )
+            }
             21 => Op::IfBreak(
                 r.word()?,
                 reference(&mut r, count)?,
@@ -305,7 +319,9 @@ fn order(fragments: &[Vec<Op>]) -> Result<Vec<usize>> {
             match op {
                 Op::Ref(id) => children.push(*id),
                 Op::Choices(ids) => children.extend_from_slice(ids),
-                Op::IfBreak(_, first, second) => children.extend([*first, *second]),
+                Op::IfBreak(_, first, second) | Op::IfIndentWidth(_, first, second) => {
+                    children.extend([*first, *second])
+                }
                 Op::Group {
                     contents, states, ..
                 } => {
@@ -473,13 +489,13 @@ fn offset(n: usize) -> Result<u32> {
 fn make_conditional<'a>(
     allocator: &'a Allocator,
     context: &mut Context<'a>,
-    target: ConditionTarget,
-    broken: (Fragment<'a>, bool),
-    flat: (Fragment<'a>, bool),
+    test: Condition,
+    yes: (Fragment<'a>, bool),
+    no: (Fragment<'a>, bool),
 ) -> Result<()> {
-    context.require_fill_body(broken.1 || flat.1)?;
-    if matches!(target, ConditionTarget::Current) {
-        let text = match (broken.0.elements(), flat.0.elements()) {
+    context.require_fill_body(yes.1 || no.1)?;
+    if matches!(test, Condition::Break(ConditionTarget::Current)) {
+        let text = match (yes.0.elements(), no.0.elements()) {
             ([Instruction::Text { source, width }], []) => Some(Instruction::text_if_break(
                 Text::from_parts(*source, *width),
             )),
@@ -494,12 +510,12 @@ fn make_conditional<'a>(
             return Ok(());
         }
     }
-    let conditional = allocator.alloc(IfBreak {
-        target,
-        broken: broken.0,
-        flat: flat.0,
+    let conditional = allocator.alloc(Conditional {
+        test,
+        yes: yes.0,
+        no: no.0,
     });
-    context.push(Instruction::IfBreak(conditional));
+    context.push(Instruction::Conditional(conditional));
     Ok(())
 }
 
@@ -739,7 +755,7 @@ fn build<'a>(
                     ScopeFrame::IfBreak { broken, id, outer } => {
                         let fragment = context.finish();
                         context = outer;
-                        let condition = target(ids, id)?;
+                        let condition = Condition::Break(target(ids, id)?);
                         let (broken, flat) = if broken {
                             (fragment, empty)
                         } else {
@@ -788,10 +804,21 @@ fn build<'a>(
                     built[*id].ok_or(DocumentBufferError::InvalidDocument)?;
                 context.append_fragment(fragment, requires_fill)?;
             }
+            Op::IfIndentWidth(test, yes, no) => {
+                let yes = built[*yes].ok_or(DocumentBufferError::InvalidDocument)?;
+                let no = built[*no].ok_or(DocumentBufferError::InvalidDocument)?;
+                make_conditional(
+                    allocator,
+                    &mut context,
+                    Condition::IndentWidth(*test),
+                    yes,
+                    no,
+                )?;
+            }
             Op::IfBreak(id, broken, flat) => {
                 let broken = built[*broken].ok_or(DocumentBufferError::InvalidDocument)?;
                 let flat = built[*flat].ok_or(DocumentBufferError::InvalidDocument)?;
-                let condition = target(ids, *id)?;
+                let condition = Condition::Break(target(ids, *id)?);
                 make_conditional(allocator, &mut context, condition, broken, flat)?;
             }
             Op::Choices(ids) => {

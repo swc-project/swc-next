@@ -125,8 +125,8 @@ fn scan<'a, const FLAT: bool>(
             element,
             I::Fragment { .. }
                 | I::FlatFragment { .. }
-                | I::IfBreak(_)
-                | I::FlatIfBreak(_)
+                | I::Conditional(_)
+                | I::FlatConditional(_)
                 | I::CompactGroup(_)
                 | I::SourceGroup(_)
         ) {
@@ -183,10 +183,10 @@ fn any_in_primary_elements<'a>(elements: &'a [I<'a>], predicate: impl Fn(I<'a>) 
                     I::FlatFragment { elements, summary } => {
                         enter(Fragment { elements, summary }, true)
                     }
-                    I::IfBreak(c) | I::FlatIfBreak(c) => {
-                        let flat = matches!(element, I::FlatIfBreak(_));
-                        enter(c.broken, flat);
-                        enter(c.flat, flat);
+                    I::Conditional(c) | I::FlatConditional(c) => {
+                        let flat = matches!(element, I::FlatConditional(_));
+                        enter(c.yes, flat);
+                        enter(c.no, flat);
                     }
                     I::CompactGroup(group) => enter(group.primary(), false),
                     I::SourceGroup(group) => enter(group.primary(), false),

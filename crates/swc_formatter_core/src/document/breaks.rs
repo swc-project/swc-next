@@ -1,7 +1,8 @@
 //! Propagation facts for documents with independently selected group states.
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{Group, GroupRequest, Instruction};
+use super::{Condition, Group, GroupRequest, Instruction};
+use crate::PrintOptions;
 
 type Key = (usize, usize, bool);
 
@@ -13,7 +14,10 @@ enum Event<'a> {
     EndBarrier(bool),
 }
 
-pub(super) fn analyze<'a>(root: &'a [Instruction<'a>]) -> FxHashMap<usize, bool> {
+pub(super) fn analyze<'a>(
+    root: &'a [Instruction<'a>],
+    options: PrintOptions,
+) -> FxHashMap<usize, bool> {
     let mut groups = FxHashMap::default();
     let mut slices = FxHashMap::default();
     let mut barriers = FxHashSet::default();
@@ -89,10 +93,18 @@ pub(super) fn analyze<'a>(root: &'a [Instruction<'a>]) -> FxHashMap<usize, bool>
                     Instruction::FlatFragment { elements, .. } => {
                         events.push(Event::Slice(elements.get(), true))
                     }
-                    Instruction::IfBreak(c) | Instruction::FlatIfBreak(c) => {
-                        let flat = matches!(element, Instruction::FlatIfBreak(_));
-                        events.push(Event::Slice(c.flat.elements(), flat));
-                        events.push(Event::Slice(c.broken.elements(), flat));
+                    Instruction::Conditional(c) | Instruction::FlatConditional(c) => {
+                        let flat = matches!(element, Instruction::FlatConditional(_));
+                        match c.test {
+                            Condition::Break(_) => {
+                                events.push(Event::Slice(c.no.elements(), flat));
+                                events.push(Event::Slice(c.yes.elements(), flat));
+                            }
+                            Condition::IndentWidth(range) => {
+                                let selected = c.branch(range.contains(options.indent_width));
+                                events.push(Event::Slice(selected.elements(), flat));
+                            }
+                        }
                     }
                     Instruction::CompactGroup(group) => {
                         enter_group(group, &mut barriers, &mut effects, &mut events)

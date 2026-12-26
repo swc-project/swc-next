@@ -5,15 +5,15 @@ use std::{borrow::Cow, mem, num::NonZeroU32};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, Fragment, FragmentCapabilities,
-    FragmentSummary, Group, GroupId, GroupRequest, IfBreak, IndentIfBreakOptions, Instruction,
-    LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
+    AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment,
+    FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IndentIfBreakOptions,
+    IndentRange, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
     facts::{Facts, ScopeFacts},
     query,
     text::Text,
     transform,
 };
-use crate::{LineEnding, PrintOptions};
+use crate::{IndentWidth, LineEnding, PrintOptions};
 
 pub struct Writer<'a> {
     allocator: &'a Allocator,
@@ -344,13 +344,32 @@ impl<'a> Writer<'a> {
         broken: Fragment<'a>,
         flat: Fragment<'a>,
     ) {
-        let conditional = self.allocator.alloc(IfBreak {
-            target,
-            broken,
-            flat,
-        });
-        self.facts.if_break(conditional, false);
-        self.elements.push(Instruction::IfBreak(conditional));
+        self.conditional(Condition::Break(target), broken, flat);
+    }
+
+    /// Prints `yes` when the configured indentation width falls in `range`.
+    /// Zero is a distinct width. Both endpoints are inclusive.
+    pub fn if_indent_width(
+        &mut self,
+        range: std::ops::RangeInclusive<u8>,
+        yes: Fragment<'a>,
+        no: Fragment<'a>,
+    ) {
+        let min = *range.start();
+        let max = (*range.end()).min(IndentWidth::MAX);
+        if range.is_empty() || min > max {
+            self.write_fragment(no);
+        } else if min == 0 && max == IndentWidth::MAX {
+            self.write_fragment(yes);
+        } else {
+            self.conditional(Condition::IndentWidth(IndentRange { min, max }), yes, no);
+        }
+    }
+
+    fn conditional(&mut self, test: Condition, yes: Fragment<'a>, no: Fragment<'a>) {
+        let conditional = self.allocator.alloc(Conditional { test, yes, no });
+        self.facts.conditional(conditional, false);
+        self.elements.push(Instruction::Conditional(conditional));
     }
 
     /// Defers content until the next line break, suffix boundary, or end of the Doc.

@@ -42,7 +42,7 @@ use std::num::NonZeroU32;
 
 use crate::PrintOptions;
 use group::Group;
-use instruction::{AlignText, IfBreak, Instruction, RichIndentKind};
+use instruction::{AlignText, Condition, Conditional, IndentRange, Instruction, RichIndentKind};
 use text::Text;
 use thin::ThinSlice;
 
@@ -506,7 +506,7 @@ impl<'a> Doc<'a> {
     }
 
     /// Whether the Doc contains an explicit line instruction, independent of
-    /// print width. Visits both IfBreak branches and line suffixes, follows
+    /// print width. Visits both conditional branches and line suffixes, follows
     /// only the primary contents of conditional groups, and respects flat
     /// projections. Ignores newlines in Text and requests to expand a group.
     pub fn can_break(&self) -> bool {
@@ -564,7 +564,8 @@ impl<'a> Doc<'a> {
     }
 
     /// Replaces ordinary lines with spaces and removes soft lines.
-    /// Selects the flat branch of IfBreak and retains hard lines and groups.
+    /// Selects the flat branch of `ifBreak` and retains hard lines and groups.
+    /// Indentation conditions keep both branches until printing.
     pub fn remove_lines(mut self) -> Self {
         self.root = transform::remove_lines(self.allocator, self.root);
         self

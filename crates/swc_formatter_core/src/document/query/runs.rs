@@ -165,9 +165,7 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 _ => {
                     // A named conditional with no binding can omit both arms.
                     let mut alternatives = match item {
-                        I::IfBreak(c) | I::FlatIfBreak(c)
-                            if matches!(c.target, super::super::ConditionTarget::Group(_)) =>
-                        {
+                        I::Conditional(c) | I::FlatConditional(c) if c.test.is_named() => {
                             Some(Runs::EMPTY)
                         }
                         _ => None,
