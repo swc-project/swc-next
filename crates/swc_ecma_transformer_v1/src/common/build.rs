@@ -291,28 +291,58 @@ pub(crate) fn assignment_target(
     resolver: &mut Resolver,
     pattern: BindingPattern,
 ) -> AssignmentTarget {
-    struct Targets<'a, 'ast> {
-        ast: &'a mut Ast<'ast>,
-        resolver: &'a mut Resolver,
-    }
-    impl<'ast> VisitMut<'ast> for Targets<'_, 'ast> {
-        fn ast(&mut self) -> &mut Ast<'ast> {
-            self.ast
-        }
-        fn visit_mut_binding_pattern(&mut self, pattern: BindingPattern) -> Option<BindingPattern> {
-            if let Some(binding) = pattern.as_binding_identifier(self.ast) {
-                let reference = self.resolver.reference(self.ast, binding);
-                Some(BindingPattern::SimpleAssignmentTarget(target(
-                    self.ast, reference,
-                )))
-            } else {
-                pattern.visit_mut_children_with(self)
+    fn convert_pattern(
+        ast: &mut Ast<'_>,
+        resolver: &mut Resolver,
+        pattern: BindingPattern,
+    ) -> BindingPattern {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::BindingIdentifier(binding) => {
+                let reference = resolver.reference(ast, binding);
+                BindingPattern::SimpleAssignmentTarget(target(ast, reference))
+            }
+            BindingPatternData::SimpleAssignmentTarget(_) => pattern,
+            BindingPatternData::AssignmentPattern(assign) => {
+                let left = convert_pattern(ast, resolver, assign.left(ast));
+                assign.set_left(ast, left);
+                pattern
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                rest.set_argument(ast, arg);
+                pattern
+            }
+            BindingPatternData::ArrayPattern(array) => {
+                let elements = array.elements(ast);
+                for slot in elements.iter() {
+                    if let Some(elem) = ast.get_node_in_sub_range(slot) {
+                        let converted = convert_pattern(ast, resolver, elem);
+                        elements.replace_slot(ast, slot, Some(converted));
+                    }
+                }
+                if let Some(rest) = array.rest(ast) {
+                    let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                    rest.set_argument(ast, arg);
+                }
+                pattern
+            }
+            BindingPatternData::ObjectPattern(object) => {
+                let properties = object.properties(ast);
+                for slot in properties.iter() {
+                    let prop = ast.get_node_in_sub_range(slot);
+                    let value = convert_pattern(ast, resolver, prop.value(ast));
+                    prop.set_value(ast, value);
+                }
+                if let Some(rest) = object.rest(ast) {
+                    let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                    rest.set_argument(ast, arg);
+                }
+                pattern
             }
         }
     }
-    let pattern = pattern
-        .visit_mut_with(&mut Targets { ast, resolver })
-        .unwrap_or(pattern);
+
+    let pattern = convert_pattern(ast, resolver, pattern);
     match ast.binding_pattern_data(pattern) {
         BindingPatternData::SimpleAssignmentTarget(target) => {
             AssignmentTarget::SimpleAssignmentTarget(target)
