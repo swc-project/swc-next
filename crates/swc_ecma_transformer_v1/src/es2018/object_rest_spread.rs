@@ -10,18 +10,19 @@ pub struct Config {
 }
 
 use crate::common::{TraverseCtx, build};
-use std::{collections::HashMap, mem};
+use rustc_hash::FxHashMap;
+use std::mem;
 use swc_next_ecma_ast::*;
 
 pub(crate) struct ObjectRestSpreadPass {
     options: Config,
-    export_idents: HashMap<NodeId, Vec<BindingIdentifier>>,
+    export_idents: FxHashMap<NodeId, Vec<BindingIdentifier>>,
 }
 impl ObjectRestSpreadPass {
     pub(crate) fn new(options: Config) -> Self {
         Self {
             options,
-            export_idents: HashMap::new(),
+            export_idents: FxHashMap::default(),
         }
     }
 

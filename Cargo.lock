@@ -4070,7 +4070,6 @@ dependencies = [
  "base64",
  "bitflags",
  "browserslist-rs",
- "convert_case",
  "getrandom 0.4.4",
  "hashbrown 0.17.2",
  "indexmap",

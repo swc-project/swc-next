@@ -1,15 +1,15 @@
 use crate::common::build;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::*;
 
-pub(crate) fn pass(ast: &mut Ast<'_>, static_blocks: &mut HashSet<NodeId>) {
+pub(crate) fn pass(ast: &mut Ast<'_>, static_blocks: &mut FxHashSet<NodeId>) {
     ast.root_program()
         .visit_mut_with(&mut ClassStaticBlock { ast, static_blocks });
 }
 
 struct ClassStaticBlock<'a, 'ast> {
     ast: &'a mut Ast<'ast>,
-    static_blocks: &'a mut HashSet<NodeId>,
+    static_blocks: &'a mut FxHashSet<NodeId>,
 }
 
 impl<'ast> VisitMut<'ast> for ClassStaticBlock<'_, 'ast> {
@@ -46,8 +46,8 @@ impl ClassStaticBlock<'_, '_> {
     fn collect_existing_private_names(
         ast: &Ast<'_>,
         body: SubRange<ClassElement>,
-    ) -> HashSet<String> {
-        let mut names = HashSet::new();
+    ) -> FxHashSet<String> {
+        let mut names = FxHashSet::default();
         for slot in body.iter() {
             let element = ast.get_node_in_sub_range(slot);
             let key = match ast.class_element_data(element) {
@@ -66,7 +66,7 @@ impl ClassStaticBlock<'_, '_> {
         names
     }
 
-    fn generate_unique_name(names: &mut HashSet<String>) -> String {
+    fn generate_unique_name(names: &mut FxHashSet<String>) -> String {
         let mut name = "_".to_owned();
         let mut suffix = 2;
         while names.contains(&name) {
@@ -79,7 +79,7 @@ impl ClassStaticBlock<'_, '_> {
 
     fn transform_static_block(
         &mut self,
-        names: &mut HashSet<String>,
+        names: &mut FxHashSet<String>,
         block: StaticBlock,
     ) -> ClassElement {
         let name = self.ast.add_utf8(&Self::generate_unique_name(names));

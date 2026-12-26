@@ -26,9 +26,10 @@ use crate::es2022::temporary_vars::{
 use class_name_tdz::ClassNameTdzFolder;
 use member_init::{MemberInit, MemberInitRecord, PrivAccessor, PrivMethod, PrivProp, PubProp};
 use private_field::{Private, PrivateKind, PrivateRecord};
-use std::{collections::HashMap, mem};
+use rustc_hash::FxHashMap;
+use std::mem;
 use swc_next_ecma_ast::*;
-use this_in_static::{NewTargetInProp, ThisInStaticFolder};
+use this_in_static::{PropExprFolder, PropExprRewrite};
 use used_name::UsedNameCollector;
 
 mod class_name_tdz;
@@ -243,7 +244,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         class_id: BindingIdentifier,
         class_expr_name: Option<BindingIdentifier>,
     ) -> ClassExtra {
-        let mut names: HashMap<String, PrivateKind> = HashMap::new();
+        let mut names: FxHashMap<String, PrivateKind> = FxHashMap::default();
         for slot in class.body(self.ast).body(self.ast).iter() {
             let member = self.ast.get_node_in_sub_range(slot);
             let (key, kind) = match self.ast.class_element_data(member) {
@@ -473,7 +474,10 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         .value(self.ast)
                         .unwrap_or_else(|| b::undefined(self.ast));
                     value = value
-                        .visit_mut_with(&mut NewTargetInProp { ast: self.ast })
+                        .visit_mut_with(&mut PropExprFolder {
+                            ast: self.ast,
+                            rewrite: PropExprRewrite::NewTarget,
+                        })
                         .unwrap_or(value);
                     if private.is_none() {
                         let scope = self.lowered_field_scope(prop.r#static(self.ast));
@@ -517,10 +521,12 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                     }
                     if prop.r#static(self.ast) {
                         value = value
-                            .visit_mut_with(&mut ThisInStaticFolder {
+                            .visit_mut_with(&mut PropExprFolder {
                                 ast: self.ast,
-                                resolver: self.ctx.resolver,
-                                ident: class_id,
+                                rewrite: PropExprRewrite::ThisInStatic {
+                                    resolver: self.ctx.resolver,
+                                    ident: class_id,
+                                },
                             })
                             .unwrap_or(value);
                     }
@@ -936,84 +942,32 @@ fn contains_ident(
     expr: Expr,
     target: BindingIdentifier,
 ) -> bool {
-    struct Finder<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        resolver: &'a Resolver,
-        target: BindingIdentifier,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
-            if self
-                .resolver
-                .same_symbol(id.node_id(), self.target.node_id())
-            {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        resolver,
-        target,
-        found: false,
+    let Some(target) = resolver.symbol(target.node_id()) else {
+        return false;
     };
+    let mut finder = b::AstFinder::new(
+        ast,
+        b::FindQuery::Symbol {
+            resolver,
+            target,
+            include_bindings: false,
+        },
+    );
     expr.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L1326>.
 fn contains_ident_sym(ast: &Ast<'_>, expr: Expr, sym: &str) -> bool {
-    struct Finder<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        sym: &'a str,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
-            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
-                self.found = true;
-            }
-        }
-        fn visit_binding_identifier(&mut self, id: BindingIdentifier) {
-            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        sym,
-        found: false,
-    };
+    let mut finder = b::AstFinder::new(ast, b::FindQuery::IdentName(sym));
     expr.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
-fn contains_super<'a, 'ast>(ast: &'a Ast<'ast>, key: PropertyKey) -> bool {
-    struct SuperVisitor<'a, 'ast> {
-        ast: &'a Ast<'ast>,
-        found: bool,
-    }
-    impl<'ast> Visit<'ast> for SuperVisitor<'_, 'ast> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'ast> {
-            self.ast
-        }
-        fn visit_super(&mut self, _: Super) {
-            self.found = true;
-        }
-    }
-    let mut finder = SuperVisitor { ast, found: false };
+
+fn contains_super(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    let mut finder = b::AstFinder::new(ast, b::FindQuery::Super { skip_nested: false });
     key.visit_with(&mut finder);
-    finder.found
+    finder.found()
 }
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L267>.
 fn replace_class(

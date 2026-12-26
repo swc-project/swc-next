@@ -21,12 +21,13 @@ use super::{
 pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, source: SourceModule) -> SystemModule {
     let mut module = SystemModule::new(cx.private("_export_setters"));
     let mut exports = collect_local_exports(cx.ast, source.local_export_entries);
-    exports
-        .announced
-        .extend(collect_default_value_exports(cx.ast, &source.body));
-    exports
-        .announced
-        .sort_unstable_by_key(|export| cx.ast.get_utf8(export.name));
+    for default_export in collect_default_value_exports(cx.ast, &source.body) {
+        let name = cx.ast.get_utf8(default_export.name);
+        let pos = exports
+            .announced
+            .partition_point(|export| cx.ast.get_utf8(export.name) < name);
+        exports.announced.insert(pos, default_export);
+    }
     module.exports = exports;
 
     lower_dependencies(cx, &mut module, source.requested_modules);
@@ -44,7 +45,7 @@ pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>, source: SourceModule) -> SystemM
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/system_js/lower.rs#L78>.
 fn collect_local_exports(ast: &Ast<'_>, local_export_entries: LocalExportEntries) -> ExportTable {
     let mut entries: Vec<_> = local_export_entries.into_values().collect();
-    entries.sort_unstable_by_key(|export| ast.get_utf8(export.exported.name));
+    util::sort_export_bindings(ast, &mut entries);
     let mut exports = ExportTable::default();
     for export in entries {
         exports.announced.push(export.exported);

@@ -132,7 +132,7 @@ impl Target {
                     queries.clone()
                 };
                 let distributions = browserslist::resolve(
-                    &queries,
+                    queries,
                     &browserslist::Opts {
                         mobile_to_desktop: true,
                         ignore_unknown_versions: true,

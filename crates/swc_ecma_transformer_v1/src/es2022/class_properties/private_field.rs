@@ -9,7 +9,7 @@ use crate::{
         },
     },
 };
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::*;
 
 #[derive(Clone, Copy, Default)]
@@ -33,7 +33,7 @@ impl PrivateKind {
 pub(super) struct Private {
     pub class_name: BindingIdentifier,
     pub scope: ScopeId,
-    pub ident: HashMap<String, PrivateKind>,
+    pub ident: FxHashMap<String, PrivateKind>,
 }
 impl Private {
     pub(super) fn binding(

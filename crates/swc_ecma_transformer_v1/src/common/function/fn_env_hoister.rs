@@ -9,6 +9,13 @@ struct SuperField {
     binding: BindingIdentifier,
 }
 
+fn move_computed_last(fields: &mut Vec<SuperField>) {
+    if let Some(pos) = fields.iter().position(|field| field.name.is_none()) {
+        let computed = fields.remove(pos);
+        fields.push(computed);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AccessKind {
     Get,
@@ -103,7 +110,7 @@ impl FnEnvHoister<'_, '_> {
         }
         // SWC emits named fields before the computed field for each operation.
         let mut updates = mem::take(&mut self.update);
-        updates.sort_by_key(|field| field.name.is_none());
+        move_computed_last(&mut updates);
         for field in updates {
             let prop = field
                 .name
@@ -171,7 +178,7 @@ impl FnEnvHoister<'_, '_> {
             (AccessKind::Get, mem::take(&mut self.get)),
             (AccessKind::Set, mem::take(&mut self.set)),
         ] {
-            fields.sort_by_key(|field| field.name.is_none());
+            move_computed_last(&mut fields);
             for field in fields {
                 let mut bindings = Vec::new();
                 let super_ = self.ast.expr_super(DUMMY_SP);
