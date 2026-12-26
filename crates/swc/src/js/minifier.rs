@@ -824,7 +824,7 @@ mod tests {
         assert!(!has_error(&output));
         assert_eq!(
             output.code,
-            "export function f(foo){return/* #__PURE__ */ foo()}"
+            "export function f(foo){return/* #__PURE__ */foo()}"
         );
 
         let output = minify_js(

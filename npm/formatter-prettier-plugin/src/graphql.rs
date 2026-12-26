@@ -43,7 +43,7 @@ pub fn format_graphql_range_doc_buffer_sync(
         start..end,
         &GraphqlDocumentProducer,
         &SyntaxOptions { bracket_spacing },
-        parse_error,
+        |error| Ok(parse_error(error)),
     )
 }
 

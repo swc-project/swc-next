@@ -14,8 +14,13 @@ export function resolveEmbeddedLanguage(language, plugins) {
 // names are compared in lower case.
 function findLanguage(name, plugins) {
   if (!name) return;
+  let fallback;
   for (let index = plugins.length - 1; index >= 0; index--) {
-    for (const candidate of plugins[index].languages ?? []) {
+    const plugin = plugins[index];
+    for (const candidate of plugin.languages ?? []) {
+      // Prefer SWC only when it registers this language and fence name.
+      // Unrelated aliases can share a parser without sharing a grammar.
+      if (fallback && candidate.name !== fallback.name) continue;
       const extension = candidate.extensions?.find((ext) => ext === `.${name}`);
       const filename = candidate.filenames?.find((file) => file === name);
       const matches =
@@ -25,10 +30,12 @@ function findLanguage(name, plugins) {
         filename;
       if (!matches || !candidate.parsers[0]) continue;
       const fileExtension = extension ?? candidate.extensions?.[0] ?? "";
-      return {
-        parser: candidate.parsers[0],
-        filepath: filename ?? `embedded${fileExtension}`,
-      };
+      const parser = candidate.parsers[0];
+      const filepath = filename ?? `embedded${fileExtension}`;
+      if (parser === "swc" || parser.startsWith("swc-"))
+        return { parser, filepath };
+      fallback ??= { name: candidate.name, parser, filepath };
     }
   }
+  if (fallback) return { parser: fallback.parser, filepath: fallback.filepath };
 }

@@ -15,7 +15,7 @@ use std::fmt;
 pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, PrintOptions, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
-use swc_next_yaml_parser::{CollectionStyle, EventKind as Kind, Span, bom_len, span_text};
+use swc_next_yaml_parser::{CollectionStyle, EventKind as Kind, Span, span_text};
 
 use lines::{last_line_start, split_lines, strip_line_break};
 pub use range::{FormatRangeError, format_range};
@@ -49,10 +49,6 @@ impl Default for SyntaxOptions {
 pub struct FormatOptions {
     pub layout: PrintOptions,
     pub syntax: SyntaxOptions,
-    /// Only format streams starting with a format pragma.
-    pub require_pragma: bool,
-    /// Insert a format pragma when the stream has none.
-    pub insert_pragma: bool,
 }
 
 /// A parser recovery or unsupported structure that prevents safe printing.
@@ -70,34 +66,14 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn has_pragma(source: &str) -> bool {
-    source[bom_len(source)..]
-        .trim_start()
-        .split(['\r', '\n'])
-        .next()
-        .and_then(|line| line.strip_prefix('#'))
-        .is_some_and(|pragma| matches!(pragma.trim(), "@prettier" | "@format"))
-}
-
 /// Format a complete stream, including all documents and the original BOM.
 /// The event parser is tolerant. Successful formatting is not YAML validation.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
-    let has_pragma = (options.require_pragma || options.insert_pragma) && has_pragma(source);
-    if options.require_pragma && !has_pragma {
-        return Ok(source.to_owned());
-    }
     let session = FormatSession::new(options.layout);
     let writer = YamlDocumentProducer.write(session.context(), source, options.syntax)?;
     // Leave room for a final newline and modest growth from normalized spacing.
     let capacity = source.len().saturating_add(source.len() / 16 + 1);
     let mut output = writer.with_doc(|doc| doc.print_with_capacity(options.layout, capacity));
-    if options.insert_pragma && !has_pragma {
-        let mut prefix = Writer::new(session.allocator());
-        prefix.text("# @format");
-        prefix.hard_line();
-        prefix.hard_line();
-        prefix.with_doc(|doc| output.insert_str(0, &doc.print(options.layout)));
-    }
     if source.starts_with('\u{feff}') {
         output.insert(0, '\u{feff}');
     }
@@ -105,6 +81,7 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
 }
 
 /// Produce a reusable layout document without the file-leading BOM.
+/// An enclosing document supplies the final line break for embedded streams.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct YamlDocumentProducer;
 
@@ -145,6 +122,7 @@ struct Formatter<'a> {
     source: &'a str,
     options: SyntaxOptions,
     width: usize,
+    embedded: bool,
 }
 
 type ResultDoc = Result<(), Error>;
@@ -175,6 +153,7 @@ impl<'a> Formatter<'a> {
             options,
             // Block structure requires at least one space, even with tabWidth 0.
             width: usize::from(context.print_options().indent_width.value()).max(1),
+            embedded: context.is_embedded(),
         })
     }
 
@@ -197,11 +176,18 @@ impl<'a> Formatter<'a> {
         node.kind == Kind::Comment && self.text(node)[1..].trim() == "prettier-ignore"
     }
 
+    // A host preserves trailing scalar whitespace. Strip comment padding
+    // while the syntax still distinguishes it from scalar content.
+    fn comment(&self, w: &mut Writer<'a>, node: &Node) {
+        debug_assert_eq!(node.kind, Kind::Comment);
+        w.text(self.text(node).trim_end_matches([' ', '\t']));
+    }
+
     // A trailing comment does not participate in the value's width probe.
     fn trailing_comment(&self, w: &mut Writer<'a>, node: &Node) {
         w.line_suffix(|w| {
             w.space();
-            w.text(self.text(node));
+            self.comment(w, node);
         });
     }
 
@@ -292,7 +278,7 @@ impl<'a> Formatter<'a> {
                 }
                 Kind::DocumentEnd => i = self.document_end(w, nodes, start),
                 Kind::Comment => {
-                    w.text(self.text(node));
+                    self.comment(w, node);
                     ignored = self.ignore(node);
                 }
                 _ => {
@@ -338,16 +324,18 @@ impl<'a> Formatter<'a> {
                 return;
             }
         }
-        // A file ends with one layout line. A host may replace it with its
-        // own separator, leaving the scalar's internal line breaks intact.
-        if self.preserve_spaces(last) {
+        // A kept scalar owns its blank lines. Discard only the indentation
+        // of an empty final line, even when the host supplies the separator.
+        let preserve_spaces = self.preserve_spaces(last);
+        if kept_block.is_some() && !preserve_spaces {
+            w.trim();
+        }
+        if self.embedded {
+            return;
+        }
+        if preserve_spaces {
             w.literal_line();
         } else {
-            // An empty scalar line must not retain the block's indentation
-            // when the final layout line is removed.
-            if kept_block.is_some() {
-                w.trim();
-            }
             w.hard_line();
         }
         if kept_block.is_none() && self.ends_with_comment(last) && self.trailing_blank_line(last) {
@@ -377,13 +365,13 @@ impl<'a> Formatter<'a> {
                 w.hard_line();
             }
             let mut before = first;
-            w.text(self.text(first));
+            self.comment(w, first);
             for comment in rest {
                 w.hard_line();
                 if self.blank_line(before, comment) {
                     w.hard_line();
                 }
-                w.text(self.text(comment));
+                self.comment(w, comment);
                 before = comment;
             }
             w.hard_line();
@@ -397,7 +385,7 @@ impl<'a> Formatter<'a> {
         w.text("...");
         if let Some(comment) = inline {
             w.space();
-            w.text(self.text(comment));
+            self.comment(w, comment);
         }
         i + 1 + tail.len()
     }

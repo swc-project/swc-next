@@ -2698,8 +2698,18 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         name.visit_with(self);
         self.in_ts_module_name = was_in_ts_module_name;
         node.attributes(self.ast).visit_with(self);
-        let tree = self.ast;
-        let declarations = self.symbols.enter_ts_module_body(tree, node);
+        let saved_scope = self.current_scope;
+        let scope_flags = self.inherit_strict_flag();
+        let declarations = {
+            let builder = &mut *self;
+            builder.symbols.enter_ts_module_body(
+                builder.ast,
+                node,
+                &mut builder.scope,
+                &mut builder.current_scope,
+                scope_flags,
+            )
+        };
         if self.check_syntax.redeclarations() {
             for prepared in declarations {
                 declarations::check_prepared_redeclaration(self, prepared);
@@ -2707,6 +2717,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         }
         node.body(self.ast).visit_with(self);
         self.symbols.exit_ts_module_body();
+        self.current_scope = saved_scope;
         self.symbols.restore_context(saved_ctx);
         self.leave_node(NodeKindData::TsModuleDeclaration(node));
     }

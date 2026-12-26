@@ -173,7 +173,7 @@ impl MemberLayout {
         if self.keeps_lookup_inline() {
             self
         } else {
-            Self::Receiver
+            Self::Nested
         }
     }
 }
@@ -513,7 +513,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if layout.keeps_lookup_inline() || member.is_computed() {
             return MemberLookupLayout::Inline;
         }
-        if layout == MemberLayout::Receiver || matches!(boundary.gap(), CommentGap::LineComment) {
+        if layout == MemberLayout::Nested || matches!(boundary.gap(), CommentGap::LineComment) {
             return MemberLookupLayout::Grouped;
         }
         let receiver = self.expression_data(member.object);
@@ -1114,6 +1114,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         binding,
                     },
                     ExpressionContext::at(ExpressionPosition::Nested)
+                        .with_member_layout(MemberLayout::Nested)
                         .with_operand_indent(operand_indent)
                         .with_tail_owner(TailOwner::ParentOperation)
                         .with_content_mode(mode),

@@ -35,7 +35,7 @@ use crate::native::{
     ExtraDataUnit,
     ast_payload::{NodePayload, swap_payload_endian},
 };
-use crate::{Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, NodeId, NodeKind, Span};
+use crate::{Ast, AstCtx, Diagnostic, Span};
 
 pub const SPAN_SIZE: usize = 8;
 pub const PAYLOAD_SIZE: usize = 8;
@@ -97,36 +97,6 @@ impl<'a> Deref for BorrowedAst<'a> {
 
     fn deref(&self) -> &Self::Target {
         &self.ast
-    }
-}
-
-/// Give each shorthand export name its own node before encoding a tree.
-pub fn split_export_specifier_names(ast: &mut Ast<'_>) {
-    let count = ast.node_count();
-    let mut start = 0;
-    // Shorthand exports can share a name handle. The transferred tree needs a
-    // distinct node for each position so edits to either name are independent.
-    if count == 0 {
-        return;
-    }
-    loop {
-        // Cloning a node may reallocate the table. Search only the original nodes.
-        let kinds = &ast.node_kinds().raw[start..count];
-        // SAFETY: `NodeKind` is `#[repr(u8)]`.
-        let bytes = unsafe { slice::from_raw_parts(kinds.as_ptr().cast::<u8>(), kinds.len()) };
-        let Some(offset) = memchr::memchr(NodeKind::ExportSpecifier as u8, bytes) else {
-            break;
-        };
-        let index = start + offset;
-        // SAFETY: The kind table identifies this node as an export specifier.
-        let specifier =
-            unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_usize(index)) };
-        let local = specifier.local(ast);
-        if local.node_id() == specifier.exported(ast).node_id() {
-            let local = local.clone_in(ast);
-            specifier.set_local(ast, local);
-        }
-        start = index + 1;
     }
 }
 

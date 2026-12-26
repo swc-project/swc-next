@@ -42,9 +42,10 @@ use swc_next_ecma_transformer_v1::{
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
 use swc_next_formatter::markdown::{Document, parse_document};
-use swc_next_formatter::{css, graphql, json, markdown, yaml};
+use swc_next_formatter::{css, graphql, json, markdown, markup, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser as markdown_parser;
+use swc_next_markup_parser::{self as markup_parser, Dialect as MarkupDialect};
 use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
@@ -90,9 +91,55 @@ const CHROMIUM_FLAG_METADATA: &str = include_str!("../fixtures/json/chromium-fla
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
 const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
+const VSCODE_AUTH: &str = include_str!("../fixtures/markup/vscode-auth.html");
+const BOOTSTRAP_COLOR_MODES: &str = include_str!("../fixtures/markup/bootstrap-color-modes.html");
+const VSCODE_POLICY: &str = include_str!("../fixtures/markup/vscode-policy.html");
+const POWERSHELL_APPX: &str = include_str!("../fixtures/markup/powershell-appx.xml");
+const POWERSHELL_REGIONS: &str = include_str!("../fixtures/markup/powershell-regions.xml");
+const RAZOR_SYNTAX: &str = include_str!("../fixtures/markup/razor-syntax.xml");
+const VUE_VERSION_SELECT: &str = include_str!("../fixtures/markup/vue-version-select.vue");
+const VUE_HEADER: &str = include_str!("../fixtures/markup/vue-header.vue");
+const VUE_TIMELINE: &str = include_str!("../fixtures/markup/vue-timeline.vue");
+const ASTRO_WORK: &str = include_str!("../fixtures/markup/astro-work.astro");
+const STARLIGHT_TABS: &str = include_str!("../fixtures/markup/starlight-tabs.astro");
+const ASTROWIND_HOME: &str = include_str!("../fixtures/markup/astrowind-home.astro");
+const FLOWBITE_ALERT: &str = include_str!("../fixtures/markup/flowbite-alert.svelte");
+const FLOWBITE_COMMAND_PALETTE: &str =
+    include_str!("../fixtures/markup/flowbite-command-palette.svelte");
+const FLOWBITE_SPLIT_PANE: &str = include_str!("../fixtures/markup/flowbite-split-pane.svelte");
+const ANGULAR_SEARCH_HISTORY: &str =
+    include_str!("../fixtures/markup/angular-search-history.component.html");
+const ANGULAR_HOME: &str = include_str!("../fixtures/markup/angular-home.component.html");
+const ANGULAR_NAVIGATION: &str =
+    include_str!("../fixtures/markup/angular-navigation.component.html");
 const BIOME_PULL_REQUEST_JS: &str = include_str!("../fixtures/yaml/biome-pull-request-js.yml");
 const CSI_HOSTPATH_PLUGIN: &str = include_str!("../fixtures/yaml/csi-hostpath-plugin.yaml");
 const VSCODE_PR: &str = include_str!("../fixtures/yaml/vscode-pr.yml");
+
+macro_rules! markup_benchmark {
+    ($benchmark:item) => {
+        #[library_benchmark]
+        #[bench::html_vscode_auth(VSCODE_AUTH, MarkupDialect::Html)]
+        #[bench::html_bootstrap_color_modes(BOOTSTRAP_COLOR_MODES, MarkupDialect::Html)]
+        #[bench::html_vscode_policy(VSCODE_POLICY, MarkupDialect::Html)]
+        #[bench::xml_powershell_appx(POWERSHELL_APPX, MarkupDialect::Xml)]
+        #[bench::xml_powershell_regions(POWERSHELL_REGIONS, MarkupDialect::Xml)]
+        #[bench::xml_razor_syntax(RAZOR_SYNTAX, MarkupDialect::Xml)]
+        #[bench::vue_version_select(VUE_VERSION_SELECT, MarkupDialect::Vue)]
+        #[bench::vue_header(VUE_HEADER, MarkupDialect::Vue)]
+        #[bench::vue_timeline(VUE_TIMELINE, MarkupDialect::Vue)]
+        #[bench::astro_work(ASTRO_WORK, MarkupDialect::Astro)]
+        #[bench::astro_starlight_tabs(STARLIGHT_TABS, MarkupDialect::Astro)]
+        #[bench::astro_astrowind_home(ASTROWIND_HOME, MarkupDialect::Astro)]
+        #[bench::svelte_flowbite_alert(FLOWBITE_ALERT, MarkupDialect::Svelte)]
+        #[bench::svelte_flowbite_command_palette(FLOWBITE_COMMAND_PALETTE, MarkupDialect::Svelte)]
+        #[bench::svelte_flowbite_split_pane(FLOWBITE_SPLIT_PANE, MarkupDialect::Svelte)]
+        #[bench::angular_search_history(ANGULAR_SEARCH_HISTORY, MarkupDialect::Angular)]
+        #[bench::angular_home(ANGULAR_HOME, MarkupDialect::Angular)]
+        #[bench::angular_navigation(ANGULAR_NAVIGATION, MarkupDialect::Angular)]
+        $benchmark
+    };
+}
 
 mod parser_benches {
     use super::*;
@@ -201,6 +248,19 @@ mod parser_benches {
         parse_markdown(black_box(source));
     }
 
+    #[inline(never)]
+    fn parse_markup(source: &str, dialect: MarkupDialect) {
+        markup_parser::parse(source, markup_parser::ParseOptions { dialect }, |event| {
+            black_box(event);
+        });
+    }
+
+    markup_benchmark! {
+        pub fn bench_markup(source: &str, dialect: MarkupDialect) {
+            parse_markup(black_box(source), dialect);
+        }
+    }
+
     // Callgrind toggles collection at bench_yaml. Keep the parser out of
     // that function so its internal calls cannot toggle collection again.
     #[inline(never)]
@@ -227,6 +287,7 @@ mod parser_benches {
             bench_json,
             bench_jsonc,
             bench_markdown,
+            bench_markup,
             bench_yaml
         ]
     );
@@ -432,6 +493,14 @@ mod formatter_benches {
         (ast, output)
     }
 
+    markup_benchmark! {
+        pub fn bench_markup(source: &str, dialect: MarkupDialect) -> String {
+            let mut options = markup::FormatOptions::default();
+            options.syntax.dialect = dialect;
+            markup::format(black_box(source), options).unwrap()
+        }
+    }
+
     #[library_benchmark]
     #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
     #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
@@ -451,6 +520,7 @@ mod formatter_benches {
             bench_jsonc,
             bench_graphql,
             bench_markdown,
+            bench_markup,
             bench_yaml
         ]
     );

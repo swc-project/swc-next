@@ -48,10 +48,6 @@ pub struct FormatOptions {
     pub syntax: SyntaxOptions,
     /// Control embedded languages in front matter.
     pub embedded: EmbeddedOptions,
-    /// Only format a stylesheet with a leading format pragma.
-    pub require_pragma: bool,
-    /// Insert a format pragma unless the stylesheet begins with @charset.
-    pub insert_pragma: bool,
 }
 
 /// The first syntax problem in the original UTF-8 source.
@@ -68,32 +64,6 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-fn starts_charset(source: &str) -> bool {
-    source
-        .as_bytes()
-        .get(..8)
-        .is_some_and(|p| p.eq_ignore_ascii_case(b"@charset"))
-}
-
-/// Whether the stylesheet body starts with a format pragma.
-pub fn has_pragma(source: &str) -> bool {
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    body_has_pragma(FrontMatter::parse(source).map_or(source, |header| header.rest))
-}
-
-fn body_has_pragma(source: &str) -> bool {
-    source
-        .trim_start()
-        .strip_prefix("/*")
-        .and_then(|s| s.split_once("*/"))
-        .is_some_and(|(body, _)| {
-            matches!(
-                body.trim_matches([' ', '\t', '\n', '\r', '*']),
-                "@format" | "@prettier"
-            )
-        })
-}
 
 /// Format a complete stylesheet, preserving the optional leading UTF-8 BOM.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
@@ -117,10 +87,6 @@ fn format_standalone(
     let content = source.strip_prefix('\u{feff}').unwrap_or(source);
     let header = FrontMatter::parse(content);
     let body = header.map_or(content, |h| h.rest);
-    let pragma = (options.require_pragma || options.insert_pragma) && body_has_pragma(body);
-    if options.require_pragma && !pragma {
-        return Ok(source.to_owned());
-    }
     let session = FormatSession::new(options.layout);
     let mut writer = Writer::new(session.allocator());
     if content.len() != source.len() {
@@ -133,22 +99,12 @@ fn format_standalone(
     if let Some(header) = header {
         header.write(&mut writer, context)?;
     }
-    // A charset declaration must stay at the very beginning of the file.
-    if options.insert_pragma
-        && !pragma
-        && !body.trim().is_empty()
-        && !starts_charset(body.trim_start())
-    {
-        writer.text("/* @format */");
-        writer.hard_line();
-        writer.hard_line();
-    }
-    write_body(
+    write_stylesheet(
         &mut writer,
-        context.print_options(),
         source,
-        header.map_or(source, |h| h.rest),
+        body,
         options.syntax,
+        Document::stylesheet(context, header.is_some()),
     )?;
     // Minified stylesheets grow as indentation and separators are inserted.
     let extra = source.len() / 4;
@@ -159,13 +115,73 @@ fn format_standalone(
 /// Invalid byte selection or stylesheet diagnostic.
 pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<Error>;
 
-/// Produce a CSS document without a file-leading BOM or pragma insertion.
+/// Produce a CSS document without a file-leading BOM.
+/// The enclosing formatter supplies the final line break for embedded inputs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CssDocumentProducer;
 
+// The grammar root determines what can be parsed. The surrounding
+// document determines which line breaks belong to the CSS body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    File,
+    Embedded,
+    Attribute,
+}
+
+impl Boundary {
+    fn for_input(context: FormatContext<'_, '_>) -> Self {
+        if context.is_embedded() {
+            Self::Embedded
+        } else {
+            Self::File
+        }
+    }
+}
+
+struct Document {
+    root: syntax::Root,
+    boundary: Boundary,
+    has_front_matter: bool,
+}
+
+impl Document {
+    fn stylesheet(context: FormatContext<'_, '_>, has_front_matter: bool) -> Self {
+        Self {
+            root: syntax::Root::Stylesheet,
+            boundary: Boundary::for_input(context),
+            has_front_matter,
+        }
+    }
+
+    fn style_block(context: FormatContext<'_, '_>) -> Self {
+        Self {
+            root: syntax::Root::StyleBlock,
+            boundary: Boundary::for_input(context),
+            has_front_matter: false,
+        }
+    }
+
+    fn write<'a>(
+        self,
+        w: &mut Writer<'a>,
+        source: &'a str,
+        options: SyntaxOptions,
+    ) -> Result<(), Error> {
+        match options.dialect {
+            Dialect::Css | Dialect::PostCss => {
+                layout::Formatter::<false>::new(source, options).document(w, self)
+            }
+            Dialect::Scss | Dialect::Less => {
+                layout::Formatter::<true>::new(source, options).document(w, self)
+            }
+        }
+    }
+}
+
 impl CssDocumentProducer {
     /// Produce declarations and nested rules without surrounding braces.
-    /// The fragment has no file-level pragmas, BOM or front matter.
+    /// The fragment has no BOM or front matter.
     pub fn write_style_block<'a>(
         &self,
         context: FormatContext<'a, '_>,
@@ -173,13 +189,27 @@ impl CssDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        write_items(
-            &mut writer,
-            context.print_options(),
-            source,
-            options,
-            syntax::Root::StyleBlock,
-        )?;
+        Document::style_block(context).write(&mut writer, source, options)?;
+        Ok(writer)
+    }
+
+    /// Format an HTML style attribute. Declarations can share a line, and
+    /// the final semicolon is printed only when the value breaks.
+    pub fn write_style_attribute<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        mut options: SyntaxOptions,
+    ) -> Result<Writer<'a>, Error> {
+        options.dialect = Dialect::Css;
+        let source = source.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
+        let document = Document {
+            root: syntax::Root::StyleBlock,
+            boundary: Boundary::Attribute,
+            has_front_matter: false,
+        };
+        let mut writer = Writer::new(context.allocator());
+        document.write(&mut writer, source, options)?;
         Ok(writer)
     }
 
@@ -193,10 +223,9 @@ impl CssDocumentProducer {
     ) -> Result<Writer<'a>, Error> {
         options.dialect = Dialect::Scss;
         let mut writer = Writer::new(context.allocator());
-        let mut formatter =
-            layout::Formatter::<true>::new(source, options, context.print_options());
+        let mut formatter = layout::Formatter::<true>::new(source, options);
         formatter.template = true;
-        formatter.document(&mut writer, syntax::Root::StyleBlock)?;
+        formatter.document(&mut writer, Document::style_block(context))?;
         Ok(writer)
     }
 
@@ -208,47 +237,37 @@ impl CssDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        let body = if let Some(header) = FrontMatter::parse(source) {
+        let header = FrontMatter::parse(source);
+        let body = if let Some(header) = header {
             header.write(&mut writer, context)?;
             header.rest
         } else {
             source
         };
-        write_body(&mut writer, context.print_options(), source, body, options)?;
+        write_stylesheet(
+            &mut writer,
+            source,
+            body,
+            options,
+            Document::stylesheet(context, header.is_some()),
+        )?;
         Ok(writer)
     }
 }
 
-fn write_body<'a>(
+fn write_stylesheet<'a>(
     w: &mut Writer<'a>,
-    layout: PrintOptions,
     source: &'a str,
     body: &'a str,
     options: SyntaxOptions,
+    document: Document,
 ) -> Result<(), Error> {
-    write_items(w, layout, body, options, syntax::Root::Stylesheet).map_err(|mut error| {
+    document.write(w, body, options).map_err(|mut error| {
         let offset = (source.len() - body.len()) as u32;
         error.span.start += offset;
         error.span.end += offset;
         error
     })
-}
-
-fn write_items<'a>(
-    w: &mut Writer<'a>,
-    layout: PrintOptions,
-    body: &'a str,
-    options: SyntaxOptions,
-    root: syntax::Root,
-) -> Result<(), Error> {
-    match options.dialect {
-        Dialect::Css | Dialect::PostCss => {
-            layout::Formatter::<false>::new(body, options, layout).document(w, root)
-        }
-        Dialect::Scss | Dialect::Less => {
-            layout::Formatter::<true>::new(body, options, layout).document(w, root)
-        }
-    }
 }
 
 impl DocumentProducer for CssDocumentProducer {

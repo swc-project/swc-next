@@ -2251,10 +2251,10 @@ impl EmbeddedDispatcher for TestDispatcher {
         let mut writer = Writer::new(context.allocator());
         match request.language {
             "empty" | "toml" => {}
-            "yaml" => writer.text(request.source),
+            "yaml" => writer.text(request.source.strip_suffix('\n').unwrap_or(request.source)),
             "short" => writer.text("short"),
             "~foo" => writer.text("formatted"),
-            "long" => writer.text("line\n````\nline\n"),
+            "long" => writer.text("line\n````\nline"),
             "plain" => writer.group(false, |writer| {
                 writer.text("before");
                 writer.line();

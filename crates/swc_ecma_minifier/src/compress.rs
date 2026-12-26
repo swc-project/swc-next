@@ -5449,18 +5449,18 @@ mod tests {
         assert!(output.ends_with("{return h(),1}"));
 
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g(...h);return 1}");
-        assert!(output.contains("/* #__PURE__ */ "));
+        assert!(output.contains("/* #__PURE__ */"));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
-        assert!(output.contains("return/* #__PURE__ */ "));
+        assert!(output.contains("return/* #__PURE__ */"));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
-        assert!(output.contains("return/* #__PURE__ */ _()"));
+        assert!(output.contains("return/* #__PURE__ */_()"));
 
         let output = minify_with_comments(
             "function f(){function g(a){return a}return g(/*#__PURE__*/h().i())}",
         );
-        assert!(output.contains("return/* #__PURE__ */ h().i()"));
+        assert!(output.contains("return/* #__PURE__ */h().i()"));
 
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
@@ -5484,23 +5484,23 @@ mod tests {
 
         let output =
             minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
-        assert!(output.contains(":/* #__PURE__ */ "));
+        assert!(output.contains(":/* #__PURE__ */"));
 
         let output =
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
-        assert!(output.contains(":/* #__PURE__ */ new "));
+        assert!(output.contains(":/* #__PURE__ */new "));
 
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
-        assert!(output.contains("{/* #__PURE__ */ h()?"));
+        assert!(output.contains("{/* #__PURE__ */h()?"));
 
         let output = minify_with_comments("function f(G){/*#__PURE__*/h() ? new G(1) : new G(2)}");
-        assert!(output.contains("{/* #__PURE__ */ h()?new "));
+        assert!(output.contains("{/* #__PURE__ */h()?new "));
 
         let output = minify_with_comments("function f(a,b){/*#__PURE__*/h() ? a.m(1) : b.m(1)}");
-        assert!(output.contains("{/* #__PURE__ */ h()?") && output.contains(".m(1):"));
+        assert!(output.contains("{/* #__PURE__ */h()?") && output.contains(".m(1):"));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/h() ? g(1) : g(2)}");
-        assert!(output.contains("return/* #__PURE__ */ h()?"));
+        assert!(output.contains("return/* #__PURE__ */h()?"));
 
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
         assert!(output.contains("?.m().n"));
@@ -5508,7 +5508,7 @@ mod tests {
         let output = minify_with_comments(
             "function f(){function g(a){return a}return g(/*#__PURE__*/h())?.m().n}",
         );
-        assert!(output.contains("(/* #__PURE__ */ h())?.m().n"));
+        assert!(output.contains("(/* #__PURE__ */h())?.m().n"));
 
         let output = minify_with_comments("function f(){return /*#__PURE__*/(g()?.a)}");
         assert_eq!(output, "function f(){return g()?.a}");
@@ -5517,10 +5517,10 @@ mod tests {
         assert_eq!(output, "function f(){return g().a}");
 
         let output = minify_with_comments("function f(){return /*#__PURE__*/((g()).h())}");
-        assert!(output.contains("return/* #__PURE__ */ g().h()"));
+        assert!(output.contains("return/* #__PURE__ */g().h()"));
 
         let output = minify_with_comments("function f(){return /*#__PURE__*/((g() /* note */) )}");
-        assert!(output.contains("return/* #__PURE__ */ g()"));
+        assert!(output.contains("return/* #__PURE__ */g()"));
 
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/((g()).a(),1);return 1}");
@@ -5592,22 +5592,22 @@ mod tests {
     #[test]
     fn moved_operand_comments() {
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"string\";");
-        assert_eq!(output, "x=\"string\"==typeof/* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"string\"==typeof/* #__PURE__ */f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"undefined\";");
-        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() > \"u\";");
-        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */f();");
     }
 
     #[test]
     fn collapsed_value_comments() {
         let output = minify_with_comments("function f(g, h) { const a = /*#__PURE__*/ h(); g(a) }");
-        assert!(output.contains("=/* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */"));
 
         let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
-        assert!(output.contains("=/* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */"));
 
         let output = minify_with_comments(
             "function f(g, h) { const a = import(/* webpackIgnore: true */ h); g(a) }",
@@ -5622,7 +5622,7 @@ mod tests {
         let output = minify_with_comments(
             "function f(g) { /* #__NO_SIDE_EFFECTS__ */ const a = () => g(); a() }",
         );
-        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ let "));
+        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */let "));
     }
 
     #[test]
@@ -5630,32 +5630,32 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
+            "function f(){function n(){h()}/* @__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */g()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* @__NOINLINE__ */n?.()}"
+            "function f(){function n(){h()}/* @__NOINLINE__ */n?.()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* @__NOINLINE__ */n()}"
+            "function f(){function n(){h()}/* @__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */(g())}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* #__NOINLINE__ */n()}"
+            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments(
@@ -5663,28 +5663,28 @@ mod tests {
         );
         assert_eq!(
             output,
-            "function f(){function n(){return 1}return /* #__NOINLINE__ */ n()}"
+            "function f(){function n(){return 1}return/* #__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){function g(){h()}let a=g;/*@__NOINLINE__*/a()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()} /* @__NOINLINE__ */ n()}"
+            "function f(){function n(){h()}/* @__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=()=>h();return/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=()=>h();return /* @__NOINLINE__ */ n()}"
+            "function f(){let n=()=>h();return/* @__NOINLINE__ */n()}"
         );
 
         let output =
             minify_with_comments("function f(){const g=function(){h()};/*@__NOINLINE__*/g()}");
         assert_eq!(
             output,
-            "function f(){let n=function(){h()}; /* @__NOINLINE__ */ n()}"
+            "function f(){let n=function(){h()};/* @__NOINLINE__ */n()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
@@ -5695,7 +5695,7 @@ mod tests {
         );
         assert_eq!(
             output,
-            "function f(){function n(){return!1} /* @__NOINLINE__ */ n()&&h()}"
+            "function f(){function n(){return!1}/* @__NOINLINE__ */n()&&h()}"
         );
 
         let output = minify_with_comments(
@@ -5703,18 +5703,18 @@ mod tests {
         );
         assert_eq!(
             output,
-            "function f(){function n(){return i(),!1} /* @__NOINLINE__ */ n()&&h(),n()}"
+            "function f(){function n(){return i(),!1}/* @__NOINLINE__ */n()&&h(),n()}"
         );
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
-        assert_eq!(output, "function f(){return /* @__NOINLINE__ */ (()=>1)()}");
+        assert_eq!(output, "function f(){return/* @__NOINLINE__ */(()=>1)()}");
     }
 
     #[test]
     fn moved_function_comments() {
         let output =
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
-        assert!(output.contains("{return/* #__PURE__ */ i()}"));
+        assert!(output.contains("{return/* #__PURE__ */i()}"));
 
         // The annotation of the removed call is removed too. The kept arrow
         // stays unnamed, as in the conditional.
@@ -5724,7 +5724,7 @@ mod tests {
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
-        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ function"));
+        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */function"));
     }
 
     /// Minifies `source` with `drop_console` after the `console` call gets

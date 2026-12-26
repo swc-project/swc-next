@@ -28,8 +28,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 && open.span.end == name.span.start
                 && name.span.end == close.span.start
                 && one_of(self.text(open.span), &["var(", "env("])
-                && (self.flat || (!self.trailing_comment(node.span.end)
-                    && (!EXTENDED || (node.span.end - node.span.start) as usize <= self.width))))
+                && (self.flat || !EXTENDED && !self.trailing_comment(node.span.end)))
     }
 
     // A comma or semicolon adjacent to an unchanged value can share its
@@ -435,7 +434,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && self.options.dialect == Dialect::Less
             && self.source[..node.span.start as usize].ends_with('.')
         {
-            self.less_argument(w, node, true);
+            self.less_argument(w, node);
             return;
         }
         if parent == Mode::Selector

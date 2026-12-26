@@ -1,0 +1,295 @@
+//! Index source-ordered regions without allocating a children list per element.
+//! Retain text whitespace. Tags and attribute values own their source spans,
+//! so the index only needs their structural children and closing markers.
+use swc_next_markup_parser::{
+    Event, EventKind, ParseOptions, Sink, Span, parse_fragment_with, parse_with, span_text,
+};
+
+use crate::{Dialect, K, S};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Region(S),
+    Token(K),
+}
+
+pub(super) struct Entry {
+    pub kind: Kind,
+    pub span: Span,
+    subtree_len: u32,
+    ends_in_text: bool,
+    pub damaged: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Node<'t> {
+    pub kind: Kind,
+    pub span: Span,
+    pub ends_in_text: bool,
+    pub damaged: bool,
+    pub children: &'t [Entry],
+}
+
+impl<'t> Node<'t> {
+    pub fn text(self, source: &str) -> &str {
+        span_text(source, self.span)
+    }
+
+    pub fn find(self, kind: Kind) -> Option<Self> {
+        siblings(self.children).find(|n| n.kind == kind)
+    }
+
+    pub fn implicitly_closed_before_sibling(self, tag: Self, source: &str) -> bool {
+        self.kind == Kind::Region(S::Element(swc_next_markup_parser::Namespace::Html))
+            && !self.damaged
+            && tag
+                .children
+                .last()
+                .is_some_and(|entry| entry.kind == Kind::Token(K::TagEnd))
+            && matches!(
+                source.as_bytes()[self.span.end as usize..],
+                [b'<', b'a'..=b'z' | b'A'..=b'Z', ..]
+            )
+    }
+
+    pub fn tag_name(self, source: &str) -> &str {
+        self.find(Kind::Token(K::TagName))
+            .map_or("", |n| n.text(source))
+    }
+
+    pub fn attribute_value(self) -> Option<Self> {
+        siblings(self.children).find(|n| {
+            matches!(
+                n.kind,
+                Kind::Region(S::AttributeValue) | Kind::Token(K::AttributeText)
+            )
+        })
+    }
+
+    pub fn attribute<'a>(self, source: &'a str, name: &str) -> Option<&'a str> {
+        self.attribute_matching(source, |key| key.eq_ignore_ascii_case(name))
+    }
+
+    pub fn attribute_matching(self, source: &str, matches: impl Fn(&str) -> bool) -> Option<&str> {
+        self.named_attributes(source)
+            .find(|(name, _)| matches(name))
+            .map(|(_, attr)| attr.unquoted_value(source))
+    }
+
+    pub fn named_attributes(self, source: &str) -> impl Iterator<Item = (&str, Self)> {
+        siblings(self.children).filter_map(move |attr| {
+            if !matches!(attr.kind, Kind::Region(S::Attribute | S::Directive)) {
+                return None;
+            }
+            let name = attr.find(Kind::Token(K::AttributeName))?;
+            Some((name.text(source), attr))
+        })
+    }
+
+    pub fn unquoted_value(self, source: &str) -> &str {
+        self.attribute_value()
+            .map_or("", |n| unquote(n.text(source)))
+    }
+}
+
+pub(super) fn unquote(text: &str) -> &str {
+    if text.len() >= 2
+        && text.starts_with(['\'', '"'])
+        && text.as_bytes().first() == text.as_bytes().last()
+    {
+        &text[1..text.len() - 1]
+    } else {
+        text
+    }
+}
+
+pub(super) fn split(nodes: &[Entry]) -> Option<(Node<'_>, &[Entry])> {
+    let first = nodes.first()?;
+    let (item, rest) = nodes.split_at(first.subtree_len as usize);
+    Some((
+        Node {
+            kind: first.kind,
+            span: first.span,
+            children: &item[1..],
+            ends_in_text: first.ends_in_text,
+            damaged: first.damaged,
+        },
+        rest,
+    ))
+}
+
+pub(super) fn siblings(mut nodes: &[Entry]) -> impl Iterator<Item = Node<'_>> + Clone {
+    std::iter::from_fn(move || {
+        let (node, rest) = split(nodes)?;
+        nodes = rest;
+        Some(node)
+    })
+}
+
+// Nested regions can outnumber source bytes, even with 32-bit spans.
+const MAX_ENTRIES: usize = u32::MAX as usize;
+
+pub(super) fn parse(source: &str, dialect: Dialect, fragment: bool) -> Vec<Entry> {
+    let mut index = Index {
+        source,
+        angular: dialect == Dialect::Angular,
+        non_bindable: None,
+        nodes: Vec::with_capacity((source.len() / 6).clamp(8, 4096)),
+        open: 0,
+        depth: 0,
+    };
+    let options = ParseOptions { dialect };
+    if fragment {
+        parse_fragment_with(source, options, &mut index);
+    } else {
+        parse_with(source, options, &mut index);
+    }
+    if index.nodes.len() == MAX_ENTRIES {
+        // Discard the partial index and let the caller preserve the entire source.
+        index.nodes.truncate(1);
+        let root = &mut index.nodes[0];
+        root.span.end = source.len() as u32;
+        root.subtree_len = 1;
+        root.damaged = true;
+    } else {
+        debug_assert_eq!(index.open, 0);
+    }
+    index.nodes
+}
+
+struct Index<'a> {
+    source: &'a str,
+    angular: bool,
+    // One-based index of the outermost ngNonBindable element.
+    non_bindable: Option<usize>,
+    nodes: Vec<Entry>,
+    // An open region stores its parent index (one-based) until the subtree ends.
+    open: usize,
+    depth: usize,
+}
+
+impl Sink for Index<'_> {
+    fn event(&mut self, event: Event) {
+        if self.nodes.len() == MAX_ENTRIES {
+            return;
+        }
+        // The parser is iterative, but the Doc builder nests layout scopes.
+        // Stop at a complete source region before those scopes exhaust the stack.
+        const MAX_LAYOUT_DEPTH: usize = 64;
+        let span = event.span;
+        // Inside ngNonBindable, keep ordinary HTML elements but project
+        // control flow and interpolation delimiters back into literal text.
+        if self.non_bindable.is_some()
+            && matches!(
+                event.kind,
+                EventKind::Start(S::Block(_)) | EventKind::End(S::Block(_))
+            )
+        {
+            return;
+        }
+        match event.kind {
+            EventKind::Start(kind) => {
+                self.depth += 1;
+                self.nodes.push(Entry {
+                    kind: Kind::Region(kind),
+                    span,
+                    subtree_len: self.open as u32,
+                    ends_in_text: false,
+                    damaged: self.depth == MAX_LAYOUT_DEPTH,
+                });
+                self.open = self.nodes.len();
+            }
+            EventKind::End(kind) => {
+                self.depth -= 1;
+                let closing = self.open;
+                let subtree_len = self.nodes.len() + 1 - self.open;
+                let (parents, children) = self.nodes.split_at_mut(closing);
+                let node = &mut parents[closing - 1];
+                self.open = node.subtree_len as usize;
+                node.span.end = span.end;
+                node.subtree_len = subtree_len as u32;
+                if self.non_bindable.is_some() {
+                    if self.non_bindable == Some(closing) {
+                        self.non_bindable = None;
+                    } else if kind == S::AttributeValue {
+                        // Only descendants inherit ngNonBindable. The declaring
+                        // element's own attributes have already been indexed.
+                        node.kind = Kind::Token(K::AttributeText);
+                    } else if matches!(
+                        kind,
+                        S::BlockHeader
+                            | S::BlockEnd
+                            | S::LetDeclaration
+                            | S::Interpolation
+                            | S::Expansion
+                    ) {
+                        node.kind = Kind::Token(K::Text);
+                    }
+                } else if kind == S::StartTag
+                    && self.angular
+                    && children.iter().any(|entry| {
+                        entry.kind == Kind::Token(K::AttributeName)
+                            && span_text(self.source, entry.span)
+                                .eq_ignore_ascii_case("ngNonBindable")
+                    })
+                {
+                    self.non_bindable = Some(self.open);
+                }
+                // An invalid attribute can change where a tag and its body start.
+                // Keep that element intact, but still format its siblings.
+                let invalidate = node.damaged
+                    && matches!(
+                        node.kind,
+                        Kind::Region(
+                            S::AttributeValue
+                                | S::Attribute
+                                | S::Directive
+                                | S::StartTag
+                                | S::EndTag
+                                | S::BlockHeader
+                                | S::BlockEnd
+                        )
+                    );
+                // Cache the last visible descendant while unwinding. A chain
+                // of nested inline elements must not rescan its descendants.
+                let text = node.ends_in_text || node.kind == Kind::Token(K::Text);
+                if invalidate {
+                    parents[self.open - 1].damaged = true;
+                }
+                if matches!(
+                    kind,
+                    S::Element(_) | S::Interpolation | S::Expansion | S::Block(_)
+                ) {
+                    parents[self.open - 1].ends_in_text = text;
+                }
+            }
+            EventKind::Token(
+                K::Bom
+                | K::Whitespace
+                | K::TagOpen
+                | K::Equals
+                | K::Quote
+                | K::AttributeText
+                | K::FrontMatterFence,
+            ) => {}
+            EventKind::Token(kind) => {
+                let text = matches!(
+                    kind,
+                    K::Entity | K::Comment | K::Cdata | K::Rcdata | K::RawText
+                ) || kind == K::Text
+                    && !span_text(self.source, span).trim_ascii().is_empty();
+                if text {
+                    self.nodes[self.open - 1].ends_in_text = true;
+                }
+                self.nodes.push(Entry {
+                    kind: Kind::Token(kind),
+                    span,
+                    subtree_len: 1,
+                    ends_in_text: text,
+                    damaged: kind == K::Invalid,
+                });
+            }
+            EventKind::Error(_) => self.nodes[self.open - 1].damaged = true,
+        }
+    }
+}

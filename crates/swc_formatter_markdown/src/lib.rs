@@ -239,7 +239,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 keep_front_matter_open: false,
             },
             &mut writer,
-        )? {
+        )? && !self.context.is_embedded()
+        {
             writer.literal_line();
         }
         Ok(writer)

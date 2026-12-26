@@ -68,7 +68,7 @@ pub fn format_yaml_range_doc_buffer_sync(
         start..end,
         &YamlDocumentProducer,
         &options,
-        parse_error,
+        |error| Ok(parse_error(error)),
     )
 }
 

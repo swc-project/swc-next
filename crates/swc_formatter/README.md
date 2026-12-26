@@ -1,8 +1,15 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown (including MDX) and YAML formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown (including MDX), YAML, HTML, Vue, Angular, Astro, Svelte and XML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
+
+**File pragmas belong to the caller.** In every language, the native formatter
+treats `@format`, `@prettier`, `@noformat` and `@noprettier` as ordinary comment
+text. It never skips formatting based on a marker or inserts one. Check the
+original file before requesting a document or range. Insert a marker only when
+formatting the whole file. Local `prettier-ignore` directives still protect
+their targets.
 
 Format JavaScript and TypeScript source or an existing program AST through `js::format` and `js::format_ast`:
 
@@ -20,9 +27,11 @@ to replace and its replacement text.
 
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
-The JavaScript APIs use the built-in formatters for CSS, GraphQL (`gql` and
-`graphql`) and Markdown (`md` and `markdown`) templates. GraphQL interpolations
-can separate complete documents. Incomplete queries retain their template text.
+The JavaScript APIs use the built-in formatters for CSS, HTML, Angular
+component templates, GraphQL (`gql` and `graphql`) and Markdown (`md` and
+`markdown`). JavaScript formats the expressions in HTML substitutions.
+GraphQL interpolations can separate complete documents. Incomplete queries
+retain their template text.
 To supply custom guests for CSS in JS (`css`), GraphQL, HTML,
 Angular templates, or Markdown, use `js::format_with_dispatcher` or
 `js::format_ast_with_dispatcher`. The dispatcher returns a template Doc with
@@ -90,6 +99,16 @@ let output = swc_next_formatter::yaml::format("items:  [tea,coffee]", Default::d
 assert_eq!(output, "items: [tea, coffee]\n");
 ```
 
+Use `markup::format` for whole HTML documents. Set `options.syntax.dialect`
+for Vue, Angular, Astro, Svelte or XML. The example selects Angular for
+`.component.html` and XML for standalone SVG and MathML files. SVG and
+MathML inside HTML follow the HTML parser's foreign content rules.
+The [markup producer](../swc_formatter_markup) preserves unsupported embedded
+syntax and XML mixed content. `markup::format_range` expands a UTF-8 byte
+selection to complete nodes while retaining the component's language and
+whitespace rules. Use `markup::format_with_dispatcher` or
+`markup::format_range_with_dispatcher` to supply custom guest formatters.
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `markdown::parse_document`. For MDX, set
 `options.syntax.dialect` to `markdown::Dialect::Mdx` and use
@@ -97,7 +116,7 @@ document produced by `markdown::parse_document`. For MDX, set
 The `format` example selects MDX for `.mdx` files or `--parser mdx`.
 
 The built-in formatters handle JavaScript, JSX, TypeScript, TSX, JSON, JSONC,
-CSS, SCSS, Less, GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
+CSS, SCSS, Less, GraphQL, Markdown, MDX, markup and YAML code fences. YAML front matter uses the same
 formatter as YAML fences. Unknown languages and incomplete code examples retain
 their contents.
 
@@ -124,6 +143,7 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
+cargo run -p swc_next_formatter --example format -- index.html App.vue view.component.html page.astro App.svelte feed.xml
 cargo run -p swc_next_formatter --example format -- package.json settings.jsonc style.css schema.graphql config.yaml
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md

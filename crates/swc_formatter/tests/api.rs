@@ -824,6 +824,7 @@ fn host_embedding() {
     writer.text("```ts");
     writer.hard_line();
     writer.write_doc(&document);
+    writer.hard_line();
     writer.text("```");
     assert_eq!(
         writer.finish().print(layout),
@@ -1059,6 +1060,49 @@ fn css_templates() {
     let source = "css`content:'\u{e000}0\u{e001}';color:${x}`";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source};\n"));
+}
+
+#[test]
+fn markup_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let output = format_checked("html` <p   >${a+b}</p>`", parser, options);
+    assert_eq!(output, "html` <p>${a + b}</p>`;\n");
+
+    let output = format_checked("html`<span   >ok</span> `", parser, options);
+    assert_eq!(output, "html`<span>ok</span> `;\n");
+
+    let source = "html`<script>f((${expr}) / 2);</script>`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "html`<script>\n  f((${expr}) / 2);\n</script>`;\n");
+
+    let source = "html`<script>const x='${name}'</script>`";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains("const x = \"${name}\";"));
+
+    let source = r"html`<script>const t=html\`<i   >${outer}\${inner}</i>\`;</script>`";
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r"html\`<i>${outer}\${inner}</i>\`"));
+
+    let source = r#"html`<i class="  a   ${b}  " style="color : red"></i>`"#;
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r#"class="  a   ${b}  " style="color: red""#));
+
+    let source = r#"html`<i class="  a   b  " style="color : ${c}"></i>`"#;
+    let output = format_checked(source, parser, options);
+    assert!(output.contains(r#"class="a b" style="color : ${c}""#));
+
+    let source = "@Component({template:`<p  >{{x+1}}</p>`}) class Card {}";
+    let output = format_checked(
+        source,
+        ParserOptions {
+            lang: Lang::Ts,
+            ..parser
+        },
+        options,
+    );
+    assert!(output.contains("template: `<p>{{ x + 1 }}</p>`"));
 }
 
 #[test]
@@ -3596,17 +3640,12 @@ fn css_documents() {
     options.layout.indent_style = IndentStyle::Tab;
     options.layout.line_ending = LineEnding::CrLf;
     options.syntax.single_quote = true;
-    options.insert_pragma = true;
     let output = format("\u{feff}a{content:\"x\";--y:\"y\"}", options).unwrap();
     assert_eq!(
         output,
-        "\u{feff}/* @format */\r\n\r\na {\r\n\tcontent: 'x';\r\n\t--y:\"y\";\r\n}\r\n"
+        "\u{feff}a {\r\n\tcontent: 'x';\r\n\t--y:\"y\";\r\n}\r\n"
     );
     assert_eq!(format(&output, options).unwrap(), output);
-
-    options.require_pragma = true;
-    let output = format("a{color:red}", options).unwrap();
-    assert_eq!(output, "a{color:red}");
 
     let mut narrow = FormatOptions::default();
     narrow.layout.line_width = 24;
@@ -3818,6 +3857,138 @@ fn css_ranges() {
 }
 
 #[test]
+fn markup_documents() {
+    use swc_next_formatter::markup::{FormatOptions, format};
+
+    let source = "\u{feff}<script>let x=1</script>";
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}<script>\r\n  let x = 1;\r\n</script>\r\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.embedded.enabled = false;
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}<script>let x=1</script>\r\n");
+}
+
+#[test]
+fn markdown_markup() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```angular-html\n<p   >{{x+1}}</p>\n```\n", options).unwrap();
+    assert_eq!(output, "```angular-html\n<p>{{ x + 1 }}</p>\n```\n");
+
+    let output = format("```html\n<p   >hello</p>\n```\n", options).unwrap();
+    assert_eq!(output, "```html\n<p>hello</p>\n```\n");
+}
+
+#[test]
+fn markup_ranges() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, format, format_range};
+
+    let html = FormatOptions::default();
+    let source = "<main  >😀<p   id='a'>one</p><p   id='b'>two</p></main>";
+    let edit = format_range(source, text_range(source, "id='a'"), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "<p   id='a'>one</p>");
+    assert_eq!(
+        apply_edit(source, edit),
+        "<main  >😀<p id=\"a\">one</p><p   id='b'>two</p></main>"
+    );
+
+    let edit = format_range(source, text_range(source, "one</p><p"), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<p id=\"a\">one</p>\n<p id=\"b\">two</p>");
+
+    let result = format_range(source, 9..10, html);
+    assert!(result.is_err());
+
+    let source = "<!-- prettier-ignore -->\n<p   >x</p>  <p>y</p>";
+    let edit = format_range(source, text_range(source, "x"), html).unwrap();
+    assert!(edit.is_none());
+
+    let source = "<p>x</p>  <p   >y</p>";
+    let edit = format_range(source, text_range(source, "  "), html).unwrap();
+    assert!(edit.is_none());
+
+    let source = "\u{feff}<p    >ok</p>";
+    let edit = format_range(source, 0..source.len() as u32, html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, format(source, html).unwrap());
+
+    let mut xml = html;
+    xml.syntax.dialect = Dialect::Xml;
+    let source = "<r xml:space=\"preserve\"> a<json   id=\"1\">{\"a\":1}</json> b</r>";
+    let edit = format_range(source, text_range(source, "id"), xml)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<json id=\"1\">{\"a\":1}</json>");
+
+    let source = "<r><a/>text<b/></r>";
+    let edit = format_range(source, text_range(source, "text"), xml).unwrap();
+    assert!(edit.is_none());
+
+    let source = "<r><!-- prettier-ignore --><!-- reason --><a  /><b  /></r>";
+    let edit = format_range(source, text_range(source, "<a"), xml).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "<b"), xml)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<b />");
+
+    let source = "<svg xml:space=\"preserve\"><text  x=\"1\">a   b</text><text  >c</text></svg>";
+    let edit = format_range(source, text_range(source, "x="), html)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<text x=\"1\">a   b</text>");
+}
+
+#[test]
+fn component_ranges() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, format_range};
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Vue;
+    let source =
+        "<script lang=\"ts\">let v=1</script>\n<template><p  >{{v as number+1}}</p></template>";
+    let edit = format_range(source, text_range(source, "as number"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "{{ (v as number) + 1 }}");
+
+    options.syntax.dialect = Dialect::Angular;
+    let source = "@if(ready){<p   >{{name|uppercase}}</p>}";
+    let edit = format_range(source, text_range(source, "uppercase"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "{{ name | uppercase }}");
+
+    options.syntax.dialect = Dialect::Astro;
+    let source = "---\nconst a=1\n---\n<Card   value={a+1} /><footer  >end</footer>";
+    let edit = format_range(source, text_range(source, "a+1"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<Card value={a + 1} />");
+
+    options.syntax.dialect = Dialect::Svelte;
+    let source = "<svelte:options preserveWhitespace /><span    id='a'>  a   b  </span><script>let a=1</script>";
+    let edit = format_range(source, text_range(source, "id="), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<span id=\"a\">  a   b  </span>");
+
+    let source = "<template lang=\"pug\">\nh1 Title\np Body\n</template>";
+    let edit = format_range(source, text_range(source, "Title"), options).unwrap();
+    assert!(edit.is_none());
+}
+
+#[test]
 fn markdown_css() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
@@ -3861,14 +4032,9 @@ fn graphql_documents() {
 
     let mut options = FormatOptions::default();
     options.layout.line_ending = LineEnding::CrLf;
-    options.insert_pragma = true;
     let output = format("\u{feff}{a}", options).unwrap();
-    assert_eq!(output, "\u{feff}# @format\r\n\r\n{\r\n  a\r\n}\r\n");
+    assert_eq!(output, "\u{feff}{\r\n  a\r\n}\r\n");
     assert_eq!(format(&output, options).unwrap(), output);
-
-    options.require_pragma = true;
-    let output = format("query{a}", options).unwrap();
-    assert_eq!(output, "query{a}");
 
     let output = format("# @prettier\nquery{a}", options).unwrap();
     assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
@@ -4097,21 +4263,20 @@ fn yaml_range_layout() {
     let edit = yaml_edit(source, "b", options).unwrap();
     assert_eq!(apply_edit(source, edit), "a:   1\rb: 2\rc:   3\r");
 
-    options.insert_pragma = true;
     let source = "\u{feff}a:   1\nb:   2";
     let edit = yaml_edit(source, "b", options).unwrap();
     assert_eq!(edit.replacement, "b: 2");
 
     let edit = yaml_edit(source, source, options).unwrap();
     assert_eq!(edit.replacement, format(source, options).unwrap());
-    assert!(edit.replacement.starts_with("\u{feff}# @format\r\n"));
+    assert!(edit.replacement.starts_with("\u{feff}a: 1\r\n"));
 }
 
 #[test]
 fn yaml_range_selection() {
     use swc_next_formatter::yaml::{FormatOptions, FormatRangeError, format_range};
 
-    let mut options = FormatOptions::default();
+    let options = FormatOptions::default();
     let source = "a:   1\n# prettier-ignore\nb:  [2,3]\nc:   4\n";
     assert_eq!(yaml_edit(source, "2,3", options), None);
 
@@ -4143,10 +4308,6 @@ fn yaml_range_selection() {
     assert!(
         matches!(invalid, Err(FormatRangeError::Format(e)) if e.span == text_range(source, "}"))
     );
-
-    options.require_pragma = true;
-    let source = "a:   1\nb:   2\n";
-    assert_eq!(yaml_edit(source, "b", options), None);
 
     let source = "# @format\ra:   1\rb:   2\r";
     let edit = yaml_edit(source, "b", options).unwrap();
@@ -4802,7 +4963,8 @@ fn markdown_front_matter_dispatch() {
         ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
-            writer.text_copied(self.0);
+            let body = self.0.strip_suffix(['\r', '\n']).unwrap_or(self.0);
+            writer.literal_text(context.allocator().alloc_str(body));
             Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }

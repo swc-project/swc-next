@@ -1256,6 +1256,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    pub(super) fn jsx_child_context(&self, data: ExprData) -> (ExpressionContext<'ast>, bool) {
+        let hug = self.jsx_expression_hugs(data, JsxBraceRole::Child);
+        let context = ExpressionContext::jsx_container(
+            ContentMode::Formatted,
+            OperandIndent::Expression,
+            hug && matches!(data, ExprData::ArrowFunctionExpression(_)),
+            self.jsx_container_call(data),
+        );
+        (context, hug)
+    }
+
     fn jsx_container_call(&self, mut data: ExprData) -> Option<CallExpression> {
         while let ExprData::ChainExpression(chain) = data {
             data = self.expression_data(chain.expression(self.ast));

@@ -79,7 +79,7 @@ test("respects stylesheet pragmas and keeps charset first", async () => {
   assert.equal(await format(ignored, { checkIgnorePragma: true }), ignored);
   const header = "---\nkey: value\n---\n";
   const marked = await format(header + "a{b:c}", { insertPragma: true });
-  assert.equal(marked, header + "\n/* @format */\n\na {\n  b: c;\n}\n");
+  assert.equal(marked, header + "\n/** @format */\n\na {\n  b: c;\n}\n");
   assert.equal(await format(marked, { insertPragma: true }), marked);
   const charset = '@charset "UTF-8";\n';
   assert.equal(await format(charset, { insertPragma: true }), charset);

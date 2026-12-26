@@ -1372,9 +1372,13 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         declaration: TsModuleDeclaration,
+        scopes: &mut ScopeTable<'a>,
+        current_scope: &mut ScopeId,
+        scope_flags: ScopeFlags,
     ) -> Vec<PreparedDeclaration> {
         let name = declaration.id(tree);
-        let (declarations, containers) = self.prepare_ts_module_containers(tree, name);
+        let (declarations, containers) =
+            self.prepare_ts_module_containers(tree, name, scopes, current_scope, scope_flags);
         let body = declaration.body(tree).map(|body| body.node_id());
         let context = if containers.len == 0 {
             TsContainerContext::UnsupportedExternalModule { body }
@@ -2099,6 +2103,9 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         name: TsModuleName,
+        scopes: &mut ScopeTable<'a>,
+        current_scope: &mut ScopeId,
+        scope_flags: ScopeFlags,
     ) -> (Vec<PreparedDeclaration>, Range) {
         match tree.ts_module_name_data(name) {
             TsModuleNameData::BindingIdentifier(identifier) => {
@@ -2120,8 +2127,16 @@ impl<'a> SymbolTracker<'a> {
                 let mut owners = Vec::with_capacity(members.len() + 1);
                 owners.push(owner);
                 let mut declarations = Vec::new();
-                for (name, node) in members {
+                for (name, node, scope_node) in members {
                     let parent = owner;
+                    let member_scope = scopes.push_scope(
+                        *current_scope,
+                        ScopeKind::TsModule,
+                        scope_node,
+                        scope_flags,
+                    );
+                    *current_scope = member_scope;
+                    self.record_scope(scope_node, member_scope);
                     let mut flags = self.pending.flags;
                     flags.insert(SymbolFlags::EXPORTED);
                     let declaration = PendingDeclaration {
@@ -2133,7 +2148,7 @@ impl<'a> SymbolTracker<'a> {
                         },
                     };
                     let (next_owner, prepared) =
-                        self.declare_ts_namespace_member(tree, parent, declaration, None);
+                        self.declare_ts_namespace_member(tree, parent, declaration, member_scope);
                     owner = next_owner;
                     if prepared.shared.is_some() {
                         declarations.push(prepared);
@@ -2370,21 +2385,20 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         owner: SymbolId,
         declaration: PendingDeclaration,
-        actual_scope: Option<ScopeId>,
+        actual_scope: ScopeId,
     ) -> (SymbolId, PreparedDeclaration) {
         let name = declaration.name;
         let name_text = tree.get_wtf8(name).as_bytes();
         let shared_existing = self.ts_container_member(owner, name_text);
-        let local_existing = actual_scope.and_then(|scope| self.own_binding(scope, name_text));
-        let target = actual_scope.unwrap_or(declaration.binding.scope);
+        let local_existing = self.own_binding(actual_scope, name_text);
         let mut declaration = declaration;
-        declaration.binding.scope = target;
+        declaration.binding.scope = actual_scope;
         let prepared = PreparedDeclaration {
             declaration,
             destination: DeclarationDestination::TsMember {
                 owner,
                 is_enum: false,
-                body_scope: actual_scope,
+                body_scope: Some(actual_scope),
                 projection_scope: None,
             },
             local: local_existing,
@@ -4116,7 +4130,7 @@ fn infer_owner(scope: &ScopeTable<'_>, current_scope: ScopeId) -> ScopeId {
 fn collect_ts_module_path(
     tree: &Ast<'_>,
     qualified: TsQualifiedName,
-    members: &mut Vec<(AstWtf8, NodeId)>,
+    members: &mut Vec<(AstWtf8, NodeId, NodeId)>,
 ) -> Option<NodeId> {
     let root = match tree.ts_qualified_name_left_data(qualified.left(tree)) {
         TsQualifiedNameLeftData::BindingIdentifier(identifier) => identifier.node_id(),
@@ -4128,7 +4142,11 @@ fn collect_ts_module_path(
         | TsQualifiedNameLeftData::ThisExpression(_) => return None,
     };
     let right = qualified.right(tree);
-    members.push((right.name(tree).into(), right.node_id()));
+    members.push((
+        right.name(tree).into(),
+        right.node_id(),
+        qualified.node_id(),
+    ));
     Some(root)
 }
 

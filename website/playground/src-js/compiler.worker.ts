@@ -167,8 +167,8 @@ function toApiOptions(options: Options) {
   );
   return {
     filename,
-    sourceMap: options.generator.sourceMap,
-    comments: options.generator.comments ? "all" : "none",
+    sourceMap: options.sourceMap,
+    comments: options.comments,
     parser: {
       lang,
       sourceType: options.parser.sourceType,
@@ -203,11 +203,7 @@ function toApiOptions(options: Options) {
         ? { assumptions: activeAssumptions }
         : {}),
     },
-    generator: {
-      minify: options.generator.minify,
-      asciiOnly: options.generator.asciiOnly,
-      inlineScript: options.generator.inlineScript,
-    },
+    generator: options.generator,
   };
 }
 

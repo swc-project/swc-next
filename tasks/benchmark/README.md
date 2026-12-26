@@ -11,7 +11,7 @@ cargo bench -p benchmark --bench parser
 ```
 
 Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `css`, `graphql`,
-`json`, `markdown`, or `yaml` instead of `parser` for those components.
+`json`, `markdown`, `markup`, or `yaml` instead of `parser` for those components.
 The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
@@ -37,6 +37,25 @@ them. The formatter consumes events directly, so its measurement includes parsin
 The `markdown` target parses and formats three [documents](fixtures/markdown)
 with the Extended dialect. It also measures wrapped prose on the Nix changelog.
 
+The `markup` target uses [18 complete files](fixtures/markup) from
+[pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark
+consumes events without building a tree. The formatter benchmark uses the same
+files and includes parsing, embedded languages, layout and printing with the
+default options for each dialect.
+
+| Dialect | Small (1 to <4 KiB) | Medium (6 to <18 KiB) | Large (20 to <100 KiB) |
+| --- | --- | --- | --- |
+| HTML | VS Code sign-in page | Bootstrap color modes | VS Code mock policy server |
+| XML | PowerShell package manifest | PowerShell performance regions | Razor syntax definitions |
+| Vue | Playground version selector | Playground header | Vue DevTools timeline |
+| Astro | Portfolio project page | Starlight tabs | AstroWind home page |
+| Svelte | Flowbite alert | Flowbite command palette | Flowbite split panes |
+| Angular | Search history | Home page | Navigation menu |
+
+```sh
+cargo bench --locked -p benchmark --bench markup
+```
+
 The `yaml` target measures time and throughput separately for parsing and
 formatting three [documents](fixtures/yaml) from
 [Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
@@ -52,7 +71,7 @@ cargo bench --locked -p benchmark --bench yaml
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
 `parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `css`, `graphql`, `json`,
-`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
+`markdown`, `markup`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
 benchmarks, so the Macro Runners only run them. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner
@@ -108,6 +127,13 @@ as the `json` wall-time target. The filter below selects both JSON and JSONC.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
+```
+
+The `parser` and `formatter` groups use the same 18 documents as the
+`markup` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markup::*'
 ```
 
 The `parser` and `formatter` groups measure the same three YAML inputs as the

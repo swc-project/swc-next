@@ -70,61 +70,12 @@ pub(super) struct Refresh<'a, 'ast> {
 impl Refresh<'_, '_> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L234>.
     pub(super) fn enter_module_items(&mut self, program: Program) {
-        let should_reset = self.visit_module(program);
-        self.handle_module_items(program, should_reset);
-    }
-
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L251>.
-    fn visit_module(&self, program: Program) -> bool {
-        struct SpanVisitor<'a, 'ast> {
-            ast: &'a Ast<'ast>,
-            leading: FxHashSet<u32>,
-            trailing: FxHashSet<u32>,
-            should_reset: bool,
-        }
-
-        impl<'ast> Visit<'ast> for SpanVisitor<'_, 'ast> {
-            const VISIT_TS_TYPES: bool = false;
-            fn ast(&self) -> &Ast<'ast> {
-                self.ast
-            }
-
-            fn enter_node(&mut self, node: NodeKindData) {
-                let span = self.ast.span(node.node_id());
-                self.should_reset |= self.leading.contains(&span.start)
-                    || self.trailing.contains(&span.start)
-                    || span
-                        .end
-                        .checked_sub(1)
-                        .is_some_and(|end| self.leading.contains(&end));
-            }
-        }
-
-        let comments = self.ast.comments();
-        if comments.is_empty() {
-            return false;
-        }
-        let mut visitor = SpanVisitor {
-            ast: self.ast,
-            leading: FxHashSet::default(),
-            trailing: FxHashSet::default(),
-            should_reset: false,
-        };
         let source_bytes = self.ast.source().as_bytes();
-        for comment in comments {
+        let should_reset = self.ast.comments().iter().any(|comment| {
             let text = self.ast.get_utf8(comment.value(source_bytes));
-            if text.len() >= 14 && text.contains("@refresh reset") {
-                match comment.position {
-                    CommentPosition::Leading => visitor.leading.insert(comment.attached_to),
-                    CommentPosition::Trailing => visitor.trailing.insert(comment.attached_to),
-                };
-            }
-        }
-        if !visitor.leading.is_empty() || !visitor.trailing.is_empty() {
-            program.directives(self.ast).visit_with(&mut visitor);
-            program.body(self.ast).visit_with(&mut visitor);
-        }
-        visitor.should_reset
+            text.len() >= 14 && text.contains("@refresh reset")
+        });
+        self.handle_module_items(program, should_reset);
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_react/src/refresh/mod.rs#L295>.

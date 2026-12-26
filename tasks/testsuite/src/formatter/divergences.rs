@@ -75,9 +75,75 @@ const fn stylesheet_fixture(
     }
 }
 
+const fn markup_fixture(path: &'static str, output: ExpectedOutput) -> Fixture {
+    Fixture {
+        path,
+        options: DEFAULT,
+        output: Some(output),
+    }
+}
+
 // List only snapshot mismatches with a verified reason. Use normalized options for
 // JS/TS and the Jest option suffix for snapshots. Empty means default options.
 pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
+    Divergence {
+        reason: "Keep incomplete HTML intact at EOF without inventing missing end tags",
+        fixtures: &[
+            markup_fixture(
+                "html/basics/broken-html.html",
+                ExpectedOutput::Sha256(
+                    "dee110c5a07fe6508cd904fd253fea775d0523e94a79dbccfd6e64ab7c8f1fb4",
+                ),
+            ),
+            markup_fixture(
+                "html/prettier_ignore/unclosed2.html",
+                ExpectedOutput::Text("<!-- prettier-ignore -->\n<p>\n# Hello world!\n<div>\n"),
+            ),
+        ],
+    },
+    Divergence {
+        reason: "Honor text/less on style elements and apply the same Less rules as lang=less",
+        fixtures: &[markup_fixture(
+            "html/css/less.html",
+            ExpectedOutput::Sha256(
+                "6210c35e44003d0d5d54cb70e5ad87d77e25cea661509490dc5a68e6f79ed437",
+            ),
+        )],
+    },
+    Divergence {
+        reason: "Keep unselected Vue component sections unchanged during range formatting",
+        fixtures: &[markup_fixture(
+            "vue/range/example.vue",
+            ExpectedOutput::Text(
+                "<template>\n  <p>Templates are formatted as well...\n    </p>\n</template>\n\n<script>\nlet Prettier = (format) => {\n  your.js(\"though\");\n};\n</script>\n\n<style>\n.and { css: too !important }\n</style>\n",
+            ),
+        )],
+    },
+    Divergence {
+        reason: "Preserve U+2005 in Vue custom blocks as non-HTML whitespace",
+        fixtures: &[markup_fixture(
+            "vue/multiparser/snippet: non-space",
+            ExpectedOutput::Text("<custom lang=\"markdown\">\n\u{2005}\n</custom>\n"),
+        )],
+    },
+    Divergence {
+        reason: "Keep punctuation attached to inline Astro links without adding visible whitespace",
+        fixtures: &[markup_fixture(
+            "astro/other/hugging/input.astro",
+            ExpectedOutput::Sha256(
+                "a762eb2c06e7e27f8e5f0d309d44e02e033984fe54e0ac62e14901cf683a553c",
+            ),
+        )],
+    },
+    Divergence {
+        reason: "Preserve Sass nesting when inconsistent indentation makes property ownership ambiguous",
+        fixtures: &[markup_fixture(
+            "astro/styles/with-indented-sass/input.astro",
+            ExpectedOutput::Sha256(
+                "268347c0a56bfd51c987820142ab67252d0d13e0abedfd16d1847d51849a607a",
+            ),
+        )],
+    },
     Divergence {
         reason: "Format selected CSS rules where Prettier leaves the range unchanged",
         fixtures: &[Fixture {

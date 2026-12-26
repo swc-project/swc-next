@@ -819,7 +819,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.source_has_comment_in_range(expression.span(ast)) {
             return false;
         }
-        let limit = usize::from(self.options.line_width) / 4;
+        let Some(layout) = self.standalone_layout() else {
+            return false;
+        };
+        let limit = usize::from(layout.line_width) / 4;
         loop {
             let content = self.expression_content(expression);
             let text = || self.source(content.expression.span(ast));

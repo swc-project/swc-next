@@ -1,5 +1,6 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { printer, utils } from "prettier/doc";
+import { parserPragmas, pragmaInserter } from "../pragma.js";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { decodeEmbeddedBlocks, formatMarkdownDocBuffer } from "./format.js";
@@ -19,13 +20,6 @@ function documentFor(node, options, requested = options[requestedRange]) {
   if (owner.document) return owner.document;
   const { binding } = node;
   const source = requested?.root.source ?? node.source;
-  if (
-    options.requirePragma ||
-    options.insertPragma ||
-    options.checkIgnorePragma
-  ) {
-    throw new Error("SWC Markdown does not yet support pragma options");
-  }
   const config = {
     dialect: options.parser === "swc-mdx" ? "mdx" : "markdown",
     proseWrap: options.proseWrap,
@@ -143,12 +137,13 @@ const parser = {
 };
 
 export const parsers = {
-  "swc-markdown": parser,
-  "swc-mdx": { ...parser },
+  "swc-markdown": { ...parser, ...parserPragmas("markdown") },
+  "swc-mdx": { ...parser, ...parserPragmas("markdown", "mdx") },
 };
 
 export const printers = {
   [astFormat]: {
+    insertPragma: pragmaInserter("markdown", "mdast"),
     preprocess: loadBinding,
     getVisitorKeys: () => [],
     // TODO: Return a normalized Markdown AST for Prettier's --debug-check.

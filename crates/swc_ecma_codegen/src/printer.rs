@@ -395,10 +395,7 @@ fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
     // Select the leading comments by attachment. The parser and transforms
     // attach a leading comment to the expression across removed parentheses
     // and erased syntax, which can hold other comments.
-    let is_attached = |comment: &Comment| {
-        comment.position == CommentPosition::Leading
-            && (span.start..span.end).contains(&comment.attached_to)
-    };
+    let is_attached = |comment: &Comment| (span.start..span.end).contains(&comment.attached_to);
     let leading = &comments[..inner_start];
     let start = leading.iter().position(is_attached).unwrap_or(inner_start);
     if leading[start..].iter().all(is_attached) {
@@ -699,12 +696,16 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             let trimmed = value.trim_ascii();
             if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
                 if preserve_all && self.options.comments.annotations {
-                    if self.js.last().is_some_and(|&c| !c.is_ascii_whitespace()) {
+                    if self.js.last().is_some_and(|&c| {
+                        !c.is_ascii_whitespace()
+                            && (!self.options.minify || (c == b'/' && !self.js.ends_with(b"*/")))
+                    }) {
                         self.print(" ");
                     }
                     self.print("/* ");
                     self.print_ascii_bytes(trimmed);
-                    self.print(" */ ");
+                    self.print(" */");
+                    self.print_space();
                 }
                 continue;
             }
@@ -725,11 +726,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     self.print_newline();
                 }
                 self.print_indent();
-            } else if self
-                .js
-                .last()
-                .is_some_and(|&c| !c.is_ascii_whitespace() && (!self.options.minify || c == b'/'))
-            {
+            } else if self.js.last().is_some_and(|&c| {
+                !c.is_ascii_whitespace()
+                    && (!self.options.minify || (c == b'/' && !self.js.ends_with(b"*/")))
+            }) {
                 self.print(" ");
             }
             match comment.kind {
@@ -858,35 +858,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
         }
         self.js.extend_from_slice(&text[start..]);
-    }
-
-    #[inline]
-    fn print_attached_trailing_comments(&mut self, attached_to: u32) {
-        if self.next_comment_end == u32::MAX || attached_to == 0 {
-            return;
-        }
-        self.print_attached_trailing_comments_slow(attached_to);
-    }
-
-    #[cold]
-    fn print_attached_trailing_comments_slow(&mut self, attached_to: u32) {
-        let mut trim_trailing_space = false;
-        while self.next_comment_end != u32::MAX {
-            let comment = self.comments[self.next_comment];
-            if comment.position != CommentPosition::Trailing || comment.attached_to != attached_to {
-                break;
-            }
-            let len_before = self.js.len();
-            self.print_comments_before_slow(comment.span.end, false, true);
-            if self.js.len() > len_before {
-                trim_trailing_space = comment.kind == CommentKind::Block
-                    && !self.comment_has_line_terminator(comment);
-            }
-        }
-        if trim_trailing_space && self.js.last() == Some(&b' ') {
-            self.js.pop();
-            self.needs_column_scan = true;
-        }
     }
 
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
@@ -2019,7 +1990,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.print_space();
         self.print_function_body(f.body(self.ast));
         self.forbid_in = old_forbid_in;
-        self.print_attached_trailing_comments(f.body(self.ast).span(self.ast).end);
         if wrap {
             self.print(")");
         }
@@ -3284,12 +3254,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
+            if self.js.last() == Some(&b'/') && !self.js.ends_with(b"*/") {
                 self.print(" ");
             }
             let start = self.js.len();
             self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
+            self.print("/* #__PURE__ */");
+            self.print_space();
             self.advance_expr_start(start);
         }
         let callee = e.callee(self.ast);
@@ -3334,12 +3305,13 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print("(");
         }
         if print_pure {
-            if self.js.last() == Some(&b'/') {
+            if self.js.last() == Some(&b'/') && !self.js.ends_with(b"*/") {
                 self.print(" ");
             }
             let start = self.js.len();
             self.add_source_mapping(e.span(self.ast));
-            self.print("/* #__PURE__ */ ");
+            self.print("/* #__PURE__ */");
+            self.print_space();
             self.advance_expr_start(start);
         }
         self.print_space_before_identifier();
@@ -3630,28 +3602,8 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             }
         }
         let close_offset = e.span(self.ast).end.saturating_sub(1);
-        if self.next_comment_end <= close_offset
-            && let Some(id) = props.last()
-        {
-            match self
-                .ast
-                .object_property_kind_data(self.ast.get_node_in_sub_range(id))
-            {
-                ObjectPropertyKindData::SpreadElement(s) => {
-                    self.print_attached_trailing_comments(s.argument(self.ast).span(self.ast).end);
-                }
-                ObjectPropertyKindData::ObjectProperty(p)
-                    if !p.method(self.ast)
-                        && p.kind(self.ast) == PropertyKind::Init
-                        && !self.can_use_shorthand_property(p) =>
-                {
-                    self.print_attached_trailing_comments(p.value(self.ast).span(self.ast).end);
-                }
-                _ => {}
-            }
-        }
         self.print_comments_before(close_offset, false, true);
-        if !props.is_empty() {
+        if !props.is_empty() && self.js.last() != Some(&b' ') {
             self.print_space();
         }
         self.add_source_mapping_end(e.span(self.ast), 1);
@@ -3699,9 +3651,6 @@ impl<'ast, 'a> Printer<'ast, 'a> {
             self.print_space();
             let body = f.body(self.ast);
             self.print_function_body(body);
-            if matches!(kind, PropertyKind::Get | PropertyKind::Set) {
-                self.print_attached_trailing_comments(body.span(self.ast).end);
-            }
             return;
         }
         self.print_property_key(p.key(self.ast), p.computed(self.ast));
@@ -6368,7 +6317,6 @@ mod tests {
             span: Span::new(start, end),
             attached_to,
             kind: CommentKind::Block,
-            position: CommentPosition::Leading,
         }
     }
 

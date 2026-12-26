@@ -1787,6 +1787,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let boundary = Span::new(left_end, right_start);
         let (source_comments, comments) = self.source_and_pending_comments_in_range(boundary)?;
         let operator = entry.binary.operator.as_str();
+        let leading = self.options.experimental_operator_position == crate::OperatorPosition::Start
+            || operator == "|"
+                && matches!(
+                    self.fragment_boundary,
+                    crate::formatter::fragments::Boundary::Attribute { leading_pipe: true }
+                );
         // The last token still belongs to the covered line when its end is exclusive.
         let left_token = left_end.saturating_sub(1);
         let source_placement = entry.suppression.is_some()
@@ -1837,8 +1843,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     operator_start,
                 ))
             };
-            let leading_operator = !inline
-                && self.options.experimental_operator_position == crate::OperatorPosition::Start;
+            let leading_operator = !inline && leading;
             separator.write(writer, |writer| {
                 if leading_operator {
                     writer.line();
@@ -1873,8 +1878,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let comparison_gap = self.comparison_list_operator_gap(entry.binary);
         let break_before = !inline
-            && (self.options.experimental_operator_position == crate::OperatorPosition::Start
-                || matches!(comparison_gap, Some(ComparisonOperatorGap::BreakBefore)));
+            && (leading || matches!(comparison_gap, Some(ComparisonOperatorGap::BreakBefore)));
         if source_comments.is_empty() {
             if break_before {
                 writer.line();
@@ -1936,7 +1940,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // An own-line comment leading the right operand precedes a leading
         // operator. Keep the same split when the input already uses this layout.
         if break_before
-            && self.options.experimental_operator_position == crate::OperatorPosition::Start
+            && leading
             && mode == ContentMode::Formatted
             && trailing_limit == source_comments.len()
             && let Some(first) = source_comments

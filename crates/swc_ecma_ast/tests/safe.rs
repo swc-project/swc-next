@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstCtx, BinaryOperator, BindingIdentifier, CallExpression, CloneIn, Comment,
-    CommentKind, CommentPosition, DUMMY_SP, DeclData, Expr, ExprData, GetSpan, IdentifierReference,
+    CommentKind, DUMMY_SP, DeclData, Expr, ExprData, GetSpan, IdentifierReference,
     ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, ModuleExportNameData,
     NodeId, NodeKind, NodeKindData, PropertyKeyData, SetSpan, Span, Stmt, StmtData, StringLiteral,
     SubRange, Traverse, TraverseAction, TraverseCtx, TraverseMut, TraverseMutCtx, TraverseMutWith,
@@ -550,24 +550,19 @@ fn comments() {
             Comment {
                 span: Span::new(0, 5),
                 kind: CommentKind::Line,
-                position: CommentPosition::Leading,
                 attached_to: 6,
             },
             Comment {
                 span: Span::new(6, 14),
                 kind: CommentKind::Block,
-                position: CommentPosition::Trailing,
-                attached_to: 6,
+                attached_to: 14,
             },
         ],
     );
 
     ctx.with_mut(|ast| {
-        ast.retarget_comments(|pos, offset| match pos {
-            CommentPosition::Leading => Some(offset + 2),
-            CommentPosition::Trailing => None,
-        });
-        ast.retain_comments(|c| c.kind == CommentKind::Line || c.attached_to == 6);
+        ast.retarget_comments(|offset| (offset == 6).then_some(offset + 2));
+        ast.retain_comments(|c| c.kind == CommentKind::Line || c.attached_to == 14);
     });
 
     ctx.with(|ast| {
@@ -576,9 +571,8 @@ fn comments() {
         let c1 = ast.comments()[1];
         assert_eq!(c0.attached_to, 8);
         assert_eq!(c0.kind, CommentKind::Line);
-        assert_eq!(c0.position, CommentPosition::Leading);
         assert_eq!(c0.text(ast.source()), Some(" hi"));
-        assert_eq!(c1.attached_to, 6);
+        assert_eq!(c1.attached_to, 14);
         assert_eq!(c1.text(ast.source()), Some(" ok "));
 
         let invalid = Comment::new(Span::new(0, 99), CommentKind::Block);
@@ -596,7 +590,7 @@ fn comments() {
 
         let map = ast.create_comments_map();
         assert_eq!(map.get(&8).unwrap().len(), 1);
-        assert_eq!(map.get(&6).unwrap().len(), 1);
+        assert_eq!(map.get(&14).unwrap().len(), 1);
     });
 
     ctx.with_mut(|ast| ast.retain_comments(|c| c.kind == CommentKind::Block));

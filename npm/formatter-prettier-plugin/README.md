@@ -1,12 +1,31 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, YAML, HTML, Vue, Angular, Astro, Svelte, and XML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
 ## Usage
 
 For the Prettier host, install `@swc-next/formatter-prettier-plugin` alongside Prettier and import the plugin for the language you want to format.
+
+### File pragmas
+
+Plugins with a built-in Prettier counterpart use its parser's `hasPragma` and
+`hasIgnorePragma` hooks and its printer's `insertPragma` hook where available.
+Prettier applies these options before calling the native formatter.
+
+- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
+- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
+- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`.
+
+JSON always satisfies `requirePragma` and ignores the other two options.
+JSONC uses JavaScript docblocks. JSON.stringify checks for markers but has no
+insertion hook, so `insertPragma` never adds a comment to a package manifest.
+
+Markdown and MDX recognize HTML and JSX comment markers. Insertion adds
+`<!-- @format -->` after any front matter. CSS, SCSS and Less use Prettier's
+stylesheet docblock rules after front matter. SWC skips insertion before a
+leading `@charset` to keep the encoding declaration first.
 
 ### JavaScript and TypeScript
 
@@ -22,11 +41,9 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
-Prettier checks the leading block comment after an optional shebang. Skipped files keep their original text and cursor position.
-
-- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
-- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
-- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
+Prettier checks the leading block comment after an optional shebang. With
+`checkIgnorePragma`, an ignore tag takes precedence over a formatting tag in
+the same comment. Skipped files keep their original text and cursor position.
 
 Prettier selects a guest for each embedded language. Load the CSS plugin to
 use `swc-scss` for CSS templates. Without it the JavaScript plugin requests
@@ -156,6 +173,38 @@ rules or declarations in their enclosing block. For Native or Wasm, call
 UTF-16 offsets, then `printRange` from `@swc-next/formatter`. Use `filepath`
 for inference or set `dialect` explicitly.
 
+### HTML, Vue, Angular, Astro, Svelte and XML
+
+Load `@swc-next/formatter-prettier-plugin/markup` for `swc-html`, `swc-vue`,
+`swc-angular`, `swc-astro`, `swc-svelte` and `swc-xml`. File inference treats
+`.component.html` as Angular and standalone SVG and MathML files as XML.
+
+```js
+import * as prettier from "prettier";
+import * as markup from "@swc-next/formatter-prettier-plugin/markup";
+
+const output = await prettier.format("<template><p>{{x+y}}</p></template>", {
+  plugins: [markup],
+  filepath: "App.vue",
+});
+```
+
+Scripts, styles and template expressions use the built-in SWC formatters.
+With the SWC JavaScript plugin, registered `swc-html` and `swc-angular`
+parsers take precedence in templates. The SWC Markdown plugin also uses
+registered markup parsers in code fences.
+
+HTML, Vue and Angular use Prettier's HTML pragma hooks. Svelte recognizes
+a leading `<!-- @format -->` or `<!-- @prettier -->` for `requirePragma`.
+Astro and XML do not apply file pragmas.
+
+On a Prettier host with `printer.getRangeNodes`, selections expand to complete
+nodes. Prettier 3.10.1 leaves plugin selections unchanged. For native or Wasm
+formatting, import `formatRange` from
+`@swc-next/formatter-prettier-plugin/markup/native` and pass its result to
+`printRange` from `@swc-next/formatter`. Use UTF-16 offsets and specify
+`filepath` or `dialect` for inputs other than HTML.
+
 ### GraphQL
 
 Use `swc-graphql` for operations, fragments and schemas, or set `filepath` to a
@@ -236,8 +285,6 @@ For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-pr
 Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
 Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
-
-The JSON and Markdown plugins reject pragma options.
 
 ## Testing
 

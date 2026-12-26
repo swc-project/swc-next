@@ -93,7 +93,7 @@ impl<'a> Formatter<'a> {
             }
             if node.kind == Kind::Comment {
                 ignore = self.ignore(node);
-                w.text(self.text(node));
+                self.comment(w, node);
                 continue;
             }
             if content || !node.content() {
@@ -166,7 +166,7 @@ impl<'a> Formatter<'a> {
                 }
             }
             if first.kind == Kind::Comment {
-                w.text(self.text(first));
+                self.comment(w, first);
                 ignore = self.ignore(first);
                 i += 1;
                 continue;
@@ -183,6 +183,10 @@ impl<'a> Formatter<'a> {
                 CollectionKind::Sequence => {
                     if first.kind != Kind::SequenceEntry {
                         return Err(first.error("Expected sequence entry"));
+                    }
+                    if item.len() == 1 {
+                        w.text("-");
+                        continue;
                     }
                     w.text("- ");
                     if matches!(&item[1..], [comment] if comment.kind == Kind::Comment) {
@@ -307,7 +311,7 @@ impl<'a> Formatter<'a> {
             }
             if node.kind == Kind::Comment {
                 w.break_parent();
-                w.text(self.text(node));
+                self.comment(w, node);
                 ignore = self.flow_ignore(nodes, i);
                 i += 1;
                 continue;
@@ -357,7 +361,7 @@ impl<'a> Formatter<'a> {
                 } else {
                     w.hard_line();
                 }
-                w.text(self.text(&nodes[j]));
+                self.comment(w, &nodes[j]);
             }
             i += 1;
         }

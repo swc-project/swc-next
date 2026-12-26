@@ -15,7 +15,6 @@ bitflags! {
         const IS_UNCONDITIONALLY_RESERVED = 1 << 19;
         const IS_STRICT_MODE_RESERVED = 1 << 20;
         const IS_KEYWORD = 1 << 21;
-        const CAN_HAVE_TRAILING_COMMENT = 1 << 22;
         const IS_IDENTIFIER_CANDIDATE = 1 << 23;
         const CONTEXTUAL_INFIX_PREC = 1 << 24;
         const IS_TYPE_START = 1 << 25;
@@ -26,7 +25,6 @@ bitflags! {
         const IS_BINARY_OP_LIKE = 1 << 30;
         const IS_FN_OR_CTOR_TYPE_START = 1 << 31;
 
-        const IS_BIN_OP = Self::IS_BINARY_OP.bits() | Self::IS_LOGICAL_OP.bits();
         const CAN_PARSE_TYPE_FOR_RECOVERY =
             Self::IS_TYPE_START.bits() | Self::IS_IDENTIFIER_LIKE.bits();
     }
@@ -82,7 +80,7 @@ const TOKEN_TAG_COUNT: usize = 159;
 
 const PREC_SHIFT: u32 = 8;
 const PREC_OVERLAP: u32 = 0b11111;
-const NUMERIC_LITERAL_FLAGS: u32 = flags!(IS_NUMERIC_LITERAL | CAN_HAVE_TRAILING_COMMENT);
+const NUMERIC_LITERAL_FLAGS: u32 = flags!(IS_NUMERIC_LITERAL);
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -92,16 +90,14 @@ pub enum TokenTag {
     OctalLiteral = 41 | NUMERIC_LITERAL_FLAGS,
     BinaryLiteral = 42 | NUMERIC_LITERAL_FLAGS,
     BigIntLiteral = 43 | NUMERIC_LITERAL_FLAGS,
-    StringLiteral = 44 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
-    RegexLiteral = 45 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_EXPR_START),
-    NoSubstitutionTemplate = 46
-        | ((Precedence::Call as u32) << PREC_SHIFT)
-        | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
-    TemplateHead = 47
-        | ((Precedence::Call as u32) << PREC_SHIFT)
-        | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
-    TemplateMiddle = 48 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    TemplateTail = 49 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    StringLiteral = 44 | flags!(IS_TYPE_START | IS_EXPR_START),
+    RegexLiteral = 45 | flags!(IS_EXPR_START),
+    NoSubstitutionTemplate =
+        46 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(IS_TYPE_START | IS_EXPR_START),
+    TemplateHead =
+        47 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(IS_TYPE_START | IS_EXPR_START),
+    TemplateMiddle = 48,
+    TemplateTail = 49,
 
     True = 50
         | flags!(
@@ -216,12 +212,12 @@ pub enum TokenTag {
         | ((Precedence::Call as u32) << PREC_SHIFT)
         | flags!(IS_TYPE_START | IS_EXPR_START | IS_FN_OR_CTOR_TYPE_START),
     RightParen = 62,
-    LeftBrace = 63 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
-    RightBrace = 64 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    LeftBrace = 63 | flags!(IS_TYPE_START | IS_EXPR_START),
+    RightBrace = 64,
     LeftBracket =
         65 | ((Precedence::Member as u32) << PREC_SHIFT) | flags!(IS_TYPE_START | IS_EXPR_START),
     RightBracket = 66,
-    Semicolon = 67 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    Semicolon = 67,
     Comma = 68 | ((Precedence::Comma as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP_LIKE),
     Dot = 69 | ((Precedence::Member as u32) << PREC_SHIFT),
     Spread = 70 | flags!(IS_TYPE_START | IS_EXPR_START),
@@ -355,7 +351,7 @@ pub enum TokenTag {
     With = 123 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Debugger = 124 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
 
-    Identifier = 125 | flags!(IS_IDENTIFIER_LIKE | CAN_HAVE_TRAILING_COMMENT),
+    Identifier = 125 | flags!(IS_IDENTIFIER_LIKE),
     PrivateIdentifier = 126 | flags!(IS_EXPR_START),
 
     Get = 127 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -393,8 +389,8 @@ pub enum TokenTag {
     Undefined = 155 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Unknown = 156 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
 
-    JsxIdentifier = 157 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    JsxText = 158 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    JsxIdentifier = 157,
+    JsxText = 158,
     Eof = 159,
 }
 
@@ -908,16 +904,6 @@ impl TokenTag {
     #[inline]
     pub fn is_binary_operator(self) -> bool {
         self.has_flag(TokenFlags::IS_BINARY_OP)
-    }
-
-    #[inline]
-    pub fn can_have_trailing_line_comment(self) -> bool {
-        !TokenFlags::from_bits_retain(self.raw()).intersects(TokenFlags::IS_BIN_OP)
-    }
-
-    #[inline]
-    pub fn can_have_trailing_comment(self) -> bool {
-        self.has_flag(TokenFlags::CAN_HAVE_TRAILING_COMMENT)
     }
 
     #[inline]

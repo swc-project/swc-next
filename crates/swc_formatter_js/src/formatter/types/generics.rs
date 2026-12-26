@@ -60,13 +60,14 @@ pub(in crate::formatter) enum TypeParameterContext {
 enum TypeList {
     Arguments(TsTypeParameterInstantiation, TypeArgumentOwner),
     Parameters(TsTypeParameterDeclaration),
+    BareParameters(TsTypeParameterDeclaration),
 }
 
 impl TypeList {
     fn span(self, ast: &swc_next_ecma_ast::Ast<'_>) -> Span {
         match self {
             Self::Arguments(node, _) => node.span(ast),
-            Self::Parameters(node) => node.span(ast),
+            Self::Parameters(node) | Self::BareParameters(node) => node.span(ast),
         }
     }
 }
@@ -674,6 +675,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_type_parameters_with_tail(node, context, mode, tail, writer)
     }
 
+    pub(crate) fn format_type_parameter_fragment(
+        &mut self,
+        writer: &mut Writer<'ast>,
+    ) -> Option<()> {
+        let ast = self.ast;
+        let node = ast.root_type_parameters();
+        let members = node.params(ast).iter().map(|id| {
+            GenericMember::Parameter(
+                ast.get_node_in_sub_range(id),
+                TypeParameterContext::Callable,
+            )
+        });
+        self.format_generic_list(
+            TypeList::BareParameters(node),
+            members,
+            TrailingCommaPolicy::Forbidden,
+            writer,
+        )
+        .ok()?;
+        self.comments.first().is_none().then_some(())
+    }
+
     pub(in crate::formatter) fn format_type_parameters_with_tail(
         &mut self,
         node: TsTypeParameterDeclaration,
@@ -820,7 +843,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
-        let content = Span::new(span.start + 1, span.end - 1);
+        let delimited = !matches!(node, TypeList::BareParameters(_));
+        let content = if delimited {
+            Span::new(span.start + 1, span.end - 1)
+        } else {
+            span
+        };
         let mut sequence = DelimitedSequence::new(self, content, || {
             let mut members = members.clone().rev();
             let last = members.next()?.span(ast);
@@ -1117,7 +1145,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TypeLayout::CallerIndented
         };
         let mut format = |writer: &mut Writer<'ast>| {
-            writer.text("<");
+            if delimited {
+                writer.text("<");
+            }
             let mut format_members = |writer: &mut Writer<'ast>| {
                 if let Some((gap, comments)) = leading_source {
                     self.format_verbatim_with_comments(gap, comments, writer)?;
@@ -1233,7 +1263,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.soft_line();
                 }
             });
-            writer.text(">");
+            if delimited {
+                writer.text(">");
+            }
             Ok(())
         };
         if hug {

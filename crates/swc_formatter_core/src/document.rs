@@ -153,6 +153,10 @@ impl FragmentSummary {
     const EXTENDED_PRINT: u16 = 1 << 7;
     const HAS_LABELS: u16 = 1 << 8;
     const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
+    const MULTILINE_TEXT: u16 = 1 << 10;
+
+    // Structural transforms visit even the inactive states of a source group.
+    const STRUCTURAL: u16 = Self::HAS_LABELS | Self::MULTILINE_TEXT;
 
     fn effect(self) -> BreakEffect {
         BreakEffect((self.0 & Self::REQUIRED) as u8)
@@ -186,6 +190,10 @@ impl FragmentSummary {
 
     fn has_labels(self) -> bool {
         self.0 & Self::HAS_LABELS != 0
+    }
+
+    fn has_multiline_text(self) -> bool {
+        self.0 & Self::MULTILINE_TEXT != 0
     }
 }
 

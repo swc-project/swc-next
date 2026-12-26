@@ -24,8 +24,8 @@ use self::{
     string_pool::StringPool,
 };
 use crate::{
-    AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, Lang, NodeId, NodeKind,
-    Program, SourceType, Span, Stmt, SubRange, brand, handle::SubRangeNode,
+    AstNode, AstUtf8, AstWtf8, Comment, ExtraDataId, Lang, NodeId, NodeKind, SourceType, Span,
+    SubRange, brand, handle::SubRangeNode,
 };
 
 const _: () = {
@@ -92,58 +92,14 @@ multi_index_vec! {
 
 impl<'a, B> Ast<'a, B> {
     #[inline]
-    fn root_node_id(&self) -> NodeId<B> {
+    pub(crate) fn root_node_id(&self) -> NodeId<B> {
         let raw = self.root.expect("AST has no root");
         NodeId::new(raw.raw())
     }
 
-    /// Returns the AST's root program.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the AST has no root or its root is not a program.
     #[inline]
-    pub fn root_program(&self) -> Program<B> {
-        let root = self.root_node_id();
-        assert_eq!(
-            self.node_kind(root),
-            NodeKind::Program,
-            "AST root is not a program"
-        );
-        // SAFETY: The node kind was checked above.
-        unsafe { Program::from_node_id_unchecked(root) }
-    }
-
-    /// Returns the AST's root expression.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the AST has no root or its root is not an expression.
-    #[inline]
-    pub fn root_expression(&self) -> Expr<B> {
-        let root = self.root_node_id();
-        assert!(
-            self.node_kind(root).is_expr(),
-            "AST root is not an expression"
-        );
-        // SAFETY: The node kind was checked above.
-        unsafe { Expr::from_node_id_unchecked(root) }
-    }
-
-    /// Returns the AST's root statement.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the AST has no root or its root is not a statement.
-    #[inline]
-    pub fn root_statement(&self) -> Stmt<B> {
-        let root = self.root_node_id();
-        assert!(
-            self.node_kind(root).is_stmt(),
-            "AST root is not a statement"
-        );
-        // SAFETY: The node kind was checked above.
-        unsafe { Stmt::from_node_id_unchecked(root) }
+    pub(crate) fn set_root_node_id(&mut self, root: NodeId<B>) {
+        self.root = Some(root.into_raw());
     }
 
     #[inline]
@@ -204,12 +160,9 @@ impl<'a, B> Ast<'a, B> {
     /// The callback receives each comment's position and current attachment
     /// offset. Returning `Some` replaces the offset, while `None` leaves it
     /// unchanged.
-    pub fn retarget_comments(
-        &mut self,
-        mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
-    ) {
+    pub fn retarget_comments(&mut self, mut retarget: impl FnMut(u32) -> Option<u32>) {
         for comment in &mut self.attached_comments {
-            if let Some(attached_to) = retarget(comment.position, comment.attached_to) {
+            if let Some(attached_to) = retarget(comment.attached_to) {
                 comment.attached_to = attached_to;
             }
         }
@@ -562,24 +515,6 @@ impl<'a, B> Ast<'a, B> {
     /// Removes all attached comments.
     pub fn clear_attached_comments(&mut self) {
         self.attached_comments.clear();
-    }
-
-    /// Sets a program as the AST root.
-    #[inline]
-    pub fn set_root_program(&mut self, root: Program<B>) {
-        self.root = Some(root.node_id().into_raw());
-    }
-
-    /// Sets an expression as the AST root.
-    #[inline]
-    pub fn set_root_expression(&mut self, root: Expr<B>) {
-        self.root = Some(root.node_id().into_raw());
-    }
-
-    /// Sets a statement as the AST root.
-    #[inline]
-    pub fn set_root_statement(&mut self, root: Stmt<B>) {
-        self.root = Some(root.node_id().into_raw());
     }
 
     /// Reserves storage for parser output without changing logical lengths.

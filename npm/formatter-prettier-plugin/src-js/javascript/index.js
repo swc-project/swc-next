@@ -1,6 +1,6 @@
-import { createRequire } from "node:module";
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { printers as estreePrinters } from "prettier/plugins/estree";
+import { parserPragmas } from "../pragma.js";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { withLocation } from "../result.js";
@@ -18,13 +18,6 @@ function sourceTypeForPath(path) {
   if (/\.(?:mjs|mts)$/iu.test(path)) return "module";
   if (/\.(?:cjs|cts)$/iu.test(path)) return "commonjs";
   return "unambiguous";
-}
-
-const requirePlugin = createRequire(import.meta.url);
-
-// Keep the pragma hooks synchronous without loading Babel for ordinary formatting.
-function babelParser() {
-  return requirePlugin("prettier/plugins/babel").parsers.babel;
 }
 
 async function preprocess(node, options) {
@@ -102,8 +95,7 @@ async function preprocess(node, options) {
 function parser(lang) {
   return {
     astFormat: "SWCFMT",
-    hasPragma: (source) => babelParser().hasPragma(source),
-    hasIgnorePragma: (source) => babelParser().hasIgnorePragma(source),
+    ...parserPragmas("babel"),
     locStart: (node) => node.start ?? 0,
     locEnd: (node) => node.end ?? node.source.length,
     parse: (source) => ({ type: "SWCFMT", source, lang }),

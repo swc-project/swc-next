@@ -1,0 +1,11 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+@Component({ template: `<p>{{ x + 1 }}</p>` })
+class Card {}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+@Component({ template: `<p>{{ x + 1 }}</p>` })
+class Card {}

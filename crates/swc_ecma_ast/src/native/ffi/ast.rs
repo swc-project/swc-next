@@ -53,8 +53,7 @@ use crate::native::{
     ast_payload::{NodePayload, swap_payload_endian},
 };
 use crate::{
-    Ast, AstCtx, Comment, CommentKind, CommentPosition, Diagnostic, Lang, NodeId, NodeKind,
-    SourceType, Span,
+    Ast, AstCtx, Comment, CommentKind, Diagnostic, Lang, NodeId, NodeKind, SourceType, Span,
 };
 
 const HEADER_SIZE: usize = 40;
@@ -79,12 +78,10 @@ const _: () = {
     assert!(align_of::<NodePayload>() <= 8);
     assert!(align_of::<ExtraDataUnit>() == 4);
     assert!(size_of::<CommentKind>() == 2);
-    assert!(size_of::<CommentPosition>() == 2);
     assert!(size_of::<Comment>() == COMMENT_SIZE);
     assert!(offset_of!(Comment, span) == 0);
     assert!(offset_of!(Comment, attached_to) == 8);
     assert!(offset_of!(Comment, kind) == 12);
-    assert!(offset_of!(Comment, position) == 14);
 };
 
 /// Return the exact number of bytes required to serialize `tree` and `diagnostics`.

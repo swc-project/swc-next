@@ -1,0 +1,44 @@
+formatter * prettier-plugin-astro 1.1.2 * astro
+========================================
+Fixture revision: 9819272971e57cb563740285d44cc29022234c83
+Scope: whole-document input/output pairs
+Passed: 91/93 (97.85%)
+Snapshot matched: 91/93
+Mismatched: 2/93
+Known mismatches: 2/93
+Unexplained mismatches: 0/93
+Parse errors: 0/93
+Not idempotent: 0/93
+Excluded: 19
+
+# Excluded
+
+- astro/basic/html-srcset-attribute/input.astro (astroCompressHTML)
+- astro/basic/html-style-attribute/input.astro (astroCompressHTML)
+- astro/options/option-astro-allow-shorthand-false/input.astro (astroAllowShorthand)
+- astro/options/option-astro-allow-shorthand-true/input.astro (astroAllowShorthand)
+- astro/options/option-astro-compress-html-html/input.astro (astroCompressHTML)
+- astro/options/option-astro-compress-html-none/input.astro (astroCompressHTML)
+- astro/options/option-astro-skip-frontmatter-true/input.astro (astroSkipFrontmatter)
+- astro/other/body-content-whitespace/input.astro (astroCompressHTML)
+- astro/other/comment-before-custom-element/input.astro (astroCompressHTML)
+- astro/other/dangling-bracket-attributes/input.astro (astroCompressHTML)
+- astro/other/dotted-component-name/input.astro (astroCompressHTML)
+- astro/other/embedded-expr-options/input.astro (custom plugin)
+- astro/other/format-with-cursor-position/input.astro (cursor request)
+- astro/other/lending-closing-bracket/input.astro (astroCompressHTML)
+- astro/other/slot-empty-container/input.astro (astroCompressHTML)
+- astro/other/slot-empty-container-html/input.astro (astroCompressHTML)
+- astro/other/srcset-commas/input.astro (astroCompressHTML)
+- astro/other/strict-sensitivity-none/input.astro (astroCompressHTML)
+- astro/other/style-attribute-quotes/input.astro (astroCompressHTML)
+
+# Known divergences
+
+## Keep punctuation attached to inline Astro links without adding visible whitespace
+
+- astro/other/hugging/input.astro
+
+## Preserve Sass nesting when inconsistent indentation makes property ownership ambiguous
+
+- astro/styles/with-indented-sass/input.astro

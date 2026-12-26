@@ -61,7 +61,6 @@ pub(super) fn format<'a>(
     }
     let doc = ast_to_writer(&document, context, options)?
         .finish()
-        .strip_trailing_hardline()
         .map_text(escape_template_text);
     writer.text("`");
     if front_matter {

@@ -1,0 +1,14 @@
+[package]
+description          = "Experimental and unstable HTML, XML and component template formatting for SWC Next"
+edition              = "2024"
+homepage.workspace   = true
+keywords             = ["html", "xml", "formatting", "pretty-printing"]
+license.workspace    = true
+name                 = "swc_next_formatter_markup"
+repository.workspace = true
+version              = "0.12.0"
+
+[dependencies]
+swc_next_formatter_core = { workspace = true }
+swc_next_formatter_host = { workspace = true }
+swc_next_markup_parser  = { workspace = true }

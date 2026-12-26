@@ -87,7 +87,7 @@ pub fn format_css_range_doc_buffer_sync(
         start..end,
         &CssDocumentProducer,
         &syntax,
-        parse_error,
+        |error| Ok(parse_error(error)),
     )
 }
 

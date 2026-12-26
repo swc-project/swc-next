@@ -10,6 +10,7 @@ import { printDocBufferSync } from "@swc-next/formatter";
 import * as css from "@swc-next/formatter-prettier-plugin/css";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 import * as jsonPlugin from "@swc-next/formatter-prettier-plugin/json";
+import * as markup from "@swc-next/formatter-prettier-plugin/markup";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
 import {
   formatJsDocBufferSync,
@@ -20,7 +21,7 @@ import { toFormatterConfig } from "../src-js/javascript/options.js";
 import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
-const swcPlugins = [plugin, css, ...guestPlugins];
+const swcPlugins = [plugin, css, markup, ...guestPlugins];
 
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtureRoot = join(workspace, "crates/swc_formatter/tests/fixtures");

@@ -25,6 +25,10 @@ pub(super) fn inline<'a>(allocator: &'a Allocator, root: Fragment<'a>) -> Fragme
 }
 
 pub(super) fn replace_end_of_line<'a>(doc: Doc<'a>, replacement: Option<Doc<'a>>) -> Doc<'a> {
+    // Only LF inside text needs replacing. Explicit line instructions are already structural.
+    if !doc.root.summary.has_multiline_text() {
+        return doc;
+    }
     let allocator = doc.allocator;
     let mut group_count = doc.group_count;
     let replacement_label_data = replacement
@@ -89,6 +93,32 @@ pub(super) enum Operation<'a, 'op> {
 impl Operation<'_, '_> {
     fn removes_lines(self) -> bool {
         matches!(self, Self::RemoveLines | Self::Inline)
+    }
+
+    // Substitutions and group renaming preserve ordinary layout markers.
+    // Openers with an end offset must still track their rewritten closing marker.
+    fn can_copy(self, element: &Instruction<'_>) -> bool {
+        use Instruction as I;
+
+        let preserves_text = match self {
+            Self::Labels(_) | Self::Remap(_) => true,
+            Self::Text(_) => false,
+            _ => return false,
+        };
+        match element {
+            I::Text { .. } | I::TextIfFlat { .. } | I::TextIfBreak { .. } => preserves_text,
+            I::NormalLine
+            | I::SoftLine
+            | I::HardLine
+            | I::LiteralLine
+            | I::EndGroup(_)
+            | I::StartIndent
+            | I::EndIndent
+            | I::StartFill
+            | I::EndFill
+            | I::EndFillPart => true,
+            _ => false,
+        }
     }
 }
 
@@ -248,6 +278,11 @@ pub(super) fn rewrite<'a>(
                 }
             }
             if let [element] = scope {
+                if operation.can_copy(element) {
+                    updated.push(*element);
+                    source_index += 1;
+                    continue;
+                }
                 if operation.removes_lines()
                     && matches!(
                         element,

@@ -139,31 +139,17 @@ impl Default for Context {
     }
 }
 
-impl From<SourceType> for Context {
-    fn from(source_type: SourceType) -> Self {
-        let mut context = Self::default();
-        context.set(Self::AWAIT, source_type == SourceType::Module);
-        context.set(Self::RETURN, source_type == SourceType::CommonJs);
-        context
-    }
-}
-
 impl Context {
-    fn for_fragment(
-        source_type: SourceType,
-        fragment_context: FragmentContext,
-        statement_context: StatementContext,
-    ) -> Self {
+    fn for_fragment(source_type: SourceType, fragment_context: FragmentContext) -> Self {
         let mut context = Self::default();
-        context.set(Self::YIELD, fragment_context.allows_yield());
-        let allows_await = fragment_context.allows_await()
-            || source_type == SourceType::Module
-                && statement_context == StatementContext::ModuleItem;
-        context.set(Self::AWAIT, allows_await);
-        context.set(
-            Self::RETURN,
-            fragment_context.is_function() || source_type == SourceType::CommonJs,
-        );
+        if fragment_context.is_function() {
+            context.insert(Self::RETURN);
+            context.set(Self::AWAIT, fragment_context.allows_await());
+            context.set(Self::YIELD, fragment_context.allows_yield());
+        } else {
+            context.set(Self::AWAIT, source_type == SourceType::Module);
+            context.set(Self::RETURN, source_type == SourceType::CommonJs);
+        }
         context
     }
 }
@@ -477,15 +463,14 @@ impl ParserDiagnostics {
     }
 
     fn finish(self) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        for entry in self.entries {
-            let diagnostic = match entry {
-                DiagnosticEntry::Reported(diagnostic) | DiagnosticEntry::Deferred(diagnostic) => {
-                    diagnostic
-                }
-            };
-            diagnostics.push(diagnostic);
-        }
+        let mut diagnostics: Vec<_> =
+            self.entries
+                .into_iter()
+                .map(|entry| match entry {
+                    DiagnosticEntry::Reported(diagnostic)
+                    | DiagnosticEntry::Deferred(diagnostic) => diagnostic,
+                })
+                .collect();
         diagnostics.sort_by_key(|diagnostic| diagnostic.span.start);
         diagnostics
     }
@@ -624,16 +609,6 @@ impl StatementContext {
 }
 
 impl FragmentContext {
-    /// Returns the broadest statement grammar which is valid for this
-    /// enclosing context.
-    fn statement_context(self, source_type: SourceType) -> StatementContext {
-        if self.is_function() {
-            StatementContext::StatementListItem
-        } else {
-            source_type.into()
-        }
-    }
-
     const fn is_function(self) -> bool {
         !matches!(self, Self::TopLevel)
     }
@@ -1587,23 +1562,29 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    pub fn parse(mut self) -> ParseReturn<'a> {
+    pub fn parse(self) -> ParseReturn<'a> {
+        self.parse_program_fragment(FragmentContext::TopLevel)
+    }
+
+    /// `fragment_context` controls `return`, `await`, and `yield`.
+    /// Declarations and `new.target` follow the program's top-level rules.
+    pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
         }
         match self.source_type {
-            SourceType::Unambiguous => self.parse_unambiguous_program(),
+            SourceType::Unambiguous => self.parse_unambiguous_program(fragment_context),
             source_type => {
-                self.enter_program_context(source_type);
+                self.enter_program_context(source_type, fragment_context);
                 let body = self.parse_program_body();
                 self.finish_program(body)
             }
         }
     }
 
-    fn parse_unambiguous_program(mut self) -> ParseReturn<'a> {
-        self.enter_program_context(SourceType::Module);
+    fn parse_unambiguous_program(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+        self.enter_program_context(SourceType::Module, fragment_context);
         let body = self.parse_program_body();
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1613,7 +1594,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             UnambiguousParseAction::RelabelAsScript => self.set_source_type(SourceType::Script),
             UnambiguousParseAction::RetryAsScript => {
                 cold_path();
-                let (mut parser, body) = self.reparse_unambiguous_program_as(SourceType::Script);
+                let mut parser = self.restart_unambiguous();
+                parser.enter_program_context(SourceType::Script, fragment_context);
+                let body = parser.parse_program_body();
                 if body.is_some()
                     && !parser.diagnostics.has_errors()
                     && !parser.module_detection.is_esm()
@@ -1624,17 +1607,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         };
         self.finish_program(body)
-    }
-
-    /// Keep Unambiguous's lexical recovery while selecting a definite grammar.
-    fn reparse_unambiguous_program_as(
-        &self,
-        source_type: SourceType,
-    ) -> (Self, Option<ParsedBody>) {
-        let mut parser = self.restart_unambiguous();
-        parser.enter_program_context(source_type);
-        let body = parser.parse_program_body();
-        (parser, body)
     }
 
     /// Preserve lexical recovery for both program and expression-fragment retries.
@@ -1659,11 +1631,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         parser
     }
 
-    fn enter_program_context(&mut self, source_type: SourceType) {
+    fn enter_program_context(
+        &mut self,
+        source_type: SourceType,
+        fragment_context: FragmentContext,
+    ) {
         self.set_source_type(source_type);
-        self.context = Context::from(source_type);
-        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        self.context = Context::for_fragment(source_type, fragment_context);
         self.statement_context = source_type.into();
+        self.boundary_context = self.module_detection.program_scope(source_type, self.lang);
+        if fragment_context.is_function() {
+            // An await supplied by the host is not evidence of a module.
+            self.boundary_context
+                .remove(BoundaryContext::DETECT_MODULE_AWAIT);
+        }
     }
 
     fn finish_program(mut self, parsed_body: Option<ParsedBody>) -> ParseReturn<'a> {
@@ -1725,7 +1706,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// declaration from the end of a complete (or invalid) module.
     #[doc(hidden)]
     pub fn module_needs_more_input(mut self) -> bool {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         let complete = self.advance().is_some() && self.parse_program_body().is_some();
         !complete && self.lexer.cursor as usize == self.source.len()
     }
@@ -1735,7 +1716,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Accept empty, comment-only and JSX spread containers.
     #[doc(hidden)]
     pub fn expression_container_end(mut self) -> Option<u32> {
-        self.enter_program_context(SourceType::Module);
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         self.advance()?;
         if self.current_token.tag() != TokenTag::LeftBrace {
             return None;
@@ -1749,11 +1730,45 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .then(|| self.current_token.end())
     }
 
-    /// Parses the source as exactly one expression in `fragment_context`.
-    pub fn parse_expression_fragment(
-        mut self,
-        fragment_context: FragmentContext,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+    /// Parses arrow function parameters without the outer `()`.
+    /// Read the list with [`Ast::root_parameters`] inside [`AstCtx::with`].
+    pub fn parse_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
+            let kind = FormalParameterKind::ArrowFormalParameters;
+            let checkpoint = parser.scratch_a.begin();
+            let rest = parser.parse_formal_parameter_items(kind, false, TokenTag::Eof)?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.formal_parameters(span, items, rest, kind))
+        })?;
+        parser.ast.set_root_parameters(root);
+        Ok(parser.ast.into())
+    }
+
+    /// Parses TypeScript type parameters without the outer `<>`.
+    /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
+    pub fn parse_type_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
+            if !parser.lang.is_typescript() {
+                parser.report(
+                    parser.current_token.span(),
+                    "Type parameters require TypeScript",
+                    ReportOptions::default(),
+                );
+                return None;
+            }
+            let checkpoint = parser.scratch_a.begin();
+            let context = TypeParameterContext::Declaration;
+            parser.parse_angle_list_items(AngleListKind::Parameters(context), |parser| {
+                Some(parser.parse_type_parameter(context)?.node_id())
+            })?;
+            let items = parser.add_extra_from_scratch_a(checkpoint);
+            Some(parser.ast.ts_type_parameter_declaration(span, items))
+        })?;
+        parser.ast.set_root_type_parameters(root);
+        Ok(parser.ast.into())
+    }
+
+    fn check_fragment_hashbang(&mut self) -> Option<()> {
         if let Some(hashbang) = self.lexer.hashbang {
             let end = hashbang.start + hashbang.len;
             self.report(
@@ -1761,9 +1776,88 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 "Hashbang comments are only valid at the start of a program",
                 ReportOptions::default(),
             );
-            return Err(self.diagnostics.finish());
+            return None;
         }
 
+        Some(())
+    }
+
+    fn parse_bare_parameter_list<T>(
+        mut self,
+        parse: impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Result<(Self, T), Vec<Diagnostic>> {
+        if self.check_fragment_hashbang().is_none() {
+            return Err(self.diagnostics.finish());
+        }
+        self.ensure_capacity();
+        if self.advance().is_none() {
+            let node = self.finish_fragment::<T>(None)?;
+            return Ok((self, node));
+        }
+        match self.source_type {
+            SourceType::Unambiguous => self.parse_unambiguous_bare_parameter_list(parse),
+            source_type => {
+                let node = self.parse_bare_parameter_list_as(source_type, &parse);
+                let node = self.finish_fragment(node)?;
+                Ok((self, node))
+            }
+        }
+    }
+
+    fn parse_unambiguous_bare_parameter_list<T>(
+        mut self,
+        parse: impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Result<(Self, T), Vec<Diagnostic>> {
+        let node = self.parse_bare_parameter_list_as(SourceType::Module, &parse);
+        match self.module_detection.parse_action(&self.diagnostics) {
+            UnambiguousParseAction::KeepModule => {}
+            UnambiguousParseAction::RelabelAsCommonJs => {
+                self.set_source_type(SourceType::CommonJs);
+            }
+            UnambiguousParseAction::RelabelAsScript => self.set_source_type(SourceType::Script),
+            UnambiguousParseAction::RetryAsScript => {
+                cold_path();
+                let mut parser = self.restart_unambiguous();
+                let node = parser.parse_bare_parameter_list_as(SourceType::Script, &parse);
+                if node.is_some()
+                    && parser.current_token.tag() == TokenTag::Eof
+                    && !parser.diagnostics.has_errors()
+                    && !parser.module_detection.is_esm()
+                {
+                    parser.relabel_as_script_or_commonjs();
+                    let node = parser.finish_fragment(node)?;
+                    return Ok((parser, node));
+                }
+            }
+        }
+        let node = self.finish_fragment(node)?;
+        Ok((self, node))
+    }
+
+    fn parse_bare_parameter_list_as<T>(
+        &mut self,
+        source_type: SourceType,
+        parse: &impl Fn(&mut Self, Span) -> Option<T>,
+    ) -> Option<T> {
+        self.set_source_type(source_type);
+        self.boundary_context = BoundaryContext::local();
+        self.statement_context = StatementContext::StatementListItem;
+        let span = Span::new(0, self.source.len() as u32);
+        let node = parse(self, span)?;
+        if self.diagnostics.len() == 0 {
+            self.check_fragment_end();
+        }
+        Some(node)
+    }
+
+    /// Parses the source as exactly one expression in `fragment_context`.
+    pub fn parse_expression_fragment(
+        mut self,
+        fragment_context: FragmentContext,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        if self.check_fragment_hashbang().is_none() {
+            return Err(self.diagnostics.finish());
+        }
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
@@ -1771,7 +1865,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         match self.source_type {
             SourceType::Unambiguous => self.parse_unambiguous_expression_fragment(fragment_context),
             source_type => {
-                self.enter_fragment_context(source_type, fragment_context);
+                self.enter_expression_context(source_type, fragment_context);
                 let expr = self.parse_value_expression(Precedence::Lowest);
                 self.finish_expression_fragment(expr)
             }
@@ -1782,7 +1876,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        self.enter_fragment_context(SourceType::Module, fragment_context);
+        self.enter_expression_context(SourceType::Module, fragment_context);
         let expr = self.parse_value_expression(Precedence::Lowest);
         match self.module_detection.parse_action(&self.diagnostics) {
             UnambiguousParseAction::KeepModule => {}
@@ -1794,7 +1888,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 cold_path();
                 let mut parser = self.restart_unambiguous();
                 let expr = {
-                    parser.enter_fragment_context(SourceType::Script, fragment_context);
+                    parser.enter_expression_context(SourceType::Script, fragment_context);
                     parser.parse_value_expression(Precedence::Lowest)
                 };
                 if expr.is_some()
@@ -1810,28 +1904,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.finish_expression_fragment(expr)
     }
 
-    fn enter_fragment_context(
+    fn enter_expression_context(
         &mut self,
         source_type: SourceType,
         fragment_context: FragmentContext,
-    ) -> StatementContext {
-        let statement_context = fragment_context.statement_context(source_type);
-        self.set_source_type(source_type);
-        self.context = Context::for_fragment(source_type, fragment_context, statement_context);
-        self.boundary_context = if fragment_context.is_function() {
-            BoundaryContext::local()
-        } else {
-            self.module_detection.program_scope(source_type, self.lang)
-        };
-        self.statement_context = statement_context;
-        statement_context
+    ) {
+        self.enter_program_context(source_type, fragment_context);
+        if fragment_context.is_function() {
+            self.boundary_context = BoundaryContext::local();
+            self.statement_context = StatementContext::StatementListItem;
+        }
     }
 
-    fn finish_expression_fragment(
-        mut self,
-        expr: Option<Expr>,
-    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        debug_assert!(self.cover.initialized_names.is_empty());
+    fn check_fragment_end(&mut self) {
         if self.current_token.tag() != TokenTag::Eof {
             self.report_expected(
                 self.current_token.span(),
@@ -1839,22 +1924,42 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
+    }
 
+    fn finish_expression_fragment(
+        mut self,
+        expr: Option<Expr>,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        debug_assert!(self.cover.initialized_names.is_empty());
+        self.check_fragment_end();
+        let expr = self.finish_fragment(expr)?;
+        self.ast.set_root_expression(expr);
+        Ok(self.ast.into())
+    }
+
+    fn finish_fragment<T>(&mut self, parsed: Option<T>) -> Result<T, Vec<Diagnostic>> {
         self.report_module_mode_errors();
-        let diagnostics = self.diagnostics.finish();
-        match expr {
-            Some(expr) if diagnostics.is_empty() => {
-                if !self.preserve_parens {
-                    strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
-                }
-                self.ast.set_root_expression(expr);
-                if self.comment_mode != CommentMode::None {
-                    self.ast.set_attached_comments(self.lexer.comments);
-                }
-                Ok(self.ast.into())
-            }
-            _ => Err(diagnostics),
+        if self.diagnostics.len() != 0 {
+            return Err(mem::take(&mut self.diagnostics).finish());
         }
+        let Some(root) = parsed else {
+            return Err(vec![Diagnostic::error(
+                "Invalid fragment",
+                self.current_token.span(),
+            )]);
+        };
+
+        if !self.preserve_parens {
+            strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
+        }
+        if self.comment_mode != CommentMode::None {
+            let comments = mem::replace(
+                &mut self.lexer.comments,
+                ArenaVec::new_in(self.ast.allocator()),
+            );
+            self.ast.set_attached_comments(comments);
+        }
+        Ok(root)
     }
 
     fn report_module_mode_errors(&mut self) {
@@ -2260,7 +2365,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// The program driver owns statement commits; nested body parsing never
     /// retires cover evidence that can belong to an enclosing speculation.
     fn parse_program_body(&mut self) -> Option<ParsedBody> {
-        let body = self.parse_body_with(None, self.source_type.into(), |parser, statement| {
+        let body = self.parse_body_with(None, self.statement_context, |parser, statement| {
             parser.record_statement_module_syntax(statement);
             if !parser.cover.changes.is_empty() {
                 parser
@@ -3344,12 +3449,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             let type_parameters = if parser.lang.is_typescript()
                 && parser.current_token.tag() == TokenTag::LessThan
             {
-                Some(
-                    parser.parse_type_parameters(
-                        TypeParameterContext::Declaration,
-                        AngleClose::Peel,
-                    )?,
-                )
+                Some(parser.parse_type_parameter_declaration(
+                    TypeParameterContext::Declaration,
+                    AngleClose::Peel,
+                )?)
             } else {
                 None
             };
@@ -3534,13 +3637,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             None
         };
-        let type_parameters = if self.lang.is_typescript()
-            && is_angle_open(self.current_token.tag())
-        {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
-        } else {
-            None
-        };
+        let type_parameters =
+            if self.lang.is_typescript() && is_angle_open(self.current_token.tag()) {
+                Some(self.parse_type_parameter_declaration(
+                    TypeParameterContext::Declaration,
+                    AngleClose::Peel,
+                )?)
+            } else {
+                None
+            };
         let (super_class, super_type_arguments) = if self.eat(TokenTag::Extends)? {
             let mut super_class = self.parse_left_hand_side_expression::<false>()?;
             let type_arguments = if self.lang.is_typescript() {
@@ -4082,7 +4187,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let result = self.with_scope(BoundaryContext::local(), |parser| {
             let type_parameters =
                 if parser.lang.is_typescript() && is_angle_open(parser.current_token.tag()) {
-                    Some(parser.parse_type_parameters(
+                    Some(parser.parse_type_parameter_declaration(
                         TypeParameterContext::Declaration,
                         AngleClose::Peel,
                     )?)
@@ -4404,6 +4509,37 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None
         };
         let checkpoint = self.scratch_a.begin();
+        let result = (|| {
+            let rest = self.parse_formal_parameter_items(
+                kind,
+                allow_parameter_properties,
+                TokenTag::RightParen,
+            )?;
+            let end = self.current_token.end();
+            if !self.expect(
+                TokenTag::RightParen,
+                "Expected ')' to close parameter list",
+                None,
+            ) {
+                return None;
+            }
+            let items = self.add_extra_from_scratch_a(checkpoint);
+            let parameters = self
+                .ast
+                .formal_parameters(Span::new(start, end), items, rest, kind);
+            Some((this_param, parameters))
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    // Ordinary parameters go into scratch_a. The AST stores the rest parameter separately.
+    fn parse_formal_parameter_items(
+        &mut self,
+        kind: FormalParameterKind,
+        allow_parameter_properties: bool,
+        end_token: TokenTag,
+    ) -> Option<Option<FormalParameterRest>> {
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
@@ -4425,13 +4561,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     rest = Some(parameter);
                     let comma_end = self.current_token.end();
                     if self.eat(TokenTag::Comma)?
-                        && (!self.ts_context.ambient()
-                            || self.current_token.tag() != TokenTag::RightParen)
+                        && (!self.ts_context.ambient() || self.current_token.tag() != end_token)
                     {
-                        self.recover_rest_parameter_end(Span::new(
-                            parameter.span(&self.ast).start,
-                            comma_end,
-                        ))?;
+                        self.recover_rest_parameter_end(
+                            Span::new(parameter.span(&self.ast).start, comma_end),
+                            end_token,
+                        )?;
                     }
                     break;
                 }
@@ -4457,38 +4592,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     break;
                 }
             }
-            let end = self.current_token.end();
-            if !self.expect(
-                TokenTag::RightParen,
-                "Expected ')' to close parameter list",
-                None,
-            ) {
-                return None;
-            }
-            let items = self.add_extra_from_scratch_a(checkpoint);
-            let parameters = self
-                .ast
-                .formal_parameters(Span::new(start, end), items, rest, kind);
-            Some((this_param, parameters))
+            Some(rest)
         })();
         self.ts_context = ts_context;
-        self.scratch_a.reset(checkpoint);
         result
     }
 
     #[cold]
     #[inline(never)]
-    fn recover_rest_parameter_end(&mut self, span: Span) -> Option<()> {
+    fn recover_rest_parameter_end(&mut self, span: Span, end_token: TokenTag) -> Option<()> {
+        let at_end = self.current_token.tag() == end_token;
         self.report(
             span,
-            if self.current_token.tag() == TokenTag::RightParen {
+            if at_end {
                 "A rest parameter cannot have a trailing comma"
             } else {
                 "Rest parameter must be the last parameter"
             },
             ReportOptions::default(),
         );
-        (self.current_token.tag() == TokenTag::RightParen).then_some(())
+        at_end.then_some(())
     }
 
     fn parse_formal_parameter<const IS_TYPESCRIPT: bool>(
@@ -5693,8 +5816,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_export_specifier(&mut self) -> Option<ExportSpecifier> {
         let start = self.current_token.start();
         let parts = self.parse_specifier_parts()?;
-        let local = parts.property_name.unwrap_or(parts.name);
-        let exported = parts.name;
+        let (local, exported) = match parts.property_name {
+            Some(local) => (local, parts.name),
+            None => (parts.name, parts.name.clone_in(&mut self.ast)),
+        };
         Some(self.ast.export_specifier(
             Span::new(start, exported.span(&self.ast).end),
             local,
@@ -6083,7 +6208,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_type_alias_declaration(&mut self, start: u32, declare: bool) -> Option<Stmt> {
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Declaration,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -6111,7 +6239,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.advance()?;
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Declaration,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -7639,7 +7770,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let is_abstract = self.eat(TokenTag::Abstract)?;
         let is_constructor = self.eat(TokenTag::New)?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(TypeParameterContext::Signature, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(
+                TypeParameterContext::Signature,
+                AngleClose::Peel,
+            )?)
         } else {
             None
         };
@@ -8237,7 +8371,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         is_construct: bool,
     ) -> Option<TsTypeElement> {
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(context, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(context, AngleClose::Peel)?)
         } else {
             None
         };
@@ -8462,7 +8596,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         optional: bool,
     ) -> Option<TsTypeElement> {
         let type_parameters = if is_angle_open(self.current_token.tag()) {
-            Some(self.parse_type_parameters(context, AngleClose::Peel)?)
+            Some(self.parse_type_parameter_declaration(context, AngleClose::Peel)?)
         } else {
             None
         };
@@ -8735,7 +8869,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_type_parameters(
+    fn parse_type_parameter_declaration(
         &mut self,
         context: TypeParameterContext,
         close: AngleClose,
@@ -8804,32 +8938,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         kind: AngleListKind,
         close: AngleClose,
-        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+        parse: impl FnMut(&mut Self) -> Option<NodeId>,
     ) -> Option<AngleList> {
         let start = self.consume_angle_open()?;
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            let mut parsed_any = false;
-            while !is_angle_close(self.current_token.tag())
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let node = parse(self)?;
-                self.scratch_a.items.push(node);
-                parsed_any = true;
-                if !self.eat(TokenTag::Comma)? {
-                    break;
-                }
-            }
-            if !parsed_any {
-                self.report(
-                    self.current_token.span(),
-                    match kind {
-                        AngleListKind::Arguments => "A type argument list cannot be empty",
-                        AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
-                    },
-                    ReportOptions::default(),
-                );
-            }
+            self.parse_angle_list_items(kind, parse)?;
             let end = self.consume_angle_close(kind, close)?;
             Some(match kind {
                 AngleListKind::Arguments => {
@@ -8850,6 +8964,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.scratch_a.reset(checkpoint);
         result
+    }
+
+    fn parse_angle_list_items(
+        &mut self,
+        kind: AngleListKind,
+        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
+    ) -> Option<()> {
+        let mut parsed_any = false;
+        while !is_angle_close(self.current_token.tag()) && self.current_token.tag() != TokenTag::Eof
+        {
+            let node = parse(self)?;
+            self.scratch_a.items.push(node);
+            parsed_any = true;
+            if !self.eat(TokenTag::Comma)? {
+                break;
+            }
+        }
+        if !parsed_any {
+            self.report(
+                self.current_token.span(),
+                match kind {
+                    AngleListKind::Arguments => "A type argument list cannot be empty",
+                    AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
+                },
+                ReportOptions::default(),
+            );
+        }
+        Some(())
     }
 
     fn parse_type_parameter(&mut self, context: TypeParameterContext) -> Option<TsTypeParameter> {
@@ -10968,27 +11110,40 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         let checkpoint = self.checkpoint();
-        let arrow = (|| {
-            let head = parse_head(self)?;
-            let ambiguous_return_type =
-                !self.ts_context.allow_arrow_return_type() && head.return_type.is_some();
-            // Only the head resolves the ambiguity with a conditional consequent.
-            // Body diagnostics still belong to the selected arrow's recovery.
-            if ambiguous_return_type && !self.speculation_is_clean(&checkpoint) {
-                return None;
-            }
-            let arrow = self.build_arrow_function(
-                start,
-                head.parameters,
-                is_async,
-                head.type_parameters,
-                head.return_type,
-            )?;
-            if ambiguous_return_type && self.current_token.tag() != TokenTag::Colon {
-                return None;
-            }
-            Some(arrow)
-        })();
+        let Some(head) = parse_head(self) else {
+            self.rewind(checkpoint);
+            self.reject_ts_speculation(key);
+            return Some(None);
+        };
+        let ambiguous_return_type = !self.ts_context.allow_arrow_return_type()
+            && head.return_type.is_some()
+            && (head.type_parameters.is_some() || !head.parameters.items(&self.ast).is_empty());
+        if !ambiguous_return_type {
+            return self
+                .build_arrow_function(
+                    start,
+                    head.parameters,
+                    is_async,
+                    head.type_parameters,
+                    head.return_type,
+                )
+                .map(Some);
+        }
+        // Only the head resolves the ambiguity with a conditional consequent.
+        // Body diagnostics still belong to the selected arrow's recovery.
+        let arrow = self
+            .speculation_is_clean(&checkpoint)
+            .then(|| {
+                self.build_arrow_function(
+                    start,
+                    head.parameters,
+                    is_async,
+                    head.type_parameters,
+                    head.return_type,
+                )
+                .filter(|_| self.current_token.tag() == TokenTag::Colon)
+            })
+            .flatten();
         if arrow.is_none() {
             self.rewind(checkpoint);
             self.reject_ts_speculation(key);
@@ -11037,7 +11192,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_generic_arrow_head(&mut self, is_async: bool) -> Option<ArrowHeadResult> {
-        let type_parameters = Some(self.parse_type_parameters(
+        let type_parameters = Some(self.parse_type_parameter_declaration(
             TypeParameterContext::Declaration,
             AngleClose::SpeculativePeel,
         )?);
@@ -12275,7 +12430,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let result = self.with_scope(BoundaryContext::local(), |parser| {
             let type_parameters =
                 if parser.lang.is_typescript() && is_angle_open(parser.current_token.tag()) {
-                    Some(parser.parse_type_parameters(
+                    Some(parser.parse_type_parameter_declaration(
                         TypeParameterContext::Declaration,
                         AngleClose::Peel,
                     )?)
@@ -15333,7 +15488,6 @@ fn assignment_operator(tag: TokenTag) -> AssignmentOperator {
 }
 
 fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
-    let mut trailing_comment_index = 0;
     for index in 0..ast.node_count() {
         let node = NodeId::from_raw_unchecked(index as u32);
         let replacement = match ast.kind_data(node) {
@@ -15365,43 +15519,14 @@ fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
         let parenthesized_span = ast.span(node);
         let replacement_span = ast.span(replacement);
 
-        // Comments are in source order. A leading comment can precede a
-        // trailing comment in the same gap, so attachment offsets are not sorted.
         let leading_from = parenthesized_span.start;
         let leading_comment_index =
             comments.partition_point(|comment| comment.span.end <= leading_from);
-        let mut previous_token_end = 0;
         for comment in comments[..leading_comment_index].iter_mut().rev() {
-            if comment.span.end <= previous_token_end {
+            if comment.attached_to == leading_from {
+                comment.attached_to = replacement_span.start;
+            } else {
                 break;
-            }
-            match comment.position {
-                CommentPosition::Leading if comment.attached_to == leading_from => {
-                    comment.attached_to = replacement_span.start;
-                }
-                CommentPosition::Trailing if comment.attached_to < leading_from => {
-                    previous_token_end = previous_token_end.max(comment.attached_to);
-                }
-                _ => break,
-            }
-        }
-
-        let trailing_from = parenthesized_span.end;
-        trailing_comment_index += comments[trailing_comment_index..]
-            .partition_point(|comment| comment.span.start < trailing_from);
-        let mut next_token_start = u32::MAX;
-        for comment in &mut comments[trailing_comment_index..] {
-            if comment.span.start >= next_token_start {
-                break;
-            }
-            match comment.position {
-                CommentPosition::Trailing if comment.attached_to == trailing_from => {
-                    comment.attached_to = replacement_span.end;
-                }
-                CommentPosition::Leading => {
-                    next_token_start = next_token_start.min(comment.attached_to);
-                }
-                _ => break,
             }
         }
 
@@ -15635,8 +15760,7 @@ mod tests {
             ["head", "next"]
         );
         assert_eq!(parsed.lexer.comments.len(), 1);
-        assert_eq!(parsed.lexer.comments[0].position, CommentPosition::Trailing);
-        assert_eq!(parsed.lexer.comments[0].attached_to, 4);
+        assert_eq!(parsed.lexer.comments[0].attached_to, 16);
 
         let mut parsed = parser(r"as\u0079nc /* note */ function");
         assert_eq!(
@@ -15684,7 +15808,6 @@ mod tests {
                 span: Span::new(6, 16),
                 attached_to: 17,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15699,9 +15822,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(6, 13),
-                attached_to: 5,
+                attached_to: 14,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -15726,7 +15848,6 @@ mod tests {
                 span: Span::new(23, 33),
                 attached_to: 34,
                 kind: CommentKind::Block,
-                position: CommentPosition::Leading,
             }]
         );
 
@@ -15744,9 +15865,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(16, 23),
-                attached_to: 15,
+                attached_to: 25,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -17421,9 +17541,8 @@ mod tests {
             parsed.ast.comments(),
             [Comment {
                 span: Span::new(21, 28),
-                attached_to: 20,
+                attached_to: 29,
                 kind: CommentKind::Line,
-                position: CommentPosition::Trailing,
             }]
         );
 
@@ -19304,6 +19423,187 @@ mod tests {
     }
 
     #[test]
+    fn program_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+            context: FragmentContext,
+        ) -> ParseReturn<'a> {
+            Parser::init(allocator, source, options, NoTokenParserConfig)
+                .parse_program_fragment(context)
+        }
+
+        let allocator = Allocator::default();
+        let script = Options {
+            source_type: SourceType::Script,
+            ..Options::default()
+        };
+        let module = Options::default();
+        let unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..Options::default()
+        };
+
+        let result = parse(&allocator, "return 1;", script, FragmentContext::Function);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+
+        let result = parse(&allocator, "await x;", script, FragmentContext::Function);
+        assert!(!result.diagnostics.is_empty());
+
+        let result = parse(
+            &allocator,
+            "import x from 'm';\nawait x;\nreturn x;",
+            module,
+            FragmentContext::AsyncFunction,
+        );
+        assert!(result.diagnostics.is_empty());
+
+        let result = parse(
+            &allocator,
+            "return 1;",
+            unambiguous,
+            FragmentContext::Function,
+        );
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+
+        let result = parse(
+            &allocator,
+            "await x;",
+            unambiguous,
+            FragmentContext::AsyncFunction,
+        );
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.ast.source_type(), SourceType::Script);
+    }
+
+    #[test]
+    fn parameter_list_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+        ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+            Parser::init(allocator, source, options, NoTokenParserConfig).parse_parameters()
+        }
+
+        let allocator = Allocator::default();
+        let module = Options::default();
+        let ts = Options {
+            lang: Lang::Ts,
+            ..module
+        };
+        let unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..module
+        };
+        let strip_parens = Options {
+            preserve_parens: false,
+            ..module
+        };
+
+        let ast = parse(&allocator, "{ a, b = 1 }, ...rest", module).unwrap();
+        ast.with(|ast| {
+            let params = ast.root_parameters();
+            assert_eq!(params.items(ast).len(), 1);
+            assert!(params.rest(ast).is_some());
+        });
+
+        let ast = parse(&allocator, "", module).unwrap();
+        ast.with(|ast| {
+            let params = ast.root_parameters();
+            assert_eq!(params.items(ast).len(), 0);
+            assert!(params.rest(ast).is_none());
+        });
+
+        let ast = parse(&allocator, "x: number, y?: string", ts).unwrap();
+        ast.with(|ast| assert_eq!(ast.root_parameters().items(ast).len(), 2));
+
+        let ast = parse(&allocator, "a, b", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
+
+        let ast = parse(&allocator, "a = import.meta", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Module);
+
+        let ast = parse(&allocator, "await", unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
+
+        let ast = parse(&allocator, "/* c */ a = (b)", strip_parens).unwrap();
+        assert_eq!(ast.comments().len(), 1);
+        ast.with(|ast| {
+            let item = ast.get_node_in_sub_range(ast.root_parameters().items(ast).first().unwrap());
+            let FormalParameterItemData::FormalParameter(param) =
+                ast.formal_parameter_item_data(item)
+            else {
+                panic!("expected formal parameter");
+            };
+            let init = param.initializer(ast).unwrap();
+            assert!(matches!(
+                ast.expr_data(init),
+                ExprData::IdentifierReference(_)
+            ));
+        });
+
+        assert!(parse(&allocator, "#!/usr/bin/env node\na", module).is_err());
+
+        assert!(parse(&allocator, "a)", module).is_err());
+
+        let errors = parse(&allocator, "...a,", module).err().unwrap();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span, Span::new(0, 5));
+        assert_eq!(
+            errors[0].message,
+            "A rest parameter cannot have a trailing comma"
+        );
+
+        let errors = parse(&allocator, "...a, b", module).err().unwrap();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].span, Span::new(0, 5));
+        assert_eq!(
+            errors[0].message,
+            "Rest parameter must be the last parameter"
+        );
+    }
+
+    #[test]
+    fn type_parameter_list_fragment() {
+        fn parse<'a>(
+            allocator: &'a Allocator,
+            source: &'a str,
+            options: Options,
+        ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+            Parser::init(allocator, source, options, NoTokenParserConfig).parse_type_parameters()
+        }
+
+        let allocator = Allocator::default();
+        let js = Options::default();
+        let ts = Options {
+            lang: Lang::Ts,
+            ..js
+        };
+        let ts_unambiguous = Options {
+            source_type: SourceType::Unambiguous,
+            ..ts
+        };
+
+        let ast = parse(&allocator, "T extends string, U = number", ts).unwrap();
+        ast.with(|ast| assert_eq!(ast.root_type_parameters().params(ast).len(), 2));
+
+        let ast = parse(&allocator, "T extends string", ts_unambiguous).unwrap();
+        assert_eq!(ast.source_type(), SourceType::Script);
+
+        assert!(parse(&allocator, "T", js).is_err());
+
+        assert!(parse(&allocator, "", ts).is_err());
+
+        assert!(parse(&allocator, "#!/usr/bin/env node\nT", ts).is_err());
+
+        assert!(parse(&allocator, "T >", ts).is_err());
+    }
+
+    #[test]
     fn unambiguous_commonjs_expression_fragments() {
         fn parse<'a>(
             allocator: &'a Allocator,
@@ -20360,7 +20660,6 @@ mod tests {
                     let comments = parsed.ast.comments();
                     assert_eq!(comments.len(), 1);
                     assert_eq!(comments[0].span, Span::new(8, 20));
-                    assert_eq!(comments[0].position, CommentPosition::Leading);
                     assert_eq!(comments[0].attached_to, 21);
                 } else {
                     assert!(parsed.ast.comments().is_empty());
@@ -20442,14 +20741,10 @@ mod tests {
     #[test]
     fn comments() {
         macro_rules! check {
-            ($comment:expr, $start:literal, $end:literal, $position:ident, $attached_to:literal) => {
+            ($comment:expr, $start:literal, $end:literal, $attached_to:literal) => {
                 assert_eq!(
-                    ($comment.span, $comment.position, $comment.attached_to),
-                    (
-                        Span::new($start, $end),
-                        CommentPosition::$position,
-                        $attached_to
-                    )
+                    ($comment.span, $comment.attached_to),
+                    (Span::new($start, $end), $attached_to)
                 );
             };
         }
@@ -20491,147 +20786,146 @@ mod tests {
 
         let comments = parse_comments("import(/* a */ // b\n \"x\")", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 14, Leading, 21);
-        check!(comments[1], 15, 19, Trailing, 7);
+        check!(comments[0], 7, 14, 21);
+        check!(comments[1], 15, 19, 21);
 
         let comments = parse_comments("import(`x` /* a */)", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 18, Trailing, 10);
+        check!(comments[0], 11, 18, 18);
 
         let comments = parse_comments("import(`${y}x` /* a */)", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 22, Trailing, 14);
+        check!(comments[0], 15, 22, 22);
 
         let comments = parse_comments("f(/* a */ // b\n x)", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 2, 9, Leading, 16);
-        check!(comments[1], 10, 14, Trailing, 2);
+        check!(comments[0], 2, 9, 16);
+        check!(comments[1], 10, 14, 16);
 
         let comments = parse_comments("const v = /*#__PURE__*/ // note\n call();", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 10, 23, Leading, 33);
-        check!(comments[1], 24, 31, Trailing, 9);
+        check!(comments[0], 10, 23, 33);
+        check!(comments[1], 24, 31, 33);
 
         let comments = parse_comments("a /* x */ // y\n b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 2, 9, Trailing, 1);
-        check!(comments[1], 10, 14, Trailing, 1);
+        check!(comments[0], 2, 9, 16);
+        check!(comments[1], 10, 14, 16);
 
         let comments = parse_comments("for(/* a */ /* b */;;){}", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 4, 11, Leading, 19);
-        check!(comments[1], 12, 19, Trailing, 4);
+        check!(comments[0], 4, 11, 19);
+        check!(comments[1], 12, 19, 19);
 
         let comments = parse_unwrapped_comments("import(/* a */ // b\n (\"x\"));", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 14, Leading, 22);
-        check!(comments[1], 15, 19, Trailing, 7);
+        check!(comments[0], 7, 14, 22);
+        check!(comments[1], 15, 19, 22);
 
         let comments = parse_unwrapped_comments("(x)/* a */ // b\n y;", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 3, 10, Leading, 17);
-        check!(comments[1], 11, 15, Trailing, 2);
+        check!(comments[0], 3, 10, 17);
+        check!(comments[1], 11, 15, 17);
 
         let comments = parse_comments("type F=(/*a*///b\nx:number)=>void;", Lang::Ts);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 8, 13, Leading, 17);
-        check!(comments[1], 13, 16, Trailing, 8);
+        check!(comments[0], 8, 13, 17);
+        check!(comments[1], 13, 16, 17);
 
         let comments = parse_comments("type T=infer R extends/*a*///b\nS?1:0;", Lang::Ts);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 22, 27, Leading, 31);
-        check!(comments[1], 27, 30, Trailing, 22);
+        check!(comments[0], 22, 27, 31);
+        check!(comments[1], 27, 30, 31);
 
         let comments = parse_comments("f() /* a */ // b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 4, 11, Trailing, 3);
-        check!(comments[1], 12, 16, Trailing, 3);
+        check!(comments[0], 4, 11, 16);
+        check!(comments[1], 12, 16, 16);
 
         let comments = parse_comments("/* a */ // b", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 0, 7, Leading, 0);
-        check!(comments[1], 8, 12, Leading, 0);
+        check!(comments[0], 0, 7, 12);
+        check!(comments[1], 8, 12, 12);
 
-        // The expected values are generated by swc_core. Its spans and comment map keys are 1-based,
-        // so those values are converted to 0-based offsets here.
+        // Cases ported from swc_core, with 0-based spans and unidirectional attachment offsets.
         let comments = parse_comments(
             "/* Leading 1 */\n// Leading 2\n/* Leading 3 */ token /* Trailing 1 */ // Trailing 2\n// Leading of EOF token",
             Lang::Js,
         );
         assert_eq!(comments.len(), 6);
-        check!(comments[0], 0, 15, Leading, 45);
-        check!(comments[1], 16, 28, Leading, 45);
-        check!(comments[2], 29, 44, Leading, 45);
-        check!(comments[3], 51, 67, Trailing, 50);
-        check!(comments[4], 68, 81, Trailing, 50);
-        check!(comments[5], 82, 105, Trailing, 50);
+        check!(comments[0], 0, 15, 45);
+        check!(comments[1], 16, 28, 45);
+        check!(comments[2], 29, 44, 45);
+        check!(comments[3], 51, 67, 105);
+        check!(comments[4], 68, 81, 105);
+        check!(comments[5], 82, 105, 105);
 
         let comments = parse_comments(
             "#!/usr/bin/env node\n/* Leading 1 */\ntoken /* Trailing 1 */",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 20, 35, Leading, 36);
-        check!(comments[1], 42, 58, Trailing, 41);
+        check!(comments[0], 20, 35, 36);
+        check!(comments[1], 42, 58, 58);
 
         let comments = parse_comments("/*\n * A\n **/\n/*\n * B\n **/\ntoken", Lang::Js);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 0, 12, Leading, 26);
-        check!(comments[1], 13, 25, Leading, 26);
+        check!(comments[0], 0, 12, 26);
+        check!(comments[1], 13, 25, 26);
 
         let comments = parse_comments(
             "foo();/**\n * @license MIT\n **/\nfunction bar() {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 30, Trailing, 6);
+        check!(comments[0], 6, 30, 31);
 
         let comments = parse_comments("foo();//! @license MIT\nfunction bar() {}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 22, Trailing, 6);
+        check!(comments[0], 6, 22, 23);
 
         let comments = parse_comments(
             "function foo() {}/* #__NO_SIDE_EFFECTS__ */\nfunction bar() {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 17, 43, Trailing, 17);
+        check!(comments[0], 17, 43, 44);
 
         let comments = parse_comments("foo();// @__NO_SIDE_EFFECTS__\nfunction bar() {}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 29, Trailing, 6);
+        check!(comments[0], 6, 29, 30);
 
         let comments = parse_comments("foo();/* @__PURE__ */new Bar()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 21, Trailing, 6);
+        check!(comments[0], 6, 21, 21);
 
         let comments = parse_comments(
             "const v1 = // Leading comment 1\nfoo();\nfunction foo(param =// Leading comment 2\nnew Foo()\n) {}",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 31, Trailing, 10);
-        check!(comments[1], 59, 79, Trailing, 59);
+        check!(comments[0], 11, 31, 32);
+        check!(comments[1], 59, 79, 80);
 
         let comments = parse_comments(
             "call(// Leading comment 1\narguments)\n(// Leading comment 2\narguments)",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 5, 25, Trailing, 5);
-        check!(comments[1], 38, 58, Trailing, 38);
+        check!(comments[0], 5, 25, 26);
+        check!(comments[1], 38, 58, 59);
 
         let comments = parse_comments("v = cond ? a : // Leading comment\nb;", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 33, Trailing, 14);
+        check!(comments[0], 15, 33, 34);
 
         let comments = parse_comments("// test", Lang::Ts);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 7, Leading, 0);
+        check!(comments[0], 0, 7, 7);
 
         let comments = parse_comments("#!/foo/bar\n// test", Lang::Ts);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 18, Trailing, 10);
+        check!(comments[0], 11, 18, 18);
 
         for lang in [Lang::Tsx, Lang::Jsx] {
             let comments = parse_comments("const t = <Switch>\n// 1\n/* 2 */\n</Switch>", lang);
@@ -20639,7 +20933,7 @@ mod tests {
 
             let comments = parse_comments("const x = <Component / // c\n>;", lang);
             assert_eq!(comments.len(), 1);
-            check!(comments[0], 23, 27, Leading, 28);
+            check!(comments[0], 23, 27, 28);
         }
 
         let comments = parse_comments(
@@ -20647,147 +20941,146 @@ mod tests {
             Lang::Tsx,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 20, Leading, 21);
+        check!(comments[0], 0, 20, 21);
 
         let comments = parse_comments("import // c\nx from 'x';", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 12);
 
         let comments = parse_comments("import /* c */ x from 'x';", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 14, Leading, 15);
+        check!(comments[0], 7, 14, 15);
 
         let comments = parse_comments("import // c\n('x');", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 12);
 
         let comments = parse_comments(
             "const foo = <h1>/* no */{/* 1 */ bar /* 2 */}/* no */</h1>;",
             Lang::Tsx,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 25, 32, Trailing, 25);
-        check!(comments[1], 37, 44, Trailing, 36);
+        check!(comments[0], 25, 32, 33);
+        check!(comments[1], 37, 44, 44);
 
         let comments = parse_comments("const t = <T,>() => {\n// 1\n/* 2 */\ntest;\n};", Lang::Tsx);
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 22, 26, Leading, 35);
-        check!(comments[1], 27, 34, Leading, 35);
+        check!(comments[0], 22, 26, 35);
+        check!(comments[1], 27, 34, 35);
 
         let comments = parse_comments("re = // ...\n/w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 11, Trailing, 4);
+        check!(comments[0], 5, 11, 12);
 
         let comments = parse_comments("re = /* ... *//w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 14, Leading, 14);
+        check!(comments[0], 5, 14, 14);
 
         let comments = parse_comments("re =\n/*\n ...\n */\n/w+/", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 16, Leading, 17);
+        check!(comments[0], 5, 16, 17);
 
         // From js_parser_test.rs.
 
         let comments = parse_return_comments("return //\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 9, Trailing, 6);
+        check!(comments[0], 7, 9, 11);
 
         let comments = parse_return_comments("return /**/\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Leading, 13);
+        check!(comments[0], 7, 11, 13);
 
         let comments = parse_common_js_comments("return <!--\n x", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Trailing, 6);
+        check!(comments[0], 7, 11, 13);
 
         let comments = parse_common_js_comments("-->\nx", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 3, Leading, 4);
+        check!(comments[0], 0, 3, 4);
 
         let comments = parse_common_js_comments("x\n-->\ny", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 2, 5, Leading, 6);
+        check!(comments[0], 2, 5, 6);
 
         let comments = parse_common_js_comments("x\n/**/ /**/-->\ny", Lang::Js);
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 2, 6, Leading, 15);
-        check!(comments[1], 7, 11, Leading, 15);
-        check!(comments[2], 11, 14, Leading, 15);
+        check!(comments[0], 2, 6, 15);
+        check!(comments[1], 7, 11, 15);
+        check!(comments[2], 11, 14, 15);
 
         let comments = parse_comments(
             "function f() { //! @legal comment\n 'use strict' }",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 33, Trailing, 14);
+        check!(comments[0], 15, 33, 35);
 
         let comments = parse_comments("foo() //! test", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 6, 14, Trailing, 5);
+        check!(comments[0], 6, 14, 14);
 
         let comments = parse_comments("//! test\nfoo()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 8, Leading, 9);
+        check!(comments[0], 0, 8, 9);
 
         let comments = parse_comments("if (1) {//! test\nfoo()}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 16, Trailing, 8);
+        check!(comments[0], 8, 16, 17);
 
         let comments = parse_comments("if (1) {foo() //! test\n}", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 14, 22, Trailing, 13);
+        check!(comments[0], 14, 22, 23);
 
         let comments = parse_comments("    /*!\r\n     * Re-indent test\r\n     */", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 4, 39, Leading, 0);
+        check!(comments[0], 4, 39, 39);
 
         let comments = parse_comments(
             "x\u{2028}    /*!\u{2028}     * Re-indent test\u{2028}     */",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 45, Trailing, 1);
+        check!(comments[0], 8, 45, 45);
 
         let comments = parse_comments("//�\n123", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 5, Leading, 6);
+        check!(comments[0], 0, 5, 6);
 
         let comments = parse_comments("/*�*/123", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 7, Leading, 7);
+        check!(comments[0], 0, 7, 7);
 
         let comments = parse_comments("< /**/ a/>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 2, 6, Leading, 7);
+        check!(comments[0], 2, 6, 7);
 
         let comments = parse_comments("<a /**/ />", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 3, 7, Trailing, 2);
+        check!(comments[0], 3, 7, 8);
 
         let comments = parse_comments("<a/ /**/ >", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 4, 8, Leading, 9);
+        check!(comments[0], 4, 8, 9);
 
         let comments = parse_comments("<a>b</ /**/ a>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 11, Leading, 12);
+        check!(comments[0], 7, 11, 12);
 
-        // SWC attaches this to `</`, which it lexes as a single token.
         let comments = parse_comments("<a>b</ //\n a>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 7, 9, Leading, 11);
+        check!(comments[0], 7, 9, 11);
 
         let comments = parse_comments("<a>b</a /**/ >", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 8, 12, Trailing, 7);
+        check!(comments[0], 8, 12, 13);
 
         let comments = parse_comments("// @jsx h\n<a/>", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 9, Leading, 10);
+        check!(comments[0], 0, 9, 10);
 
         let comments = parse_comments("<a/>\n// @jsx h", Lang::Jsx);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 5, 14, Trailing, 4);
+        check!(comments[0], 5, 14, 14);
 
         // From js_printer_test.rs.
 
@@ -20796,158 +21089,158 @@ mod tests {
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 27, Trailing, 11);
-        check!(comments[1], 29, 45, Leading, 47);
+        check!(comments[0], 11, 27, 47);
+        check!(comments[1], 29, 45, 47);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ /* webpackBar: 2 */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 51);
-        check!(comments[1], 31, 50, Leading, 51);
+        check!(comments[0], 11, 30, 51);
+        check!(comments[1], 31, 50, 51);
 
         let comments = parse_comments(
             "new Worker(\n    /* multi\n     * line\n     * webpackBar: */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 16, 58, Leading, 59);
+        check!(comments[0], 16, 58, 59);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ 'path' /* webpackBar:2 */);",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 31);
-        check!(comments[1], 38, 56, Trailing, 37);
+        check!(comments[0], 11, 30, 31);
+        check!(comments[1], 38, 56, 56);
 
         let comments = parse_comments(
             "new Worker(/* webpackFoo: 1 */ 'path', /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 11, 30, Leading, 31);
-        check!(comments[1], 39, 57, Leading, 58);
+        check!(comments[0], 11, 30, 31);
+        check!(comments[1], 39, 57, 58);
 
         let comments = parse_comments(
             "new Worker(new URL('path', /* webpackFoo: these can go anywhere */ import.meta.url))",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 27, 66, Leading, 67);
+        check!(comments[0], 27, 66, 67);
 
         let comments = parse_comments(
             "switch (x) { /* 1 */ case 1: /* 2 */ case 2: /* default */ default: break }",
             Lang::Js,
         );
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 13, 20, Trailing, 12);
-        check!(comments[1], 29, 36, Leading, 37);
-        check!(comments[2], 45, 58, Leading, 59);
+        check!(comments[0], 13, 20, 21);
+        check!(comments[1], 29, 36, 37);
+        check!(comments[2], 45, 58, 59);
 
         let comments = parse_comments("(/* foo */ { x() { foo() } }.x());", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 1, 10, Leading, 11);
+        check!(comments[0], 1, 10, 11);
 
         let comments = parse_comments("(/* @__PURE__ */ (() => foo())());", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 1, 16, Leading, 17);
+        check!(comments[0], 1, 16, 17);
 
         let comments = parse_comments("export default (/* foo */ function f() {});", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 16, 25, Leading, 26);
+        check!(comments[0], 16, 25, 26);
 
         let comments = parse_comments("x = () => (/* foo */ {});", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 11, 20, Leading, 21);
+        check!(comments[0], 11, 20, 21);
 
         let comments = parse_comments("function *x() { yield (/* foo */ y) }", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 23, 32, Leading, 33);
+        check!(comments[0], 23, 32, 33);
 
         let comments = parse_comments("/*@__PURE__*/(function() { foo() })()", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 13, Leading, 13);
+        check!(comments[0], 0, 13, 13);
 
         let comments = parse_comments(
             "export default /*@__PURE__*/(function() { foo() })()",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 15, 28, Leading, 28);
+        check!(comments[0], 15, 28, 28);
 
         let comments = parse_comments(
             "import(// webpackFoo: 1\n // webpackBar: 2\n 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 23, Trailing, 7);
-        check!(comments[1], 25, 41, Leading, 43);
+        check!(comments[0], 7, 23, 43);
+        check!(comments[1], 25, 41, 43);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ /* webpackBar: 2 */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 47);
-        check!(comments[1], 27, 46, Leading, 47);
+        check!(comments[0], 7, 26, 47);
+        check!(comments[1], 27, 46, 47);
 
         let comments = parse_comments(
             "import(\n    /* multi\n     * line\n     * webpackBar: */ 'path');",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 12, 54, Leading, 55);
+        check!(comments[0], 12, 54, 55);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path' /* webpackBar:2 */);",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 34, 52, Trailing, 33);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 34, 52, 52);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path', /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 35, 53, Leading, 54);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 35, 53, 54);
 
         let comments = parse_comments(
             "import(/* webpackFoo: 1 */ 'path', { type: 'module' } /* webpackBar:2 */ );",
             Lang::Js,
         );
         assert_eq!(comments.len(), 2);
-        check!(comments[0], 7, 26, Leading, 27);
-        check!(comments[1], 54, 72, Trailing, 53);
+        check!(comments[0], 7, 26, 27);
+        check!(comments[1], 54, 72, 73);
 
         let comments = parse_comments(
             "import(new URL('path', /* webpackFoo: these can go anywhere */ import.meta.url))",
             Lang::Js,
         );
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 23, 62, Leading, 63);
+        check!(comments[0], 23, 62, 63);
 
         let comments = parse_comments("//!single\nthrow 1 + 2", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 9, Leading, 10);
+        check!(comments[0], 0, 9, 10);
 
         let comments = parse_comments("/*!multi-\nline*/\nthrow 1 + 2", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 16, Leading, 17);
+        check!(comments[0], 0, 16, 17);
 
         let comments = parse_comments("//! </script\n//! >/script\n//! /script", Lang::Js);
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 0, 12, Leading, 0);
-        check!(comments[1], 13, 25, Leading, 0);
-        check!(comments[2], 26, 37, Leading, 0);
+        check!(comments[0], 0, 12, 37);
+        check!(comments[1], 13, 25, 37);
+        check!(comments[2], 26, 37, 37);
 
         let comments = parse_comments("/*! </script \n </script */", Lang::Js);
         assert_eq!(comments.len(), 1);
-        check!(comments[0], 0, 26, Leading, 0);
+        check!(comments[0], 0, 26, 26);
 
         let comments = parse_comments_with_source_type(
             "/*a*/((//c\nx))//b",
@@ -20956,9 +21249,9 @@ mod tests {
             false,
         );
         assert_eq!(comments.len(), 3);
-        check!(comments[0], 0, 5, Leading, 11);
-        check!(comments[1], 7, 10, Trailing, 7);
-        check!(comments[2], 14, 17, Trailing, 12);
+        check!(comments[0], 0, 5, 11);
+        check!(comments[1], 7, 10, 11);
+        check!(comments[2], 14, 17, 17);
     }
 
     #[test]
@@ -21121,6 +21414,42 @@ mod tests {
         let (errors, consequents) = parse("({m(){}}) => 0;");
         assert!(errors);
         assert_eq!(consequents, [ArrowFunctionExpression]);
+    }
+
+    #[test]
+    fn typed_arrow_body_errors() {
+        fn first_error_token(source: &str) -> &str {
+            let allocator = Allocator::new();
+            let options = Options {
+                lang: Lang::Ts,
+                ..Options::default()
+            };
+            let diagnostics = Parser::init(&allocator, source, options, NoTokenParserConfig)
+                .parse()
+                .diagnostics;
+            assert!(!diagnostics.is_empty());
+            let span = diagnostics[0].span;
+            &source[span.start as usize..span.end as usize]
+        }
+
+        let token = first_error_token("const f = (a: string): number => { return foo(a 2) }");
+        assert_eq!(token, "2");
+
+        let token = first_error_token(
+            "const f = async (a: string): Promise<number> => { return foo(a 2) }",
+        );
+        assert_eq!(token, "2");
+
+        let token = first_error_token("const f = <T,>(a: T) => { return foo(a 2) }");
+        assert_eq!(token, "2");
+
+        let token = first_error_token("const f = (a: string): number => foo(a 2)");
+        assert_eq!(token, "2");
+
+        let token = first_error_token(
+            "({ loader: async ({ context }): Promise<Post> => {\n  return posts.filter((p) => p.draft\n} })",
+        );
+        assert_eq!(token, "}");
     }
 
     #[test]
@@ -21372,6 +21701,80 @@ mod tests {
             .as_yield_expression(&ast)
             .unwrap();
         assert_parenthesized_a(&ast, yielded.argument(&ast).unwrap());
+
+        let ast = parse(&allocator, "a ? (a) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (a) : b => async (...p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (a) : b => d ? e : async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_parenthesized_a(&ast, expression.consequent(&ast));
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? (b, b2) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::ParenthesizedExpression
+        );
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? ({ b }) : b => async (): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::ParenthesizedExpression
+        );
+        assert_alternate(&ast, expression);
+        assert_eq!(return_types(&ast, expression.alternate(&ast)), ["T"]);
+
+        let ast = parse(&allocator, "a ? async () : b;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::CallExpression
+        );
+        assert_identifier(&ast, expression.alternate(&ast), "b");
+
+        let ast = parse(&allocator, "a ? async (...p) : b;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(
+            ast.node_kind(expression.consequent(&ast).node_id()),
+            NodeKind::CallExpression
+        );
+        assert_identifier(&ast, expression.alternate(&ast), "b");
+
+        let ast = parse(&allocator, "a ? (b) : c => async (p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(return_types(&ast, expression.consequent(&ast)), ["c"]);
+        assert_eq!(
+            ast.node_kind(expression.alternate(&ast).node_id()),
+            NodeKind::ArrowFunctionExpression
+        );
+
+        let ast = parse(&allocator, "a ? (b) : c => async <P>(p): T => f;", ts);
+        let expression = conditional(&ast);
+        assert_eq!(return_types(&ast, expression.consequent(&ast)), ["c"]);
+        assert_eq!(
+            ast.node_kind(expression.alternate(&ast).node_id()),
+            NodeKind::ArrowFunctionExpression
+        );
+
+        let errors = has_errors("a ? async (): T => f;", ts);
+        assert!(errors);
+
+        let errors = has_errors("a ? async (...p): T => f;", ts);
+        assert!(errors);
     }
 
     #[track_caller]
@@ -21660,6 +22063,44 @@ mod tests {
 
         let has_errors = errors("import { \"\\uDC00\" as x } from \"mod\";");
         assert!(has_errors);
+
+        let specifier_ids = |source, options| {
+            let allocator = Allocator::default();
+            let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+            assert!(result.diagnostics.is_empty());
+            let ast = take_ast(result.ast);
+            let StmtData::ExportNamedDeclaration(export) =
+                ast.stmt_data(ast.root_program().body(&ast).get_node(&ast, 0).unwrap())
+            else {
+                panic!("expected export named declaration");
+            };
+            let specifier = export.specifiers(&ast).get_node(&ast, 0).unwrap();
+            let local = specifier.local(&ast);
+            let exported = specifier.exported(&ast);
+            (
+                local.node_id(),
+                exported.node_id(),
+                local.span(&ast),
+                exported.span(&ast),
+            )
+        };
+        let ts = Options {
+            lang: Lang::Ts,
+            ..options
+        };
+
+        let (local, exported, local_span, exported_span) = specifier_ids("export { a };", options);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
+
+        let (local, exported, local_span, exported_span) =
+            specifier_ids("export { \"a\" } from \"mod\";", options);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
+
+        let (local, exported, local_span, exported_span) = specifier_ids("export type { T };", ts);
+        assert_ne!(local, exported);
+        assert_eq!(local_span, exported_span);
     }
 
     #[test]

@@ -1142,7 +1142,7 @@ fn print_impl<
                 if flat {
                     let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
                     cursor.current.remaining = rest;
-                    output.write_flat_group(group, options);
+                    output.write_flat_contents(group, options);
                     continue;
                 }
                 modes.push(GroupState { restore_mode: mode });
@@ -1231,8 +1231,11 @@ fn print_impl<
                     .expect("indent scopes must close after opening");
             }
             Instruction::StartFill => {
-                if suffixes.is_empty() && !output.view.remeasure_group {
-                    output.write_fill_prefix(&mut cursor.current, indent, options, line_width);
+                if suffixes.is_empty()
+                    && !output.view.remeasure_group
+                    && output.write_fill_prefix(&mut cursor.current, indent, options, line_width)
+                {
+                    continue;
                 }
                 fills.start(mode);
             }
@@ -1304,12 +1307,25 @@ fn fill_leaf<'a>(
     Some((*leaf, rest))
 }
 
+fn fill_part<'a>(
+    elements: &'a [Instruction<'a>],
+) -> Option<(&'a [Instruction<'a>], &'a [Instruction<'a>])> {
+    let Instruction::StartFillPart { end_offset } = elements.first()? else {
+        return None;
+    };
+    let (part, rest) = elements.split_at_checked(*end_offset as usize + 1)?;
+    let [_, contents @ .., Instruction::EndFillPart] = part else {
+        return None;
+    };
+    Some((contents, rest))
+}
+
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
-    // flat_summary admits only anonymous measured groups and balanced layout
-    // scopes. Once flat, none of their nested scopes can change the output.
+    // Only measured flat groups and runs of unconditional text may skip
+    // the interpreter. Neither can change the surrounding layout state.
     #[inline(never)]
-    fn write_flat_group(&mut self, group: &[Instruction<'_>], options: PrintOptions) {
-        for element in group {
+    fn write_flat_contents(&mut self, contents: &[Instruction<'_>], options: PrintOptions) {
+        for element in contents {
             let text = match *element {
                 Instruction::Text { source, width } | Instruction::TextIfFlat { source, width } => {
                     Text::from_parts(source, width)
@@ -1321,10 +1337,9 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
-    // A text entry prints identically in either mode. Its separator can be
-    // decided from the resulting column and the next text's cached width.
-    // Consume only complete pairs, leaving the last word and any nontrivial
-    // continuation to the usual fill probe.
+    // The first word may contain several text instructions. Subsequent
+    // words need a single cached width to decide the preceding separator.
+    // Leave the first incomplete pair to the regular fill probe.
     #[inline(never)]
     fn write_fill_prefix(
         &mut self,
@@ -1332,12 +1347,29 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         indent: M::State,
         options: PrintOptions,
         line_width: usize,
-    ) {
-        let Some((Instruction::Text { source, width }, mut rest)) = fill_leaf(frame.remaining)
+    ) -> bool {
+        let Some(([prefix @ .., Instruction::Text { source, width }], mut rest)) =
+            fill_part(frame.remaining)
         else {
-            return;
+            return false;
         };
-        let mut word = Text::from_parts(source, width);
+        if !prefix
+            .iter()
+            .all(|piece| matches!(piece, Instruction::Text { .. }))
+        {
+            return false;
+        }
+        let mut word = Text::from_parts(*source, *width);
+        // Only consume the prefix when its whole entry can be emitted.
+        // Otherwise the probe must still see the original entry.
+        let mut prefix = prefix;
+        let mut write_word = |output: &mut Self, word| {
+            if !prefix.is_empty() {
+                output.write_flat_contents(prefix, options);
+                prefix = &[];
+            }
+            output.write(word, options);
+        };
         while let Some((line @ (Instruction::NormalLine | Instruction::SoftLine), tail)) =
             fill_leaf(rest)
             && let Some((Instruction::Text { source, width }, after)) = fill_leaf(tail)
@@ -1346,7 +1378,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             if next.source().is_empty() {
                 break;
             }
-            self.write(word, options);
+            write_word(self, word);
             let space = flat_line_space(&line);
             if next.advance_column(self.view.column + usize::from(space.is_some())) > line_width {
                 self.line(indent, options, Mode::Break);
@@ -1357,6 +1389,12 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             word = next;
             rest = after;
         }
+        if let [Instruction::EndFill, after @ ..] = rest {
+            write_word(self, word);
+            frame.remaining = after;
+            return true;
+        }
+        false
     }
 
     #[inline]
