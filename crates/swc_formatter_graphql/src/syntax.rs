@@ -24,13 +24,16 @@ impl Token {
     pub fn description(self) -> bool {
         self.role == K::Description
     }
-
-    pub fn directive(self) -> bool {
-        self.kind == K::At && self.role == K::Directive
-    }
 }
 
-pub(super) fn parse(source: &str) -> Result<(Vec<Token>, IgnoreMarkers), Error> {
+#[derive(Default)]
+pub(super) struct Parsed {
+    pub tokens: Vec<Token>,
+    pub ignore_markers: IgnoreMarkers,
+    pub comments_and_descriptions: usize,
+}
+
+pub(super) fn parse(source: &str) -> Result<Parsed, Error> {
     if source.len() > u32::MAX as usize {
         return Err(Error {
             span: (0..0).into(),
@@ -41,12 +44,17 @@ pub(super) fn parse(source: &str) -> Result<(Vec<Token>, IgnoreMarkers), Error> 
         .trim_start_matches([' ', '\n', '\r', '\t', '\u{feff}'])
         .is_empty()
     {
-        return Ok((Vec::new(), IgnoreMarkers::default()));
+        return Ok(Parsed::default());
     }
+    // Budget roughly one token per eight source bytes. A long comment or
+    // description may dominate the input, so cap the initial allocation.
+    let capacity = (source.len() / 8).clamp(4, 128);
     let mut index = Index {
         source,
-        tokens: Vec::new(),
-        ignore_markers: IgnoreMarkers::default(),
+        parsed: Parsed {
+            tokens: Vec::with_capacity(capacity.next_power_of_two()),
+            ..Parsed::default()
+        },
         open: 0,
         error: None,
     };
@@ -55,13 +63,12 @@ pub(super) fn parse(source: &str) -> Result<(Vec<Token>, IgnoreMarkers), Error> 
         return Err(error);
     }
     debug_assert_eq!(index.open, 0);
-    Ok((index.tokens, index.ignore_markers))
+    Ok(index.parsed)
 }
 
 struct Index<'a> {
     source: &'a str,
-    tokens: Vec<Token>,
-    ignore_markers: IgnoreMarkers,
+    parsed: Parsed,
     // Until a group closes, its opener's width links to the enclosing opener.
     // The index is one-based, with zero at the root.
     open: u32,
@@ -106,42 +113,39 @@ impl Sink for Index<'_> {
 impl Index<'_> {
     #[inline]
     fn push_token(&mut self, kind: K, role: K, span: Span) {
+        let parsed = &mut self.parsed;
         let width = match kind {
             // Comments and optional commas live in the gaps between tokens.
             K::Comment => {
-                self.ignore_markers.record(self.source, span);
+                parsed.comments_and_descriptions += 1;
+                parsed.ignore_markers.record(self.source, span);
                 return;
             }
             K::Comma => return,
+            K::String if role == K::Description => {
+                parsed.comments_and_descriptions += 1;
+                1
+            }
+            // List types have no layout choices of their own. Keep their
+            // brackets in the surrounding text run, even for nested types.
+            K::LBracket | K::RBracket if role == K::ListType => 1,
             K::LBracket | K::LBrace | K::LParen => {
-                std::mem::replace(&mut self.open, self.tokens.len() as u32 + 1)
+                std::mem::replace(&mut self.open, parsed.tokens.len() as u32 + 1)
             }
             K::RBracket | K::RBrace | K::RParen => {
                 let start = self.open as usize - 1;
-                let width = (self.tokens.len() + 1 - start) as u32;
-                self.open = std::mem::replace(&mut self.tokens[start].width, width);
+                let width = (parsed.tokens.len() + 1 - start) as u32;
+                self.open = std::mem::replace(&mut parsed.tokens[start].width, width);
                 1
             }
             _ => 1,
         };
-        if self.tokens.is_empty() {
-            self.reserve_initial(span.end);
-        }
-        self.tokens.push(Token {
+        parsed.tokens.push(Token {
             kind,
             role,
             span,
             width,
         });
-    }
-
-    // Size the initial allocation after leading comments and the first
-    // description, which can account for most of the input.
-    #[cold]
-    fn reserve_initial(&mut self, end: u32) {
-        let remaining = self.source.len() - end as usize;
-        self.tokens
-            .reserve((remaining / 128).min(32).next_power_of_two());
     }
 }
 
