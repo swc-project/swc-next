@@ -114,9 +114,8 @@ impl Fields<'_> {
     }
 }
 
-pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>) {
+pub(super) fn block_parts(source: &str, b: &Block, span: Span, output: &mut Vec<SyntaxPart>) {
     let mut fields = Fields(output);
-    let s = b.span();
     match &b.kind {
         BlockEvent::Heading(h) => {
             fields.optional(R::Marker, h.opening());
@@ -143,7 +142,7 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
                 fields.push(R::Task { checked: t.checked }, t.marker);
             }
         }
-        BlockEvent::ThematicBreak => fields.push(R::Marker, s),
+        BlockEvent::ThematicBreak => fields.push(R::Marker, span),
         BlockEvent::Fence(f) => {
             fields.push(R::Marker, f.opening);
             fields.optional(R::Info, f.info);

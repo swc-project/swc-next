@@ -140,17 +140,6 @@ impl Block {
         let meta = block::trim(source, opening_end..self.lines[0].content.end);
         (!meta.is_empty()).then_some(meta)
     }
-    /// Physical byte extent of the block, including its internal line endings.
-    #[inline]
-    pub fn span(&self) -> Span {
-        if let BlockEvent::Item { span, .. } | BlockEvent::Description { span, .. } = self.kind {
-            return span;
-        }
-        if let BlockEvent::Recovery(RecoveryReason::InputSize) = self.kind {
-            return Span::from(0..self.lines.last().map_or(0, |l| l.ending().end));
-        }
-        block::extent(&self.lines)
-    }
 }
 
 #[derive(Debug)]

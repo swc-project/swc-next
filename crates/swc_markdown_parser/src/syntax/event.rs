@@ -36,7 +36,7 @@ impl Origin<'_> {
         output: &mut Vec<SyntaxPart>,
     ) {
         match self {
-            Origin::Block(block) => block_parts(source, block, output),
+            Origin::Block(block) => block_parts(source, block, span, output),
             Origin::Inline(inline) => inline_parts(source, store, inline, kind, output),
             Origin::Row => row_parts(source, span, output),
             Origin::FieldLeaf if kind == K::Escape => output.push(escape_marker(span)),
@@ -381,7 +381,11 @@ impl<S: Sink> Emitter<'_, '_, S> {
             return None;
         }
         let kind = block_kind(block)?;
-        let span = block.span();
+        let span = match block.kind {
+            BlockEvent::Item { span, .. } | BlockEvent::Description { span, .. } => span,
+            BlockEvent::Recovery(RecoveryReason::InputSize) => source::full_span(self.cx.source),
+            _ => block::extent(lines),
+        };
         self.sink.event(Event {
             kind,
             span,
@@ -423,10 +427,9 @@ impl<S: Sink> Emitter<'_, '_, S> {
     ) {
         use BlockEvent as B;
         let source = self.cx.source;
-        let lines = if block.lines.is_empty() {
-            parent
-        } else {
-            &block.lines
+        let lines = match block.lines.as_slice() {
+            [] => parent,
+            lines => lines,
         };
         let atx = match &mut block.kind {
             B::Heading(h) if h.opening().is_some() => Some(atx_body(source, lines[0], h)),

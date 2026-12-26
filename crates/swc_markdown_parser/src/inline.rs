@@ -209,16 +209,28 @@ impl<'a> Input<'a> {
         }
     }
 
-    #[inline(never)]
+    #[inline]
     fn projected_span(&self, start: usize, end: usize) -> Span {
         // Most spans stay on the current line. Its contents alone prove that
         // both offsets belong to it, without a search for the next line.
-        let (base, line) = self.lines[self.last_line.get()];
+        let index = self.last_line.get();
+        let (base, line) = self.lines[index];
         let content = base + usize::from(line.virtual_spaces);
-        if start < end && start >= content && end <= content + line.content_len() {
+        let line_end = content + line.content_len();
+        if start < end && start >= content && end <= line_end {
             let begin = line.content.start + (start - content) as u32;
             return Span::from(begin..begin + (end - start) as u32);
         }
+        // Each logical newline joins two rows, even when its spelling is CRLF.
+        if start == line_end && end - start == 1 {
+            self.last_line.set(index + 1);
+            return line.ending();
+        }
+        self.span_from_endpoints(start, end)
+    }
+
+    #[inline(never)]
+    fn span_from_endpoints(&self, start: usize, end: usize) -> Span {
         let first = self.byte_on_line(start, self.line_index(start));
         match end - start {
             0 => Span::from(first.start..first.start),
