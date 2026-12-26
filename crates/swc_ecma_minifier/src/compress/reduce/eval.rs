@@ -615,7 +615,7 @@ impl Reduction {
     /// Returns whether `callee_id` is in `ConstantCalls::callees`, initializing
     /// or syncing lazily.
     #[inline]
-    fn is_candidate_callee(
+    pub(super) fn is_candidate_callee(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -999,7 +999,24 @@ impl Reduction {
             && let Some(PotentialConstantCall::Ident(callee)) =
                 self.classify_potential_constant_call(ast, context, declarations, call)
             && (ast.comments().is_empty() || !noinline(ast, ast.span(call.node_id())))
-            && let Some(id) = context.semantic.reference_of(callee)
+        {
+            self.returned_ident(ast, context, declarations, callee)
+        } else {
+            Eval::Never
+        }
+    }
+
+    /// The value that the local function referenced by `callee` returns for
+    /// any arguments, after the caller already verified `inline`, non-optional,
+    /// non-`noinline`, and `is_candidate_callee(callee)`.
+    pub(super) fn returned_ident<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        callee: NodeId,
+    ) -> Eval<'a> {
+        if let Some(id) = context.semantic.reference_of(callee)
             && let Some(symbol) = context.semantic.reference(id).symbol
             && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
         {
@@ -1011,35 +1028,30 @@ impl Reduction {
         }
     }
 
-    /// The function that `call` always runs.
-    pub(super) fn called_function(
+    /// The function that a direct identifier callee `(use_id, symbol)` always
+    /// runs.
+    pub(super) fn called_symbol_function(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        call: CallExpression,
+        use_id: swc_next_ecma_semantic::ReferenceId,
+        symbol: SymbolId,
     ) -> Option<Callee> {
-        let mut callee = skip_parentheses(ast, call.callee(ast));
-        if let ExprData::IdentifierReference(_) = ast.expr_data(callee) {
-            let semantic = context.semantic;
-            let use_id = semantic.reference_of(callee.node_id())?;
-            let symbol = semantic.reference(use_id).symbol?;
-            if semantic
-                .symbol_flags(symbol)
-                .contains(SymbolFlags::FUNCTION)
-            {
-                if context.not_read_only.contains(symbol) {
-                    return None;
-                }
-                return self
-                    .local_function(ast, context, declarations, symbol)
-                    .map(Callee::Function);
-            }
-            if !self.moved.has_candidate_functions() || !self.moved.may_move(symbol) {
+        let semantic = context.semantic;
+        let flags = semantic.symbol_flags(symbol);
+        if flags.contains(SymbolFlags::FUNCTION) {
+            if context.not_read_only.contains(symbol) {
                 return None;
             }
-            callee = self.moved.candidate_function(use_id)?;
+            return self
+                .local_function_with_flags(ast, context, declarations, symbol, flags)
+                .map(Callee::Function);
         }
+        if !self.moved.has_candidate_functions() || !self.moved.may_move(symbol) {
+            return None;
+        }
+        let callee = self.moved.candidate_function(use_id)?;
         match ast.expr_data(callee) {
             ExprData::Function(function) if !function.generator(ast) && !function.r#async(ast) => {
                 Some(Callee::Function(function))
@@ -2109,12 +2121,25 @@ impl Reduction {
         declarations: &Declarations,
         symbol: SymbolId,
     ) -> Option<Function> {
+        let flags = context.semantic.symbol_flags(symbol);
+        if !flags.contains(SymbolFlags::FUNCTION) {
+            return None;
+        }
+        self.local_function_with_flags(ast, context, declarations, symbol, flags)
+    }
+
+    fn local_function_with_flags(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        flags: SymbolFlags,
+    ) -> Option<Function> {
         let semantic = context.semantic;
-        let flags = semantic.symbol_flags(symbol);
-        if !flags.contains(SymbolFlags::FUNCTION)
-            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+        if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             || !context.in_function.contains(symbol)
-            || context.dynamic.contains(semantic, symbol)
+            || (!context.dynamic.is_empty() && context.dynamic.contains(semantic, symbol))
         {
             return None;
         }

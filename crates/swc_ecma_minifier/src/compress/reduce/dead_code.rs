@@ -96,11 +96,19 @@ pub(super) enum Skipped {
     Expr(Expr),
 }
 
+/// Cached truthiness classification for a called function symbol within one
+/// `decide_branches` round.
+#[derive(Clone, Copy)]
+enum CachedFunction {
+    Known(bool),
+    Pending,
+    Param(usize),
+}
+
 /// Tracks undecided `LogicalExpression` and `ConditionalExpression` branches
 /// within one `decide_branches` round so enclosing expressions and tests
 /// (`a || b || c`, `if (a && b)`, `if (!(a && b))`, `if (a ? b : c)`) skip
 /// re-evaluating already-undecided subexpressions.
-#[derive(Default)]
 pub(super) struct BranchCache {
     last_pending: Option<NodeId>,
     last_never: Option<NodeId>,
@@ -111,14 +119,23 @@ pub(super) struct BranchCache {
     /// that functions return, or whether it can still become constant, so
     /// nested groups are not walked again for each operator.
     truthiness: FxHashMap<NodeId, Result<bool, Undecided>>,
-    /// The logical and conditional expressions whose truthiness never becomes
-    /// constant, which most are.
+    /// The logical, conditional, and call expressions whose truthiness never
+    /// becomes constant, which most are.
     never_truthiness: IdSet<NodeId>,
     /// The functions that return values with no known truthiness.
     unknown_functions: IdSet<SymbolId>,
+    /// Non-`Never` results of local functions by symbol, avoiding repeated
+    /// `local_function` and `returned_parameter` lookups on repeated calls.
+    known_functions: FxHashMap<SymbolId, CachedFunction>,
+    /// Functions currently being inspected in `function_truthiness`, used to
+    /// detect recursion without polluting `truthiness`.
+    in_progress: [Option<NodeId>; MAX_CALL_CONSTANT_DEPTH as usize],
     /// The number of functions around the expression that is inspected; see
     /// `Reduction::returned_truthiness`.
     call_depth: u8,
+    /// Whether the current `function_truthiness` or `outcome` inspection hit
+    /// `MAX_CALL_CONSTANT_DEPTH` or an active recursion cycle.
+    hit_limit: bool,
     /// Whether a test calls a function with an undecided `if` statement.
     awaits_returns: bool,
     /// Whether a test has a known truthiness and a value that can still become
@@ -151,7 +168,9 @@ impl BranchCache {
     #[inline]
     fn record_truthiness(&mut self, node: NodeId, result: Result<bool, Undecided>) {
         if matches!(result, Err(Undecided::Never)) {
-            if let Some(prev) = self.last_never_truthiness.replace(node) {
+            if (self.call_depth == 0 || !self.hit_limit)
+                && let Some(prev) = self.last_never_truthiness.replace(node)
+            {
                 self.never_truthiness.insert(prev);
             }
         } else {
@@ -254,7 +273,10 @@ impl Reduction {
                 IdSet::default()
             },
             unknown_functions: IdSet::default(),
+            known_functions: FxHashMap::default(),
+            in_progress: [None; MAX_CALL_CONSTANT_DEPTH as usize],
             call_depth: 0,
+            hit_limit: false,
             awaits_returns: false,
             awaits_value: false,
         };
@@ -577,16 +599,26 @@ impl Reduction {
                         };
                         let truthiness = match logical.operator(ast) {
                             LogicalOperator::NullishCoalescing => Err(Undecided::Never),
-                            operator => self
-                                .truthiness_after_eval(
+                            operator => {
+                                let result = self.truthiness_after_eval(
                                     ast,
                                     context,
                                     declarations,
                                     left,
                                     undecided_t,
                                     cache,
-                                )
-                                .map(|value| value == (operator == LogicalOperator::Or)),
+                                );
+                                if matches!(result, Err(Undecided::Never))
+                                    && !matches!(
+                                        ast.expr_data(left),
+                                        ExprData::LogicalExpression(_)
+                                            | ExprData::ConditionalExpression(_)
+                                    )
+                                {
+                                    cache.record_truthiness(left.node_id(), Err(Undecided::Never));
+                                }
+                                result.map(|value| value == (operator == LogicalOperator::Or))
+                            }
                         };
                         match truthiness {
                             Ok(true) => {
@@ -683,20 +715,9 @@ impl Reduction {
                     }
                 }
             },
-            ExprData::CallExpression(call) => match undecided {
-                Undecided::Pending => self
-                    .returned_truthiness(ast, context, declarations, call, cache)
-                    .map_err(|_| Undecided::Pending),
-                Undecided::Never => match self.returned(ast, context, declarations, expr) {
-                    Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
-                    Eval::Pending => self
-                        .returned_truthiness(ast, context, declarations, call, cache)
-                        .map_err(|_| Undecided::Pending),
-                    Eval::Never => {
-                        self.returned_truthiness(ast, context, declarations, call, cache)
-                    }
-                },
-            },
+            ExprData::CallExpression(call) => {
+                self.call_truthiness_after_eval(ast, context, declarations, call, undecided, cache)
+            }
             _ => Err(undecided),
         }
     }
@@ -714,6 +735,10 @@ impl Reduction {
         cache: &mut BranchCache,
     ) -> Result<bool, Undecided> {
         let expr = skip_parentheses(ast, expr);
+        let id = expr.node_id();
+        if cache.last_never_truthiness == Some(id) || cache.never_truthiness.contains(id) {
+            return Err(Undecided::Never);
+        }
         match ast.expr_data(expr) {
             ExprData::UnaryExpression(unary)
                 if unary.operator(ast) == UnaryOperator::LogicalNot =>
@@ -735,8 +760,9 @@ impl Reduction {
                 )
             }
             ExprData::ConditionalExpression(conditional) => {
-                let id = expr.node_id();
-                if let Some(known) = cache.known_truthiness(id) {
+                if !cache.truthiness.is_empty()
+                    && let Some(&known) = cache.truthiness.get(&id)
+                {
                     return known;
                 }
                 let result =
@@ -784,8 +810,9 @@ impl Reduction {
                 result
             }
             ExprData::LogicalExpression(logical) => {
-                let id = expr.node_id();
-                if let Some(known) = cache.known_truthiness(id) {
+                if !cache.truthiness.is_empty()
+                    && let Some(&known) = cache.truthiness.get(&id)
+                {
                     return known;
                 }
                 let left = logical.left(ast);
@@ -827,84 +854,222 @@ impl Reduction {
                 cache.record_truthiness(id, result);
                 result
             }
-            data => match (
-                self.known_value(ast, context, declarations, expr, cache),
-                data,
-            ) {
-                (Eval::Constant(value), _) => value.to_boolean().ok_or(Undecided::Never),
-                (Eval::Pending, ExprData::CallExpression(call)) => self
-                    .returned_truthiness(ast, context, declarations, call, cache)
-                    .map_err(|_| Undecided::Pending),
-                (Eval::Never, ExprData::CallExpression(call)) => {
-                    self.returned_truthiness(ast, context, declarations, call, cache)
+            ExprData::CallExpression(call) => {
+                match self.eval_branch(ast, context, declarations, expr, cache) {
+                    Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
+                    Eval::Pending => self.call_truthiness_after_eval(
+                        ast,
+                        context,
+                        declarations,
+                        call,
+                        Undecided::Pending,
+                        cache,
+                    ),
+                    Eval::Never => self.call_truthiness_after_eval(
+                        ast,
+                        context,
+                        declarations,
+                        call,
+                        Undecided::Never,
+                        cache,
+                    ),
                 }
-                (Eval::Pending, _) => Err(Undecided::Pending),
-                (Eval::Never, _) => Err(Undecided::Never),
+            }
+            _ => match self.known_value(ast, context, declarations, expr, cache) {
+                Eval::Constant(value) => value.to_boolean().ok_or(Undecided::Never),
+                Eval::Pending => Err(Undecided::Pending),
+                Eval::Never => Err(Undecided::Never),
             },
         }
     }
 
-    /// The truthiness of every value that `call` returns. The effects of the
-    /// function stay with the call, as `g()` in
-    /// `function isEnabled() { g(); return false }`.
-    fn returned_truthiness(
+    /// The truthiness of `call` after `eval_branch(call)` returned `undecided`,
+    /// unwrapping its callee once for both `returned_ident` and
+    /// `returned_truthiness`.
+    fn call_truthiness_after_eval(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
+        undecided: Undecided,
         cache: &mut BranchCache,
     ) -> Result<bool, Undecided> {
         if !context.options.inline || call.optional(ast) {
-            return Err(Undecided::Never);
+            return Err(undecided);
         }
         // The annotation keeps only this call opaque, not the other calls of
         // the function.
         if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
-            return Err(Undecided::Never);
+            return Err(undecided);
         }
-        // Most calls are of global functions or of properties.
-        let symbol = match ast.expr_data(skip_parentheses(ast, call.callee(ast))) {
-            ExprData::IdentifierReference(callee) => {
-                let semantic = context.semantic;
-                let symbol = semantic
-                    .reference_of(callee.node_id())
-                    .and_then(|id| semantic.reference(id).symbol)
-                    .ok_or(Undecided::Never)?;
-                if cache.unknown_functions.contains(symbol) {
-                    return Err(Undecided::Never);
+        let mut pending = matches!(undecided, Undecided::Pending);
+        let callee_expr = skip_parentheses(ast, call.callee(ast));
+        let (symbol, callee) = match ast.expr_data(callee_expr) {
+            ExprData::IdentifierReference(ident) => {
+                let callee_id = ident.node_id();
+                if !pending && self.is_candidate_callee(ast, context, declarations, callee_id) {
+                    match self.returned_ident(ast, context, declarations, callee_id) {
+                        Eval::Constant(value) => {
+                            return value.to_boolean().ok_or(Undecided::Never);
+                        }
+                        Eval::Pending => pending = true,
+                        Eval::Never => {}
+                    }
                 }
-                Some(symbol)
+                let semantic = context.semantic;
+                let Some(use_id) = semantic.reference_of(callee_id) else {
+                    return Err(if pending {
+                        Undecided::Pending
+                    } else {
+                        Undecided::Never
+                    });
+                };
+                let Some(symbol) = semantic.reference(use_id).symbol else {
+                    return Err(if pending {
+                        Undecided::Pending
+                    } else {
+                        Undecided::Never
+                    });
+                };
+                if cache.unknown_functions.contains(symbol) {
+                    return Err(if pending {
+                        Undecided::Pending
+                    } else {
+                        Undecided::Never
+                    });
+                }
+                if !cache.known_functions.is_empty()
+                    && let Some(&cached) = cache.known_functions.get(&symbol)
+                {
+                    let result = match cached {
+                        CachedFunction::Known(value) => Ok(value),
+                        CachedFunction::Pending => Err(Undecided::Pending),
+                        CachedFunction::Param(position) => self.returned_parameter_truthiness(
+                            ast,
+                            context,
+                            declarations,
+                            call,
+                            position,
+                            cache,
+                        ),
+                    };
+                    return if pending {
+                        result.map_err(|_| Undecided::Pending)
+                    } else {
+                        result
+                    };
+                }
+                let Some(callee) =
+                    self.called_symbol_function(ast, context, declarations, use_id, symbol)
+                else {
+                    cache.unknown_functions.insert(symbol);
+                    return Err(if pending {
+                        Undecided::Pending
+                    } else {
+                        Undecided::Never
+                    });
+                };
+                (Some(symbol), callee)
             }
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => None,
-            _ => return Err(Undecided::Never),
+            ExprData::Function(function) if !function.generator(ast) && !function.r#async(ast) => {
+                (None, Callee::Function(function))
+            }
+            ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+                (None, Callee::Arrow(arrow))
+            }
+            _ => {
+                return Err(if pending {
+                    Undecided::Pending
+                } else {
+                    Undecided::Never
+                });
+            }
         };
-        let Some(callee) = self.called_function(ast, context, declarations, call) else {
+        if let Callee::Function(function) = callee
+            && function.body(ast).body(ast).len() > 4
+        {
             if let Some(symbol) = symbol {
                 cache.unknown_functions.insert(symbol);
             }
-            return Err(Undecided::Never);
-        };
+            return Err(if pending {
+                Undecided::Pending
+            } else {
+                Undecided::Never
+            });
+        }
         // The result of `function id(value) { return value }` depends on the
         // call.
         if let Some(position) = returned_parameter(ast, context, callee) {
-            let mut returned = None;
-            for (index, id) in call.arguments(ast).iter().take(position + 1).enumerate() {
-                match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                    ArgumentData::Expr(argument) if index == position => returned = Some(argument),
-                    ArgumentData::Expr(_) => {}
-                    ArgumentData::SpreadElement(_) => return Err(Undecided::Never),
-                }
+            if let Some(symbol) = symbol {
+                cache
+                    .known_functions
+                    .insert(symbol, CachedFunction::Param(position));
             }
-            return returned.map_or(Ok(false), |argument| {
-                self.truthiness(ast, context, declarations, argument, cache)
-            });
+            let result = self.returned_parameter_truthiness(
+                ast,
+                context,
+                declarations,
+                call,
+                position,
+                cache,
+            );
+            return if pending {
+                result.map_err(|_| Undecided::Pending)
+            } else {
+                result
+            };
         }
+        let prev_limit = cache.hit_limit;
+        cache.hit_limit = false;
         let result = self.function_truthiness(ast, context, declarations, callee, cache);
-        if let (Some(symbol), Err(Undecided::Never)) = (symbol, result) {
-            cache.unknown_functions.insert(symbol);
+        let hit_limit = cache.hit_limit;
+        cache.hit_limit = prev_limit || hit_limit;
+        if let Some(symbol) = symbol {
+            match result {
+                Ok(value) => {
+                    cache
+                        .known_functions
+                        .insert(symbol, CachedFunction::Known(value));
+                }
+                Err(Undecided::Pending) => {
+                    cache
+                        .known_functions
+                        .insert(symbol, CachedFunction::Pending);
+                }
+                Err(Undecided::Never) if cache.call_depth == 0 || !hit_limit => {
+                    cache.unknown_functions.insert(symbol);
+                }
+                Err(Undecided::Never) => {}
+            }
         }
-        result
+        if pending {
+            result.map_err(|_| Undecided::Pending)
+        } else {
+            result
+        }
+    }
+
+    fn returned_parameter_truthiness(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        call: CallExpression,
+        position: usize,
+        cache: &mut BranchCache,
+    ) -> Result<bool, Undecided> {
+        let mut returned = None;
+        for (index, id) in call.arguments(ast).iter().take(position + 1).enumerate() {
+            match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                ArgumentData::Expr(argument) if index == position => returned = Some(argument),
+                ArgumentData::Expr(_) => {}
+                ArgumentData::SpreadElement(_) => return Err(Undecided::Never),
+            }
+        }
+        returned.map_or(Ok(false), |argument| {
+            self.truthiness(ast, context, declarations, argument, cache)
+        })
     }
 
     fn function_truthiness(
@@ -920,17 +1085,26 @@ impl Reduction {
             return known;
         }
         let depth = cache.call_depth;
-        if depth >= MAX_CALL_CONSTANT_DEPTH {
+        if depth >= MAX_CALL_CONSTANT_DEPTH
+            || cache.in_progress[..depth as usize].contains(&Some(id))
+        {
+            cache.hit_limit = true;
             return Err(Undecided::Never);
         }
         // A recursive call has no known result.
-        cache.truthiness.insert(id, Err(Undecided::Never));
+        cache.in_progress[depth as usize] = Some(id);
         cache.call_depth = depth + 1;
+        let prev_limit = cache.hit_limit;
+        cache.hit_limit = false;
         let outcome = match callee {
-            Callee::Function(function) => self.body_outcome(ast, function.body(ast)),
+            Callee::Function(function) => {
+                self.body_outcome(ast, context, declarations, function.body(ast), cache)
+            }
             Callee::Arrow(arrow) => match ast.arrow_function_body_data(arrow.body(ast)) {
                 ArrowFunctionBodyData::Expr(value) => Outcome::Returns(Some(value)),
-                ArrowFunctionBodyData::FunctionBody(body) => self.body_outcome(ast, body),
+                ArrowFunctionBodyData::FunctionBody(body) => {
+                    self.body_outcome(ast, context, declarations, body, cache)
+                }
             },
         };
         let result = match outcome {
@@ -945,24 +1119,42 @@ impl Reduction {
                 Err(undecided)
             }
         };
+        let hit_limit = cache.hit_limit;
+        cache.hit_limit = prev_limit || hit_limit;
         cache.call_depth = depth;
-        cache.truthiness.insert(id, result);
+        if depth == 0 || !hit_limit || !matches!(result, Err(Undecided::Never)) {
+            cache.record_truthiness(id, result);
+        }
         result
     }
 
     /// How a call of a function with a short `body` ends.
-    fn body_outcome(&self, ast: &Ast<'_>, body: FunctionBody) -> Outcome {
+    fn body_outcome(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        body: FunctionBody,
+        cache: &mut BranchCache,
+    ) -> Outcome {
         let statements = body.body(ast);
         if statements.len() > 4 {
             return Outcome::Undecided(Undecided::Never);
         }
-        self.outcome(ast, statements)
+        self.outcome(ast, context, declarations, statements, cache)
     }
 
     /// How the statements of a function end. The statements before the
     /// `return` statement, and the tests of decided `if` statements, can have
     /// effects.
-    fn outcome(&self, ast: &Ast<'_>, statements: SubRange<Stmt>) -> Outcome {
+    fn outcome(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        statements: SubRange<Stmt>,
+        cache: &mut BranchCache,
+    ) -> Outcome {
         for id in statements.iter() {
             let mut statement = ast.get_node_in_sub_range(id);
             while !self.dead.contains(statement.node_id()) {
@@ -973,7 +1165,30 @@ impl Reduction {
                     StmtData::IfStatement(branch) => {
                         let node = statement.node_id();
                         let Some(&first) = self.branches.get(&node) else {
-                            return Outcome::Undecided(if self.kept_ifs.contains(node) {
+                            if self.kept_ifs.contains(node) {
+                                return Outcome::Undecided(Undecided::Never);
+                            }
+                            let test = branch.test(ast);
+                            let prev_limit = cache.hit_limit;
+                            cache.hit_limit = false;
+                            let never =
+                                match self.eval_branch(ast, context, declarations, test, cache) {
+                                    Eval::Never => matches!(
+                                        self.truthiness_after_eval(
+                                            ast,
+                                            context,
+                                            declarations,
+                                            test,
+                                            Undecided::Never,
+                                            cache,
+                                        ),
+                                        Err(Undecided::Never)
+                                    ),
+                                    _ => false,
+                                };
+                            let hit_limit = cache.hit_limit;
+                            cache.hit_limit = prev_limit || hit_limit;
+                            return Outcome::Undecided(if never && !hit_limit {
                                 Undecided::Never
                             } else {
                                 Undecided::Pending
@@ -989,10 +1204,12 @@ impl Reduction {
                             None => break,
                         }
                     }
-                    StmtData::BlockStatement(block) => match self.outcome(ast, block.body(ast)) {
-                        Outcome::Falls => break,
-                        outcome => return outcome,
-                    },
+                    StmtData::BlockStatement(block) => {
+                        match self.outcome(ast, context, declarations, block.body(ast), cache) {
+                            Outcome::Falls => break,
+                            outcome => return outcome,
+                        }
+                    }
                     StmtData::ExpressionStatement(_) | StmtData::Declaration(_) => break,
                     _ => return Outcome::Undecided(Undecided::Never),
                 }
