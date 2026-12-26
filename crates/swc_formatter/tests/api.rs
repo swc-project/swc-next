@@ -2959,6 +2959,20 @@ fn json_comments() {
     let output = format_json("{\"url\":\"https://example.com\"}", jsonc, layout);
     assert_eq!(output, "{ \"url\": \"https://example.com\" }\n");
 
+    let source = "// file\n{\n// workers\n\"pool\":[1,2],\n\n// enable\n\"on\":true}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "// file\n{\n  // workers\n  \"pool\": [1, 2],\n\n  // enable\n  \"on\": true,\n}\n"
+    );
+
+    let source = "{\n// workers\n\"pool\":[1,2],\n// wait\n\"delay\":/* ms */10}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // workers\n  \"pool\": [1, 2],\n  // wait\n  \"delay\": /* ms */ 10,\n}\n"
+    );
+
     let source = "// file\n{\"n\":/* units */1,// n\n\"a\":[true,],}";
     let output = format_json(source, jsonc, layout);
     assert_eq!(

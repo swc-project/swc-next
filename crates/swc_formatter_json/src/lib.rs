@@ -353,7 +353,7 @@ impl<'a> Formatter<'a> {
         let layout = context.print_options();
         let mut tree = layout::Builder::new(context, source, syntax);
         let result = parse_with(source, ParseOptions::JSONC, &mut tree);
-        let Some(doc) = tree.doc else {
+        let Some(doc) = tree.take_doc() else {
             if let Err(error) = result {
                 if tree.nodes.is_empty() && missing_value_at_eof(source, error) {
                     return Ok(String::new());
@@ -362,6 +362,7 @@ impl<'a> Formatter<'a> {
             }
             return Ok(printer::print(
                 &tree.nodes,
+                &tree.leading,
                 source,
                 layout,
                 syntax.bracket_spacing,

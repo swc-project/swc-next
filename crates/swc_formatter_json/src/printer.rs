@@ -1,11 +1,11 @@
-//! Print a comment-free layout without constructing general document instructions.
+//! Print a simple layout without constructing general document instructions.
 
 use swc_next_formatter_core::{IndentStyle, LineEnding, PrintOptions, measure_text_width};
 use swc_next_json_parser::span_text;
 
 use crate::{
     Position,
-    layout::{Gap, Group, MUST_BREAK, Node, Origin, Value},
+    layout::{Gap, Group, LeadingComment, MUST_BREAK, Node, Value},
 };
 
 struct Frame {
@@ -86,6 +86,7 @@ impl<'a> Output<'a> {
 #[inline(never)]
 pub(super) fn print(
     nodes: &[Node<'_>],
+    mut leading: &[LeadingComment],
     source: &str,
     options: PrintOptions,
     spacing: bool,
@@ -130,7 +131,14 @@ pub(super) fn print(
                 out.line(stack.len());
             }
         }
-        if let Origin::Key(key) = node.origin {
+        while let Some((text, blank_after)) = LeadingComment::take(&mut leading, index, source) {
+            out.text.push_str(text.trim_end_matches([' ', '\t']));
+            if blank_after {
+                out.text.push_str(eol);
+            }
+            out.line(stack.len());
+        }
+        if let Some(key) = node.key() {
             out.text.push_str(span_text(source, key));
             out.text.push_str(": ");
         }
