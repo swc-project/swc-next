@@ -153,7 +153,7 @@ impl<'a> Formatter<'a> {
         if let Some(block) = block {
             // The host supplies leading spaces. In a compact block such as
             // "- key: value", also align under the key after "- ".
-            w.align(prefix.len() - indent.len(), |w| {
+            w.align_spaces(prefix.len() - indent.len(), |w| {
                 self.block(w, block.node, block.kind, block.context, entries)
             })?;
         } else {

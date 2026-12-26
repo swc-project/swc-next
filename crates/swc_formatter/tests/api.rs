@@ -4252,6 +4252,42 @@ fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -
 }
 
 #[test]
+fn yaml_documents() {
+    use swc_next_formatter::yaml::{SyntaxOptions, YamlDocumentProducer};
+
+    let source = "items:\n  - key: |2\n      text\n  - |\n    note\n";
+    let syntax = SyntaxOptions::default();
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&YamlDocumentProducer, source, &syntax)
+            .unwrap()
+            .encode()
+    };
+    let bytes = encode(PrintOptions::default());
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    for layout in [tabs, zero] {
+        assert!(encode(layout) == bytes);
+    }
+    let session = FormatSession::default();
+    let output = session.decode(&bytes).unwrap().print(tabs);
+    assert_eq!(
+        output,
+        "items:\n    - key: |2\n        text\n    - |\n        note\n"
+    );
+
+    let output = session.decode(&bytes).unwrap().print(zero);
+    assert_eq!(output, "items:\n - key: |2\n     text\n - |\n  note\n");
+}
+
+#[test]
 fn yaml_flow_collections() {
     let mut options = swc_next_formatter::yaml::FormatOptions::default();
     let output = format_yaml("{? : default, named: override}\n", options);

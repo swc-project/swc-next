@@ -121,7 +121,6 @@ struct Formatter<'a> {
     tree: syntax::Tree,
     source: &'a str,
     options: SyntaxOptions,
-    width: usize,
     embedded: bool,
 }
 
@@ -151,8 +150,6 @@ impl<'a> Formatter<'a> {
             tree: syntax::parse(source)?,
             source,
             options,
-            // Block structure requires at least one space, even with tabWidth 0.
-            width: usize::from(context.print_options().indent_width.value()).max(1),
             embedded: context.is_embedded(),
         })
     }
@@ -303,7 +300,7 @@ impl<'a> Formatter<'a> {
                         && self.needs_indent(self.text(content))
                     {
                         w.space();
-                        w.align(1, write)?;
+                        w.align_spaces(1, write)?;
                     } else {
                         write(w)?;
                     }
