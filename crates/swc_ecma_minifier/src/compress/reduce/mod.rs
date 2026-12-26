@@ -345,7 +345,9 @@ pub(super) struct Reduction {
 /// array on every expression evaluation.
 pub(super) enum GlobalsFilter<'a> {
     Empty,
-    Small(Vec<NodeId>),
+    /// The ids, and a mask with bit `id % 64` for each, which rejects most
+    /// other ids without a search.
+    Small(u64, Vec<NodeId>),
     Flags(&'a NodeFlags),
 }
 
@@ -354,17 +356,24 @@ impl<'a> GlobalsFilter<'a> {
         if globals.is_empty() {
             Self::Empty
         } else if globals.len() <= 32 {
-            Self::Small(globals.keys().copied().collect())
+            let ids: Vec<NodeId> = globals.keys().copied().collect();
+            let mask = ids.iter().fold(0, |mask, &id| mask | Self::bit(id));
+            Self::Small(mask, ids)
         } else {
             Self::Flags(flags)
         }
     }
 
     #[inline(always)]
+    fn bit(id: NodeId) -> u64 {
+        1 << (id.index() % 64)
+    }
+
+    #[inline(always)]
     pub(super) fn contains(&self, id: NodeId) -> bool {
         match self {
             Self::Empty => false,
-            Self::Small(ids) => ids.contains(&id),
+            Self::Small(mask, ids) => mask & Self::bit(id) != 0 && ids.contains(&id),
             Self::Flags(flags) => flags.is_replaced(id),
         }
     }
