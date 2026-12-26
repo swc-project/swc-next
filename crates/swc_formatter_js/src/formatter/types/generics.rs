@@ -21,11 +21,12 @@ use crate::formatter::lists::{
     DelimitedClose, DelimitedSequence, FollowingItem, ItemBoundary, ListLayout, PreparedItem,
     TrailingCommaPolicy,
 };
+use crate::formatter::parameters::ParameterFrame;
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
-    document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
+    document::{GroupId, GroupRequest, GroupScope, IndentScope, Writer},
 };
 
 pub(in crate::formatter) enum CallTypeArgumentLayout {
@@ -59,7 +60,10 @@ pub(in crate::formatter) enum TypeParameterContext {
 #[derive(Clone, Copy)]
 enum TypeList {
     Arguments(TsTypeParameterInstantiation, TypeArgumentOwner),
-    Parameters(TsTypeParameterDeclaration),
+    Parameters {
+        node: TsTypeParameterDeclaration,
+        fixed: bool,
+    },
     BareParameters(TsTypeParameterDeclaration),
 }
 
@@ -67,7 +71,7 @@ impl TypeList {
     fn span(self, ast: &swc_next_ecma_ast::Ast<'_>) -> Span {
         match self {
             Self::Arguments(node, _) => node.span(ast),
-            Self::Parameters(node) | Self::BareParameters(node) => node.span(ast),
+            Self::Parameters { node, .. } | Self::BareParameters(node) => node.span(ast),
         }
     }
 }
@@ -667,12 +671,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let tail = if self.options.trailing_commas == TrailingCommas::None {
-            TrailingCommaPolicy::Forbidden
-        } else {
-            TrailingCommaPolicy::IfBreak(ConditionTarget::Current)
-        };
-        self.format_type_parameters_with_tail(node, context, mode, tail, writer)
+        self.format_type_parameters_with_frame(
+            node,
+            context,
+            mode,
+            ParameterFrame::Ordinary,
+            false,
+            writer,
+        )
     }
 
     pub(crate) fn format_type_parameter_fragment(
@@ -697,12 +703,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.comments.first().is_none().then_some(())
     }
 
-    pub(in crate::formatter) fn format_type_parameters_with_tail(
+    pub(in crate::formatter) fn format_type_parameters_with_frame(
         &mut self,
         node: TsTypeParameterDeclaration,
         context: TypeParameterContext,
         mode: ContentMode,
-        tail: TrailingCommaPolicy,
+        frame: ParameterFrame,
+        requires_comma: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if mode == ContentMode::Verbatim {
@@ -718,7 +725,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .params(ast)
             .iter()
             .map(|id| GenericMember::Parameter(ast.get_node_in_sub_range(id), context));
-        self.format_generic_list(TypeList::Parameters(node), members, tail, writer)
+        // A fixed signature keeps the angles and separators together. Each
+        // constraint and default still owns its internal line breaks.
+        let fixed = frame == ParameterFrame::Fixed && {
+            let span = node.span(ast);
+            !self.source_has_comment_in_range(span)
+                && !self.diagnostic_range_is_sensitive(span)
+                && !self.lint_line_intersects(span)
+                && !self.coverage_lines.intersects(span)
+        };
+        let tail = if requires_comma {
+            TrailingCommaPolicy::Required
+        } else {
+            TrailingCommaPolicy::optional(
+                !fixed && self.options.trailing_commas != TrailingCommas::None,
+            )
+        };
+        self.format_generic_list(TypeList::Parameters { node, fixed }, members, tail, writer)
     }
 
     fn simple_type_argument(&self, data: TsTypeData) -> bool {
@@ -951,6 +974,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut first_body = None;
         let mut first_packet = None;
+        let fixed = matches!(node, TypeList::Parameters { fixed: true, .. });
         let hug = if first_source.is_none()
             && matches!(node, TypeList::Arguments(arguments, _) if arguments.params(ast).len() == 1)
             && let Some(GenericMember::Type(first)) = members.peek().copied()
@@ -1107,7 +1131,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 false
             }
         } else {
-            false
+            fixed
         };
         if separate_angles
             && first_source.is_none()
@@ -1192,12 +1216,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         None
                     };
                     if let Some(separator) = sequence.separator() {
-                        let source_line = if let Some(head) = preserve_source_line {
-                            separator.source_line_before_head(self, head)?
+                        if fixed {
+                            writer.space();
                         } else {
-                            None
-                        };
-                        separator.write(self, member_span.start, source_line, writer)?;
+                            let source_line = if let Some(head) = preserve_source_line {
+                                separator.source_line_before_head(self, head)?
+                            } else {
+                                None
+                            };
+                            separator.write(self, member_span.start, source_line, writer)?;
+                        }
                     }
                     let next = members.peek().map(|member| member.span(ast));
                     let selected_child = matches!(&prepared, PreparedGenericMember::Type(node) if node.source_owner.is_some_and(|owner| owner != node.node));
