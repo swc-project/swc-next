@@ -5680,7 +5680,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // packets. Its physical line must not change their attachment.
             self.source_line_constraint(last, span.end - 1)
         } else {
-            self.line_constraint(last, span.end - 1)
+            self.token_gap_constraint(last, span.end - 1)
         };
         let expand = matches!(kind, RetainedParentheses::Cast)
             && (source_comments
@@ -6553,6 +6553,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context,
             writer,
         )
+    }
+
+    /// A receiver's generated pair uses the source opener's line relationship.
+    /// The opener itself may be the only token on a covered line.
+    pub(super) fn receiver_parentheses_constraints(
+        &self,
+        span: Span,
+    ) -> (LineConstraint, LineConstraint) {
+        if self.diagnostic_lines.is_empty() && !self.has_lint_line_directives() {
+            return (LineConstraint::Unconstrained, LineConstraint::Unconstrained);
+        }
+        let before =
+            self.ast.source()[..span.start as usize].trim_end_matches(is_source_whitespace);
+        let opening = if before.ends_with('(') {
+            self.token_gap_constraint(before.len() as u32, span.start)
+        } else {
+            LineConstraint::Unconstrained
+        };
+        (opening, self.expression_closing_constraint(span.end))
+    }
+
+    /// A generated expression frame takes its closing gap from the source pair
+    /// when its final token is covered by a directive.
+    pub(super) fn expression_closing_constraint(&self, end: u32) -> LineConstraint {
+        if !self.diagnostic_line_is_sensitive(end)
+            && self.lint_line_at(end.saturating_sub(1)).is_none()
+        {
+            return LineConstraint::Unconstrained;
+        }
+        let source = &self.ast.source()[end as usize..];
+        let following = source.trim_start_matches(is_source_whitespace);
+        if following.starts_with(')') {
+            self.source_line_constraint(end, end + (source.len() - following.len()) as u32)
+        } else {
+            LineConstraint::Unconstrained
+        }
     }
 
     pub(super) fn format_parenthesized_expression(
