@@ -853,10 +853,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 text.drain(..text.len() - text.trim_start_matches([' ', '\t']).len());
                 Cow::Owned(text)
             };
-        let mut options = self.context.print_options();
-        options.line_width = usize::from(options.line_width)
-            .saturating_sub(self.prefix_columns)
-            .max(1) as u16;
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(DeferredBlock {
@@ -865,7 +861,6 @@ impl<'a> Formatter<'a, '_, '_> {
                     end: span.end,
                     language,
                     body: body.into_owned(),
-                    body_width: options.line_width,
                 },
                 fence: None,
             });
@@ -874,17 +869,17 @@ impl<'a> Formatter<'a, '_, '_> {
             // Breaking JSX text can insert explicit space expressions or
             // turn an inline element into a flow element with a paragraph.
             let mixed = language == "mdx-jsx-text";
-            if mixed {
-                options.line_width = u16::MAX;
-            }
-            let child = self.context.with_print_options(options);
-            match child.embed_text(
+            match self.context.embed_text(
                 if mixed { "mdx-jsx" } else { language },
                 InputKind::Fragment,
                 body,
             )? {
                 DispatchOutcome::Formatted(doc) if mixed => {
-                    options.line_ending = swc_next_formatter_core::LineEnding::Lf;
+                    let options = swc_next_formatter_core::PrintOptions {
+                        line_width: u16::MAX,
+                        line_ending: swc_next_formatter_core::LineEnding::Lf,
+                        ..self.context.print_options()
+                    };
                     write_source_lines(writer, &doc.print(options));
                 }
                 DispatchOutcome::Formatted(doc) => writer.write_doc(&doc.replace_end_of_line()),

@@ -2405,46 +2405,53 @@ fn fence_dispatch() {
 
 #[test]
 fn embedded_fence_layout() {
-    fn print(source: &str, line_width: u16, final_width: u16) -> String {
-        let session = FormatSession::new(PrintOptions {
-            line_width,
-            ..PrintOptions::default()
-        });
+    fn print(source: &str, line_width: u16) -> String {
         let dispatcher = TestDispatcher {
             calls: Cell::new(0),
         };
-        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
-        let doc = context
-            .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
-            .unwrap();
+        let encode = |width| {
+            let session = FormatSession::new(PrintOptions {
+                line_width: width,
+                ..PrintOptions::default()
+            });
+            let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+            context
+                .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
+                .unwrap()
+                .encode()
+        };
+        let bytes = encode(80);
+        assert_eq!(bytes, encode(10));
+        let session = FormatSession::default();
+        let doc = Doc::decode(session.allocator(), &bytes).unwrap();
         doc.print(PrintOptions {
-            line_width: final_width,
-            ..session.print_options()
+            line_width,
+            ..PrintOptions::default()
         })
     }
 
     let source = "~~~plain\ninput\n~~~\n";
-    assert_eq!(print(source, 80, 10), "```plain\nbefore\nafter\n```\n");
+    assert_eq!(print(source, 10), "```plain\nbefore\nafter\n```\n");
 
     let source = "~~~conditional\ninput\n~~~\n";
     assert_eq!(
-        print(source, 16, 10),
-        "```conditional\nbefore ok after\n```\n"
+        print(source, 16),
+        "`````conditional\nbefore ok after\n`````\n"
     );
     assert_eq!(
-        print(source, 10, 80),
+        print(source, 10),
         "`````conditional\nbefore\n````\nafter\n`````\n"
     );
 
     let source = "> ~~~conditional\n> input\n> ~~~\n";
     assert_eq!(
-        print(source, 16, 80),
+        print(source, 16),
         "> `````conditional\n> before\n> ````\n> after\n> `````\n"
     );
 
     let source = "~~~unbound `flag`\ninput\n~~~\n";
     assert_eq!(
-        print(source, 80, 80),
+        print(source, 80),
         "~~~~~unbound `flag`\n~~~~\nafter\n~~~~~\n"
     );
 }

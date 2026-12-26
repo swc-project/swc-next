@@ -5010,6 +5010,17 @@ fn markdown_fence_dispatch() {
     );
     assert_eq!(format(&result, options).unwrap(), result);
 
+    let source =
+        "> [^x]:\n>     ```js\n>     function f(){const a=1;\n>\n>     const b=2;}\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("const a = 1;\n>     \n>       const b = 2;"));
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]:\n>     ```yaml\n>     message: |+\n>       value\n>     \n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("value\n>     \n>     ```"));
+    assert_eq!(format(&result, options).unwrap(), result);
+
     let unknown = "```example extra\n  x    =1\n```\n";
     assert_eq!(format(unknown, options).unwrap(), unknown);
 

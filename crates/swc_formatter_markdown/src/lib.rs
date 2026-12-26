@@ -85,7 +85,6 @@ pub enum EmbeddedBlock {
         end: u32,
         language: &'static str,
         body: String,
-        body_width: u16,
     },
     FrontMatter {
         start: u32,

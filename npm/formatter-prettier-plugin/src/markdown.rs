@@ -175,12 +175,7 @@ fn encode_block<'a>(
             end,
             language,
             body,
-            body_width,
-        } => {
-            let mut record = block_record(2, start, end, &[language, &body])?;
-            record.extend(u32::from(body_width).to_le_bytes());
-            Ok(record)
-        }
+        } => block_record(2, start, end, &[language, &body]),
         EmbeddedBlock::Fence(fence) => block_record(
             0,
             fence.start,
@@ -202,7 +197,6 @@ fn encode_block<'a>(
         } => block_record(1, start, end, &[&language, &body, &opening, &closing]),
     }?;
     if let Some(layout) = request.fence {
-        record.extend(u32::from(layout.body_width).to_le_bytes());
         let blank_lines: u32 = match layout.blank_lines {
             FenceBlankLines::Unindented => 0,
             FenceBlankLines::Trim => 1,
