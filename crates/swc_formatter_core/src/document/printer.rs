@@ -5,6 +5,7 @@ use std::{fmt, range::Range};
 use super::{
     AlignText, Condition, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction,
     indent,
+    instruction::IndentPart,
     layout::Mode,
     text::{Text, Width},
 };
@@ -952,6 +953,9 @@ fn print_impl<
             Instruction::Text { source, width } => {
                 output.write(Text::from_parts(source, width), options)
             }
+            Instruction::IndentPadding(used) => {
+                output.write(indent::padding(used, options), options)
+            }
             Instruction::SoftLine
             | Instruction::NormalLine
             | Instruction::SoftLiteralLine
@@ -1181,6 +1185,20 @@ fn print_impl<
                 indents.push(indent);
                 let width = indent::prefix_width(prefix.as_str(), options);
                 indent = output.model.absolute(indent, width, options);
+            }
+            Instruction::StartIndentPart(part) => {
+                indents.push(indent);
+                let width = match part {
+                    IndentPart::Prefix(_) if options.indent_style == IndentStyle::Tab => {
+                        indent = output.model.indent(indent, options);
+                        continue;
+                    }
+                    IndentPart::Prefix(columns) => columns as usize,
+                    IndentPart::Remainder(used) => indent::remainder(used, options),
+                };
+                if width != 0 {
+                    indent = output.model.align(indent, width);
+                }
             }
             Instruction::StartIndentIfBreak {
                 target,
@@ -1686,18 +1704,22 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 element
             };
             match *element {
-                Instruction::Text { source, width }
-                | Instruction::TextIfBreak { source, width }
-                | Instruction::TextIfFlat { source, width } => {
-                    let active = match element {
-                        Instruction::Text { .. } => true,
-                        Instruction::TextIfFlat { .. } => mode == Mode::Flat,
-                        _ => mode == Mode::Break,
+                Instruction::Text { .. }
+                | Instruction::TextIfBreak { .. }
+                | Instruction::TextIfFlat { .. }
+                | Instruction::IndentPadding(_) => {
+                    let text = match *element {
+                        Instruction::TextIfBreak { .. } if mode == Mode::Flat => continue,
+                        Instruction::TextIfFlat { .. } if mode == Mode::Break => continue,
+                        Instruction::Text { source, width }
+                        | Instruction::TextIfBreak { source, width }
+                        | Instruction::TextIfFlat { source, width } => {
+                            Text::from_parts(source, width)
+                        }
+                        Instruction::IndentPadding(used) => indent::padding(used, *options),
+                        _ => unreachable!(),
                     };
-                    if !active {
-                        continue;
-                    }
-                    let source = source.as_str();
+                    let source = text.source();
                     if EXTENDED && source.is_empty() {
                         continue;
                     }
@@ -1718,7 +1740,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                             source.len() - trimmed
                         };
                     }
-                    column = Text::from_source_parts(source, width).advance_column(column);
+                    column = text.advance_column(column);
                     if column > line_width {
                         return false;
                     }
@@ -1954,6 +1976,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 Instruction::StartIndent
                 | Instruction::StartAbsoluteIndent { .. }
                 | Instruction::StartAbsoluteIndentPrefix(_)
+                | Instruction::StartIndentPart(_)
                 | Instruction::EndIndent
                 | Instruction::StartAlign { .. }
                 | Instruction::EndAlign { .. }

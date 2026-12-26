@@ -137,7 +137,12 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 | I::LiteralLine
                 | I::LiteralLineOnly
                 | I::LiteralLineAtCurrentIndent => Runs::default(),
-                I::NormalLine | I::NormalLiteralLine | I::IndentedLineGroup(_) if !trims => {
+                I::NormalLine
+                | I::NormalLiteralLine
+                | I::IndentedLineGroup(_)
+                | I::IndentPadding(_)
+                    if !trims =>
+                {
                     Runs::default()
                 }
                 I::StartAlignText(prefix) => {

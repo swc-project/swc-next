@@ -9,7 +9,7 @@ use rustc_hash::FxHashMap;
 
 use super::{
     Condition, ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, IndentRange,
-    Instruction,
+    Instruction, instruction::IndentPart,
 };
 
 pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
@@ -320,6 +320,18 @@ impl<'a> Encoder<'a> {
                     output.push(32);
                     word(&mut output, start);
                     word(&mut output, length);
+                }
+                Instruction::StartIndentPart(part) => {
+                    let (tag, count) = match part {
+                        IndentPart::Remainder(used) => (33, used),
+                        IndentPart::Prefix(columns) => (35, columns),
+                    };
+                    output.push(tag);
+                    word(&mut output, count as usize);
+                }
+                Instruction::IndentPadding(used) => {
+                    output.push(34);
+                    word(&mut output, used as usize);
                 }
                 Instruction::StartIndentIfBreak { .. } => {
                     unreachable!("named indent scopes are encoded before projection")

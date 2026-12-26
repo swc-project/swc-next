@@ -1,6 +1,6 @@
 //! Indentation emission and persistent queues for root and dedent scopes.
-use super::AlignText;
-use crate::{IndentStyle, PrintOptions};
+use super::{AlignText, Text};
+use crate::{IndentStyle, IndentWidth, PrintOptions};
 
 pub(super) fn valid_prefix(prefix: &str) -> bool {
     prefix.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
@@ -17,6 +17,26 @@ pub(super) fn prefix_width(prefix: &str, options: PrintOptions) -> usize {
         };
     }
     column
+}
+
+pub(super) fn remainder(used: u32, options: PrintOptions) -> usize {
+    match options.indent_style {
+        IndentStyle::Space => {
+            usize::from(options.indent_width.value()).saturating_sub(used as usize)
+        }
+        IndentStyle::Tab => 0,
+    }
+}
+
+pub(super) fn padding(used: u32, options: PrintOptions) -> Text<'static> {
+    const SPACES: &str = match str::from_utf8(&[b' '; IndentWidth::MAX as usize]) {
+        Ok(spaces) => spaces,
+        Err(_) => unreachable!(),
+    };
+    Text::new(match options.indent_style {
+        IndentStyle::Tab => "\t",
+        IndentStyle::Space => &SPACES[..remainder(used, options).max(1)],
+    })
 }
 
 pub(super) fn append_whitespace(output: &mut String, style: IndentStyle, count: usize) {

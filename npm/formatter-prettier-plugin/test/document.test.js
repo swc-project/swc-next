@@ -111,3 +111,25 @@ test("template prefixes count tab stops from the marked root", () => {
   assert.throws(() => decodeDoc(document("", scope)));
   assert.throws(() => decodeDoc(document("   ", [...prefix, 17, 33])));
 });
+
+test("a partial indent aligns continuations and pads inline text independently", () => {
+  const remaining = document("x", [33, ...word(2), 2, 2, ...text(0), 17, 4]);
+  assert.equal(render(remaining, 1), "\nx");
+  assert.equal(render(remaining, 4), "\n  x");
+  assert.equal(render(remaining, 4, true), "\nx");
+
+  const padding = document("x", [34, ...word(1), ...text(0)]);
+  assert.equal(render(padding, 0), " x");
+  assert.equal(render(padding, 4), "   x");
+  assert.equal(render(padding, 4, true), "\tx");
+});
+
+test("fixed alignment becomes one indent under tabs", () => {
+  const buffer = document("x", [35, ...word(2), 2, 2, ...text(0), 17, 4]);
+  assert.equal(render(buffer, 4), "\n  x");
+  assert.equal(render(buffer, 4, true), "\n\tx");
+
+  const zero = document("x", [35, ...word(0), 2, 2, ...text(0), 17, 35]);
+  assert.equal(render(zero, 4), "\nx");
+  assert.equal(render(zero, 4, true), "\n\tx");
+});

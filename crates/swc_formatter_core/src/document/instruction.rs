@@ -33,6 +33,14 @@ pub(super) enum RichIndentKind {
     DedentToRoot,
 }
 
+/// Split a printed indentation level at the columns occupied by a prefix.
+/// In tab mode the prefix gets the entire level.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum IndentPart {
+    Prefix(u32),
+    Remainder(u32),
+}
+
 /// Flat storage for Prettier Doc semantics and specialized standard Doc compositions.
 ///
 /// Prettier's `contents` become balanced start/end instructions; widths, summaries,
@@ -135,6 +143,10 @@ pub(super) enum Instruction<'a> {
     },
     /// Root-relative offset measured at the active tab stops.
     StartAbsoluteIndentPrefix(ThinStr<'a>),
+    /// Align by the leading or remaining columns of one indentation level.
+    StartIndentPart(IndentPart),
+    /// Inline separator spanning the rest of one indentation level.
+    IndentPadding(u32),
     /// Opens Prettier `indentIfBreak(contents, { groupId, negate })`.
     StartIndentIfBreak {
         /// Prettier `groupId`; `Current` corresponds to an omitted group ID.
@@ -373,6 +385,7 @@ impl<'a> Instruction<'a> {
                 ..
             } => None,
             element @ (Self::Text { .. }
+            | Self::IndentPadding(_)
             | Self::Trim
             | Self::Cursor
             | Self::StartLabel(_)

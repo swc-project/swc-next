@@ -9,6 +9,7 @@ use super::{
     FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IndentIfBreakOptions,
     IndentRange, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
     facts::{Facts, ScopeFacts},
+    instruction::IndentPart,
     query,
     text::Text,
     thin::ThinStr,
@@ -560,11 +561,7 @@ impl<'a> Writer<'a> {
     /// Gives a complete scope its own root-relative indentation.
     pub fn absolute_indent<T>(&mut self, width: usize, write: impl FnOnce(&mut Self) -> T) -> T {
         let width = indentation_width(width);
-        self.elements
-            .push(Instruction::StartAbsoluteIndent { width });
-        let result = write(self);
-        self.elements.push(Instruction::EndIndent);
-        result
+        self.indent_scope(Instruction::StartAbsoluteIndent { width }, write)
     }
 
     /// Uses the column after a prefix of spaces and tabs as an absolute indent.
@@ -578,11 +575,38 @@ impl<'a> Writer<'a> {
             super::indent::valid_prefix(prefix),
             "indentation must contain only spaces and tabs"
         );
-        self.elements
-            .push(Instruction::StartAbsoluteIndentPrefix(ThinStr::new(prefix)));
+        self.indent_scope(
+            Instruction::StartAbsoluteIndentPrefix(ThinStr::new(prefix)),
+            write,
+        )
+    }
+
+    /// Aligns continuations by the spaces left in one level after `used`
+    /// columns. Tab indentation adds no alignment.
+    pub fn indent_remainder<T>(&mut self, used: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let part = IndentPart::Remainder(indentation_width(used));
+        self.indent_scope(Instruction::StartIndentPart(part), write)
+    }
+
+    /// Uses a single indent in tab mode and a fixed alignment in space mode.
+    /// Both layouts share the same contents.
+    pub fn indent_or_align<T>(&mut self, columns: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let part = IndentPart::Prefix(indentation_width(columns));
+        self.indent_scope(Instruction::StartIndentPart(part), write)
+    }
+
+    fn indent_scope<T>(&mut self, start: Instruction<'a>, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.elements.push(start);
         let result = write(self);
         self.elements.push(Instruction::EndIndent);
         result
+    }
+
+    /// Writes one tab or the spaces left in a level after `used` columns,
+    /// with at least one space between adjacent tokens.
+    pub fn indent_padding(&mut self, used: usize) {
+        self.elements
+            .push(Instruction::IndentPadding(indentation_width(used)));
     }
 
     pub fn indent_if_break<T>(&mut self, group: GroupId, write: impl FnOnce(&mut Self) -> T) -> T {

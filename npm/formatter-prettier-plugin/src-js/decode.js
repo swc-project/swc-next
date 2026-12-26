@@ -63,6 +63,9 @@ function readFragment(view, offset, end, count, emit, visitReference) {
       case 19:
       case 29:
       case 30:
+      case 33:
+      case 34:
+      case 35:
         emit(op, integer());
         break;
       case 9:
@@ -136,7 +139,7 @@ function indexDocument(buffer) {
 // Project native indentation choices using Prettier's tab width and style.
 // Prettier's printer decides which layouts fit the available line width.
 export function decodeDoc(buffer, options = {}, labels = []) {
-  const { tabWidth = 2 } = options;
+  const { tabWidth = 2, useTabs = false } = options;
   if (!Number.isInteger(tabWidth) || tabWidth < 0 || tabWidth > 64)
     throw new RangeError("Invalid tab width");
   const { view, fragments, order, stringPool, labelData } =
@@ -170,6 +173,7 @@ export function decodeDoc(buffer, options = {}, labels = []) {
     text,
     group,
     tabWidth,
+    useTabs,
     label,
     entryLists,
     hasEntries,
@@ -245,7 +249,7 @@ function build(
   view,
   { start, end },
   docs,
-  { text, group, tabWidth, label, entryLists, hasEntries },
+  { text, group, tabWidth, useTabs, label, entryLists, hasEntries },
 ) {
   const stack = [{ op: -1, parts: [] }];
   const append = (doc) => stack.at(-1).parts.push(doc);
@@ -288,6 +292,8 @@ function build(
       case 29:
       case 30:
       case 32:
+      case 33:
+      case 35:
         if ((op === 3 || op === 7 || op === 8) && first > 1) throw invalid();
         if (op === 12 && stack.length !== 1 && stack.at(-1).op !== 11)
           throw invalid();
@@ -320,6 +326,9 @@ function build(
         append(docs[matches ? third : fourth]);
         break;
       }
+      case 34:
+        append(useTabs ? "\t" : " ".repeat(Math.max(1, tabWidth - first)));
+        break;
       case 21:
         if (hasEntries(docs[second]) || hasEntries(docs[third]))
           throw invalid();
@@ -347,7 +356,7 @@ function build(
         const frame = stack.pop();
         if (
           frame.op !== first &&
-          !(first === 4 && [7, 19, 32].includes(frame.op))
+          !(first === 4 && [7, 19, 32, 33, 35].includes(frame.op))
         )
           throw invalid();
         if (frame.op !== 11 && frame.parts.some(hasEntries)) throw invalid();
@@ -401,6 +410,20 @@ function build(
             );
             break;
           }
+          case 33:
+            append(
+              !useTabs && tabWidth > frame.first
+                ? b.align(tabWidth - frame.first, doc)
+                : doc,
+            );
+            break;
+          case 35:
+            // Express a whole level as an indent so the printer controls
+            // whether it becomes spaces or a tab.
+            if (useTabs || (frame.first && tabWidth === frame.first))
+              append(b.indent(doc));
+            else append(frame.first ? b.align(frame.first, doc) : doc);
+            break;
           case 23:
             append(b.align(text(frame.first, frame.second), doc));
             break;

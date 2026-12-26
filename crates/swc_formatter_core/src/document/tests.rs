@@ -1694,6 +1694,57 @@ fn responsive_indentation() {
     assert_eq!(Doc { ..absolute }.print(spaces), "\n    x\ny");
     assert_eq!(Doc { ..absolute }.print(tabs), "\n\tx\ny");
     assert_eq!(absolute.clean().print(zero), "\n  x\ny");
+
+    let aligned = doc(&allocator, |w| {
+        w.indent_or_align(2, |w| {
+            w.hard_line();
+            w.text("x");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..aligned }, options);
+    }
+    assert_eq!(Doc { ..aligned }.print(spaces), "\n  x");
+    assert_eq!(Doc { ..aligned }.print(tabs), "\n\tx");
+    assert_eq!(aligned.clean().print(zero), "\n  x");
+
+    let nested = doc(&allocator, |w| {
+        w.indent_remainder(2, |w| {
+            w.indent(|w| {
+                w.hard_line();
+                w.text("x");
+            });
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n      x");
+    assert_eq!(Doc { ..nested }.print(tabs), "\n\tx");
+    assert_eq!(nested.clean().print(zero), "\nx");
+
+    let padded = doc(&allocator, |w| {
+        w.group(false, |w| {
+            w.text("?");
+            w.indent_padding(1);
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..padded }, options);
+    }
+    assert_eq!(Doc { ..padded }.print(spaces), "?   a\nb");
+    assert_eq!(Doc { ..padded }.print(tabs), "?\ta b");
+    assert_eq!(Doc { ..padded }.print(zero), "? a b");
+
+    let projected = doc(&allocator, |w| {
+        w.write_flat_fragment(padded.root.try_flat().unwrap())
+    });
+    assert_decoded_prints(Doc { ..projected }, spaces);
+    assert_eq!(Doc { ..projected }.print(spaces), "?   a b");
+    assert_eq!(projected.clean().print(tabs), "?\ta b");
 }
 
 #[test]

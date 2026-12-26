@@ -6,6 +6,7 @@ use super::{
     AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, Fragment, Group, GroupId,
     GroupRequest, IndentRange, Instruction, LabelId, RichIndentKind,
     facts::{Facts, ScopeFacts},
+    instruction::IndentPart,
     text::Text,
     thin::ThinStr,
     wire,
@@ -42,6 +43,7 @@ type Result<T> = std::result::Result<T, DocumentBufferError>;
 #[derive(Debug)]
 enum Op {
     Text(u32, u32),
+    IndentPadding(u32),
     Line(u8),
     Start(ScopeStart),
     End,
@@ -70,6 +72,7 @@ enum ScopeStart {
     Suffix,
     AbsoluteIndent(u32),
     AbsoluteIndentPrefix(u32, u32),
+    IndentPart(IndentPart),
     AlignText(u32, u32),
     RichIndent(RichIndentKind),
     Label(LabelId),
@@ -207,12 +210,14 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     negate: flags != 0,
                 })
             }
-            6 | 19 | 30 => {
+            6 | 19 | 30 | 33 | 35 => {
                 let value = r.word()?;
                 stack.push(tag);
                 Op::Start(match tag {
                     6 => ScopeStart::Align(value),
                     19 => ScopeStart::AbsoluteIndent(value),
+                    33 => ScopeStart::IndentPart(IndentPart::Remainder(value)),
+                    35 => ScopeStart::IndentPart(IndentPart::Prefix(value)),
                     30 if value > wire::MAX_SPACE_INDENT => {
                         return Err(DocumentBufferError::LimitExceeded);
                     }
@@ -277,6 +282,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     wire::rich_indent_kind(tag).ok_or(DocumentBufferError::InvalidDocument)?,
                 ))
             }
+            34 => Op::IndentPadding(r.word()?),
             15 | 16 | 27 | 28 => Op::Simple(tag),
             29 => {
                 stack.push(tag);
@@ -285,7 +291,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
             17 => {
                 let end = r.byte()?;
                 let start = stack.pop().ok_or(DocumentBufferError::InvalidDocument)?;
-                if start != end && !(end == 4 && matches!(start, 7 | 19 | 32)) {
+                if start != end && !(end == 4 && matches!(start, 7 | 19 | 32 | 33 | 35)) {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 Op::End
@@ -582,6 +588,7 @@ fn build<'a>(
                 };
                 context.push(Instruction::text(text));
             }
+            Op::IndentPadding(used) => context.push(Instruction::IndentPadding(*used)),
             Op::Line(kind) => {
                 let element = match kind {
                     0 => Instruction::NormalLine,
@@ -703,6 +710,10 @@ fn build<'a>(
                             prefix
                         };
                         context.push(Instruction::StartAbsoluteIndentPrefix(prefix));
+                        ScopeFrame::Indent
+                    }
+                    ScopeStart::IndentPart(part) => {
+                        context.push(Instruction::StartIndentPart(part));
                         ScopeFrame::Indent
                     }
                     ScopeStart::AbsoluteIndent(width) => {
