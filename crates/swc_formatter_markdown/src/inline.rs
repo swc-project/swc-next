@@ -209,6 +209,15 @@ impl<'a> InlineSource<'a> {
         }
     }
 
+    // Edited blocks can refer to an inline group from another line.
+    fn fits_source_line(&self) -> bool {
+        let ([line], Some(first), Some(last)) = (self.lines, self.nodes.first(), self.nodes.last())
+        else {
+            return false;
+        };
+        line.raw.start <= first.span.start && last.span.end <= line.raw.end
+    }
+
     // Inline nodes, including children of links and emphasis, are visited in source order.
     fn lines_at(&self, offset: u32) -> &[SourceLine] {
         let mut index = self.line_index.get();
@@ -449,6 +458,22 @@ impl<'a> Prose<'a> {
         }
     }
 
+    // A matching span proves that the source bytes already occupy this
+    // part of the line. Other spans still go through the spelling check.
+    #[inline]
+    fn extend_span(&mut self, span: Span) -> bool {
+        if let Some(line) = &mut self.remaining
+            && line.start == span.start
+            && span.end <= line.end
+            && !span.is_empty()
+        {
+            line.start = span.end;
+            self.current.end = span.end as usize;
+            return true;
+        }
+        false
+    }
+
     #[inline]
     fn extend_source(&mut self, text: &str) -> bool {
         let Some(line) = &mut self.remaining else {
@@ -503,6 +528,12 @@ impl<'a> Prose<'a> {
         self.append(text, Fragment::Inline);
     }
 
+    fn source_atom(&mut self, span: Span) {
+        if !self.extend_span(span) {
+            self.atom(self.source.document.text(span));
+        }
+    }
+
     fn reference_suffix_can_reflow(&self, block: &Block, node: &Inline, link: &Link) -> bool {
         let LinkTarget::Reference { kind, .. } = link.target else {
             return false;
@@ -529,35 +560,78 @@ impl<'a> Prose<'a> {
         }
     }
 
-    fn text(&mut self, text: &str) {
-        if self.wrap == ProseWrap::Preserve {
-            if !normalized_spaces(text) {
-                return self.normalize_text(text);
+    #[inline(always)]
+    fn source_text(&mut self, span: Span) {
+        if self.wrap != ProseWrap::Preserve {
+            return self.reflow_text(self.source.document.text(span));
+        }
+        let source = self.source.document.source.as_bytes();
+        let bytes = &source[span.start as usize..span.end as usize];
+        match text_spacing(bytes) {
+            TextSpacing::Irregular(offset) => self.normalize_preserved(span, offset),
+            _ => self.preserve_run(span),
+        }
+    }
+
+    // The spacing scan has already located the first separator to normalize.
+    fn normalize_preserved(&mut self, mut span: Span, mut offset: usize) {
+        let source = self.source.document.source.as_bytes();
+        loop {
+            let stop = span.start + offset as u32;
+            self.preserve_run((span.start..stop).into());
+            self.separate(match source[stop as usize] {
+                b'\r' | b'\n' => Separation::SourceLine,
+                _ => Separation::Space,
+            });
+            span.start = stop + 1;
+            while span.start < span.end && matches!(source[span.start as usize], b' ' | b'\t') {
+                span.start += 1;
             }
-            // This run shares the line. A pending separator supplies the leading space.
-            let end = self
-                .remaining
-                .map_or(self.buffer.len(), |line| line.start as usize);
-            let value = if self.current.is_empty() || self.current.end < end {
-                text.strip_prefix(' ').unwrap_or(text)
-            } else {
-                text
+            let remaining = &source[span.start as usize..span.end as usize];
+            let TextSpacing::Irregular(next) = text_spacing(remaining) else {
+                break;
             };
-            if let Some(&last) = value.as_bytes().last() {
-                self.append(value, Fragment::Text);
-                self.current.end -= usize::from(last == b' ');
-            }
+            offset = next;
+        }
+        self.preserve_run(span);
+    }
+
+    #[inline(always)]
+    fn preserve_run(&mut self, mut span: Span) {
+        if span.is_empty() {
             return;
         }
+        let document = self.source.document;
+        let source = document.source.as_bytes();
+        // A pending separator supplies the leading space.
+        let written = self
+            .remaining
+            .map_or(self.buffer.len(), |line| line.start as usize);
+        if (self.current.is_empty() || self.current.end < written)
+            && source[span.start as usize] == b' '
+        {
+            span.start += 1;
+            if span.is_empty() {
+                return;
+            }
+        }
+        if !self.extend_span(span) {
+            self.append(document.text(span), Fragment::Text);
+        }
+        // Keep a trailing space pending until the next fragment joins it.
+        self.current.end -= usize::from(source[span.end as usize - 1] == b' ');
+    }
+
+    fn reflow_text(&mut self, text: &str) {
         let body = text.strip_prefix(' ').unwrap_or(text);
         let body = body.strip_suffix(' ').unwrap_or(body);
-        let split_words = match text_spacing(body) {
+        let split_words = match text_spacing(body.as_bytes()) {
             TextSpacing::Unbroken => false,
             TextSpacing::Spaced if !body.starts_with(' ') && !body.ends_with(' ') => {
                 !self.groups_spaces(body.as_bytes().first(), false)
             }
             // An outside space adjacent to a space in the body also needs normalization.
-            _ => return self.normalize_text(text),
+            _ => return self.normalize_reflow(text),
         };
         if text.starts_with(' ') {
             self.separate(Separation::Space);
@@ -588,20 +662,11 @@ impl<'a> Prose<'a> {
         }
     }
 
-    fn normalize_text(&mut self, text: &str) {
+    fn normalize_reflow(&mut self, text: &str) {
         let bytes = text.as_bytes();
         let mut start = 0;
         for (index, &byte) in bytes.iter().enumerate() {
             let separator = match byte {
-                // A single interior space on a preserved line belongs to the same text run.
-                b' ' if self.wrap == ProseWrap::Preserve
-                    && start < index
-                    && bytes
-                        .get(index + 1)
-                        .is_some_and(|b| !b.is_ascii_whitespace()) =>
-                {
-                    continue;
-                }
                 b' ' | b'\t' => Separation::Space,
                 b'\r' | b'\n' => Separation::SourceLine,
                 _ => continue,
@@ -667,6 +732,9 @@ impl<'a> Prose<'a> {
     }
 
     fn requires_prefix_word(&self, index: usize, word: &str) -> bool {
+        if word.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+            return false;
+        }
         if self.starts_table_delimiter(index, word) {
             return true;
         }
@@ -805,6 +873,12 @@ impl<'a> Prose<'a> {
         for suffix in &self.reference_suffixes {
             suffix.protect(&self.buffer, &mut self.words);
         }
+        // Check the paragraph once before trimming or scanning individual
+        // words for standalone Liquid tags or display math.
+        let may_have_liquid = wrap == ProseWrap::Always && self.buffer.contains('}');
+        let may_have_math = wrap == ProseWrap::Always
+            && self.source.document.dialect() == Dialect::Markdown
+            && self.buffer.contains('$');
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
@@ -894,8 +968,7 @@ impl<'a> Prose<'a> {
             }
             // An inline span can itself contain the physical line break
             // before a potential math opener. Keep its disambiguating dollar.
-            if wrap == ProseWrap::Always
-                && self.source.document.dialect() == Dialect::Markdown
+            if may_have_math
                 && let Some((_, tail)) = previous_word.text(&self.buffer).rsplit_once(['\r', '\n'])
                 && starts_display_math(tail)
             {
@@ -912,7 +985,7 @@ impl<'a> Prose<'a> {
                     || index <= join_through
                     || previous_group.ends_with_text && word.starts_with_text && cjk()
                     || ends_with_unescaped_backslash(left)
-                    || previous_word.liquid_needs_following_word(&self.buffer)
+                    || may_have_liquid && previous_word.liquid_needs_following_word(&self.buffer)
                     || self.requires_prefix_word(index, value))
             {
                 self.words[count - 1].join(word);
@@ -997,7 +1070,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
         if !matches!(placement, InlinePlacement::AfterDefinition { .. })
             && wrap != ProseWrap::Always
-            && let Some(text) = self.plain_inline_text(nodes)
+            && let Some(text) = self.source_inline_line(block, nodes)
         {
             if at_document_start {
                 self.preserve_prose_start(block, text, false, writer);
@@ -1005,27 +1078,33 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(text);
             return;
         }
-        let wrap = if wrap == ProseWrap::Preserve
-            && self.document.dialect() == Dialect::Mdx
-            && block.lines.len() == 1
-            && matches!(
-                nodes.first().map(|node| node.kind),
-                Some(InlineKind::Extension(InlineExtension::MdxJsx))
-            ) {
+        let source = InlineSource::new(self.document, block, nodes);
+        let wrap = match wrap {
             // Prettier lays out leading JSX at the document width. Keep it
             // in the paragraph so its children retain Markdown semantics.
-            ProseWrap::Always
-        } else if wrap != ProseWrap::Preserve
-            && self.text(block.span()).contains("]]")
-            && self.has_literal_wiki_opening(nodes)
-        {
+            ProseWrap::Preserve
+                if self.document.dialect() == Dialect::Mdx
+                    && block.lines.len() == 1
+                    && matches!(
+                        nodes.first().map(|node| node.kind),
+                        Some(InlineKind::Extension(InlineExtension::MdxJsx))
+                    ) =>
+            {
+                ProseWrap::Always
+            }
+            // A single line has no soft breaks to join. Preserve can borrow
+            // its text without splitting the line into words first.
+            ProseWrap::Never if source.fits_source_line() => ProseWrap::Preserve,
             // Reflow can join a literal opening to a closing pair on a
             // different line and turn ordinary text into a wiki link.
-            ProseWrap::Preserve
-        } else {
-            wrap
+            ProseWrap::Never | ProseWrap::Always
+                if self.text(block.span()).contains("]]")
+                    && self.has_literal_wiki_opening(nodes) =>
+            {
+                ProseWrap::Preserve
+            }
+            _ => wrap,
         };
-        let source = InlineSource::new(self.document, block, nodes);
         let mut prose = Prose::new(
             &source,
             wrap,
@@ -1137,17 +1216,35 @@ impl<'a> Formatter<'a, '_, '_> {
         })
     }
 
-    pub(super) fn plain_inline_text(&self, nodes: &[Inline]) -> Option<&'a str> {
-        let [
-            Inline {
-                span,
-                kind: InlineKind::Text,
-            },
-        ] = nodes
-        else {
-            return None;
+    // Contiguous spans with canonical spelling can be emitted as one source
+    // line. Reflow and markup that needs normalization still go through Prose.
+    pub(super) fn source_inline_line(&self, block: &Block, nodes: &[Inline]) -> Option<&'a str> {
+        let text = match nodes {
+            [
+                Inline {
+                    kind: InlineKind::Text,
+                    span,
+                },
+            ] => self.text(*span),
+            [first, ..] if block.lines.len() == 1 => {
+                let mut end = first.span.start;
+                for node in nodes {
+                    if end != node.span.start {
+                        return None;
+                    }
+                    match node.kind {
+                        InlineKind::Text | InlineKind::Escape | InlineKind::Autolink => {}
+                        InlineKind::CodeSpan(code)
+                            if can_keep_code_span(self.text(node.span), code.width) => {}
+                        _ => return None,
+                    }
+                    end = node.span.end;
+                }
+                self.text(first.span.start..end)
+            }
+            _ => return None,
         };
-        let text = self.text(*span).trim_matches(' ');
+        let text = text.trim_matches(' ');
         normalized_spaces(text).then_some(text)
     }
 
@@ -1200,8 +1297,8 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         for (index, node) in nodes.iter().enumerate() {
             match &node.kind {
-                InlineKind::Text => prose.text(self.text(node.span)),
-                InlineKind::Escape | InlineKind::Autolink => prose.atom(self.text(node.span)),
+                InlineKind::Text => prose.source_text(node.span),
+                InlineKind::Escape | InlineKind::Autolink => prose.source_atom(node.span),
                 InlineKind::Extension(InlineExtension::MdxComment) => {
                     let text = self.inline_source(block, node.span);
                     let body = text[1..text.len() - 1].trim();
@@ -1237,6 +1334,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan(_) => {
                     let raw = self.text(node.span);
+                    let canonical = match node.kind {
+                        InlineKind::CodeSpan(code) => can_keep_code_span(raw, code.width),
+                        _ => true,
+                    };
+                    // A borrowed source span lies entirely on the current line.
+                    if canonical && prose.extend_span(node.span) {
+                        continue;
+                    }
                     // Each cell has its own inline group and cannot cross a row.
                     let table_cell = matches!(block.kind, BlockKind::Table(_));
                     let multiline = if table_cell {
@@ -1256,7 +1361,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
 
                     if let InlineKind::CodeSpan(code) = node.kind
-                        && (multiline.is_some() || !can_keep_code_span(raw, code.width))
+                        && (multiline.is_some() || !canonical)
                     {
                         write_code_span(
                             &code.value(self.document.source, node.span, &block.lines),
@@ -1329,7 +1434,7 @@ impl<'a> Formatter<'a, '_, '_> {
             },
         ] = children
         {
-            prose.text(self.text(*span));
+            prose.source_text(*span);
         } else {
             self.collect_inlines(block, children, soft_break, context, prose);
         }
@@ -1347,6 +1452,37 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(link.children);
         let image = matches!(node.kind, InlineKind::Image(_));
+        // A plain inline link stays together even in reflowed prose. When its
+        // destination needs a new spelling, only rewrite that part.
+        if let LinkTarget::Inline {
+            destination,
+            title: None,
+        } = link.target
+            && let Some([open, close]) = link.target_delimiters
+            && link.brackets[1].end == open.start
+            && open.end == destination.start
+            && destination.end == close.start
+            && close.end == node.span.end
+            && matches!(
+                children,
+                [Inline {
+                    kind: InlineKind::Text,
+                    ..
+                }]
+            )
+            && normalized_spaces(self.text(link.label))
+        {
+            let raw = self.text(destination);
+            let value = link_text::destination(raw, &block.kind);
+            if std::ptr::eq(raw, &*value) {
+                prose.source_atom(node.span);
+            } else {
+                prose.source_atom((node.span.start..open.end).into());
+                prose.atom(&value);
+                prose.atom(")");
+            }
+            return;
+        }
         // Only wrapping needs to distinguish visible brackets from inline markup.
         let wrap_unresolved =
             (prose.wrap == ProseWrap::Always).then(|| unresolved_reference(self.document, link));
@@ -1393,7 +1529,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     collapse_label(label)
                 };
                 if wrap_label {
-                    prose.text(&label);
+                    prose.reflow_text(&label);
                 } else {
                     prose.atom(&label);
                 }
@@ -1717,32 +1853,48 @@ fn write_code_span(
 enum TextSpacing {
     Unbroken,
     Spaced,
-    Irregular,
+    // Byte offset of the first tab, line ending or pair of spaces.
+    Irregular(usize),
 }
 
 fn normalized_spaces(text: &str) -> bool {
-    !matches!(text_spacing(text), TextSpacing::Irregular)
+    !matches!(text_spacing(text.as_bytes()), TextSpacing::Irregular(_))
 }
 
-fn text_spacing(text: &str) -> TextSpacing {
-    let (blocks, tail) = text.as_bytes().as_chunks::<16>();
-    let mut previous_space = false;
+fn text_spacing(text: &[u8]) -> TextSpacing {
+    let mut tail = text;
     let mut has_space = false;
-    for block in blocks {
+    // Overlap windows by at least one byte so adjacent lanes also catch
+    // double spaces that straddle a window boundary.
+    while let Some(block) = tail.first_chunk::<16>() {
         let bytes = u8x16::from_array(*block);
-        let line_or_tab = bytes.simd_eq(u8x16::splat(b'\t'))
+        // Index 16 shifts in a zero at the end.
+        let next = bytes.swizzle_dyn(u8x16::from_array([
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        ]));
+        let spaces = bytes.simd_eq(u8x16::splat(b' '));
+        let irregular = bytes.simd_eq(u8x16::splat(b'\t'))
             | bytes.simd_eq(u8x16::splat(b'\r'))
-            | bytes.simd_eq(u8x16::splat(b'\n'));
-        let spaces = bytes.simd_eq(u8x16::splat(b' ')).to_bitmask();
-        if line_or_tab.any() || spaces & ((spaces << 1) | u64::from(previous_space)) != 0 {
-            return TextSpacing::Irregular;
+            | bytes.simd_eq(u8x16::splat(b'\n'))
+            | (spaces & next.simd_eq(u8x16::splat(b' ')));
+        if let Some(lane) = irregular.first_set() {
+            return TextSpacing::Irregular(text.len() - tail.len() + lane);
         }
-        has_space |= spaces != 0;
-        previous_space = spaces & (1 << 15) != 0;
+        has_space |= spaces.any();
+        if tail.len() == 16 {
+            tail = &[];
+            break;
+        }
+        // Anchor the final window to the end to avoid a scalar tail.
+        tail = &tail[(tail.len() - 16).min(15)..];
     }
-    for &byte in tail {
-        if matches!(byte, b'\t' | b'\r' | b'\n') || previous_space && byte == b' ' {
-            return TextSpacing::Irregular;
+    let mut previous_space = false;
+    for (index, &byte) in tail.iter().enumerate() {
+        if matches!(byte, b'\t' | b'\r' | b'\n') {
+            return TextSpacing::Irregular(index);
+        }
+        if byte == b' ' && previous_space {
+            return TextSpacing::Irregular(index - 1);
         }
         previous_space = byte == b' ';
         has_space |= previous_space;

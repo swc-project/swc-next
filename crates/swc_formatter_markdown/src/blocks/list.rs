@@ -747,8 +747,9 @@ impl<'a> Formatter<'a, '_, '_> {
                 // A single unbreakable paragraph needs only the marker gap.
                 if inherited.is_none()
                     && self.options.prose_wrap != ProseWrap::Always
-                    && let Some((_, nodes)) = item_paragraph(item)
-                    && let Some(text) = self.plain_inline_text(self.document.inlines(nodes))
+                    && let Some((paragraph, nodes)) = item_paragraph(item)
+                    && let Some(text) =
+                        self.source_inline_line(paragraph, self.document.inlines(nodes))
                 {
                     self.aligned_gap(writer, marker, &mut spacing)?;
                     writer.text(text);
