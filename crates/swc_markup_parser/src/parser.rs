@@ -48,6 +48,7 @@ fn parse(source: &str, options: ParseOptions, root: S, sink: &mut (impl Sink + ?
         sink,
         pos: 0,
         stack: Vec::new(),
+        boundaries: Default::default(),
     };
     p.start(root);
     if source.starts_with('\u{feff}') {
@@ -70,6 +71,7 @@ struct Parser<'a, 's, T: ?Sized> {
     sink: &'s mut T,
     pos: usize,
     stack: Vec<Frame<'a>>,
+    boundaries: crate::code::Boundaries,
 }
 
 /// A document selects its grammar once. Grammar state belongs to the

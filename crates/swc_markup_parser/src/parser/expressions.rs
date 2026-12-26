@@ -1,5 +1,5 @@
 use super::{Error, K, Parser, S, Sink, entity, vue};
-use crate::code::{self, Mode};
+use crate::code::Mode;
 
 #[derive(Clone, Copy)]
 pub(super) enum Interpolation {
@@ -32,16 +32,21 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         self.emit_interpolation(delimiter, len, self.source.len());
     }
 
-    pub(super) fn interpolation_len(&self, delimiter: Interpolation, end: usize) -> Option<usize> {
+    pub(super) fn interpolation_len(
+        &mut self,
+        delimiter: Interpolation,
+        end: usize,
+    ) -> Option<usize> {
         let start = self.pos + delimiter.open().len();
         // Angular fixes the HTML boundary before interpreting interpolations.
         // Elsewhere the host boundary is only a recovery point. Even a
         // comparison followed by a regexp can spell an RCDATA end tag.
-        let (text, mode) = match delimiter {
-            Interpolation::Angular => (&self.source[start..end], Mode::AngularInterpolation),
-            _ => (&self.source[start..], Mode::Expression),
+        let (end, mode) = match delimiter {
+            Interpolation::Angular => (end, Mode::AngularInterpolation),
+            _ => (self.source.len(), Mode::Interpolation),
         };
-        code::end(text, delimiter.close(), mode)
+        self.boundaries
+            .interpolation_len(self.source, start, end, delimiter.close(), mode)
     }
 
     pub(super) fn emit_interpolation(
@@ -62,7 +67,10 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
 
     /// Skip grammar-specific leading trivia but retain it in the expression token.
     pub(super) fn expression_after(&mut self, close: &str, gap: usize) {
-        let len = code::end(&self.rest()[gap..], close, Mode::Expression).map(|n| gap + n);
+        let len = self
+            .boundaries
+            .expression_len(self.source, self.pos + gap, close, Mode::Expression)
+            .map(|n| gap + n);
         self.emit_expression(close, len, self.source.len());
     }
 
@@ -130,7 +138,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
     }
 
     fn rcdata_interpolation_len(
-        &self,
+        &mut self,
         delimiter: Interpolation,
         name: &str,
         end: &mut usize,

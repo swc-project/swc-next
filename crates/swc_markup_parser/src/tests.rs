@@ -574,6 +574,35 @@ fn recovery() {
     assert!(p.tokens.contains(&(K::AttributeText, "{{ unfinished")));
     assert!(p.regions.contains(&(S::Element(N::Html), "<span></span>")));
 
+    let p = document("<input a='{{/* missing' b='{{/* ok */x}}'>", P::ANGULAR);
+    assert!(p.tokens.contains(&(K::AttributeText, "{{/* missing")));
+    assert!(p.tokens.contains(&(K::Expression, "/* ok */x")));
+
+    let p = inspect("<p>{{/*</p><p>{{/*</p>{{x}}", P::VUE, true);
+    assert_eq!(p.errors, [Error::UnterminatedExpression; 2]);
+    assert!(p.tokens.contains(&(K::Expression, "x")));
+
+    let p = inspect("<p>{{ //</p><p>{{x}}</p><p>{{</p>", P::VUE, true);
+    assert_eq!(p.errors, [Error::UnterminatedExpression; 2]);
+    assert!(p.tokens.contains(&(K::Expression, "x")));
+
+    for options in [P::VUE, P::ANGULAR] {
+        let p = inspect("<p><i>{{x</i></p>{{[[[[[[[{x:[]}]]]]]]]}}", options, true);
+        assert_eq!(p.errors, [Error::UnterminatedExpression]);
+        assert!(p.tokens.contains(&(K::Expression, "[[[[[[[{x:[]}]]]]]]]")));
+    }
+
+    let p = document("{{ value // note }}", P::ANGULAR);
+    assert!(p.tokens.contains(&(K::Expression, " value // note ")));
+
+    let p = inspect("<p>{{ // }}</p><p>{{ // }}</p>\u{2028}{{x}}", P::VUE, true);
+    assert_eq!(p.errors, [Error::UnterminatedExpression; 2]);
+    assert!(p.tokens.contains(&(K::Expression, "x")));
+
+    let p = inspect("<p>{{[/*</p><b>{{/* ok */x}}</b>", P::VUE, true);
+    assert_eq!(p.errors, [Error::UnterminatedExpression]);
+    assert!(p.tokens.contains(&(K::Expression, "/* ok */x")));
+
     let p = inspect("<div [oops='a'><br></div>", P::ANGULAR, false);
     assert!(p.regions.contains(&(S::Element(N::Html), "<br>")));
 
