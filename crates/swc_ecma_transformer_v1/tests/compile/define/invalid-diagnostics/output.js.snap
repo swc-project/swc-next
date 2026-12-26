@@ -1,4 +1,4 @@
 ---
 source: crates/swc_ecma_transformer_v1/tests/compile.rs
 ---
-const x = 1;
+

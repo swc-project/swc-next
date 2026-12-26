@@ -261,13 +261,10 @@ impl Transformer {
                 context.state.resolver,
             ));
         }
-        if let Some(define) = &options.define {
-            let (define_diagnostics, changed) =
-                define::inline_globals(context.ast, context.state.resolver, define);
-            diagnostics.extend(define_diagnostics);
-            if changed {
-                context.state.resolver.mark_all_features();
-            }
+        if let Some(define) = &options.define
+            && define::inline_globals(context.ast, context.state.resolver, define)
+        {
+            context.state.resolver.mark_all_features();
         }
 
         diagnostics.extend(env::transform(&mut context, options.env));

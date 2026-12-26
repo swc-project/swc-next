@@ -2,8 +2,6 @@
 //!
 //! SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_optimization/src/inline_globals.rs#L19>.
 
-use std::collections::BTreeMap;
-
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::*;
@@ -13,24 +11,20 @@ use swc_next_ecma_parser::{
 
 use crate::common::resolver::context::Resolver;
 
-/// Options for replacing unshadowed global identifiers, static property chains,
-/// and `typeof` expressions with parsed JavaScript expressions.
+/// Pre-validated options for replacing unshadowed global identifiers, static
+/// property chains, and `typeof` expressions with parsed JavaScript expressions.
+///
+/// Construct via [`DefineOptions::new`] to validate all keys and replacement
+/// expressions before transforming an AST.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct DefineOptions {
-    /// Map from target expression key to replacement JavaScript expression source.
-    pub defines: BTreeMap<String, String>,
+    entries: Vec<DefineEntry>,
 }
 
-impl DefineOptions {
-    pub fn is_empty(&self) -> bool {
-        self.defines.is_empty()
-    }
-}
-
-impl From<BTreeMap<String, String>> for DefineOptions {
-    fn from(defines: BTreeMap<String, String>) -> Self {
-        Self { defines }
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct DefineEntry {
+    key: DefineKey,
+    value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -46,36 +40,72 @@ struct MemberChainKey {
     properties: Vec<String>,
 }
 
-enum ParsedKey {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum DefineKey {
     Ident(String),
     MemberChain(MemberChainKey),
     TypeofIdent(String),
     TypeofChain(MemberChainKey),
 }
 
-struct CompiledEntry<'tmp> {
-    src_ctx: AstCtx<'tmp>,
-    imported: Option<Expr>,
+impl DefineOptions {
+    /// Parses and validates all define keys and replacement expression strings.
+    ///
+    /// Returns all key/value validation diagnostics if any entry is invalid.
+    ///
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs#L2306>.
+    pub fn new<K, V>(defines: impl IntoIterator<Item = (K, V)>) -> Result<Self, Vec<Diagnostic>>
+    where
+        K: AsRef<str>,
+        V: Into<String>,
+    {
+        let tmp_allocator = Allocator::default();
+        let mut diagnostics = Vec::new();
+        let mut entries = Vec::new();
+
+        for (raw_key, raw_value) in defines {
+            let raw_key = raw_key.as_ref();
+            let raw_value = raw_value.into();
+            let key = parse_define_key(&tmp_allocator, raw_key, &mut diagnostics);
+            let value_ok =
+                validate_define_value(&tmp_allocator, raw_key, &raw_value, &mut diagnostics);
+            if let Some(key) = key
+                && value_ok
+            {
+                entries.push(DefineEntry {
+                    key,
+                    value: raw_value,
+                });
+            }
+        }
+
+        if diagnostics.is_empty() {
+            Ok(Self { entries })
+        } else {
+            Err(diagnostics)
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 /// Runs the global expression replacement pass on `ast`.
 ///
-/// Returns `(diagnostics, changed)`. When `changed` is `true`, callers should
-/// update `Resolver` feature tracking before downstream lowering passes run.
+/// Returns `true` when at least one expression was replaced, signaling callers
+/// to update `Resolver` feature tracking before downstream lowering passes run.
 ///
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_optimization/src/inline_globals.rs#L19>.
 pub(crate) fn inline_globals(
     ast: &mut Ast<'_>,
     resolver: &Resolver,
     options: &DefineOptions,
-) -> (Vec<Diagnostic>, bool) {
+) -> bool {
     if options.is_empty() {
-        return (Vec::new(), false);
+        return false;
     }
 
-    let tmp_allocator = Allocator::default();
-    let mut diagnostics = Vec::new();
-    let mut entries = Vec::with_capacity(options.defines.len());
     let mut globals = FxHashMap::default();
     let mut member_chains = FxHashMap::default();
     let mut member_last_props = FxHashSet::default();
@@ -83,45 +113,26 @@ pub(crate) fn inline_globals(
     let mut typeof_idents = FxHashMap::default();
     let mut typeof_chains = FxHashMap::default();
 
-    for (raw_key, raw_value) in &options.defines {
-        let Some(parsed_key) = parse_define_key(&tmp_allocator, raw_key, &mut diagnostics) else {
-            continue;
-        };
-        let Some(src_ctx) =
-            parse_define_value(&tmp_allocator, raw_key, raw_value, &mut diagnostics)
-        else {
-            continue;
-        };
-
-        let index = entries.len();
-        entries.push(CompiledEntry {
-            src_ctx,
-            imported: None,
-        });
-
-        match parsed_key {
-            ParsedKey::Ident(name) => {
-                globals.insert(name, index);
+    for (index, entry) in options.entries.iter().enumerate() {
+        match &entry.key {
+            DefineKey::Ident(name) => {
+                globals.insert(name.as_str(), index);
             }
-            ParsedKey::MemberChain(chain) => {
+            DefineKey::MemberChain(chain) => {
                 if let Some(last) = chain.properties.last() {
-                    member_last_props.insert(last.clone());
+                    member_last_props.insert(last.as_str());
                 } else {
                     has_bare_import_meta = true;
                 }
                 member_chains.insert(chain, index);
             }
-            ParsedKey::TypeofIdent(name) => {
-                typeof_idents.insert(name, index);
+            DefineKey::TypeofIdent(name) => {
+                typeof_idents.insert(name.as_str(), index);
             }
-            ParsedKey::TypeofChain(chain) => {
+            DefineKey::TypeofChain(chain) => {
                 typeof_chains.insert(chain, index);
             }
         }
-    }
-
-    if entries.is_empty() || diagnostics.iter().any(|d| d.severity == Severity::Error) {
-        return (diagnostics, false);
     }
 
     let bindings = collect_decls(ast, resolver);
@@ -129,7 +140,8 @@ pub(crate) fn inline_globals(
     let mut visitor = InlineGlobals {
         ast,
         resolver,
-        entries,
+        entries: &options.entries,
+        imported: vec![None; options.entries.len()],
         globals,
         member_chains,
         member_last_props,
@@ -141,8 +153,7 @@ pub(crate) fn inline_globals(
         changed: false,
     };
     program.visit_mut_with(&mut visitor);
-    let changed = visitor.changed;
-    (diagnostics, changed)
+    visitor.changed
 }
 
 fn parse_expression_source<'a>(
@@ -168,7 +179,7 @@ fn parse_define_key(
     allocator: &Allocator,
     raw_key: &str,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<ParsedKey> {
+) -> Option<DefineKey> {
     if raw_key.trim().is_empty() {
         diagnostics.push(invalid_define_diagnostic(
             "Invalid define key",
@@ -196,10 +207,10 @@ fn parse_define_key(
         let root = ast.root_expression();
         match ast.expr_data(root) {
             ExprData::IdentifierReference(id) => {
-                Some(ParsedKey::Ident(ast.get_utf8(id.name(ast)).to_string()))
+                Some(DefineKey::Ident(ast.get_utf8(id.name(ast)).to_string()))
             }
             ExprData::MetaProperty(meta) if is_import_meta(ast, meta) => {
-                Some(ParsedKey::MemberChain(MemberChainKey {
+                Some(DefineKey::MemberChain(MemberChainKey {
                     root: ChainRoot::ImportMeta,
                     properties: Vec::new(),
                 }))
@@ -214,16 +225,16 @@ fn parse_define_key(
                     ));
                     return None;
                 };
-                Some(ParsedKey::MemberChain(chain))
+                Some(DefineKey::MemberChain(chain))
             }
             ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::Typeof => {
                 let arg = unary.argument(ast);
                 match ast.expr_data(arg) {
-                    ExprData::IdentifierReference(id) => Some(ParsedKey::TypeofIdent(
+                    ExprData::IdentifierReference(id) => Some(DefineKey::TypeofIdent(
                         ast.get_utf8(id.name(ast)).to_string(),
                     )),
                     ExprData::MetaProperty(meta) if is_import_meta(ast, meta) => {
-                        Some(ParsedKey::TypeofChain(MemberChainKey {
+                        Some(DefineKey::TypeofChain(MemberChainKey {
                             root: ChainRoot::ImportMeta,
                             properties: Vec::new(),
                         }))
@@ -238,7 +249,7 @@ fn parse_define_key(
                             ));
                             return None;
                         };
-                        Some(ParsedKey::TypeofChain(chain))
+                        Some(DefineKey::TypeofChain(chain))
                     }
                     _ => {
                         diagnostics.push(invalid_define_diagnostic(
@@ -265,14 +276,14 @@ fn parse_define_key(
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc/src/config/mod.rs#L2311>.
-fn parse_define_value<'tmp>(
-    allocator: &'tmp Allocator,
+fn validate_define_value(
+    allocator: &Allocator,
     raw_key: &str,
-    raw_value: &'tmp str,
+    raw_value: &str,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<AstCtx<'tmp>> {
+) -> bool {
     match parse_expression_source(allocator, raw_value) {
-        Ok(ctx) => Some(ctx),
+        Ok(_) => true,
         Err(errors) => {
             let detail = errors
                 .first()
@@ -282,7 +293,7 @@ fn parse_define_value<'tmp>(
                 "Invalid define value",
                 format!("define value for `{raw_key}` is not a valid expression: {detail}"),
             ));
-            None
+            false
         }
     }
 }
@@ -388,16 +399,17 @@ fn collect_decls(ast: &Ast<'_>, resolver: &Resolver) -> FxHashSet<SymbolId> {
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_optimization/src/inline_globals.rs#L41>.
-struct InlineGlobals<'a, 'ast, 'tmp> {
+struct InlineGlobals<'a, 'ast, 'o> {
     ast: &'a mut Ast<'ast>,
     resolver: &'a Resolver,
-    entries: Vec<CompiledEntry<'tmp>>,
-    globals: FxHashMap<String, usize>,
-    member_chains: FxHashMap<MemberChainKey, usize>,
-    member_last_props: FxHashSet<String>,
+    entries: &'o [DefineEntry],
+    imported: Vec<Option<Expr>>,
+    globals: FxHashMap<&'o str, usize>,
+    member_chains: FxHashMap<&'o MemberChainKey, usize>,
+    member_last_props: FxHashSet<&'o str>,
     has_bare_import_meta: bool,
-    typeof_idents: FxHashMap<String, usize>,
-    typeof_chains: FxHashMap<MemberChainKey, usize>,
+    typeof_idents: FxHashMap<&'o str, usize>,
+    typeof_chains: FxHashMap<&'o MemberChainKey, usize>,
     bindings: FxHashSet<SymbolId>,
     active_entries: Vec<usize>,
     changed: bool,
@@ -415,14 +427,15 @@ impl<'ast> InlineGlobals<'_, 'ast, '_> {
         if self.active_entries.contains(&index) {
             return None;
         }
-        let replacement = if let Some(cached) = self.entries[index].imported {
+        let replacement = if let Some(cached) = self.imported[index] {
             cached.clone_in(self.ast)
         } else {
+            let tmp_allocator = Allocator::default();
+            let parsed = parse_expression_source(&tmp_allocator, &self.entries[index].value)
+                .expect("define expression was validated by DefineOptions::new");
             let ast = &mut *self.ast;
-            let imported = self.entries[index]
-                .src_ctx
-                .with(|src| src.root_expression().clone_into_ast(src, ast));
-            self.entries[index].imported = Some(imported);
+            let imported = parsed.with(|src| src.root_expression().clone_into_ast(src, ast));
+            self.imported[index] = Some(imported);
             imported.clone_in(self.ast)
         };
         self.changed = true;
