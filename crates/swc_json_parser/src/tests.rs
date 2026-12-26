@@ -252,6 +252,18 @@ fn strings() {
 fn recovery() {
     use EventKind::*;
 
+    let source = r#"[1:2,"x"]"#;
+    let result = record(source, ParseOptions::JSON);
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(result.errors[0].kind, ErrorKind::UnexpectedToken);
+    assert_eq!(span_text(source, result.errors[0].span), ":");
+    assert_eq!(result.text(source)[5], (String, "\"x\""));
+
+    let source = "[1:]";
+    let result = record(source, ParseOptions::JSON);
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(result.errors[0].kind, ErrorKind::UnexpectedToken);
+
     let source = "[undefined, null]";
     let result = record(source, ParseOptions::JSON);
     assert_eq!(result.errors.len(), 1);
