@@ -1,6 +1,6 @@
 use std::{borrow::Cow, convert::Infallible};
 
-use crate::document::{Block, Table, TableCell};
+use crate::document::{Block, Table};
 use swc_next_formatter_core::{Fragment, GroupRequest, Writer, measure_text_width};
 use swc_next_markdown_parser::Alignment;
 
@@ -49,23 +49,19 @@ impl<'a> Formatter<'a, '_, '_> {
         omit_header_pipe: bool,
         writer: &mut Writer<'a>,
     ) {
-        let header = table.header();
-        let mut widths = vec![MIN_COLUMN_WIDTH; header.len()];
-        let measure = |row: &[TableCell]| {
+        let mut widths = vec![MIN_COLUMN_WIDTH; table.header().len()];
+        let mut cells = Vec::with_capacity(table.cell_count());
+        for row in table.rows() {
             if widths.len() < row.len() {
                 widths.resize(row.len(), MIN_COLUMN_WIDTH);
             }
-            row.iter()
-                .zip(&mut widths)
-                .map(|(cell, widest)| {
-                    let text = self.inline_text(block, self.document.inlines(cell.children));
-                    let width = measure_text_width(&text);
-                    *widest = (*widest).max(width);
-                    Cell { text, width }
-                })
-                .collect::<Vec<_>>()
-        };
-        let measured = table.rows().map(measure).collect::<Vec<_>>();
+            for (cell, widest) in row.iter().zip(&mut widths) {
+                let text = self.table_cell_text(block, cell);
+                let width = measure_text_width(&text);
+                *widest = (*widest).max(width);
+                cells.push(Cell { text, width });
+            }
+        }
         let aligned_width = widths.iter().map(|width| width + 3).sum::<usize>() + 1;
         let responsive = self.options.prose_wrap == ProseWrap::Never;
         let scope = responsive.then(|| {
@@ -96,12 +92,16 @@ impl<'a> Formatter<'a, '_, '_> {
         let extra = if minimum_widths {
             rows + 2 * table.header().len()
         } else if responsive {
-            2 * measured.iter().map(Vec::len).sum::<usize>()
+            2 * table.cell_count()
         } else {
             0
         };
         writer.reserve_instructions(2 * rows + extra + 6);
-        for (index, row) in measured.iter().enumerate() {
+        let mut remaining = cells.as_slice();
+        for (index, source_row) in table.rows().enumerate() {
+            // Rows can be wider or narrower than the header.
+            let (row, rest) = remaining.split_at(source_row.len());
+            remaining = rest;
             let header = index == 0;
             if !header {
                 line(writer);

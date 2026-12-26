@@ -4,7 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use crate::document::{Block, BlockKind, Document};
+use crate::document::{Block, BlockKind, Document, TableCell};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ReferenceKind,
@@ -1151,15 +1151,42 @@ impl<'a> Formatter<'a, '_, '_> {
         normalized_spaces(text).then_some(text)
     }
 
-    pub(super) fn inline_text(&self, block: &Block, nodes: &[Inline]) -> Cow<'a, str> {
-        if let Some(text) = self.plain_inline_text(nodes) {
-            return Cow::Borrowed(text);
+    pub(super) fn table_cell_text(&self, block: &Block, cell: &TableCell) -> Cow<'a, str> {
+        let nodes = self.document.inlines(cell.children);
+        // The parser already trims the cell. Simple content can keep its spelling.
+        match nodes {
+            [] => return Cow::Borrowed(""),
+            [node] => {
+                let raw = self.text(node.span);
+                let unchanged = match node.kind {
+                    InlineKind::Text => normalized_spaces(raw),
+                    InlineKind::CodeSpan(code) => can_keep_code_span(raw, code.width),
+                    InlineKind::Autolink
+                    | InlineKind::Escape
+                    | InlineKind::Raw
+                    | InlineKind::Html => true,
+                    InlineKind::Extension(extension) => extension != InlineExtension::MdxComment,
+                    _ => false,
+                };
+                if unchanged {
+                    return Cow::Borrowed(raw);
+                }
+            }
+            _ => {}
         }
+
         let source = InlineSource::new(self.document, block, nodes);
-        let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default());
+        // Cells occupy one source line. Keep unchanged inline runs together
+        // and materialize their prefix only if normalization changes it.
+        let mut prose = Prose::new(&source, ProseWrap::Preserve, "", ProseBuffers::default());
+        prose.borrow_line(cell.span, Separation::None);
         let scope = EmphasisScope::new(self.document, nodes);
         let context = scope.context();
         self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
+        if prose.remaining.is_some() {
+            debug_assert!(prose.words.is_empty());
+            return Cow::Borrowed(prose.current.text(self.document.source));
+        }
         Cow::Owned(prose.into_text())
     }
 
@@ -1228,12 +1255,8 @@ impl<'a> Formatter<'a, '_, '_> {
                         continue;
                     }
 
-                    // A single backtick is already minimal. Only spaces at both ends
-                    // can need trimming on one line. Table pipes are already escaped.
                     if let InlineKind::CodeSpan(code) = node.kind
-                        && (multiline.is_some()
-                            || code.width > 1
-                            || raw.starts_with("` ") && raw.ends_with(" `"))
+                        && (multiline.is_some() || !can_keep_code_span(raw, code.width))
                     {
                         write_code_span(
                             &code.value(self.document.source, node.span, &block.lines),
@@ -1623,6 +1646,12 @@ fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
             writer.literal_line_with_indent();
         }
     }
+}
+
+// A single backtick is already minimal. Only spaces at both ends
+// can need trimming on one line. Table pipes are already escaped.
+fn can_keep_code_span(raw: &str, width: u32) -> bool {
+    width == 1 && !(raw.starts_with("` ") && raw.ends_with(" `"))
 }
 
 fn write_code_span(
