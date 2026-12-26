@@ -1,6 +1,6 @@
 //! Adapt Markdown text and its returned Doc to JavaScript template delimiters.
 
-use super::escape_template_text;
+use super::escape_template;
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
@@ -59,9 +59,8 @@ pub(super) fn format<'a>(
     if (indented && front_matter) || source.starts_with('\u{feff}') {
         return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
     }
-    let doc = ast_to_writer(&document, context, options)?
-        .finish()
-        .map_text(escape_template_text);
+    let doc = ast_to_writer(&document, context, options)?.finish();
+    let doc = escape_template(doc, &[quasi]);
     writer.text("`");
     if front_matter {
         // Front matter is recognized only at the very start of the guest.

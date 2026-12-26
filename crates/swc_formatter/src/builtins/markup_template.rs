@@ -9,7 +9,7 @@ use swc_next_formatter_host::{
 };
 use swc_next_formatter_markup::{HtmlWhitespaceSensitivity, MarkupDocumentProducer, SyntaxOptions};
 
-use super::escape_template_text;
+use super::{escape_template, escape_template_text};
 
 const OPEN: char = '\u{e000}';
 const CLOSE: char = '\u{e001}';
@@ -87,14 +87,19 @@ pub(super) fn format<'a>(
     // Preserve the host's escaping of script closers across cooking. A
     // standalone JavaScript template can contain ordinary closing tags.
     let escape_closer = quasis.iter().any(|q| q.raw.contains("<\\/script"));
-    let mut body = writer.finish().map_text(|s| {
-        let escaped = escape_template_text(s);
-        if escape_closer && escaped.contains("</script") {
-            Cow::Owned(escaped.replace("</script", "<\\/script"))
-        } else {
-            escaped
-        }
-    });
+    let body = writer.finish();
+    let mut body = if escape_closer {
+        body.map_text(|s| {
+            let escaped = escape_template_text(s);
+            if escaped.contains("</script") {
+                Cow::Owned(escaped.replace("</script", "<\\/script"))
+            } else {
+                escaped
+            }
+        })
+    } else {
+        escape_template(body, quasis)
+    };
     if let Some(prefix) = prefix {
         body = body.mark_interpolations(|s| marker(s, &prefix));
         if !body.has_interpolation_slots(quasis.len() - 1) {

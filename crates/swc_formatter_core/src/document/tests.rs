@@ -6415,6 +6415,15 @@ fn document_interpolation() {
     let guest = doc(&allocator, |w| w.line_suffix(|w| w.write_fragment(slot)));
     assert!(writer.interpolate(&guest, &[hole]).is_none());
 
+    let guest = doc(&allocator, |w| w.label(LabelId(0), |w| w.text("fallback")));
+    assert!(writer.interpolate(&guest, &[hole]).is_some());
+
+    let nested = writer.interpolation_slot(1);
+    let guest = doc(&allocator, |w| {
+        w.label(LabelId(0), |w| w.write_fragment(nested))
+    });
+    assert!(writer.interpolate(&guest, &[hole, hole]).is_none());
+
     let guest = doc(&allocator, |w| {
         let parent = w.named_group(true, |w| w.text("p"));
         write_flat(w, |w| {
