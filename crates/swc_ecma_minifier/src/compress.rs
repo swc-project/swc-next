@@ -726,6 +726,9 @@ impl Compressor {
         } else {
             let (operator, left) = (logical.operator(ast), logical.left(ast));
             let left_data = ast.expr_data(left);
+            if Self::has_unknown_truthiness(ast, left_data) {
+                return None;
+            }
             match Value::of_data(ast, left_data) {
                 Some(value) => reduce::keeps_left(operator, value)?,
                 // `b()` never runs in `a() && false && b()`.
@@ -766,10 +769,49 @@ impl Compressor {
             return Some((value, self.candidates.kept_tests.contains(node)));
         }
         let data = ast.expr_data(test);
+        if Self::has_unknown_truthiness(ast, data) {
+            return None;
+        }
         if let Some(value) = Value::of_data(ast, data).and_then(Value::to_boolean) {
             return Some((value, false));
         }
         Self::always_non_constant(ast, data).map(|value| (value, true))
+    }
+
+    /// Fast gate for `Value::of_data` and [`Self::always_non_constant`]: most
+    /// tests end with an operand that is not a constant.
+    #[inline]
+    fn has_unknown_truthiness(ast: &Ast<'_>, mut data: ExprData) -> bool {
+        loop {
+            let next = match data {
+                ExprData::LogicalExpression(logical) => {
+                    if logical.operator(ast) == LogicalOperator::NullishCoalescing {
+                        return true;
+                    }
+                    logical.right(ast)
+                }
+                ExprData::UnaryExpression(unary)
+                    if unary.operator(ast) == UnaryOperator::LogicalNot =>
+                {
+                    unary.argument(ast)
+                }
+                ExprData::BinaryExpression(binary) => {
+                    return !Value::is_operand_data(&ast.expr_data(binary.left(ast)));
+                }
+                ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::UnaryExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ParenthesizedExpression(_)
+                | ExprData::ConditionalExpression(_)
+                | ExprData::SequenceExpression(_) => return false,
+                _ => return true,
+            };
+            data = ast.expr_data(next);
+        }
     }
 
     /// Fast gate for [`Self::always_truthiness_data`] when `Value::of_data`

@@ -56,7 +56,7 @@ impl<'a> Value<'a> {
     }
 
     #[inline(always)]
-    fn is_operand_data(data: &ExprData) -> bool {
+    pub(super) fn is_operand_data(data: &ExprData) -> bool {
         matches!(
             data,
             ExprData::StringLiteral(_)
