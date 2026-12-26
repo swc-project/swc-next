@@ -3757,6 +3757,7 @@ dependencies = [
 name = "swc_next_formatter_css"
 version = "0.13.0"
 dependencies = [
+ "memchr",
  "swc_next_css_parser",
  "swc_next_formatter_core",
  "swc_next_formatter_host",

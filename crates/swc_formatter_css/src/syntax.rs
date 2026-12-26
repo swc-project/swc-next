@@ -37,6 +37,22 @@ pub(super) fn single(nodes: &[Entry]) -> Option<Node<'_>> {
     })
 }
 
+pub(super) fn has_multiple(nodes: &[Entry]) -> bool {
+    nodes.first().is_some_and(|first| first.width < nodes.len())
+}
+
+/// Return the entry offset of a token at this level, skipping whole regions.
+pub(super) fn find_token(nodes: &[Entry], token: K) -> Option<usize> {
+    let mut offset = 0;
+    while let Some(node) = nodes.get(offset) {
+        if node.kind == Kind::Token(token) {
+            return Some(offset);
+        }
+        offset += node.width;
+    }
+    None
+}
+
 pub(super) fn siblings(mut nodes: &[Entry]) -> impl Iterator<Item = Node<'_>> + Clone {
     std::iter::from_fn(move || {
         let first = nodes.first()?;
@@ -70,14 +86,12 @@ pub(super) fn parse(
     }
     // Index a single rule, then reuse its storage for the next one.
     // The formatter accepts PostCSS extensions in .css files too.
-    let (options, capacity) = match dialect {
-        Dialect::Css | Dialect::PostCss => (ParseOptions::POSTCSS, (source.len() / 8).clamp(4, 64)),
-        Dialect::Scss | Dialect::Less => {
-            (ParseOptions { dialect }, (source.len() / 5).clamp(8, 128))
-        }
+    let (options, estimate) = match dialect {
+        Dialect::Css | Dialect::PostCss => (ParseOptions::POSTCSS, (source.len() / 8).max(4)),
+        Dialect::Scss | Dialect::Less => (ParseOptions { dialect }, (source.len() / 5).max(8)),
     };
     let mut index = Index {
-        nodes: Vec::with_capacity(capacity.next_power_of_two()),
+        nodes: Vec::with_capacity(estimate.min(128).next_power_of_two()),
         open: 0,
         emit,
         error: None,

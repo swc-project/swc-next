@@ -105,6 +105,36 @@ impl Items {
     }
 }
 
+// A long comment or data URL can be a single borrowed text instruction.
+// Keep the first chunk in the estimate even if it starts with a license.
+// Sample later chunks for rule, statement or list separators.
+fn estimated_layout_bytes(source: &str) -> usize {
+    const CHUNK: usize = 64 * 1024;
+    let (chunks, _) = source.as_bytes().as_chunks::<CHUNK>();
+    let sparse = chunks
+        .iter()
+        .skip(1)
+        .map(|chunk| &chunk[..128])
+        .filter(|s| !s.contains(&b'{') && !s.contains(&b';') && !s.contains(&b','))
+        .count();
+    source.len() - sparse * CHUNK
+}
+
+// Return (slash, backslash) for the comment and escape checks. After
+// finding either byte, only the remaining suffix can contain the other.
+fn slashes(text: &str) -> (bool, bool) {
+    let bytes = text.as_bytes();
+    let Some(first) = memchr::memchr2(b'/', b'\\', bytes) else {
+        return (false, false);
+    };
+    let rest = &bytes[first + 1..];
+    if bytes[first] == b'/' {
+        (true, memchr::memchr(b'\\', rest).is_some())
+    } else {
+        (memchr::memchr(b'/', rest).is_some(), true)
+    }
+}
+
 fn starts_charset(source: &str) -> bool {
     source
         .as_bytes()
@@ -197,7 +227,14 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             return self.style_attribute(w, document.root);
         }
         let mut items = Items::default();
-        let body_instructions = self.source.len() / if EXTENDED { 2 } else { 3 };
+        // Allow for extra groups in Less arguments and for the denser
+        // layouts of SCSS maps and named arguments.
+        let bytes = estimated_layout_bytes(self.source);
+        let body_instructions = match self.options.dialect {
+            crate::Dialect::Css | crate::Dialect::PostCss => bytes / 3,
+            crate::Dialect::Less => bytes / 4 + bytes / 8,
+            crate::Dialect::Scss => bytes / 2,
+        };
         // The separator after front matter is deferred until the first CSS item.
         let header_breaks = if document.has_front_matter { 2 } else { 0 };
         w.reserve_instructions(body_instructions + header_breaks);
@@ -386,9 +423,29 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         body
     }
 
+    // Keep the separator and opening brace in a single text instruction.
+    // A trailing line comment must end before the brace.
+    fn open_rule_block(w: &mut Writer<'a>, prelude: Node<'_>) {
+        if EXTENDED
+            && prelude
+                .children
+                .last()
+                .is_some_and(|n| n.kind == Token(K::LineComment))
+        {
+            w.hard_line();
+            w.text("{");
+        } else {
+            w.text(" {");
+        }
+    }
+
     fn block(&self, w: &mut Writer<'a>, block: Node<'_>) {
-        let body = inside(block);
         w.text("{");
+        self.finish_block(w, block);
+    }
+
+    fn finish_block(&self, w: &mut Writer<'a>, block: Node<'_>) {
+        let body = inside(block);
         if body.iter().all(|n| n.kind == Token(K::Semicolon)) {
             w.hard_line();
         } else {
@@ -412,7 +469,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let list = children.next().unwrap();
         let block = children.next().unwrap();
         let head = self.text(list.span);
-        let slash = head.contains('/');
+        let (slash, escaped) = slashes(head);
         let commented = EXTENDED && slash && head.contains("/*");
         // A gap after a hex escape can be its terminator. Keep selector
         // comments at their exact position, including around combinators.
@@ -425,15 +482,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         {
             let selector = head.trim_end_matches(CSS_SPACE);
             w.literal_text(selector);
-            if list
-                .children
-                .last()
-                .is_some_and(|n| n.kind == Token(K::LineComment))
-            {
-                w.hard_line();
-            } else {
-                w.space();
-            }
+            Self::open_rule_block(w, list);
         } else if EXTENDED
             && self.options.dialect == crate::Dialect::Less
             && !commented
@@ -465,8 +514,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 }
                 self.less_signature(w, n.children);
             }
-            w.space();
-        } else if head.contains('\\')
+            w.text(" {");
+        } else if escaped
             && (EXTENDED
                 || list.children.iter().any(|n| {
                     matches!(n.kind, Token(kind) if kind != K::String)
@@ -482,9 +531,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             } else {
                 w.literal_text(head);
             }
+            w.text("{");
         } else if slash && list.children.iter().any(|n| n.kind == Token(K::Comment)) {
             w.literal_text(head.trim_matches(CSS_SPACE));
-            w.space();
+            w.text(" {");
         } else {
             let mut after_comma = false;
             let mut interpolated = false;
@@ -519,25 +569,16 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     after_comma = false;
                 }
             }
-            if EXTENDED
-                && list
-                    .children
-                    .last()
-                    .is_some_and(|n| n.kind == Token(K::LineComment))
-            {
-                w.hard_line();
-            } else {
-                w.space();
-            }
+            Self::open_rule_block(w, list);
         }
         if module_selector(head) {
             Self {
                 properties: Properties::Module,
                 ..*self
             }
-            .block(w, block);
+            .finish_block(w, block);
         } else {
-            self.block(w, block);
+            self.finish_block(w, block);
             if EXTENDED
                 && self.options.dialect == crate::Dialect::Less
                 && list
@@ -685,10 +726,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 self.signature(w, parts);
             } else if name == "@custom-selector" {
                 self.custom_selector(w, parts);
-            } else if !EXTENDED
-                && name == "@nest"
-                && !siblings(parts).any(|n| n.kind == Token(K::Comma))
-            {
+            } else if !EXTENDED && name == "@nest" && !value::contains_comma(parts) {
                 w.indent(|w| self.compound(w, parts));
             } else if name == "@nest"
                 || (name == "@at-root" && !matches!(parts[0].kind, Region(S::Parentheses)))
@@ -739,10 +777,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                             }))
                 {
                     w.literal_text(self.text(prelude.span).trim_matches(CSS_SPACE));
-                } else if EXTENDED
-                    && at == At::Media
-                    && !siblings(parts).any(|n| n.kind == Token(K::Comma))
-                {
+                } else if EXTENDED && at == At::Media && !value::contains_comma(parts) {
                     Self {
                         flat: true,
                         ..*self
@@ -754,17 +789,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
         }
         if let Some(block) = block {
-            if EXTENDED
-                && prelude
-                    .children
-                    .last()
-                    .is_some_and(|n| n.kind == Token(K::LineComment))
-            {
-                w.hard_line();
-            } else {
-                w.space();
-            }
-            self.at_rule_body(at, name).block(w, block);
+            Self::open_rule_block(w, prelude);
+            self.at_rule_body(at, name).finish_block(w, block);
         } else {
             w.text(";");
         }

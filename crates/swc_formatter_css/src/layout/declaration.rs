@@ -3,10 +3,28 @@
 use super::{
     CSS_SPACE, Entry, Formatter, Items, K, Mode, Node, Properties, Region, S, Token, Writer,
     preprocessor::{comment, strip_comma},
-    siblings, span_text, text,
-    value::groups,
+    siblings, slashes, span_text, text,
+    value::{contains_comma, groups},
 };
-use crate::Dialect;
+use crate::{
+    Dialect,
+    syntax::{has_multiple, single},
+};
+
+// Nested arguments stay inside their function, so the declaration has
+// no outer separator to resolve around them.
+fn atomic_value(node: Node<'_>) -> bool {
+    matches!(
+        node.kind,
+        Token(K::Ident | K::Hash | K::Number | K::Dimension | K::Percentage) | Region(S::Function)
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Separator {
+    Colon,
+    ColonSpace,
+}
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     fn opaque_custom(&self, value: Node<'_>) -> bool {
@@ -64,30 +82,22 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
     }
 
-    // Only the separator and optional priority lie outside the contents
-    // compared by style(). Borrow a single component including any internal
-    // whitespace, even for familiar functions such as calc().
-    fn custom_component(&self, value: Node<'_>) -> Option<(&'a str, bool)> {
-        let first = siblings(value.children).next()?;
-        if !matches!(
-            first.kind,
-            Token(K::Ident | K::Hash | K::Dimension | K::Number | K::Percentage)
-                | Region(S::Function)
-        ) {
-            return None;
-        }
-        let important = match &value.children[first.children.len() + 1..] {
-            [] => false,
-            [bang, flag]
-                if bang.kind == Token(K::Delim('!'))
-                    && flag.kind == Token(K::Ident)
-                    && self.text(flag.span).eq_ignore_ascii_case("important") =>
+    // Split an optional !flag from one component. Its original spelling
+    // matters in fragments without a semicolon or closing brace.
+    pub(super) fn single_declaration_value<'t>(
+        &self,
+        parts: &'t [Entry],
+    ) -> Option<(Node<'t>, Option<&'a str>)> {
+        let (value, flag) = match parts {
+            [value @ .., bang, flag]
+                if bang.kind == Token(K::Delim('!')) && flag.kind == Token(K::Ident) =>
             {
-                true
+                (value, Some(self.text(flag.span)))
             }
-            _ => return None,
+            _ => (parts, None),
         };
-        Some((self.text(first.span), important))
+        let component = single(value)?;
+        atomic_value(component).then_some((component, flag))
     }
 
     // Interpolations can supply a property name or a prefix for the next
@@ -115,6 +125,42 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         w.text(": ");
         self.declaration_value(w, name, value, value.children, false);
         true
+    }
+
+    // Borrow an unchanged name and its separator together. Preserve
+    // comments before the colon even when the gap needs normalization.
+    fn property_head(
+        &self,
+        w: &mut Writer<'a>,
+        name: Node<'_>,
+        colon: Node<'_>,
+        custom: bool,
+        separator: Separator,
+    ) {
+        let spaced = separator == Separator::ColonSpace;
+        let property = self.text(name.span);
+        if !custom
+            && self.properties == Properties::Style
+            && name.kind == Token(K::Ident)
+            && property.as_bytes().iter().any(u8::is_ascii_uppercase)
+        {
+            text::lowercase(w, property);
+        } else if name.span.end == colon.span.start
+            && (!spaced || self.source.as_bytes().get(colon.span.end as usize) == Some(&b' '))
+        {
+            let end = colon.span.end + u32::from(spaced);
+            w.text(span_text(self.source, name.span.start..end));
+            return;
+        } else {
+            w.text(property);
+        }
+        if name.span.end != colon.span.start {
+            let gap = span_text(self.source, name.span.end..colon.span.start);
+            if gap.contains('/') {
+                w.literal_text(gap.trim_start_matches(CSS_SPACE));
+            }
+        }
+        w.text(if spaced { ": " } else { ":" });
     }
 
     pub(super) fn declaration(
@@ -156,7 +202,11 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         // A second top-level colon can be an unfinished edit (missing ';').
         // Retain it and unusual brace values as a single original declaration.
         let custom = declaration.kind == Region(S::CustomProperty);
-        let escaped = raw.contains('\\');
+        let (slash, escaped) = if EXTENDED {
+            slashes(raw)
+        } else {
+            (false, memchr::memchr(b'\\', raw.as_bytes()).is_some())
+        };
         // A Less variable can carry a selector, including a pseudo-class
         // colon or the absence of a descendant combinator at a comment.
         let substitution = if EXTENDED {
@@ -179,7 +229,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             return;
         }
         if EXTENDED
-            && raw.contains('/')
+            && slash
             && raw.contains("//")
             && (custom && self.options.dialect == Dialect::Scss
                 || value.children.windows(2).any(|p| {
@@ -201,15 +251,23 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && !ignore
             && !escaped
             && name.kind == Token(K::Ident)
-            && span_text(self.source, name.span.end..colon.span.start)
-                .trim_matches(CSS_SPACE)
-                .is_empty()
-            && let Some((component, important)) = self.custom_component(value)
+            && (name.span.end == colon.span.start
+                || span_text(self.source, name.span.end..colon.span.start)
+                    .trim_matches(CSS_SPACE)
+                    .is_empty())
+            && let Some((component, flag)) = self.single_declaration_value(value.children)
+            && flag.is_none_or(|name| name.eq_ignore_ascii_case("important"))
         {
-            w.text(self.text(name.span));
-            w.text(": ");
-            w.literal_text(component);
-            w.text(if important { " !important;" } else { ";" });
+            self.property_head(w, name, colon, custom, Separator::ColonSpace);
+            // The spelling within this component is observable through style().
+            let mut spelling = component.span;
+            let borrow_semicolon =
+                flag.is_none() && self.source.as_bytes().get(spelling.end as usize) == Some(&b';');
+            spelling.end += u32::from(borrow_semicolon);
+            w.literal_text(self.text(spelling));
+            if !borrow_semicolon {
+                w.text(if flag.is_some() { " !important;" } else { ";" });
+            }
             return;
         }
         // Less substitutes a single string without its delimiters, but reads
@@ -236,40 +294,21 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && (name.kind == Token(K::Ident)
                 || EXTENDED && matches!(name.kind, Token(K::Variable | K::AtKeyword)))
             && name.span.end == colon.span.start
-            && let Some(only) = siblings(value.children).next()
-            && value.children.len() == only.children.len() + 1
-            && (matches!(
-                only.kind,
-                Token(K::Ident | K::Hash | K::Number | K::Dimension | K::Percentage)
-                    | Region(S::Function)
-            ) || EXTENDED
-                && !custom
-                && matches!(
-                    only.kind,
-                    Token(K::AtKeyword | K::Variable | K::String | K::Url)
-                        | Region(S::Parentheses | S::Interpolation)
-                ))
+            && let Some(only) = single(value.children)
+            && (atomic_value(only)
+                || EXTENDED
+                    && !custom
+                    && matches!(
+                        only.kind,
+                        Token(K::AtKeyword | K::Variable | K::String | K::Url)
+                            | Region(S::Parentheses | S::Interpolation)
+                    ))
         {
-            let property = self.text(name.span);
-            // Borrow a canonical property and separator in one instruction.
-            // Whitespace after the colon is otherwise normalized separately.
-            if !custom
-                && self.properties == Properties::Style
-                && name.kind == Token(K::Ident)
-                && property.as_bytes().iter().any(u8::is_ascii_uppercase)
-            {
-                text::lowercase(w, property);
-                w.text(": ");
-            } else if self.source.as_bytes().get(colon.span.end as usize) == Some(&b' ') {
-                w.text(span_text(self.source, name.span.start..colon.span.end + 1));
-            } else {
-                w.text(property);
-                w.text(": ");
-            }
+            self.property_head(w, name, colon, custom, Separator::ColonSpace);
             let mode = if only.children.is_empty() {
                 Mode::Value
             } else {
-                Mode::property(property, custom)
+                Mode::property(self.text(name.span), custom)
             };
             if last_in_attribute {
                 values.single_value(w, only, mode, "");
@@ -344,9 +383,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 && !ignore
                 && !escaped
                 && self.options.dialect == Dialect::Scss
-                && let Some(only) = siblings(value.children).next()
+                && let Some(only) = single(value.children)
                 && only.kind == Region(S::Interpolation)
-                && only.children.len() + 1 == value.children.len()
                 && siblings(super::inside(only)).any(|n| n.kind == Region(S::Function))
             {
                 // Only the interpolation is SassScript. Preserve whitespace
@@ -416,18 +454,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             } else {
                 w.literal_text(head.trim_end_matches(CSS_SPACE));
             }
+            w.text(":");
         } else {
-            if custom || self.properties != Properties::Style {
-                w.text(self.text(name.span));
-            } else {
-                text::lowercase(w, self.text(name.span));
-            }
-            let gap = span_text(self.source, name.span.end..colon.span.start);
-            if gap.contains('/') {
-                w.literal_text(gap.trim_start_matches(CSS_SPACE));
-            }
+            self.property_head(w, name, colon, custom, Separator::Colon);
         }
-        w.text(":");
         // Quoting a string can remove its last escape. Escapes inside strings
         // do not affect where the surrounding value list can break.
         let escaped_component = escaped
@@ -501,9 +531,8 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 return;
             }
             if first.kind == Token(K::Delim('.'))
-                && let Some(call) = siblings(nodes).nth(1)
+                && let Some(call) = single(&nodes[1..])
                 && call.kind == Region(S::Function)
-                && nodes.len() == 2 + call.children.len()
                 && siblings(super::inside(call))
                     .any(|e| matches!(e.kind, Token(K::Comma | K::Colon)))
             {
@@ -599,7 +628,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && !custom
             && nodes[0].kind == Region(S::Brackets)
             && let Some(first) = siblings(nodes).next()
-            && siblings(super::inside(first)).any(|n| n.kind == Token(K::Comma))
+            && contains_comma(super::inside(first))
             && !siblings(nodes)
                 .skip(1)
                 .any(|n| matches!(n.kind, Token(K::Comma | K::Delim(_))))
@@ -614,7 +643,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let leading = nodes.iter().take_while(|e| comment(e)).count();
         let leading_list = leading > 0
             && leading < nodes.len()
-            && siblings(nodes).any(|n| n.kind == Token(K::Comma))
+            && contains_comma(nodes)
             && self.split_list(&nodes[leading..]);
         if leading > 0
             && leading < nodes.len()
@@ -701,8 +730,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let mut singleton = false;
         if scss && !custom && nodes.len() > 1 && nodes.last().unwrap().kind == Token(K::Comma) {
             nodes = strip_comma(nodes);
-            singleton = name.kind == Token(K::Variable)
-                && !siblings(nodes).any(|n| n.kind == Token(K::Comma));
+            singleton = name.kind == Token(K::Variable) && !contains_comma(nodes);
         }
         if scss
             && nodes.last().is_some_and(|n| n.kind == Token(K::Comment))
@@ -718,7 +746,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         if mode == Mode::Grid && nodes.iter().any(|n| n.kind == Token(K::LineComment)) {
             mode = Mode::Value;
         }
-        let multiple = siblings(nodes).any(|n| n.kind == Token(K::Comma));
+        let multiple = contains_comma(nodes);
         let split = multiple
             && !custom
             && !property.eq_ignore_ascii_case("unicode-range")
@@ -742,7 +770,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         } else if !multiple && siblings(nodes).any(|n| n.kind == Token(K::Comment)) {
             // Break before the comment, never between it and a glued sign.
             self.commented_value(w, nodes, mode);
-        } else if !multiple && siblings(nodes).nth(1).is_some() {
+        } else if !multiple && has_multiple(nodes) {
             if self.context == super::Context::Control
                 && scss
                 && nodes.iter().all(|e| e.kind != Token(K::LineComment))
@@ -847,9 +875,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 w.hard_line();
                 self.words(w, nodes, Mode::Grid, false);
             });
-        } else if siblings(nodes).nth(1).is_some()
-            && siblings(nodes).all(|n| n.kind == Region(S::Function))
-        {
+        } else if has_multiple(nodes) && siblings(nodes).all(|n| n.kind == Region(S::Function)) {
             w.group(false, |w| {
                 w.indent(|w| {
                     for node in siblings(nodes) {

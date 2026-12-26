@@ -3,6 +3,7 @@
 //! when finding separators in the enclosing list.
 
 use super::{Entry, Formatter, K, Mode, Node, Region, S, Token, Writer, blank_line, siblings};
+use crate::syntax::{find_token, single};
 use swc_next_css_parser::span_text;
 
 pub(super) fn groups(mut parts: &[Entry]) -> impl Iterator<Item = (&[Entry], bool)> {
@@ -10,21 +11,17 @@ pub(super) fn groups(mut parts: &[Entry]) -> impl Iterator<Item = (&[Entry], boo
         if parts.is_empty() {
             return None;
         }
-        let mut end = 0;
-        for n in siblings(parts) {
-            if n.kind == Token(K::Comma) {
-                let group = &parts[..end];
-                parts = &parts[end + 1..];
-                return Some((group, true));
-            }
-            end += n.children.len() + 1;
-        }
-        Some((std::mem::take(&mut parts), false))
+        let Some(end) = find_token(parts, K::Comma) else {
+            return Some((std::mem::take(&mut parts), false));
+        };
+        let group = &parts[..end];
+        parts = &parts[end + 1..];
+        Some((group, true))
     })
 }
 
-fn comma(parts: &[Entry]) -> bool {
-    siblings(parts).any(|n| n.kind == Token(K::Comma))
+pub(super) fn contains_comma(parts: &[Entry]) -> bool {
+    find_token(parts, K::Comma).is_some()
 }
 
 impl Mode {
@@ -119,7 +116,22 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             w.group(false, |w| self.sequence(w, parts, mode));
             return;
         }
-        let has_comma = comma(parts);
+        // A single component followed by !important needs a fill with
+        // just one break opportunity. Keep the priority together.
+        if mode != Mode::Grid
+            && let Some((component, Some("important"))) = self.single_declaration_value(parts)
+        {
+            w.space();
+            w.indent(|w| {
+                w.fill(|w| {
+                    w.fill_entry(|w| self.single_value(w, component, mode, ""));
+                    w.fill_entry(|w| w.line());
+                    w.fill_entry(|w| w.text("!important"));
+                });
+            });
+            return;
+        }
+        let has_comma = contains_comma(parts);
         let split = has_comma && !custom && (name.starts_with('$') || self.split_list(parts));
         let grid = mode == Mode::Grid && {
             let mut end = None;
@@ -168,12 +180,12 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 })
             });
         } else if mode == Mode::Selector {
-            if comma(parts) {
+            if contains_comma(parts) {
                 w.group(false, |w| w.indent(|w| self.arguments(w, parts, mode)));
             } else {
                 self.compound(w, parts);
             }
-        } else if comma(parts) {
+        } else if contains_comma(parts) {
             self.comma_list(w, parts, mode);
         } else if mode == Mode::Import && self.short_url_import(parts) {
             w.fill(|w| self.row(w, parts, mode, true));
@@ -299,8 +311,9 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             return;
         }
-        let force =
-            mode == Mode::Selector && opener.eq_ignore_ascii_case("selector(") && comma(inner);
+        let force = mode == Mode::Selector
+            && opener.eq_ignore_ascii_case("selector(")
+            && contains_comma(inner);
         w.group(force, |w| {
             w.indent(|w| {
                 w.soft_line();
@@ -330,9 +343,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             offset += group.len() + 1;
             if mode == Mode::Selector {
                 self.compound(w, group);
-            } else if let Some(only) = siblings(group).next()
-                && group.len() == 1 + only.children.len()
-            {
+            } else if let Some(only) = single(group) {
                 preserve_blank = false;
                 self.single_value(w, only, mode, if more { "," } else { "" });
                 continue;
@@ -367,8 +378,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             if let [key, colon, body @ ..] = parts
                 && key.kind == Token(K::Variable)
                 && colon.kind == Token(K::Colon)
-                && let mut items = siblings(body)
-                && let (Some(map), None) = (items.next(), items.next())
+                && let Some(map) = single(body)
                 && map.kind == Region(S::Parentheses)
             {
                 w.text(self.text(key.span));
@@ -392,9 +402,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             }
             return;
         }
-        if let Some(only) = siblings(parts).next()
-            && parts.len() == 1 + only.children.len()
-        {
+        if let Some(only) = single(parts) {
             self.component(w, only, None, mode);
         } else if !wrap {
             self.row(w, parts, mode, false);
