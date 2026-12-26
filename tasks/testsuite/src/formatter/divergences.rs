@@ -349,14 +349,18 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
-        reason: "Prettier changes these outputs on a second pass",
-        fixtures: &[
-            fixture("jsx/comments/in-attributes.js", &["bracketSameLine: true"]),
-            fixture(
-                "typescript/import-type/long-module-name/long-module-name4.ts",
-                DEFAULT,
-            ),
-        ],
+        reason: "Keep JSX attribute comments between the equals sign and the value",
+        fixtures: &[fixture(
+            "jsx/comments/in-attributes.js",
+            &["bracketSameLine: true"],
+        )],
+    },
+    Divergence {
+        reason: "Keep leading comments before the import type they describe",
+        fixtures: &[fixture(
+            "typescript/import-type/long-module-name/long-module-name4.ts",
+            DEFAULT,
+        )],
     },
     Divergence {
         reason: "Keep ignore markers on their original verbatim target",
@@ -649,7 +653,7 @@ pub(super) fn option_label(options: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{DEFAULT, Divergence, Divergences, fixture, markdown_fixture, stylesheet_fixture};
-    use crate::formatter::{CaseResult, CaseStatus, JAVASCRIPT};
+    use crate::formatter::{CaseResult, CaseStatus, JAVASCRIPT, Replay, Replays};
 
     const PATH: &str = "js/example.js";
     const DIVERGENCES: Divergences = Divergences(&[Divergence {
@@ -667,8 +671,10 @@ mod tests {
             ast_debug_diff: None,
             ast_parity: Some(true),
             ast_error: None,
-            idempotent: Some(true),
-            second_pass_error: false,
+            replays: Replays {
+                swc: Some(Replay::Unchanged),
+                prettier: None,
+            },
         }
     }
 
@@ -699,7 +705,7 @@ mod tests {
         assert_eq!(DIVERGENCES.reason_for(&ast_mismatch), None);
 
         let mut unstable = case_result("", CaseStatus::Mismatched);
-        unstable.idempotent = Some(false);
+        unstable.replays.swc = Some(Replay::Changed);
         assert_eq!(DIVERGENCES.reason_for(&unstable), None);
 
         let invalid = case_result("", CaseStatus::StructuralError(String::new()));
