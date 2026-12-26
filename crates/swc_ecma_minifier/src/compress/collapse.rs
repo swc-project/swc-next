@@ -545,7 +545,6 @@ impl<'a> Builder<'a> {
         has_own_arguments: bool,
         node_count: usize,
         patched_globals: u32,
-        safe_global_reads: &IdSet<NodeId>,
         track_stable_bases: bool,
         collapse: &mut Collapse,
         flags: &mut NodeFlags,
@@ -555,7 +554,7 @@ impl<'a> Builder<'a> {
         if has_globals {
             let mut written = self.written_globals | patched_globals;
             for &(node, index) in &self.global_reads {
-                if written & (1 << index) == 0 && !safe_global_reads.contains(node) {
+                if written & (1 << index) == 0 && !order.is_safe_global(node) {
                     written |= 1 << index;
                 }
             }
@@ -585,7 +584,7 @@ impl<'a> Builder<'a> {
                 }
                 collapse.unassigned_globals.insert(node);
                 if console_safe && name == "console" {
-                    console_safe = safe_global_reads.contains(node);
+                    console_safe = order.is_safe_global(node);
                     console_reads.push(node);
                 }
             }
