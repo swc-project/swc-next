@@ -37,15 +37,15 @@ impl StatementTail<'_> {
         }
     }
 
-    /// A line suffix owns the gap to the next unclaimed comment after emission.
-    fn following_gap(&self, formatter: &Formatter<'_, '_>) -> Option<LineConstraint> {
+    /// A line suffix owns the gap to the next comment in the same statement list.
+    fn following_gap(&self, formatter: &Formatter<'_, '_>, limit: u32) -> Option<LineConstraint> {
         let last = self.comments.last()?;
         self.released_from?;
         if last.kind == CommentKind::Line && self.gap_after_line {
-            let empty = formatter
-                .comments
-                .first()
-                .is_some_and(|next| formatter.next_line_is_empty(last.span.end, next.span.start));
+            let empty = formatter.comments.first().is_some_and(|next| {
+                next.span.start < limit
+                    && formatter.next_line_is_empty(last.span.end, next.span.start)
+            });
             Some(LineConstraint::NewLine(if empty { 2 } else { 1 }))
         } else {
             None
@@ -111,7 +111,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         printed.boundary = printed.boundary.with_end(selected.end);
-        Ok(selected.following_gap(self))
+        Ok(selected.following_gap(self, limit))
     }
 
     pub(in crate::formatter::statements) fn prepare_omitted_statement_tail(
