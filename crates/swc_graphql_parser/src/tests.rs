@@ -167,6 +167,12 @@ fn values() {
             .contains(&(Region::ObjectValue, "{x: -1.25e+2}"))
     );
 
+    let doc = valid(r#"{ search(text: "Search articles about \"茶\"") }"#);
+    assert_eq!(
+        doc.spellings(K::String),
+        [r#""Search articles about \"茶\"""#]
+    );
+
     let doc = valid(r#"{ f(s: "\u{1F600} \uD83D\uDE00 😀") }"#);
     assert_eq!(doc.spellings(K::String), [r#""\u{1F600} \uD83D\uDE00 😀""#]);
     assert_eq!(super::decode_escape(r"\u{1F600}!"), Some(('😀', "!")));
@@ -253,6 +259,9 @@ fn invalid_values() {
     let doc = record(r#"{ f(x: 1e+, y: "\q") }"#);
     assert_eq!(doc.errors, [(7, InvalidNumber), (15, InvalidString)]);
     assert_eq!(doc.spellings(K::Error), ["1e+", r#""\q""#]);
+
+    let doc = record(r#"{ search(text: "an unfinished search"#);
+    assert_eq!(doc.spellings(K::Error), [r#""an unfinished search"#]);
 
     let doc = record(r#"{ f(s: "\uD800") }"#);
     assert_eq!(doc.errors, [(7, InvalidString)]);

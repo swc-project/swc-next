@@ -132,7 +132,7 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
 
     fn trivia(&mut self, context: K) {
         self.token
-            .trivia(self.source.as_bytes(), context, self.sink);
+            .trivia(self.source.as_bytes(), self.end, context, self.sink);
     }
 
     fn start(&mut self, region: Region) {
@@ -145,16 +145,23 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
     }
 
     fn bump_as(&mut self, kind: K, owner: Owner) {
+        if self.token.has_trivia_or_error() {
+            self.emit_pending(owner.kind);
+        }
+        self.emit_token(kind, owner);
+        self.token = lexer::scan(self.source, self.end);
+    }
+
+    #[cold]
+    fn emit_pending(&mut self, context: K) {
         // A name or a directive location starts after the leading trivia.
-        self.trivia(match owner.kind {
+        self.trivia(match context {
             K::Name | K::DirectiveLocation => K::Document,
-            context => context,
+            other => other,
         });
         if let Some(error) = self.token.error {
             self.boundary(EventKind::Error(error.into()), self.token.span.start);
         }
-        self.emit_token(kind, owner);
-        self.token = lexer::scan(self.source, self.end);
     }
 
     fn emit_token(&mut self, kind: K, owner: Owner) {

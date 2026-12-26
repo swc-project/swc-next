@@ -121,6 +121,10 @@ impl SyntaxKind {
     /// is recognized separately because it spans three bytes.
     #[must_use]
     pub fn punctuation(byte: u8) -> Option<Self> {
+        Self::punctuation_kind(byte)
+    }
+
+    pub(super) const fn punctuation_kind(byte: u8) -> Option<Self> {
         Some(match byte {
             b'!' => Self::Bang,
             b'(' => Self::LParen,

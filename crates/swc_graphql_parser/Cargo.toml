@@ -9,4 +9,5 @@ repository.workspace = true
 version              = "0.13.0"
 
 [dependencies]
-memchr = { workspace = true }
+memchr        = { workspace = true }
+swc_next_simd = { workspace = true, features = ["memchr"] }
