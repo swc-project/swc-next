@@ -146,7 +146,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|position| (position, comments))
     }
 
+    // Keep the short punctuation check shared by its many callers.
+    #[inline(never)]
     pub(super) fn find_token(&self, span: Span, comments: &[Comment], token: &str) -> Option<u32> {
+        if let [byte] = token.as_bytes()
+            && comments.is_empty()
+        {
+            let source = &self.ast.source().as_bytes()[span.start as usize..span.end as usize];
+            // Most punctuation is adjacent to the operand or follows one space.
+            match source {
+                [first, ..] if first == byte => return Some(span.start),
+                [_, second, ..] if second == byte => return Some(span.start + 1),
+                _ => {}
+            }
+        }
+        self.scan_token(span, comments, token)
+    }
+
+    // Keep the general comment and multi-byte searches out of the punctuation fast path.
+    #[inline(never)]
+    fn scan_token(&self, span: Span, comments: &[Comment], token: &str) -> Option<u32> {
         if let [byte] = token.as_bytes() {
             return self.find_token_in_gaps(span, comments, |source| memchr::memchr(*byte, source));
         }
@@ -191,14 +210,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn next_line_is_empty(&self, start: u32, end: u32) -> bool {
         let source = &self.ast.source().as_bytes()[start as usize..end as usize];
-        if source.len() < 2 {
-            return false;
-        }
-        let Some(ending) = layout_line_ending(source) else {
-            return false;
+        let rest = match source {
+            [] | [_] => return false,
+            [b'\n', rest @ ..] => rest,
+            _ => {
+                let Some(ending) = layout_line_ending(source) else {
+                    return false;
+                };
+                &source[ending.end..]
+            }
         };
-        source[ending.end..]
-            .iter()
+        rest.iter()
             .find(|byte| !matches!(byte, b' ' | b'\t'))
             .is_some_and(|byte| matches!(byte, b'\r' | b'\n'))
     }
