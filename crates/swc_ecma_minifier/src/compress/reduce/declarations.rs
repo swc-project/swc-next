@@ -10,7 +10,12 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
 use crate::{
-    compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
+    compress::{
+        effects::pure_arguments,
+        order::{Extent, TreeOrder},
+        parameters,
+        value::skip_parentheses,
+    },
     id_set::IdSet,
 };
 
@@ -115,10 +120,6 @@ impl BlockFunctions {
 #[derive(Default)]
 pub(in crate::compress) struct Declarations {
     // Hot scan-time fields grouped first for compact field offsets.
-    /// `IdentifierReference` nodes in non-escaping positions for
-    /// `collapse::Builder` (an unwritten member object, a call or `new`
-    /// callee, a `typeof` operand, or a binary operand).
-    pub(in crate::compress) safe_global_reads: IdSet<NodeId>,
     /// References that are the callee of a call that is not optional.
     pub(in crate::compress) callees: IdSet<NodeId>,
     /// The calls whose callee is a reference, optional or not.
@@ -411,8 +412,9 @@ impl Declarations {
         }
     }
 
-    #[inline]
-    pub(super) fn record_declarator(
+    #[cold]
+    #[inline(never)]
+    fn record_declarator_slow(
         &mut self,
         symbol: Option<SymbolId>,
         binding: NodeId,
@@ -446,7 +448,35 @@ impl Declarations {
     }
 
     #[inline]
-    pub(super) fn record_function(
+    pub(super) fn record_declarator(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        decl: Declarator,
+        tag: u32,
+        ident_init: Option<NodeId>,
+    ) {
+        if let Some(symbol) = symbol {
+            let symbol_idx = symbol.index();
+            if let Some(slot) = self.symbol_decls.get_mut(symbol_idx)
+                && *slot == DECL_EMPTY
+            {
+                let idx = self.declarator_list.len() as u32;
+                debug_assert!(idx <= DECL_INDEX_MASK);
+                *slot = tag | idx;
+                self.declarator_list.push((symbol, binding, decl));
+                if let Some(init_id) = ident_init {
+                    self.ident_declarators.push((symbol, init_id, idx));
+                }
+                return;
+            }
+        }
+        self.record_declarator_slow(symbol, binding, decl, tag, ident_init);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_function_slow(
         &mut self,
         symbol: Option<SymbolId>,
         binding: NodeId,
@@ -476,7 +506,31 @@ impl Declarations {
     }
 
     #[inline]
-    pub(super) fn record_class(&mut self, symbol: Option<SymbolId>, binding: NodeId, class: Class) {
+    pub(super) fn record_function(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        function: Function,
+        params: parameters::ParamList,
+    ) {
+        if let Some(symbol) = symbol {
+            let symbol_idx = symbol.index();
+            if let Some(slot) = self.symbol_decls.get_mut(symbol_idx)
+                && *slot == DECL_EMPTY
+            {
+                let idx = self.function_list.len() as u32;
+                debug_assert!(idx <= DECL_INDEX_MASK);
+                *slot = DECL_TAG_FUNCTION | idx;
+                self.function_list.push((binding, Some(function), params));
+                return;
+            }
+        }
+        self.record_function_slow(symbol, binding, function, params);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_class_slow(&mut self, symbol: Option<SymbolId>, binding: NodeId, class: Class) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_classes, binding, class);
             return;
@@ -497,6 +551,23 @@ impl Declarations {
             }
             record(&mut self.overflow_classes, binding, class);
         }
+    }
+
+    #[inline]
+    pub(super) fn record_class(&mut self, symbol: Option<SymbolId>, binding: NodeId, class: Class) {
+        if let Some(symbol) = symbol {
+            let symbol_idx = symbol.index();
+            if let Some(slot) = self.symbol_decls.get_mut(symbol_idx)
+                && *slot == DECL_EMPTY
+            {
+                let idx = self.class_list.len() as u32;
+                debug_assert!(idx <= DECL_INDEX_MASK);
+                *slot = DECL_TAG_CLASS | idx;
+                self.class_list.push((binding, class));
+                return;
+            }
+        }
+        self.record_class_slow(symbol, binding, class);
     }
 
     #[inline]
@@ -612,7 +683,12 @@ impl Declarations {
     }
 
     #[inline]
-    pub(super) fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
+    pub(super) fn unmark_member_global(
+        &mut self,
+        ast: &Ast<'_>,
+        order: &mut TreeOrder,
+        member: MemberExpression,
+    ) {
         let prop_bytes = match ast.property_key_data(member.property(ast)) {
             PropertyKeyData::IdentifierName(ident) => {
                 let name = ident.name(ast);
@@ -643,7 +719,7 @@ impl Declarations {
                     object = paren.expression(ast);
                 }
                 ExprData::IdentifierReference(ident) => {
-                    self.safe_global_reads.remove(ident.node_id());
+                    order.clear_safe(ident.node_id());
                     return;
                 }
                 ExprData::MemberExpression(inner) => {
@@ -677,10 +753,15 @@ impl Declarations {
     }
 
     #[inline]
-    pub(super) fn unmark_expr_member_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+    pub(super) fn unmark_expr_member_global(
+        &mut self,
+        ast: &Ast<'_>,
+        order: &mut TreeOrder,
+        expr: Expr,
+    ) {
         let expr = skip_parentheses(ast, expr);
         if let ExprData::MemberExpression(member) = ast.expr_data(expr) {
-            self.unmark_member_global(ast, member);
+            self.unmark_member_global(ast, order, member);
         }
     }
 
@@ -688,6 +769,7 @@ impl Declarations {
     pub(super) fn unmark_binding_pattern_member_global(
         &mut self,
         ast: &Ast<'_>,
+        order: &mut TreeOrder,
         pattern: BindingPattern,
     ) {
         if let BindingPatternData::SimpleAssignmentTarget(target) =
@@ -695,7 +777,7 @@ impl Declarations {
             && let SimpleAssignmentTargetData::MemberExpression(member) =
                 ast.simple_assignment_target_data(target)
         {
-            self.unmark_member_global(ast, member);
+            self.unmark_member_global(ast, order, member);
         }
     }
     /// Records the annotated calls in the expression of an expression
