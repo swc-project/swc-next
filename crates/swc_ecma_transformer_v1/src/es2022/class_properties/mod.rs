@@ -29,7 +29,7 @@ use private_field::{Private, PrivateKind, PrivateRecord};
 use rustc_hash::FxHashMap;
 use std::mem;
 use swc_next_ecma_ast::*;
-use this_in_static::{NewTargetInProp, ThisInStaticFolder};
+use this_in_static::{PropExprFolder, PropExprRewrite};
 use used_name::UsedNameCollector;
 
 mod class_name_tdz;
@@ -474,7 +474,10 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         .value(self.ast)
                         .unwrap_or_else(|| b::undefined(self.ast));
                     value = value
-                        .visit_mut_with(&mut NewTargetInProp { ast: self.ast })
+                        .visit_mut_with(&mut PropExprFolder {
+                            ast: self.ast,
+                            rewrite: PropExprRewrite::NewTarget,
+                        })
                         .unwrap_or(value);
                     if private.is_none() {
                         let scope = self.lowered_field_scope(prop.r#static(self.ast));
@@ -518,10 +521,12 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                     }
                     if prop.r#static(self.ast) {
                         value = value
-                            .visit_mut_with(&mut ThisInStaticFolder {
+                            .visit_mut_with(&mut PropExprFolder {
                                 ast: self.ast,
-                                resolver: self.ctx.resolver,
-                                ident: class_id,
+                                rewrite: PropExprRewrite::ThisInStatic {
+                                    resolver: self.ctx.resolver,
+                                    ident: class_id,
+                                },
                             })
                             .unwrap_or(value);
                     }
