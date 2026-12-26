@@ -152,6 +152,7 @@ pub(super) fn compress(
         pending_typeofs: Vec::new(),
         hoisted: Vec::new(),
         unnamed: SmallNodeSet::default(),
+        wrapped: SmallNodeSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
         collapse_seq_buffers: collapse::Buffers::default(),
@@ -253,6 +254,9 @@ struct Compressor {
     hoisted: Vec<Hoisted>,
     /// The `(0, value)` sequences that `keep_unnamed` builds.
     unnamed: SmallNodeSet,
+    /// The anonymous functions and classes that replace wrapper calls, such as
+    /// `identity(class {})`. A function around the call can be inlined later.
+    wrapped: SmallNodeSet,
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
@@ -629,9 +633,10 @@ impl Compressor {
     /// The fold of a sequence, a conditional, or a logical expression keeps
     /// its value unnamed with all options: ECMA-262 names only an anonymous
     /// function or class that is the value itself, so `(0, function () {})`
-    /// gets no name, and folding it to `function () {}` would add one. Other
-    /// replacements are guarded only when `keep_fn_names` or `keep_class_names`
-    /// keeps names.
+    /// gets no name, and folding it to `function () {}` would add one. The
+    /// same holds for an inlined wrapper call, such as `identity(class {})`.
+    /// Other replacements are guarded only when `keep_fn_names` or
+    /// `keep_class_names` keeps names.
     #[inline]
     pub(super) fn keep_unnamed(
         &mut self,
@@ -649,13 +654,15 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn keep_unnamed_slow(&mut self, ast: &mut Ast<'_>, data: ExprData, value: Expr) -> Expr {
-        let folded = matches!(
-            data,
+        let folded = match data {
             ExprData::SequenceExpression(_)
-                | ExprData::ConditionalExpression(_)
-                | ExprData::LogicalExpression(_)
-                | ExprData::MemberExpression(_)
-        );
+            | ExprData::ConditionalExpression(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::MemberExpression(_) => true,
+            _ => self
+                .wrapped
+                .contains(skip_parentheses(ast, value).node_id()),
+        };
         if !crate::mangle::takes_name(
             ast,
             value,
@@ -684,18 +691,24 @@ impl Compressor {
     }
 
     fn conditional(
-        &self,
+        &mut self,
         ast: &mut Ast<'_>,
         node: Expr,
         conditional: ConditionalExpression,
         reference_position: bool,
     ) -> Option<Expr> {
-        let test = self.branch_test(ast, node.node_id(), conditional.test(ast))?;
+        let (test, keep_test) = self.kept_test(ast, node.node_id(), conditional.test(ast))?;
         let kept = if test {
             conditional.consequent(ast)
         } else {
             conditional.alternate(ast)
         };
+        if keep_test && let Some(effects) = self.test_effects(ast, conditional.test(ast)) {
+            let mut items = Vec::new();
+            statements::push_expressions(ast, effects, &mut items);
+            statements::push_expressions(ast, kept, &mut items);
+            return Some(statements::sequence(ast, &items));
+        }
         Some(Self::kept_branch(ast, node, kept, reference_position))
     }
 
@@ -711,7 +724,22 @@ impl Compressor {
         {
             keep_left
         } else {
-            reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?
+            let (operator, left) = (logical.operator(ast), logical.left(ast));
+            let left_data = ast.expr_data(left);
+            if Self::has_unknown_truthiness(ast, left_data) {
+                return None;
+            }
+            match Value::of_data(ast, left_data) {
+                Some(value) => reduce::keeps_left(operator, value)?,
+                // `b()` never runs in `a() && false && b()`.
+                None if operator != LogicalOperator::NullishCoalescing
+                    && Self::always_non_constant(ast, left_data)
+                        == Some(operator == LogicalOperator::Or) =>
+                {
+                    true
+                }
+                None => return None,
+            }
         };
         let kept = if keep_left {
             logical.left(ast)
@@ -732,6 +760,144 @@ impl Compressor {
         Value::of(ast, test)?.to_boolean()
     }
 
+    /// The truthiness of the test of an `if` statement or a conditional
+    /// expression at `node`, and whether the side effects of the test stay.
+    fn kept_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<(bool, bool)> {
+        if !self.candidates.branches.is_empty()
+            && let Some(&value) = self.candidates.branches.get(&node)
+        {
+            return Some((value, self.candidates.kept_tests.contains(node)));
+        }
+        let data = ast.expr_data(test);
+        if Self::has_unknown_truthiness(ast, data) {
+            return None;
+        }
+        if let Some(value) = Value::of_data(ast, data).and_then(Value::to_boolean) {
+            return Some((value, false));
+        }
+        Self::always_non_constant(ast, data).map(|value| (value, true))
+    }
+
+    /// Fast gate for `Value::of_data` and [`Self::always_non_constant`]: most
+    /// tests end with an operand that is not a constant.
+    #[inline]
+    fn has_unknown_truthiness(ast: &Ast<'_>, mut data: ExprData) -> bool {
+        loop {
+            let next = match data {
+                ExprData::LogicalExpression(logical) => {
+                    if logical.operator(ast) == LogicalOperator::NullishCoalescing {
+                        return true;
+                    }
+                    logical.right(ast)
+                }
+                ExprData::UnaryExpression(unary)
+                    if unary.operator(ast) == UnaryOperator::LogicalNot =>
+                {
+                    unary.argument(ast)
+                }
+                ExprData::BinaryExpression(binary) => {
+                    return !Value::is_operand_data(&ast.expr_data(binary.left(ast)));
+                }
+                ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::UnaryExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ParenthesizedExpression(_)
+                | ExprData::ConditionalExpression(_)
+                | ExprData::SequenceExpression(_) => return false,
+                _ => return true,
+            };
+            data = ast.expr_data(next);
+        }
+    }
+
+    /// Fast gate for [`Self::always_truthiness_data`] when `Value::of_data`
+    /// already returned no boolean value: only compound expressions, `void`,
+    /// `!`, or parenthesized expressions can still have a constant truthiness.
+    #[inline]
+    fn always_non_constant(ast: &Ast<'_>, data: ExprData) -> Option<bool> {
+        match data {
+            ExprData::LogicalExpression(_)
+            | ExprData::ConditionalExpression(_)
+            | ExprData::SequenceExpression(_)
+            | ExprData::ParenthesizedExpression(_) => Self::always_truthiness_data(ast, data),
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Void => Some(false),
+                UnaryOperator::LogicalNot => {
+                    Self::always_truthiness(ast, unary.argument(ast)).map(|value| !value)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The constant truthiness of a compressed expression, also when its value
+    /// is not constant. A constant can reach a test only in the traversal, as
+    /// `debug` in `(debug => { if (a() && debug) b() })(false)`; see
+    /// `Reduction::truthiness`.
+    #[inline]
+    fn always_truthiness(ast: &Ast<'_>, expr: Expr) -> Option<bool> {
+        Self::always_truthiness_data(ast, ast.expr_data(expr))
+    }
+
+    fn always_truthiness_data(ast: &Ast<'_>, data: ExprData) -> Option<bool> {
+        let data = match data {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                skip_parentheses_data(ast, parenthesized.expression(ast)).1
+            }
+            data => data,
+        };
+        match data {
+            ExprData::LogicalExpression(logical)
+                if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
+            {
+                // A left operand that decides the result has no right operand
+                // anymore, so only the right operand can decide it. The
+                // operands of a long chain are not visited again for each
+                // operator then.
+                let right = Self::always_truthiness(ast, logical.right(ast))?;
+                if right == (logical.operator(ast) == LogicalOperator::Or)
+                    || Self::always_truthiness(ast, logical.left(ast)) == Some(right)
+                {
+                    Some(right)
+                } else {
+                    None
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                let consequent = Self::always_truthiness(ast, conditional.consequent(ast))?;
+                (Self::always_truthiness(ast, conditional.alternate(ast)) == Some(consequent))
+                    .then_some(consequent)
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let last = sequence.expressions(ast).last().unwrap();
+                Self::always_truthiness(ast, ast.get_node_in_sub_range(last))
+            }
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Void => Some(false),
+                UnaryOperator::LogicalNot => {
+                    Self::always_truthiness(ast, unary.argument(ast)).map(|value| !value)
+                }
+                _ => Value::of_data(ast, data)?.to_boolean(),
+            },
+            _ => Value::of_data(ast, data)?.to_boolean(),
+        }
+    }
+
+    /// The side effects of the test of a removed branch, whose value is unused
+    /// now.
+    fn test_effects(&mut self, ast: &mut Ast<'_>, test: Expr) -> Option<Expr> {
+        let test = self.compress_moved(ast, test, TRUTHY | UNUSED);
+        if !self.options.side_effects {
+            return Some(test);
+        }
+        self.drop_value(ast, test)
+    }
+
     fn remove_if(
         &mut self,
         ast: &mut Ast<'_>,
@@ -741,7 +907,7 @@ impl Compressor {
         branch_start: usize,
         branch_middle: usize,
     ) -> Option<Stmt> {
-        let test = self.branch_test(ast, statement.node_id(), test_expr)?;
+        let (test, keep_test) = self.kept_test(ast, statement.node_id(), test_expr)?;
         let span = node.span(ast);
         let end = self.hoisted.len();
         let (kept, removed) = if test {
@@ -749,8 +915,25 @@ impl Compressor {
         } else {
             (statement.alternate(ast), branch_start..branch_middle)
         };
+        // The analysis removes the statements that a kept jump skips. Without
+        // it, `if (test) return a; return b` becomes one `return` statement.
+        if keep_test
+            && !self.candidates.kept_tests.contains(statement.node_id())
+            && kept.is_some_and(|kept| statements::always_jumps(ast, kept))
+        {
+            return None;
+        }
         let hoisted = self.hoist(ast, span, removed, None, Vec::new())?;
-        Some(dead_code::join(ast, span, hoisted, kept))
+        let effects = if keep_test {
+            self.test_effects(ast, test_expr).map(|effects| {
+                let effects = ast.stmt_expression_statement(effects.span(ast), effects);
+                self.drop_statement_values(ast, effects).unwrap_or(effects)
+            })
+        } else {
+            None
+        };
+        let prefix = hoisted.into_iter().chain(effects);
+        Some(dead_code::join(ast, span, prefix, kept))
     }
 
     fn remove_while(
@@ -1649,7 +1832,7 @@ impl Compressor {
                     ast.kind_data(replacement.node_id()),
                     NodeKindData::ExpressionStatement(_)
                 ) {
-                self.drop_statement_values(ast, replacement)
+                self.drop_compressed_statement_values::<true>(ast, replacement)
                     .unwrap_or(replacement)
             } else {
                 replacement
@@ -3845,8 +4028,6 @@ impl Compressor {
     ) -> Expr {
         let context = Context::from_flags(ctx);
         let value = self.inline_wrapper_call(ast, call, body);
-        let span = node.span(ast);
-        value.set_span(ast, span);
         let value = self.compress_moved(ast, value, context.flags());
         Self::kept_branch(ast, node, value, ctx & REFERENCE_POSITION != 0)
     }
@@ -4015,7 +4196,12 @@ impl Compressor {
                             prop.set_key(ast, PropertyKey::Expr(replacement));
                         }
                     }
+                    let data = ast.expr_data(value);
                     if let Some(replacement) = self.traverse_expr_hot(ast, value, value_ctx) {
+                        // A class with effects keeps an unused object if the
+                        // key names it.
+                        let replacement =
+                            self.keep_unnamed(ast, data, replacement, NAMING_POSITION);
                         prop.set_value(ast, replacement);
                         value = replacement;
                     }
@@ -4581,13 +4767,14 @@ impl Compressor {
         {
             self.inline_wrapper_call(ast, call, body)
         } else {
-            self.inline_call(ast, call, context.flags() & UNUSED != 0)?
+            let value = self.inline_call(ast, call, context.flags() & UNUSED != 0)?;
+            // The value takes the place of the call, also for
+            // `collapse_vars`, which finds the reads that follow a value by
+            // their spans.
+            let span = node.span(ast);
+            value.set_span(ast, span);
+            value
         };
-        // The value takes the place of the call, also for
-        // `collapse_vars`, which finds the reads that follow a value by
-        // their spans.
-        let span = node.span(ast);
-        value.set_span(ast, span);
         // The value takes the context of the call, such as a test where
         // only its truthiness is used. In a reference position, a
         // reference becomes `(0, a.b)`.
@@ -4595,9 +4782,11 @@ impl Compressor {
         Some(Self::kept_branch(ast, node, value, reference_position))
     }
 
-    /// Replaces a direct call to a trivial multi-call local wrapper function
+    /// Replaces a direct call to a trivial local wrapper function
     /// with its returned argument (preserving leading argument side effects)
-    /// or compile-time constant (`#1328`).
+    /// or compile-time constant (`#1328`). A returned argument keeps its span,
+    /// which connects it to a `/* #__PURE__ */` before it. The other values
+    /// have the span of the call; see `compress_call`.
     fn inline_wrapper_call(
         &mut self,
         ast: &mut Ast<'_>,
@@ -4620,7 +4809,7 @@ impl Compressor {
                         if let Some(effect) = self.drop_value(ast, arg) {
                             kept_effects.push(effect);
                         }
-                    } else if may_have_side_effects(ast, arg) {
+                    } else if effects::may_run_code(ast, arg) {
                         kept_effects.push(arg);
                     }
                 }
@@ -4633,11 +4822,16 @@ impl Compressor {
             }
         }
         .unwrap_or_else(|| undefined(ast, span));
+        if crate::mangle::takes_name(ast, value, true, true) {
+            self.wrapped.insert(skip_parentheses(ast, value).node_id());
+        }
         if kept_effects.is_empty() {
             value
         } else {
             kept_effects.push(value);
-            statements::sequence(ast, &kept_effects)
+            let sequence = statements::sequence(ast, &kept_effects);
+            sequence.set_span(ast, span);
+            sequence
         }
     }
 
@@ -4952,8 +5146,6 @@ impl Compressor {
                             && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
                         {
                             let value = self.inline_wrapper_call(ast, call, body);
-                            let span = node.span(ast);
-                            value.set_span(ast, span);
                             let value = self.compress_moved(ast, value, context.flags());
                             Some(Self::kept_branch(ast, node, value, reference_position))
                         } else {
@@ -5314,6 +5506,11 @@ mod tests {
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
         assert!(output.contains("return/* #__PURE__ */_()"));
 
+        let output = minify_with_comments(
+            "function f(){function g(a){return a}return g(/*#__PURE__*/h().i())}",
+        );
+        assert!(output.contains("return/* #__PURE__ */h().i()"));
+
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
         assert!(output.ends_with("{return 1}"));
@@ -5356,6 +5553,27 @@ mod tests {
 
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
         assert!(output.contains("?.m().n"));
+
+        let output = minify_with_comments(
+            "function f(){function g(a){return a}return g(/*#__PURE__*/h())?.m().n}",
+        );
+        assert!(output.contains("(/* #__PURE__ */h())?.m().n"));
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/(g()?.a)}");
+        assert_eq!(output, "function f(){return g()?.a}");
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g()).a)}");
+        assert_eq!(output, "function f(){return g().a}");
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g()).h())}");
+        assert!(output.contains("return/* #__PURE__ */g().h()"));
+
+        let output = minify_with_comments("function f(){return /*#__PURE__*/((g() /* note */) )}");
+        assert!(output.contains("return/* #__PURE__ */g()"));
+
+        let output =
+            minify_with_comments("function f(){var a=/*#__PURE__*/((g()).a(),1);return 1}");
+        assert!(output.contains("g().a()"));
 
         let options = Options {
             preserve_parens: false,
@@ -5520,6 +5738,22 @@ mod tests {
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */h()}");
+
+        let output = minify_with_comments(
+            "function f(){function g(){return false}if(/*@__NOINLINE__*/g())h()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){function n(){return!1}/* @__NOINLINE__ */n()&&h()}"
+        );
+
+        let output = minify_with_comments(
+            "function f(){function g(){i();return false}if(/*@__NOINLINE__*/g())h();if(g())h()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){function n(){return i(),!1}/* @__NOINLINE__ */n()&&h(),n()}"
+        );
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return/* @__NOINLINE__ */(()=>1)()}");

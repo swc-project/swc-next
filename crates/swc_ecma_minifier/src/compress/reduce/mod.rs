@@ -106,7 +106,7 @@ pub(super) struct Reduction {
     /// The arguments that each call keeps after dropping unused trailing pure
     /// arguments and middle IIFE arguments, by call node.
     pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Direct calls to trivial multi-call local wrapper functions to inline,
+    /// Direct calls to trivial local wrapper functions to inline,
     /// by call node.
     pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
     /// The arguments that wrapper calls keep when trailing arguments were
@@ -114,7 +114,7 @@ pub(super) struct Reduction {
     /// merged into `trimmed_args` at the end, because the later trimming
     /// rounds skip wrapper calls.
     wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
-    /// Multi-call wrappers that can still become eligible for inlining.
+    /// Wrappers that can still become eligible for inlining.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
     /// restricted to wrapper candidates' callee uses.
@@ -291,6 +291,10 @@ pub(super) struct Reduction {
     pub(super) branches: FxHashMap<NodeId, bool>,
     /// Keys of `branches`, tested before hashing in `always_jumps` and rechecks.
     branches_set: IdSet<NodeId>,
+    /// The `if` statements and conditional expressions in `branches` whose
+    /// tests have side effects that the traversal keeps, as in
+    /// `if (a() && false)`.
+    pub(super) kept_tests: IdSet<NodeId>,
     /// Statements that follow a `return`, `throw`, `break`, or `continue`
     /// in their list, which the traversal removes; see
     /// `remove_unreachable`.
@@ -300,8 +304,21 @@ pub(super) struct Reduction {
     decided_if_starts: Vec<u32>,
     /// Number of decided `if` branches when statement lists were last checked for jumps.
     unreachable_branches: Option<usize>,
+    /// The `if` statements whose tests never become constant.
+    kept_ifs: IdSet<NodeId>,
+    /// Whether an undecided test calls a function with an undecided `if`
+    /// statement, so deciding that statement can decide the test.
+    awaits_returns: bool,
+    /// Whether a pending test has a known truthiness; see `settles_tests`.
+    awaits_value: bool,
+    /// Whether nothing more is inlined, so the tests whose values could still
+    /// become constant are decided from their truthiness.
+    settles_tests: bool,
     /// Branches whose tests are not constant yet, with their pre-order start positions.
     pending_branches: Vec<(NodeId, u32)>,
+    /// The branches in `kept_tests`, with their pre-order start positions.
+    /// Inlining can still make their tests removable; see `release_tests`.
+    kept_branches: Vec<(NodeId, u32)>,
     /// Function extents whose trailing parameters were newly inlined, requiring
     /// branches inside them to be rechecked.
     recheck_extents: Vec<Extent>,
@@ -328,7 +345,9 @@ pub(super) struct Reduction {
 /// array on every expression evaluation.
 pub(super) enum GlobalsFilter<'a> {
     Empty,
-    Small(Vec<NodeId>),
+    /// The ids, and a mask with bit `id % 64` for each, which rejects most
+    /// other ids without a search.
+    Small(u64, Vec<NodeId>),
     Flags(&'a NodeFlags),
 }
 
@@ -337,17 +356,24 @@ impl<'a> GlobalsFilter<'a> {
         if globals.is_empty() {
             Self::Empty
         } else if globals.len() <= 32 {
-            Self::Small(globals.keys().copied().collect())
+            let ids: Vec<NodeId> = globals.keys().copied().collect();
+            let mask = ids.iter().fold(0, |mask, &id| mask | Self::bit(id));
+            Self::Small(mask, ids)
         } else {
             Self::Flags(flags)
         }
     }
 
     #[inline(always)]
+    fn bit(id: NodeId) -> u64 {
+        1 << (id.index() % 64)
+    }
+
+    #[inline(always)]
     pub(super) fn contains(&self, id: NodeId) -> bool {
         match self {
             Self::Empty => false,
-            Self::Small(ids) => ids.contains(&id),
+            Self::Small(mask, ids) => mask & Self::bit(id) != 0 && ids.contains(&id),
             Self::Flags(flags) => flags.is_replaced(id),
         }
     }
@@ -582,7 +608,7 @@ impl Reduction {
         }
         let mut returns_scanned = reduction.reduced_returns_len();
         let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
-        // Inline trivial multi-call local wrappers and drop unused pure
+        // Inline trivial local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
         // single-use declarations are handled in the same pass.
         let mut shorthand_values: Option<IdSet<NodeId>> = None;
@@ -596,7 +622,7 @@ impl Reduction {
             }
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
-                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args);
+                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args, false);
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
@@ -784,7 +810,8 @@ impl Reduction {
             while recheck_wrappers {
                 returns_scanned = reduction.reduced_returns_len();
                 reduction.recollect_wrapper_candidates(ast, context, declarations);
-                if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args) {
+                if !reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args, true)
+                {
                     break;
                 }
                 reduction.reduce(ast, context, declarations);
@@ -964,10 +991,14 @@ impl Reduction {
             removed_references = self.removed_count;
             let inlined = try_inline && self.inline(ast, context, declarations);
             if !inlined && !retry_calls {
-                break;
+                if !self.awaits_value || self.settles_tests {
+                    break;
+                }
+                self.settles_tests = true;
             }
             inline_may_change = true;
         }
+        self.settles_tests = false;
     }
 
     /// Decides which candidate functions move. A repeated decision applies

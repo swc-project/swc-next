@@ -1,0 +1,1 @@
+export function a(t,n){return[t,n===1&&t||log("a")][0]}export function b(t,n){return{v:t,w:n===1&&t||log("b")}.v}export function c(t,n){return[t,n===1&&t||log("c")][0]}export function d(t,n){return[t,1,(log("d"),log("e"))][0]}export function e(t,n){return n===1&&t||log("f"),"first"}export function f(t){return{v:t,w:(0,class{static{log(this.name)}})}.v}

@@ -21,8 +21,9 @@
 
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, Class, Expr, ExprData, ForStatementInit,
-    ForStatementInitData, GetSpan, LogicalOperator, NodeKindData, ObjectPropertyKindData,
-    PropertyKeyData, PropertyKind, Span, Stmt, UnaryExpression, UnaryOperator,
+    ForStatementInitData, GetSpan, LogicalExpression, LogicalOperator, NodeKindData,
+    ObjectPropertyKindData, PropertyKeyData, PropertyKind, Span, Stmt, UnaryExpression,
+    UnaryOperator,
 };
 
 use super::{
@@ -99,11 +100,27 @@ impl Compressor {
     /// whose value is unused, or `None` when nothing observable remains.
     /// Returns `expr` itself when nothing can be removed.
     pub(super) fn drop_value(&self, ast: &mut Ast<'_>, expr: Expr) -> Option<Expr> {
+        self.drop_compressed_value::<false>(ast, expr)
+    }
+
+    /// Like `drop_value`. With `UNUSED`, `expr` was already compressed as an
+    /// expression whose value is unused.
+    fn drop_compressed_value<const UNUSED: bool>(
+        &self,
+        ast: &mut Ast<'_>,
+        expr: Expr,
+    ) -> Option<Expr> {
         if let Some(fast) = self.drop_value_fast(ast, expr) {
             return fast;
         }
         let mut effects = self.effects.take();
-        let kept = self.drop_value_slow(ast, expr, &mut effects);
+        let kept = match ast.expr_data(expr) {
+            ExprData::LogicalExpression(logical) if UNUSED => {
+                self.collect_logical_effects(ast, expr, logical, false, &mut effects);
+                (!effects.is_empty()).then(|| statements::sequence(ast, &effects))
+            }
+            _ => self.drop_value_slow(ast, expr, &mut effects),
+        };
         effects.clear();
         self.effects.set(effects);
         kept
@@ -151,11 +168,21 @@ impl Compressor {
     /// Returns the statement that replaces an expression statement with
     /// nothing to evaluate.
     pub(super) fn drop_statement_values(&self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
+        self.drop_compressed_statement_values::<false>(ast, node)
+    }
+
+    /// Like `drop_statement_values`. With `UNUSED`, the expression of an
+    /// expression statement was already compressed as an unused one.
+    pub(super) fn drop_compressed_statement_values<const UNUSED: bool>(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+    ) -> Option<Stmt> {
         match ast.kind_data(node.node_id()) {
             NodeKindData::ExpressionStatement(statement) => {
                 let expression = statement.expression(ast);
                 let kept = if self.options.side_effects {
-                    self.drop_value(ast, expression)
+                    self.drop_compressed_value::<UNUSED>(ast, expression)
                 } else {
                     Some(expression)
                 };
@@ -293,6 +320,39 @@ impl Compressor {
         }
     }
 
+    /// `collect_effects` for a logical expression. `flip` tells whether to
+    /// rewrite it as `booleans` rewrites an unused one.
+    fn collect_logical_effects(
+        &self,
+        ast: &mut Ast<'_>,
+        expr: Expr,
+        logical: LogicalExpression,
+        flip: bool,
+        effects: &mut Vec<Expr>,
+    ) {
+        let left = logical.left(ast);
+        let right = logical.right(ast);
+        match self.drop_value_in(ast, right, effects) {
+            None => self.collect_effects(ast, left, effects),
+            Some(kept) if kept == right => {
+                // The value can be unused only since a constant around it was
+                // dropped, as in `!a() && b() && false`, so it was not
+                // compressed as `a() || b()` before.
+                let flipped = if flip {
+                    booleans::flip_unused_logical(ast, expr, logical)
+                } else {
+                    None
+                };
+                effects.push(flipped.unwrap_or(expr));
+            }
+            Some(kept) => {
+                let span = expr.span(ast);
+                let operator = logical.operator(ast);
+                effects.push(self.unused_logical(ast, span, left, kept, operator));
+            }
+        }
+    }
+
     /// Appends the parts of `expr` that may be observable to `effects`, in
     /// evaluation order.
     pub(super) fn collect_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
@@ -380,17 +440,7 @@ impl Compressor {
                 self.collect_effects(ast, binary.right(ast), effects);
             }
             ExprData::LogicalExpression(logical) => {
-                let left = logical.left(ast);
-                let right = logical.right(ast);
-                match self.drop_value_in(ast, right, effects) {
-                    None => self.collect_effects(ast, left, effects),
-                    Some(kept) if kept == right => effects.push(expr),
-                    Some(kept) => {
-                        let span = expr.span(ast);
-                        let operator = logical.operator(ast);
-                        effects.push(self.unused_logical(ast, span, left, kept, operator));
-                    }
-                }
+                self.collect_logical_effects(ast, expr, logical, self.options.booleans, effects);
             }
             ExprData::ConditionalExpression(conditional) => {
                 let test = conditional.test(ast);

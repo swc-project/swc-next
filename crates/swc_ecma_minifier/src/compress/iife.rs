@@ -2,7 +2,7 @@
 //! functions (`inline`).
 //!
 //! Replaces a direct call to an eligible function expression, single-use
-//! function moved by `reduce_funcs`, or trivial multi-call wrapper with its
+//! function moved by `reduce_funcs`, or trivial wrapper with its
 //! body expression when each parameter can be safely substituted.
 //!
 //! ```js
@@ -211,6 +211,11 @@ pub(super) fn returned_value(ast: &Ast<'_>, body: FunctionBody) -> Option<Expr> 
         return None;
     };
     statement.argument(ast)
+}
+
+/// Whether a function body has no effects and returns `undefined`.
+pub(super) fn is_empty_body(ast: &Ast<'_>, body: FunctionBody) -> bool {
+    matches!(body_outcome(ast, body), Some(InlinedBody::Empty))
 }
 
 /// The value that an arrow function only returns.
@@ -718,7 +723,7 @@ fn movable_cost(ast: &Ast<'_>, expr: Expr, booleans: bool) -> Option<usize> {
 
 /// Whether `expr` is a primitive literal, `void` or `!` of one, as the
 /// `!0` that `booleans` prints for `true`, or a negative number.
-fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
+pub(super) fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
     match ast.expr_data(skip_parentheses(ast, expr)) {
         ExprData::StringLiteral(_)
         | ExprData::NumericLiteral(_)

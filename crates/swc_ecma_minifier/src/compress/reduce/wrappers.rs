@@ -1,7 +1,7 @@
-//! Multi-call trivial wrapper function inlining (`inline`) during reduction.
+//! Trivial wrapper function inlining (`inline`) during reduction.
 //!
 //! Plans inlining for local functions that return a parameter or constant
-//! across multiple direct calls, removing the wrapper declaration in the same
+//! across its direct calls, removing the wrapper declaration in the same
 //! pass.
 //!
 //! ```js
@@ -33,7 +33,7 @@ use super::{
 };
 use crate::{
     compress::{
-        effects::may_have_side_effects,
+        effects::may_run_code,
         iife,
         inline::{noinline, pure_annotation},
         parameters::ParamList,
@@ -93,7 +93,7 @@ pub(super) enum WrapperKind {
 }
 
 impl Reduction {
-    /// Collects candidate trivial multi-call local wrapper functions after the
+    /// Collects candidate trivial local wrapper functions after the
     /// initial reduction pass. Cheap body shape checks run first to skip
     /// non-trivial functions before inspecting semantic uses or walking bodies.
     pub(super) fn collect_wrapper_candidates(
@@ -147,7 +147,7 @@ impl Reduction {
                 || self.removed_symbols.contains(symbol)
                 || context.not_read_only.contains(symbol)
                 || !context.in_function.contains(symbol)
-                || self.live_use_count(semantic, symbol) < 2
+                || !self.is_used(semantic, symbol)
             {
                 continue;
             }
@@ -213,23 +213,14 @@ impl Reduction {
             {
                 continue;
             }
-            // A wrapper can only be inlined if at least two live uses are
-            // direct non-noinline calls; uses are only ever removed.
-            let mut qualifying_callees = 0usize;
-            for use_id in self.live_uses(semantic, symbol) {
+            // A wrapper can only be inlined if a live use is a direct
+            // non-noinline call; uses are only ever removed.
+            if !self.live_uses(semantic, symbol).any(|use_id| {
                 let reference = semantic.reference(use_id);
-                let node = reference.node;
-                if reference.symbol == Some(symbol)
-                    && declarations.callees.contains(node)
-                    && !declarations.noinline.contains(node)
-                {
-                    qualifying_callees += 1;
-                    if qualifying_callees >= 2 {
-                        break;
-                    }
-                }
-            }
-            if qualifying_callees < 2 {
+                reference.symbol == Some(symbol)
+                    && declarations.callees.contains(reference.node)
+                    && !declarations.noinline.contains(reference.node)
+            }) {
                 continue;
             }
             let (kind, context_checked) = match returned_value {
@@ -255,7 +246,17 @@ impl Reduction {
         }
     }
 
-    /// Inlines trivial multi-call local wrapper functions (`function id(a, b) { return b }`
+    /// Whether an argument that the wrapper does not use can be removed. An
+    /// annotated call stays when `side_effects` is off.
+    fn droppable_argument(&self, ast: &Ast<'_>, context: &Context<'_, '_>, arg: Expr) -> bool {
+        if context.options.side_effects {
+            self.expr_is_pure(ast, context, arg)
+        } else {
+            !may_run_code(ast, arg)
+        }
+    }
+
+    /// Inlines trivial local wrapper functions (`function id(a, b) { return b }`
     /// or constant-returning wrappers) when all live uses are direct qualifying calls,
     /// and marks the wrapper function for removal in the same pass.
     pub(super) fn inline_wrappers(
@@ -264,6 +265,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         dropped_args: &IdSet<NodeId>,
+        moves_decided: bool,
     ) -> bool {
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
@@ -279,13 +281,17 @@ impl Reduction {
                 if self.removed_symbols.contains(candidate.symbol) {
                     continue;
                 }
-                if self.live_use_count(semantic, candidate.symbol) < 2 {
+                // A function with one use moves there when it can. A move that
+                // is already decided stays.
+                let live = self.live_use_count(semantic, candidate.symbol);
+                let movable = live == 1 && self.moved.has_function(candidate.function.node_id());
+                if live == 0 || movable && moves_decided {
                     continue;
                 }
                 // Check direct-callee eligibility before running constant
                 // evaluation or walking the function body for context reads.
                 let mut all_callees = true;
-                let mut callee_count = 0usize;
+                let mut any_callee = false;
                 for use_id in self.live_uses(semantic, candidate.symbol) {
                     let reference = semantic.reference(use_id);
                     let use_node = reference.node;
@@ -293,12 +299,12 @@ impl Reduction {
                         && declarations.callees.contains(use_node)
                         && !declarations.noinline.contains(use_node)
                     {
-                        callee_count += 1;
+                        any_callee = true;
                     } else {
                         all_callees = false;
                     }
                 }
-                if callee_count < 2 {
+                if !any_callee {
                     continue;
                 }
                 if !all_callees {
@@ -426,11 +432,7 @@ impl Reduction {
                                     else {
                                         return false;
                                     };
-                                    if context.options.side_effects {
-                                        self.expr_is_pure(ast, context, arg)
-                                    } else {
-                                        !may_have_side_effects(ast, arg)
-                                    }
+                                    self.droppable_argument(ast, context, arg)
                                 });
                                 if !trailing_pure {
                                     all_ok = false;
@@ -446,7 +448,24 @@ impl Reduction {
                     }
                     calls.push((use_id, call, call_body, arguments));
                 }
-                if !all_ok {
+                // A returned argument that is not a literal, or an argument
+                // with side effects, can keep a moved function in the output,
+                // as in `(x => x)(load())` and `(x => x)(Infinity)`.
+                let moves = movable
+                    && calls.iter().all(|(_, _, call_body, arguments)| {
+                        arguments.iter().enumerate().all(|(position, id)| {
+                            let ArgumentData::Expr(arg) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            else {
+                                return false;
+                            };
+                            match call_body.argument(position) {
+                                WrapperArgument::Returned => iife::is_constant(ast, arg),
+                                _ => self.droppable_argument(ast, context, arg),
+                            }
+                        })
+                    });
+                if !all_ok || moves {
                     remaining.push(candidate);
                     continue;
                 }

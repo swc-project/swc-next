@@ -20,10 +20,10 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionBodyData, Ast, BinaryOperator, CallExpression, Expr, ExprData,
-    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionType,
-    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ReturnStatement, ScopeId,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BinaryOperator,
+    CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,
+    FormalParameters, Function, FunctionType, LogicalOperator, MemberExpression, NodeId, NodeKind,
+    NodeKindData, ReturnStatement, ScopeId, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
@@ -81,6 +81,22 @@ pub(super) enum PotentialConstantCall {
     Ident(NodeId),
     /// Direct inlinable IIFE call (`(function(...) { return ... })(...)`).
     Iife(FormalParameters, Option<Expr>),
+}
+
+/// A function that is not async or a generator.
+#[derive(Clone, Copy)]
+pub(super) enum Callee {
+    Function(Function),
+    Arrow(ArrowFunctionExpression),
+}
+
+impl Callee {
+    pub(super) fn node_id(self) -> NodeId {
+        match self {
+            Self::Function(function) => function.node_id(),
+            Self::Arrow(arrow) => arrow.node_id(),
+        }
+    }
 }
 
 /// Result of single-pass constant evaluation.
@@ -155,6 +171,9 @@ impl Reduction {
         has_unreachable: bool,
     ) -> bool {
         let semantic = context.semantic;
+        if !has_unreachable {
+            self.decided_if_starts[if_start..].sort_unstable();
+        }
         let new_if_starts = &self.decided_if_starts[if_start..];
         let mut resolved_symbols: Vec<(NodeId, SymbolId, Option<Expr>)> = Vec::new();
         let mut resolved_anons: Vec<NodeId> = Vec::new();
@@ -188,9 +207,10 @@ impl Reduction {
             }
             if !has_unreachable {
                 let extent = context.order.extent(node);
-                if !new_if_starts
-                    .iter()
-                    .any(|&start| extent.contains_start(start))
+                let next = new_if_starts.partition_point(|&start| start < extent.start);
+                if new_if_starts
+                    .get(next)
+                    .is_none_or(|&start| start >= extent.end)
                 {
                     continue;
                 }
@@ -505,6 +525,9 @@ impl Reduction {
             while !self.dead.contains(stmt.node_id()) {
                 match ast.stmt_data(stmt) {
                     StmtData::IfStatement(branch) => {
+                        if self.kept_tests.contains(stmt.node_id()) {
+                            return None;
+                        }
                         stmt = if *self.branches.get(&stmt.node_id())? {
                             branch.consequent(ast)
                         } else if let Some(other) = branch.alternate(ast) {
@@ -533,7 +556,11 @@ impl Reduction {
         ast: &Ast<'_>,
         function: Function,
     ) -> Option<(FormalParameters, Option<Expr>)> {
-        iife::returned_value(ast, function.body(ast))
+        let body = function.body(ast);
+        if iife::is_empty_body(ast, body) {
+            return Some((function.params(ast), None));
+        }
+        iife::returned_value(ast, body)
             .map(|value| (function.params(ast), Some(value)))
             .or_else(|| {
                 self.reduced_returns
@@ -588,7 +615,7 @@ impl Reduction {
     /// Returns whether `callee_id` is in `ConstantCalls::callees`, initializing
     /// or syncing lazily.
     #[inline]
-    fn is_candidate_callee(
+    pub(super) fn is_candidate_callee(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -686,17 +713,11 @@ impl Reduction {
         // call-free constant bodies directly, and defer call-containing bodies
         // to Pass 2 so wrappers around non-inlinable functions are rejected
         // without scanning their uses.
-        for &(binding, function, _, returned_value) in &declarations.wrapper_functions {
+        for &(binding, _, _, returned_value) in &declarations.wrapper_functions {
             let constness = match returned_value {
                 Some(value) => self.body_constness(ast, context, value, None),
-                None if self
-                    .reduced_returns
-                    .as_deref()
-                    .is_some_and(|map| map.contains_key(&function.node_id())) =>
-                {
-                    BodyConstness::Ready
-                }
-                None => continue,
+                // An empty body, or a body that `resolve_returns` reduced.
+                None => BodyConstness::Ready,
             };
             if constness == BodyConstness::Never {
                 continue;
@@ -964,6 +985,84 @@ impl Reduction {
         result
     }
 
+    /// The value that the function which `expr` calls returns for any
+    /// arguments. The arguments can have side effects.
+    pub(super) fn returned<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+    ) -> Eval<'a> {
+        if context.options.inline
+            && let ExprData::CallExpression(call) = ast.expr_data(expr)
+            && let Some(PotentialConstantCall::Ident(callee)) =
+                self.classify_potential_constant_call(ast, context, declarations, call)
+            && (ast.comments().is_empty() || !noinline(ast, ast.span(call.node_id())))
+        {
+            self.returned_ident(ast, context, declarations, callee)
+        } else {
+            Eval::Never
+        }
+    }
+
+    /// The value that the local function referenced by `callee` returns for
+    /// any arguments, after the caller already verified `inline`, non-optional,
+    /// non-`noinline`, and `is_candidate_callee(callee)`.
+    pub(super) fn returned_ident<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        callee: NodeId,
+    ) -> Eval<'a> {
+        if let Some(id) = context.semantic.reference_of(callee)
+            && let Some(symbol) = context.semantic.reference(id).symbol
+            && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
+        {
+            value.map_or(Eval::Constant(Value::Undefined), |value| {
+                self.eval::<false, false, false>(ast, context, declarations, value)
+            })
+        } else {
+            Eval::Never
+        }
+    }
+
+    /// The function that a direct identifier callee `(use_id, symbol)` always
+    /// runs.
+    pub(super) fn called_symbol_function(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        use_id: swc_next_ecma_semantic::ReferenceId,
+        symbol: SymbolId,
+    ) -> Option<Callee> {
+        let semantic = context.semantic;
+        let flags = semantic.symbol_flags(symbol);
+        if flags.contains(SymbolFlags::FUNCTION) {
+            if context.not_read_only.contains(symbol) {
+                return None;
+            }
+            return self
+                .local_function_with_flags(ast, context, declarations, symbol, flags)
+                .map(Callee::Function);
+        }
+        if !self.moved.has_candidate_functions() || !self.moved.may_move(symbol) {
+            return None;
+        }
+        let callee = self.moved.candidate_function(use_id)?;
+        match ast.expr_data(callee) {
+            ExprData::Function(function) if !function.generator(ast) && !function.r#async(ast) => {
+                Some(Callee::Function(function))
+            }
+            ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+                Some(Callee::Arrow(arrow))
+            }
+            _ => None,
+        }
+    }
+
     /// Evaluates the body of an eligible call given its already-evaluated
     /// constant arguments. Returns `None` if the parameter list is unsupported
     /// (rest/default/destructuring), or `Some(constant_result)` otherwise.
@@ -1015,6 +1114,7 @@ impl Reduction {
     /// function returns, when the arguments are constants. The traversal
     /// replaces the call, or removes it with its binding, so the value is
     /// known before the traversal; see `iife`.
+    #[inline]
     fn call_constant<'a>(
         &self,
         ast: &Ast<'a>,
@@ -1032,6 +1132,7 @@ impl Reduction {
     }
 
     #[expect(clippy::too_many_arguments)]
+    #[inline(never)]
     fn call_constant_target<'a>(
         &self,
         ast: &Ast<'a>,
@@ -1728,7 +1829,7 @@ impl Reduction {
                             call,
                             target,
                         )
-                    } else if self.reduced_returns.is_some() {
+                    } else {
                         self.eval_call_reduced::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                             ast,
                             context,
@@ -1736,12 +1837,6 @@ impl Reduction {
                             call,
                             target,
                         )
-                    } else if let Some(value) =
-                        self.call_constant_target(ast, context, declarations, call, target, None, 0)
-                    {
-                        Eval::Constant(value)
-                    } else {
-                        Eval::Never
                     }
                 } else {
                     Eval::Never
@@ -2018,21 +2113,35 @@ impl Reduction {
             _ => None,
         }
     }
-    /// Checks the cheap O(1) shape preconditions for `symbol` being an inlinable
-    /// local function declaration.
-    fn check_inlinable_function_shape(
+
+    /// The only declaration of a function that is declared in another function
+    /// and that is not async or a generator.
+    fn local_function(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<()> {
+    ) -> Option<Function> {
+        let flags = context.semantic.symbol_flags(symbol);
+        if !flags.contains(SymbolFlags::FUNCTION) {
+            return None;
+        }
+        self.local_function_with_flags(ast, context, declarations, symbol, flags)
+    }
+
+    fn local_function_with_flags(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        flags: SymbolFlags,
+    ) -> Option<Function> {
         let semantic = context.semantic;
-        let flags = semantic.symbol_flags(symbol);
-        if !flags.contains(SymbolFlags::FUNCTION)
-            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+        if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             || !context.in_function.contains(symbol)
-            || context.dynamic.contains(semantic, symbol)
+            || (!context.dynamic.is_empty() && context.dynamic.contains(semantic, symbol))
         {
             return None;
         }
@@ -2047,9 +2156,19 @@ impl Reduction {
             return None;
         }
         let function = declarations.function(symbol, declaration.node)?;
-        if function.generator(ast) || function.r#async(ast) {
-            return None;
-        }
+        (!function.generator(ast) && !function.r#async(ast)).then_some(function)
+    }
+
+    /// Checks the cheap O(1) shape preconditions for `symbol` being an inlinable
+    /// local function declaration.
+    fn check_inlinable_function_shape(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> Option<()> {
+        let function = self.local_function(ast, context, declarations, symbol)?;
         let (params, value) = self.function_return(ast, function)?;
         if value.is_some_and(|value| !self.may_become_constant_body(ast, context, value)) {
             return None;

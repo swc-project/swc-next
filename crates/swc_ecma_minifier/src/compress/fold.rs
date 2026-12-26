@@ -15,9 +15,10 @@
 
 use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{
-    ArgumentData, ArrayExpression, Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan,
-    MemberExpression, ObjectExpression, ObjectProperty, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, PropertyKind, Span, TemplateLiteral, UnaryExpression, UnaryOperator,
+    Argument, ArgumentData, ArrayExpression, Ast, BinaryExpression, BinaryOperator, Expr, ExprData,
+    GetSpan, MemberExpression, ObjectExpression, ObjectProperty, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, PropertyKind, Span, TemplateLiteral, UnaryExpression,
+    UnaryOperator,
 };
 
 use super::{
@@ -463,7 +464,17 @@ impl Compressor {
                 after.push(expr);
             }
         }
-        self.finish_literal_member(ast, before, selected?, after, naming_position)
+        let replace = |ast: &mut Ast<'_>, old: Expr, new: Expr| {
+            let slot = elements.iter().find(|&id| {
+                ast.get_node_in_sub_range(id).is_some_and(|element| {
+                    matches!(ast.argument_data(element), ArgumentData::Expr(expr) if expr == old)
+                })
+            });
+            if let Some(slot) = slot {
+                elements.replace_slot(ast, slot, Some(Argument::Expr(new)));
+            }
+        };
+        self.finish_literal_member(ast, before, selected?, after, replace, naming_position)
     }
 
     fn fold_object_member(
@@ -512,7 +523,7 @@ impl Compressor {
         }
         let mut before = Vec::new();
         let mut after = Vec::new();
-        for (index, property) in entries.into_iter().enumerate() {
+        for (index, &property) in entries.iter().enumerate() {
             if index == winner_index
                 || property.kind(ast) != PropertyKind::Init
                 || property.method(ast)
@@ -529,15 +540,29 @@ impl Compressor {
                 after.push(value);
             }
         }
-        self.finish_literal_member(ast, before, selected, after, naming_position)
+        let replace = |ast: &mut Ast<'_>, old: Expr, new: Expr| {
+            if let Some(property) = entries.iter().find(|property| property.value(ast) == old) {
+                // The key does not name the class in `{ a: [class {}] }`.
+                let new = if crate::mangle::takes_name(ast, new, false, true) {
+                    unbound_value(ast, new.span(ast), new)
+                } else {
+                    new
+                };
+                property.set_value(ast, new);
+            }
+        };
+        self.finish_literal_member(ast, before, selected, after, replace, naming_position)
     }
 
+    /// Reads `selected` out of an array or object literal, with the effects
+    /// of the other values. `replace` replaces a value in the literal.
     fn finish_literal_member(
         &self,
         ast: &mut Ast<'_>,
         before: Vec<Expr>,
         mut selected: Expr,
         after: Vec<Expr>,
+        replace: impl FnOnce(&mut Ast<'_>, Expr, Expr),
         naming_position: bool,
     ) -> Option<(Expr, bool)> {
         let selected_constant = Value::of(ast, selected).is_some();
@@ -545,6 +570,12 @@ impl Compressor {
         for expr in after {
             self.collect_discarded_effects(ast, expr, &mut after_effects);
             if !after_effects.is_empty() && !selected_constant {
+                // Collecting the effects can negate a test in place, so the
+                // literal that stays holds the collected effects.
+                if after_effects != [expr] {
+                    let effects = statements::sequence(ast, &after_effects);
+                    replace(ast, expr, effects);
+                }
                 return None;
             }
         }

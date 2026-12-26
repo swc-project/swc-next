@@ -1,0 +1,1 @@
+function wrappers(_){function n(_){return _}while(ready())build(),!1;for(let e of _)show(n(e,build()));build(),void 0,new Build,void 0}function movedWrapper(){return check()&&!1,build(),1}function unusedValues(){check()&&!1,1,check()&&!1,check(),!1,1,check===1&&!1,new Map,log()}globalThis.run=function(){return check()&&!1,check()||!0,b()};
