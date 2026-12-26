@@ -1,4 +1,5 @@
 import { builders, printer, utils } from "prettier/doc";
+import { utf16Cursor } from "../positions.js";
 
 const invalid = () => new Error("Invalid SWC embedded template record");
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -90,13 +91,15 @@ export function decodeTemplates(records, fragments, source) {
       callArgument: flags & 0x80 ? ranges[0].start - 1 : undefined,
     };
   });
-  let byte = 0;
-  for (let i = 0; i <= source.length;) {
-    if (positions.has(byte)) positions.set(byte, i);
-    if (i === source.length) break;
-    const scalar = source.codePointAt(i);
-    byte += scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4;
-    i += scalar > 0xffff ? 2 : 1;
+  const sourcePosition = utf16Cursor(source);
+  let lastByte = 0;
+  for (const byte of positions.keys()) {
+    if (byte < lastByte) {
+      mapNestedPositions(source, positions);
+      break;
+    }
+    positions.set(byte, sourcePosition(byte));
+    lastByte = byte;
   }
   const byStart = new Map();
   const layouts = templates.map((record) => {
@@ -125,6 +128,19 @@ export function decodeTemplates(records, fragments, source) {
     return { site, holes, callArgument };
   });
   return { embeds, layouts };
+}
+
+// Nested templates can precede their parents in the records. A single
+// indexed scan bounds the work independently of nesting depth.
+function mapNestedPositions(source, positions) {
+  let byte = 0;
+  for (let i = 0; i <= source.length;) {
+    if (positions.has(byte)) positions.set(byte, i);
+    if (i === source.length) break;
+    const scalar = source.codePointAt(i);
+    byte += scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4;
+    i += scalar > 0xffff ? 2 : 1;
+  }
 }
 
 // A raw multiline argument can own the callee until its guest supplies a valid

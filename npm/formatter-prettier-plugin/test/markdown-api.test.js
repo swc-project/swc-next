@@ -114,6 +114,19 @@ test("checks the bounds of deferred fence templates", () => {
   assert.throws(() => decodeEmbeddedBlocks([record.subarray(0, -1)], source));
 });
 
+test("maps long fence prefixes and rejects offsets inside UTF-8 scalars", () => {
+  const text = "a".repeat(8191);
+  const prefix = text + "😀\n\n";
+  const source = prefix + "~~~js\n42\n~~~\n";
+  const { doc, embeds } = formatDocSync(source);
+  assert.equal(embeds[0].start, prefix.length);
+
+  const [record] = readDocument(doc).labelData;
+  const split = new Uint8Array(record);
+  new DataView(split.buffer).setUint32(4, text.length + 1, true);
+  assert.throws(() => decodeEmbeddedBlocks([split], source));
+});
+
 test("validates Markdown options before invoking the binding", () => {
   assert.throws(() => formatDocSync(123), TypeError);
   assert.throws(() => formatDocSync("", { dialect: "unknown" }), TypeError);
