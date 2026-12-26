@@ -25,7 +25,7 @@ use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whites
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use crate::{
     FormatError, TrailingCommas,
-    document::{ConditionTarget, GroupId, GroupRequest, GroupScope, IndentScope, Writer},
+    document::{GroupId, GroupRequest, GroupScope, IndentScope, Writer},
 };
 
 pub(in crate::formatter) enum CallTypeArgumentLayout {
@@ -55,6 +55,12 @@ pub(in crate::formatter) enum TypeParameterContext {
     Class,
     Callable,
     Infer,
+}
+
+#[derive(Default)]
+pub(in crate::formatter) struct GenericListShape {
+    /// A verbatim parameter contributes no break points for its constraint or default.
+    pub(in crate::formatter) has_formatted_bounds: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -638,6 +644,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TrailingCommaPolicy::Forbidden,
             writer,
         )
+        .map(|_| ())
     }
 
     pub(in crate::formatter) fn format_type_parameters(
@@ -647,12 +654,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let tail = if self.options.trailing_commas == TrailingCommas::None {
-            TrailingCommaPolicy::Forbidden
-        } else {
-            TrailingCommaPolicy::IfBreak(ConditionTarget::Current)
-        };
-        self.format_type_parameters_with_tail(node, context, mode, tail, writer)
+        self.format_type_parameters_with_shape(node, context, mode, false, writer)
+            .map(|_| ())
     }
 
     pub(crate) fn format_type_parameter_fragment(
@@ -677,27 +680,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.comments.first().is_none().then_some(())
     }
 
-    pub(in crate::formatter) fn format_type_parameters_with_tail(
+    pub(in crate::formatter) fn format_type_parameters_with_shape(
         &mut self,
         node: TsTypeParameterDeclaration,
         context: TypeParameterContext,
         mode: ContentMode,
-        tail: TrailingCommaPolicy,
+        requires_comma: bool,
         writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
+    ) -> Result<GenericListShape, FormatError> {
         if mode == ContentMode::Verbatim {
             let span = node.span(self.ast);
-            return self.format_verbatim_with_comments(
-                span,
-                self.source_comments_in_range(span),
-                writer,
-            );
+            self.format_verbatim_with_comments(span, self.source_comments_in_range(span), writer)?;
+            return Ok(GenericListShape::default());
         }
         let ast = self.ast;
         let members = node
             .params(ast)
             .iter()
             .map(|id| GenericMember::Parameter(ast.get_node_in_sub_range(id), context));
+        let tail = if requires_comma {
+            TrailingCommaPolicy::Required
+        } else {
+            TrailingCommaPolicy::optional(self.options.trailing_commas != TrailingCommas::None)
+        };
         self.format_generic_list(TypeList::Parameters(node), members, tail, writer)
     }
 
@@ -818,7 +823,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         members: impl DoubleEndedIterator<Item = GenericMember> + Clone,
         tail: TrailingCommaPolicy,
         writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
+    ) -> Result<GenericListShape, FormatError> {
         let ast = self.ast;
         let span = node.span(ast);
         let delimited = !matches!(node, TypeList::BareParameters(_));
@@ -1107,6 +1112,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             TypeLayout::CallerIndented
         };
+        let mut shape = GenericListShape::default();
         let mut format = |writer: &mut Writer<'ast>| {
             if delimited {
                 writer.text("<");
@@ -1202,9 +1208,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 )?
                             }
                         }
-                        PreparedGenericMember::Parameter(node, context) => {
-                            self.format_type_parameter(node, context, item.mode, writer)?
-                        }
+                        PreparedGenericMember::Parameter(node, context) => self
+                            .format_type_parameter(node, context, item.mode, &mut shape, writer)?,
                     };
                     sequence.finish_item(self, item, pending, writer)?;
                 }
@@ -1230,7 +1235,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             writer.group(false, format)?;
         }
-        Ok(())
+        Ok(shape)
     }
 
     pub(super) fn prepare_type_parameter(
@@ -1376,6 +1381,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: TsTypeParameter,
         context: TypeParameterContext,
         mode: ContentMode,
+        shape: &mut GenericListShape,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
         if mode == ContentMode::Verbatim {
@@ -1383,6 +1389,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let parameter = self.prepare_type_parameter(node, context)?;
+        shape.has_formatted_bounds |= parameter.constraint.is_some() || parameter.default.is_some();
         self.format_prepared_type_parameter(parameter, false, writer)
     }
 

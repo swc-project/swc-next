@@ -1,0 +1,27 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+test("infers the result type of the handler from its input", </** Props */ Input, Output>() => {
+  check();
+});
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+test("infers the result type of the handler from its input", </** Props */ Input, Output>() => {
+  check();
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":36}
+---------- Output ----------
+test("infers the result type of the handler from its input", </** Props */ Input, Output>() => {
+  check();
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
+---------- Output ----------
+test("infers the result type of the handler from its input", </** Props */ Input, Output>() => {
+  check()
+})
