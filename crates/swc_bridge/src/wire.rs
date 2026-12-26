@@ -216,7 +216,7 @@ pub unsafe fn create_buffer_uninit(
     Ok(RawBuffer(value))
 }
 
-/// An owned string with a bounded short-input conversion at the N-API boundary.
+/// An owned string with bounded conversion scratch space at the N-API boundary.
 #[cfg(not(target_family = "wasm"))]
 #[doc(hidden)]
 pub struct NativeString(String);
@@ -241,26 +241,60 @@ impl FromNapiValue for NativeString {
         env: napi::sys::napi_env,
         value: napi::sys::napi_value,
     ) -> napi::Result<Self> {
+        const DIRECT_BUFFER_SIZE: usize = 4096;
+        const MAX_UTF16_BYTES: usize = 4 * 1024 * 1024;
+        // Keep napi-rs' detailed type errors and exception handling.
+        let fallback = || unsafe { String::from_napi_value(env, value) }.map(Self);
         let mut units = 0;
         let status = unsafe {
-            napi::sys::napi_get_value_string_utf16(env, value, std::ptr::null_mut(), 0, &mut units)
+            sys::napi_get_value_string_utf16(env, value, std::ptr::null_mut(), 0, &mut units)
         };
-        if status != napi::sys::Status::napi_ok {
-            // Keep napi-rs' detailed type errors and exception handling.
-            return unsafe { String::from_napi_value(env, value) }.map(Self);
+        if status != sys::Status::napi_ok || units >= MAX_UTF16_BYTES / size_of::<u16>() {
+            return fallback();
         }
-        // Bound excess capacity for short strings; long inputs retain napi-rs'
-        // exact-size allocation. UTF-8 requires at most three bytes per UTF-16
-        // code unit, including replacement characters for unpaired surrogates.
-        const MAX_BUFFER_SIZE: usize = 4096;
-        if units > (MAX_BUFFER_SIZE - 1) / 3 {
-            return unsafe { String::from_napi_value(env, value) }.map(Self);
-        }
-        let capacity = units * 3 + 1;
+
+        // Short strings need no byte-length query. Even an unpaired surrogate
+        // needs at most three UTF-8 bytes, plus one terminator for the string.
+        let capacity = if units <= (DIRECT_BUFFER_SIZE - 1) / 3 {
+            units * 3 + 1
+        } else {
+            let mut byte_len = 0;
+            let status = unsafe {
+                sys::napi_get_value_string_utf8(env, value, std::ptr::null_mut(), 0, &mut byte_len)
+            };
+            if status != sys::Status::napi_ok {
+                return fallback();
+            }
+
+            // Transcoding a temporary UTF-16 copy pays off on long ASCII
+            // runs. Each non-ASCII scalar adds at least one byte over its
+            // UTF-16 length. Use that bound without scanning the text again.
+            if byte_len > units && byte_len - units <= units / 16 {
+                let mut input = vec![0u16; units + 1];
+                let mut written = 0;
+                let status = unsafe {
+                    sys::napi_get_value_string_utf16(
+                        env,
+                        value,
+                        input.as_mut_ptr(),
+                        input.len(),
+                        &mut written,
+                    )
+                };
+                if status == sys::Status::napi_ok
+                    && written == units
+                    && let Some(text) = decode_utf16(&input[..written], byte_len)
+                {
+                    return Ok(Self(text));
+                }
+                return fallback();
+            }
+            byte_len + 1
+        };
         let mut bytes = Vec::<u8>::with_capacity(capacity);
         let mut written = 0;
         let status = unsafe {
-            napi::sys::napi_get_value_string_utf8(
+            sys::napi_get_value_string_utf8(
                 env,
                 value,
                 bytes.as_mut_ptr().cast(),
@@ -268,8 +302,8 @@ impl FromNapiValue for NativeString {
                 &mut written,
             )
         };
-        if status != napi::sys::Status::napi_ok {
-            return unsafe { String::from_napi_value(env, value) }.map(Self);
+        if status != sys::Status::napi_ok {
+            return fallback();
         }
         // N-API initialized exactly `written` UTF-8 bytes, excluding the
         // terminator. The bound above leaves room for the complete string.
@@ -316,6 +350,13 @@ impl ToNapiValue for NativeString {
         napi::check_status!(status, "Failed to create UTF-16 string")?;
         Ok(result)
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn decode_utf16(units: &[u16], byte_len: usize) -> Option<String> {
+    let mut output = "\0".repeat(byte_len);
+    let (read, written) = encoding_rs::mem::convert_utf16_to_str_partial(units, &mut output);
+    (read == units.len() && written == byte_len).then_some(output)
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -368,7 +409,25 @@ impl NativeAbi for Vec<u8> {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use super::encode_utf16;
+    use super::{decode_utf16, encode_utf16};
+
+    fn assert_decoded(units: &[u16]) {
+        let expected = String::from_utf16_lossy(units);
+        assert_eq!(decode_utf16(units, expected.len()).unwrap(), expected);
+    }
+
+    #[test]
+    fn utf16_input() {
+        assert_decoded(&[]);
+
+        assert_decoded(&[0x61, 0, 0xe9, 0x4e2d, 0xd83d, 0xde00]);
+
+        assert_decoded(&[0xdc00, 0xd800, 0x61, 0xd800]);
+
+        assert!(decode_utf16(&[0xd83d, 0xde00], 3).is_none());
+
+        assert!(decode_utf16(&[0x61], 2).is_none());
+    }
 
     fn assert_utf16(source: &str) {
         let result = encode_utf16(source);
