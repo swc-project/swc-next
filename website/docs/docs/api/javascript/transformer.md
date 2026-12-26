@@ -433,7 +433,7 @@ Default: `{}`
 
 Replaces unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads such as `process.env["NODE_ENV"]`), and `typeof` expressions with parsed JavaScript expressions.
 
-Values are parsed as JavaScript expressions rather than raw strings, so string literal replacements must be quoted (for example `JSON.stringify("production")`). Unlike [`minifier.compress.defines`](/api/javascript/minifier#defines), `transformer.define` accepts arbitrary expressions and runs during transformation without enabling minification.
+Values are parsed as JavaScript expressions rather than raw strings, so string literal replacements must be quoted (for example `JSON.stringify("production")`).
 
 ```js
 import { transformSync } from "@swc-next/core";
