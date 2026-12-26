@@ -77,7 +77,7 @@ fn events() {
         ]
     );
 
-    let source = "// a\r\n[null,/* b */false,]";
+    let source = "// a\r\n[null,/* values: price * units / count */false,]";
     let result = record(source, ParseOptions::JSONC);
     assert!(result.errors.is_empty());
     assert_eq!(
@@ -87,7 +87,7 @@ fn events() {
             (ArrayStart, "["),
             (Null, "null"),
             (Comma, ","),
-            (BlockComment, "/* b */"),
+            (BlockComment, "/* values: price * units / count */"),
             (False, "false"),
             (Comma, ","),
             (ArrayEnd, "]"),
@@ -100,11 +100,12 @@ fn events() {
     assert_eq!(result.tokens[1].span, (4..5).into());
     assert_eq!(result.tokens[2].span, (10..14).into());
 
-    let source = "[\n\t[\n\t\ttrue\n\t]\n]";
+    let source = "[\n\t[\n\t\t[\n\t\t\ttrue\n\t\t]\n\t]\n]";
     let result = record(source, ParseOptions::JSON);
     assert!(result.errors.is_empty());
     assert_eq!(result.tokens[1].span, (3..4).into());
-    assert_eq!(result.tokens[2].span, (7..11).into());
+    assert_eq!(result.tokens[2].span, (7..8).into());
+    assert_eq!(result.tokens[3].span, (12..16).into());
 
     let source = "[\r\n    \t   \n    \t  \r\n      true,\n\t\t\t\t\tfalse\n]";
     let result = record(source, ParseOptions::JSON);
@@ -170,7 +171,7 @@ fn syntax() {
 fn numbers() {
     use EventKind::*;
 
-    let source = "[-0,18446744073709551616,1.0,1e3,-0.50E+2]";
+    let source = "[-0,18446744073709551616,1.0,1e3,-0.1234567890E+2]";
     for options in [ParseOptions::JSON, ParseOptions::JSONC] {
         let result = record(source, options);
         assert!(result.errors.is_empty());
@@ -186,7 +187,7 @@ fn numbers() {
                 (Comma, ","),
                 (Number, "1e3"),
                 (Comma, ","),
-                (Number, "-0.50E+2"),
+                (Number, "-0.1234567890E+2"),
                 (ArrayEnd, "]"),
             ]
         );
@@ -220,7 +221,7 @@ fn strings() {
         [("\\u0061", true), ("\\\"", true), ("\\\"", true)]
     );
 
-    let source = r#""a long string with ordinary text before adjacent escapes\r\n\u0061""#;
+    let source = r#""A long message can span several blocks of ordinary text before ending with a sequence of adjacent escapes\r\n\u0061""#;
     let result = record(source, options);
     assert!(result.errors.is_empty());
     assert_eq!(result.text(source), [(EventKind::String, source)]);

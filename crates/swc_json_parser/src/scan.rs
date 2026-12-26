@@ -54,15 +54,14 @@ impl<S: Sink> Parser<'_, '_, S> {
             }
             b'/' if bytes.get(self.pos) == Some(&b'/') => {
                 self.pos += 1;
-                self.pos += self.source[self.pos..]
-                    .find(['\r', '\n'])
+                self.pos += memchr::memchr2(b'\r', b'\n', &bytes[self.pos..])
                     .unwrap_or(bytes.len() - self.pos);
                 LineComment
             }
             b'/' if bytes.get(self.pos) == Some(&b'*') => {
                 self.pos += 1;
-                if let Some(len) = self.source[self.pos..].find("*/") {
-                    self.pos += len + 2;
+                if let Some(len) = block_comment_len(&bytes[self.pos..]) {
+                    self.pos += len;
                 } else {
                     self.pos = bytes.len();
                     self.error(ErrorKind::UnterminatedComment, self.span_from(start))?;
@@ -151,6 +150,35 @@ impl<S: Sink> Parser<'_, '_, S> {
     }
 }
 
+/// Count bytes after the opening delimiter through the first closing delimiter.
+fn block_comment_len(bytes: &[u8]) -> Option<usize> {
+    let mut pos = 0;
+    // One byte of lookahead covers delimiters crossing either vector boundary.
+    while let Some(block) = bytes[pos..].first_chunk::<33>() {
+        let first = block_comment_mask(block);
+        let second = block_comment_mask(&block[16..]);
+        if !(first | second).any() {
+            pos += 32;
+            continue;
+        }
+        if let Some(index) = first.first_set() {
+            return Some(pos + index + 2);
+        }
+        return second.first_set().map(|index| pos + 16 + index + 2);
+    }
+    bytes[pos..]
+        .windows(2)
+        .position(|pair| pair == b"*/")
+        .map(|index| pos + index + 2)
+}
+
+#[inline]
+fn block_comment_mask(bytes: &[u8]) -> mask8x16 {
+    let stars = u8x16::from_slice(bytes).simd_eq(u8x16::splat(b'*'));
+    let slashes = u8x16::from_slice(&bytes[1..]).simd_eq(u8x16::splat(b'/'));
+    stars & slashes
+}
+
 #[cold]
 fn skip_invalid_word(bytes: &[u8], mut pos: usize) -> usize {
     // Skip the whole invalid word, stopping at a possible synchronization point.
@@ -174,6 +202,9 @@ fn skip_whitespace(bytes: &[u8], mut pos: usize) -> usize {
     if first > b' ' {
         return pos;
     }
+    if first == b' ' && bytes.get(pos + 1).is_some_and(|b| *b > b' ') {
+        return pos + 1;
+    }
 
     // Keep LF on the direct path. After CR, look for the LF of a CRLF
     // before checking the indentation.
@@ -187,48 +218,22 @@ fn skip_whitespace(bytes: &[u8], mut pos: usize) -> usize {
     }
     pos += 1;
 
-    // Check the byte after a common indent in the same bounds check.
-    if let Some(head) = bytes[pos..].first_chunk::<5>() {
-        let len = if head[..4] == [b' '; 4] {
-            if head[4] > b' ' {
-                return pos + 4;
-            }
-            if head[4] == b' ' {
-                return skip_spaces(bytes, pos + 5);
-            }
-            4
-        } else if head[..4] == [b'\t'; 4] {
-            4
-        } else if head[..2] == [b' '; 2] || head[..2] == [b'\t'; 2] {
-            2
-        } else {
-            usize::from(matches!(head[0], b' ' | b'\t'))
-        };
-        pos += len;
-        if head[len] > b' ' {
-            return pos;
+    // Short indents usually end within four blocks. The tail handles
+    // partial blocks, mixed whitespace and blank lines.
+    for _ in 0..4 {
+        if !bytes[pos..]
+            .first_chunk::<4>()
+            .is_some_and(|word| *word == [b' '; 4] || *word == [b'\t'; 4])
+        {
+            return skip_whitespace_tail(bytes, pos);
         }
+        pos += 4;
     }
-
-    while let Some(block) = bytes[pos..].first_chunk::<16>() {
-        let chunk = u8x16::from_array(*block);
-        let whitespace = chunk.simd_eq(u8x16::splat(b' '))
-            | chunk.simd_eq(u8x16::splat(b'\t'))
-            | chunk.simd_eq(u8x16::splat(b'\n'))
-            | chunk.simd_eq(u8x16::splat(b'\r'));
-        if let Some(index) = (!whitespace).first_set() {
-            return pos + index;
-        }
-        pos += 16;
-    }
-
-    skip_whitespace_tail(bytes, pos)
+    skip_spaces(bytes, pos)
 }
 
 #[inline]
 fn skip_spaces(bytes: &[u8], mut pos: usize) -> usize {
-    // The first five spaces are known. Advance a word at a time without
-    // rereading its first byte on the preceding iteration.
     let mut rest = &bytes[pos..];
     while let Some((word, next)) = rest.split_first_chunk::<8>() {
         let diff = u64::from_le_bytes(*word) ^ u64::from_le_bytes([b' '; 8]);
@@ -245,6 +250,27 @@ fn skip_spaces(bytes: &[u8], mut pos: usize) -> usize {
 
 #[inline]
 fn skip_whitespace_tail(bytes: &[u8], mut pos: usize) -> usize {
+    // A partial indent block has at most three bytes before the next
+    // token. Check that token before starting a wider whitespace scan.
+    for _ in 0..4 {
+        if !matches!(bytes.get(pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            return pos;
+        }
+        pos += 1;
+    }
+
+    while let Some(block) = bytes[pos..].first_chunk::<16>() {
+        let chunk = u8x16::from_array(*block);
+        let whitespace = chunk.simd_eq(u8x16::splat(b' '))
+            | chunk.simd_eq(u8x16::splat(b'\t'))
+            | chunk.simd_eq(u8x16::splat(b'\n'))
+            | chunk.simd_eq(u8x16::splat(b'\r'));
+        if let Some(index) = (!whitespace).first_set() {
+            return pos + index;
+        }
+        pos += 16;
+    }
+
     while matches!(bytes.get(pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
         pos += 1;
     }
@@ -275,10 +301,21 @@ fn string_run(bytes: &[u8]) -> usize {
     long_string_run(bytes)
 }
 
-/// The first 16 bytes are clean. Test two vectors at a time and only locate
-/// the exact byte in the first pair with a hit.
+/// The first 16 bytes are clean.
+#[inline(always)]
 fn long_string_run(bytes: &[u8]) -> usize {
     let mut pos = 16;
+    // Probe the next two pairs one block at a time. Most values end here,
+    // so locating the first hit directly avoids scanning the pair twice.
+    while pos < 80
+        && let Some(block) = bytes[pos..].first_chunk::<16>()
+    {
+        if let Some(index) = string_mask(block).first_set() {
+            return pos + index;
+        }
+        pos += 16;
+    }
+    // Check wider chunks for longer values and locate the hit in the tail.
     while let Some(pair) = bytes[pos..].first_chunk::<32>() {
         let blocks = pair.as_chunks::<16>().0;
         if (string_mask(&blocks[0]) | string_mask(&blocks[1])).any() {
@@ -300,20 +337,14 @@ fn long_string_run(bytes: &[u8]) -> usize {
     pos
 }
 
-fn digits(bytes: &[u8], pos: &mut usize) -> bool {
-    let start = *pos;
-    while bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-        *pos += 1;
-    }
-    *pos > start
-}
-
 #[inline(always)]
-fn integer_digits(bytes: &[u8], pos: &mut usize) {
-    // Short integers usually end before a full block is worth checking.
+fn digits(bytes: &[u8], pos: &mut usize) -> bool {
+    // Most integers and exponents end early. Longer runs, including
+    // fractions, can be checked a block at a time.
+    let start = *pos;
     for _ in 0..4 {
         if !bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-            return;
+            return *pos > start;
         }
         *pos += 1;
     }
@@ -324,7 +355,10 @@ fn integer_digits(bytes: &[u8], pos: &mut usize) {
     {
         *pos += 4;
     }
-    digits(bytes, pos);
+    while bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
+        *pos += 1;
+    }
+    true
 }
 
 // Keep the digit scan and the event kind in the scanner's control flow.
@@ -332,7 +366,7 @@ fn integer_digits(bytes: &[u8], pos: &mut usize) {
 fn number(bytes: &[u8], start: usize, pos: &mut usize) -> (EventKind, bool) {
     // The scanner already consumed the sign or the first digit.
     let integer = start + usize::from(bytes[start] == b'-');
-    integer_digits(bytes, pos);
+    digits(bytes, pos);
     let mut valid = match *pos - integer {
         0 => false,
         1 => true,
