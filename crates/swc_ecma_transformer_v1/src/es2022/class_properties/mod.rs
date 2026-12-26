@@ -26,7 +26,8 @@ use crate::es2022::temporary_vars::{
 use class_name_tdz::ClassNameTdzFolder;
 use member_init::{MemberInit, MemberInitRecord, PrivAccessor, PrivMethod, PrivProp, PubProp};
 use private_field::{Private, PrivateKind, PrivateRecord};
-use std::{collections::HashMap, mem};
+use rustc_hash::FxHashMap;
+use std::mem;
 use swc_next_ecma_ast::*;
 use this_in_static::{NewTargetInProp, ThisInStaticFolder};
 use used_name::UsedNameCollector;
@@ -243,7 +244,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         class_id: BindingIdentifier,
         class_expr_name: Option<BindingIdentifier>,
     ) -> ClassExtra {
-        let mut names: HashMap<String, PrivateKind> = HashMap::new();
+        let mut names: FxHashMap<String, PrivateKind> = FxHashMap::default();
         for slot in class.body(self.ast).body(self.ast).iter() {
             let member = self.ast.get_node_in_sub_range(slot);
             let (key, kind) = match self.ast.class_element_data(member) {

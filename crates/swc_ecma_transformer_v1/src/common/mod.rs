@@ -10,7 +10,7 @@ pub(crate) mod resolver;
 pub(crate) mod super_field;
 pub(crate) mod var_declarations;
 
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use self::{resolver::context::Resolver, var_declarations::VarDeclarationsStore};
 use helpers::Helpers;
@@ -20,7 +20,7 @@ pub(crate) struct TraverseCtx<'a> {
     pub(crate) helpers: Helpers,
     pub(crate) resolver: &'a mut Resolver,
     pub(crate) var_declarations: VarDeclarationsStore,
-    pub(crate) static_blocks: HashSet<NodeId>,
+    pub(crate) static_blocks: FxHashSet<NodeId>,
 }
 
 impl<'a> TraverseCtx<'a> {

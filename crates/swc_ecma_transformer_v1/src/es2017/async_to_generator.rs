@@ -10,7 +10,7 @@ use crate::common::{
     function::fn_env_hoister::{FnEnvHoister, init_this},
     resolver::context::Resolver,
 };
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::*;
 
 mod loop_head_scope;
@@ -40,7 +40,7 @@ pub(crate) struct AsyncToGeneratorPass {
     options: AsyncToGeneratorOptions,
     fn_state: Option<FnState>,
     fn_state_stack: Vec<Option<FnState>>,
-    constructors: HashMap<NodeId, bool>,
+    constructors: FxHashMap<NodeId, bool>,
     this_var: Option<BindingIdentifier>,
 }
 
@@ -54,7 +54,7 @@ impl AsyncToGeneratorPass {
             options,
             fn_state: None,
             fn_state_stack: Vec::new(),
-            constructors: HashMap::new(),
+            constructors: FxHashMap::default(),
             this_var: None,
         }
     }

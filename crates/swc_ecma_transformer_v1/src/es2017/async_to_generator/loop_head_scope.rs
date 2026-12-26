@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use swc_next_ecma_ast::*;
 
@@ -97,7 +97,7 @@ impl LoopHeadScope {
 struct LoopHeadUsages<'a, 'ast> {
     ast: &'a Ast<'ast>,
     resolver: &'a Resolver,
-    references: HashMap<SymbolId, Vec<NodeId>>,
+    references: FxHashMap<SymbolId, Vec<NodeId>>,
     has_eval: bool,
 }
 
