@@ -117,9 +117,56 @@ pub(crate) fn clone_expr(ast: &mut Ast<'_>, resolver: &mut Resolver, expression:
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
-        #[inline(never)]
-        fn enter_node(&mut self, node: NodeKindData) {
+        fn visit_identifier_reference(&mut self, node: IdentifierReference) {
             self.nodes.push(node.node_id());
+        }
+        fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_label_identifier(&mut self, node: LabelIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_identifier_name(&mut self, node: IdentifierName) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_stmt(&mut self, node: Stmt) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_block_statement(&mut self, node: BlockStatement) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_catch_clause(&mut self, node: CatchClause) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_function(&mut self, node: Function) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_function_body(&mut self, node: FunctionBody) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_class(&mut self, node: Class) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_static_block(&mut self, node: StaticBlock) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_object_expression(&mut self, node: ObjectExpression) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
         }
     }
     let mut original = Nodes {

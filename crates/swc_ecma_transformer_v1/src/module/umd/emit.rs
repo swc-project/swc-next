@@ -177,9 +177,7 @@ fn global_name(source: &str) -> String {
             let boundary = (p.is_lowercase() && ch.is_uppercase())
                 || (p.is_alphabetic() && ch.is_numeric())
                 || (p.is_numeric() && ch.is_alphabetic())
-                || (p.is_uppercase()
-                    && ch.is_uppercase()
-                    && next.is_some_and(char::is_lowercase));
+                || (p.is_uppercase() && ch.is_uppercase() && next.is_some_and(char::is_lowercase));
             if boundary {
                 word_start = true;
             }
