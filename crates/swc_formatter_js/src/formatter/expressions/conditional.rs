@@ -1988,9 +1988,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 parentheses: None,
             };
         }
+        // A directive inside the original pair stays inside its replacement.
+        // An exterior head still owns its binding to the opening token.
         let can_use_jsx_pair = chain.is_jsx()
             && mode == ContentMode::Formatted
-            && matches!(boundary.next_binding, CommentBinding::Unbound);
+            && (matches!(boundary.next_binding, CommentBinding::Unbound)
+                || boundary.leading.is_empty() && content.has_interior_diagnostic_target());
         let jsx_pair =
             can_use_jsx_pair && self.jsx_conditional_branch_generates_pair(content.data, position);
         let cast_tail_pair = if can_use_jsx_pair
@@ -2014,7 +2017,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let end = content.expression.span(self.ast).end;
             (
                 self.line_constraint(first, first),
-                self.line_constraint(end, end),
+                self.line_constraint(
+                    end,
+                    content
+                        .parentheses
+                        .map_or(end, |pair| pair.source.outer.end - 1),
+                ),
             )
         });
         let nested_consequent = experimental.is_none()
