@@ -3409,12 +3409,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_prepared_type_completed<R>(
         &mut self,
-        mut node: PreparedType,
+        node: PreparedType,
         context: TypeContext,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
         finish: impl FnOnce(TypeOutput<'ast>) -> R,
     ) -> Result<R, FormatError> {
+        if let TsTypeData::TsTypeReference(reference) = node.data
+            && node.source_owner.is_none()
+            && matches!(context, TypeContext::Root | TypeContext::Parenthesized)
+        {
+            return self.format_type_reference_with_owner_completed(
+                reference,
+                TypeArgumentOwner::Ordinary,
+                writer,
+                || finish(TypeOutput::closed()),
+            );
+        }
+        self.format_contextual_type_body(node, context, layout, writer)
+            .map(finish)
+    }
+
+    fn format_contextual_type_body(
+        &mut self,
+        mut node: PreparedType,
+        context: TypeContext,
+        layout: TypeLayout,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         if let Some(projection) = node.suppressed_projection()
             && let Some(head) = self.projected_suppressed_type(projection)
         {
@@ -3426,9 +3448,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context,
                     writer,
                 )?;
-                return self
-                    .format_recorded_type_head(recorded, context, layout, writer)
-                    .map(finish);
+                return self.format_recorded_type_head(recorded, context, layout, writer);
             }
             node = head.node;
         }
@@ -3442,9 +3462,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 node.source_head,
                 context,
             );
-            return self
-                .format_prepared_type_parentheses_body(parentheses, context, layout, writer)
-                .map(finish);
+            return self.format_prepared_type_parentheses_body(
+                parentheses,
+                context,
+                layout,
+                writer,
+            );
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsUnionType(union) = node.data
@@ -3452,9 +3475,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let _scope = self.recursion_scope(union)?;
             let union = self.prepare_union(node, union.types(self.ast))?;
-            return self
-                .format_prepared_union_body(union, context, layout, None, writer)
-                .map(finish);
+            return self.format_prepared_union_body(union, context, layout, None, writer);
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsIntersectionType(intersection) = node.data
@@ -3462,9 +3483,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let _scope = self.recursion_scope(intersection)?;
             let intersection = self.prepare_intersection(node, intersection.types(self.ast))?;
-            return self
-                .format_prepared_intersection_body(intersection, context, layout, writer)
-                .map(finish);
+            return self.format_prepared_intersection_body(intersection, context, layout, writer);
         }
         if node.source_owner.is_none() {
             let single = match node.data {
@@ -3480,9 +3499,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if let Some((types, kind)) = single {
                 let _scope = self.recursion_scope(node.node)?;
-                return self
-                    .format_compound_type_body(node, types, kind, context, layout, writer)
-                    .map(finish);
+                return self.format_compound_type_body(node, types, kind, context, layout, writer);
             }
         }
         if matches!(context, TypeContext::TypeExpressionRhs { .. })
@@ -3500,20 +3517,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 TypeOutput::copied(node.node)
             };
-            return Ok(finish(output));
+            return Ok(output);
         }
         let frame = context.frame(node.data, self.ast);
-        if frame == TypeFrame::None
-            && node.source_owner != Some(node.node)
-            && let TsTypeData::TsTypeReference(reference) = node.data
-        {
-            return self.format_type_reference_with_owner_completed(
-                reference,
-                TypeArgumentOwner::Ordinary,
-                writer,
-                || finish(TypeOutput::closed()),
-            );
-        }
         self.format_type_body_in_context_with_enclosure(
             node.data,
             context,
@@ -3524,7 +3530,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 formatter.format_type_data_body(node, layout, enclosure, writer)
             },
         )
-        .map(finish)
     }
 
     fn format_type_body_in_context(
@@ -3563,7 +3568,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &mut Writer<'ast>,
         ) -> Result<TypeOutput<'ast>, FormatError>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        if frame != TypeFrame::None {
+        let TypeFrame::Inherited(enclosure) = frame else {
             if frame == TypeFrame::Tight {
                 let body_span = match data {
                     TsTypeData::TsIntersectionType(node) => Some(node.span(self.ast)),
@@ -3638,8 +3643,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });
-        }
-        if matches!(context, TypeContext::ArrowReturn { .. }) && !self.ast.comments().is_empty() {
+        };
+        if enclosure == TypeEnclosure::ArrowReturn && !self.ast.comments().is_empty() {
             let span = match data {
                 TsTypeData::TsUnionType(node) => Some(node.span(self.ast)),
                 TsTypeData::TsIntersectionType(node) => Some(node.span(self.ast)),
@@ -3649,8 +3654,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => None,
             };
             if span.is_some_and(|span| self.source_has_comment_in_range(span)) {
-                let (content, output) = writer
-                    .record_with_value(|writer| print(self, layout, context.enclosure(), writer))?;
+                let (content, output) =
+                    writer.record_with_value(|writer| print(self, layout, enclosure, writer))?;
                 if output.could_be_parameters(self) {
                     writer.text("(");
                     writer.write_fragment(content);
@@ -3661,7 +3666,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(output);
             }
         }
-        print(self, layout, context.enclosure(), writer)
+        print(self, layout, enclosure, writer)
     }
 
     /// Both explicit and lifted tails must stay inside the member's pair if
@@ -4419,7 +4424,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .any(|comment| comment.kind == CommentKind::Line);
         let frame = context.frame(child.data, self.ast);
         // A required operand pair owns its tail on the inside of the closer.
-        let operand_frame = frame != TypeFrame::None
+        let operand_frame = frame.requires_parentheses()
             && (matches!(
                 context,
                 TypeContext::PostfixOperand
@@ -4577,7 +4582,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             return Ok(output);
         }
-        if !fenced_tail && !enclosed_head && frame == TypeFrame::None {
+        if !fenced_tail && !enclosed_head && !frame.requires_parentheses() {
             self.format_comment_boundary_with_layout(
                 &leading,
                 CommentRunLayout::GroupedLeading(child_span.start),

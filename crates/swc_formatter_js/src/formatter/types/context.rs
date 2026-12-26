@@ -49,7 +49,8 @@ pub(super) enum TypeEnclosure {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TypeFrame {
-    None,
+    /// No generated pair. Preserve the surrounding grammar for the child.
+    Inherited(TypeEnclosure),
     Tight,
     Block,
 }
@@ -67,9 +68,13 @@ impl TypeEnclosure {
 }
 
 impl TypeFrame {
+    pub(super) fn requires_parentheses(self) -> bool {
+        !matches!(self, Self::Inherited(_))
+    }
+
     pub(super) fn tight(self) -> Self {
         match self {
-            Self::None => Self::None,
+            Self::Inherited(_) => self,
             Self::Tight | Self::Block => Self::Tight,
         }
     }
@@ -124,25 +129,20 @@ impl TypeContext {
         }
     }
 
-    pub(super) fn enclosure(self) -> TypeEnclosure {
-        match self {
-            Self::Parenthesized => TypeEnclosure::Parentheses,
-            Self::ArrowReturn { .. } => TypeEnclosure::ArrowReturn,
-            _ => TypeEnclosure::None,
-        }
-    }
-
     pub(super) fn frame(self, data: TsTypeData, ast: &Ast<'_>) -> TypeFrame {
-        if !self.needs_parentheses(data, ast) {
-            return TypeFrame::None;
-        }
-        match (data, self) {
-            (TsTypeData::TsUnionType(_), _)
-            | (
-                TsTypeData::TsConditionalType(_),
-                Self::ConditionalCheck | Self::ConditionalExtends,
-            ) => TypeFrame::Block,
-            _ => TypeFrame::Tight,
+        match self {
+            Self::Root => TypeFrame::Inherited(TypeEnclosure::None),
+            Self::Parenthesized => TypeFrame::Inherited(TypeEnclosure::Parentheses),
+            _ if self.needs_parentheses(data, ast) => match (data, self) {
+                (TsTypeData::TsUnionType(_), _)
+                | (
+                    TsTypeData::TsConditionalType(_),
+                    Self::ConditionalCheck | Self::ConditionalExtends,
+                ) => TypeFrame::Block,
+                _ => TypeFrame::Tight,
+            },
+            Self::ArrowReturn { .. } => TypeFrame::Inherited(TypeEnclosure::ArrowReturn),
+            _ => TypeFrame::Inherited(TypeEnclosure::None),
         }
     }
 
