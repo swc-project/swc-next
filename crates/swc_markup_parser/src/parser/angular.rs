@@ -16,7 +16,7 @@ impl Grammar for Angular {
     };
 
     fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
-        if matches!(p.stack.last().map(|f| &f.open), Some(Open::Expansion)) {
+        if matches!(p.stack.last(), Some(Open::Expansion)) {
             p.expansion_case();
             return true;
         }
@@ -79,21 +79,29 @@ impl Grammar for Angular {
 impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     /// Angular finds the HTML value boundary before interpreting the
     /// interpolation. A missing closing brace must not hide the next tag.
-    pub(super) fn angular_attribute_value(&mut self, first: u8) -> &'a str {
+    pub(super) fn angular_attribute_value(&mut self, first: u8) -> &'a [u8] {
         let quoted = matches!(first, b'"' | b'\'');
         if quoted {
             self.take(K::Quote, 1);
         }
-        let text = self.rest();
-        let bytes = text.as_bytes();
+        let bytes = self.rest_bytes();
+        let start = self.pos;
         let len = if quoted {
-            memchr::memchr(first, bytes).unwrap_or(bytes.len())
+            // Consume plain text up to the closing quote in one pass.
+            // Only the remaining entities and interpolations need a limit.
+            let prefix = memchr::memchr3(first, b'&', b'{', bytes).unwrap_or(bytes.len());
+            self.take(K::AttributeText, prefix);
+            if bytes.get(prefix) == Some(&first) {
+                self.take(K::Quote, 1);
+                return &bytes[..prefix];
+            }
+            memchr::memchr(first, &bytes[prefix..]).map_or(bytes.len(), |n| prefix + n)
         } else {
             (0..bytes.len())
                 .find(|&i| Angular::ATTRIBUTES.ends_unquoted(&bytes[i..], i != 0))
                 .unwrap_or(bytes.len())
         };
-        let end = self.pos + len;
+        let end = start + len;
         while let Some(delimiter) =
             self.text_before_interpolation(K::AttributeText, end, Angular::INTERPOLATION, |bytes| {
                 memchr::memchr2(b'&', b'{', bytes)
@@ -113,7 +121,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                 self.take(K::Quote, 1);
             }
         }
-        &text[..len]
+        &bytes[..len]
     }
 
     fn control(&mut self, tail: &str) -> bool {
@@ -193,7 +201,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         if self.rest().starts_with('{') {
             self.take(K::Delimiter, 1);
             self.end(S::BlockHeader);
-            self.push::<Angular>(Open::Block(kind));
+            self.stack.push(Open::Block(kind));
         } else {
             // Consecutive switch labels share the body of the final label.
             if !case || !case_label(self.rest()) {
@@ -209,12 +217,12 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         let Some(i) = self
             .stack
             .iter()
-            .rposition(|f| matches!(f.open, Open::Block(_) | Open::Case))
+            .rposition(|f| matches!(f, Open::Block(_) | Open::Case))
         else {
             return false;
         };
         self.unwind(i + 1);
-        match self.stack.pop().unwrap().open {
+        match self.pop() {
             Open::Case => {
                 self.take(K::Delimiter, 1);
                 self.end(S::ExpansionCase);
@@ -263,7 +271,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         self.take(K::Keyword, len);
         self.whitespace();
         self.take(K::Delimiter, 1);
-        self.push::<Angular>(Open::Expansion);
+        self.stack.push(Open::Expansion);
         true
     }
 
@@ -276,7 +284,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         }
         if text.starts_with('}') {
             self.take(K::Delimiter, 1);
-            self.stack.pop();
+            self.pop();
             self.end(S::Expansion);
             return;
         }
@@ -295,7 +303,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         );
         self.whitespace();
         self.take(K::Delimiter, 1);
-        self.push::<Angular>(Open::Case);
+        self.stack.push(Open::Case);
     }
 }
 

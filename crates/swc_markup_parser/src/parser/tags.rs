@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use super::{
-    ChildNamespace, Context, Error, Frame, Grammar, K, Namespace, Open, Parser, S, Sink, scan_name,
-    space,
+    Attributes, ChildNamespace, Context, Error, Grammar, K, Namespace, Open, Parser, S, Sink,
+    scan_name, space,
 };
 
 /// The spelling rules for a tag are independent of its namespace.
@@ -23,8 +23,12 @@ impl TagSyntax {
             || (self != Self::Html && (matches!(c, b'_' | b':' | b'$') || !c.is_ascii()))
     }
 
+    fn ignores_case(self) -> bool {
+        matches!(self, Self::Html | Self::CaseInsensitiveComponent)
+    }
+
     fn same(self, a: &[u8], b: &[u8]) -> bool {
-        if matches!(self, Self::Html | Self::CaseInsensitiveComponent) {
+        if self.ignores_case() {
             a.eq_ignore_ascii_case(b)
         } else {
             a == b
@@ -52,13 +56,13 @@ pub(super) struct Element<'a> {
 
 impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     pub(super) fn markup<G: Grammar>(&mut self, grammar: &mut G) -> bool {
-        let rest = self.rest();
-        match rest.as_bytes().get(1) {
+        let rest = self.rest_bytes();
+        match rest.get(1) {
             Some(b'/') => self.end_tag(grammar),
-            Some(b'!') if rest.starts_with("<!--") => {
+            Some(b'!') if rest.starts_with(b"<!--") => {
                 self.delimited(K::Comment, 4, "-->", Error::UnterminatedComment);
             }
-            Some(b'!') if rest.starts_with("<![CDATA[") => {
+            Some(b'!') if rest.starts_with(b"<![CDATA[") => {
                 self.delimited(K::Cdata, 9, "]]>", Error::UnterminatedCdata);
             }
             Some(b'!') => {
@@ -93,15 +97,19 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         true
     }
 
+    fn at_tag_end(&self) -> bool {
+        self.source.as_bytes().get(self.pos) == Some(&b'>')
+    }
+
     pub(super) fn start_tag<G: Grammar>(&mut self, grammar: &mut G) {
         let name = scan_name(&self.rest()[1..]);
-        let parent_ns = self.context::<G>().namespace;
+        let parent_ns = self.context.namespace;
         let element = grammar.element(name, parent_ns);
         if parent_ns == ChildNamespace::Inherit(Namespace::Html) {
             self.close_optional(&element.key, grammar);
         }
         let syntax = grammar.tag_syntax();
-        let parent = self.context::<G>();
+        let parent = self.context;
         let Element {
             namespace, content, ..
         } = element;
@@ -110,20 +118,27 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         self.start(S::StartTag);
         self.take(K::TagOpen, 1);
         self.take(K::TagName, name.len());
-        let attr_syntax = G::attribute_syntax(name, self.stack.is_empty());
-        let attrs = self.attributes::<G>(attr_syntax, parent.literal);
-        if let Some(n) = attr_syntax.self_closing_len(self.source, self.pos) {
-            self.take(K::SelfClosingTagEnd, n);
-            self.end(S::StartTag);
-            self.end(kind);
-            return;
-        }
-        if !self.rest().starts_with('>') {
-            self.error(Error::InvalidTag);
-            self.end(S::StartTag);
-            self.end(kind);
-            return;
-        }
+        // A tag name cannot consume a slash. Only an attribute can
+        // leave an already consumed self-closing slash before '>'.
+        let attrs = if self.at_tag_end() {
+            Attributes::default()
+        } else {
+            let attr_syntax = G::attribute_syntax(name, self.stack.is_empty());
+            let attrs = self.attributes::<G>(attr_syntax, parent.literal);
+            if let Some(n) = attr_syntax.self_closing_len(self.source, self.pos) {
+                self.take(K::SelfClosingTagEnd, n);
+                self.end(S::StartTag);
+                self.end(kind);
+                return;
+            }
+            if !self.at_tag_end() {
+                self.error(Error::InvalidTag);
+                self.end(S::StartTag);
+                self.end(kind);
+                return;
+            }
+            attrs
+        };
         if content == Content::Void {
             self.take(K::VoidTagEnd, 1);
             self.end(S::StartTag);
@@ -154,13 +169,11 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             self.end(kind);
             return;
         }
-        self.stack.push(Frame {
-            open: Open::Element {
-                name,
-                namespace,
-                optional: content == Content::Optional,
-            },
-            children,
+        self.stack.push(Open::Element {
+            name,
+            namespace,
+            optional: content == Content::Optional,
+            parent: std::mem::replace(&mut self.context, children),
         });
 
         if content == Content::Script {
@@ -171,26 +184,40 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     }
 
     fn end_tag(&mut self, grammar: &impl Grammar) {
-        let syntax = grammar.tag_syntax();
+        let bytes = &self.rest_bytes()[2..];
+        // The innermost element already gives us the expected name and its
+        // length. Scan an independent name only for other closing tags.
+        let (len, matched) = match self.stack.last() {
+            Some(Open::Element { name, .. }) if matches_end_tag(bytes, name, grammar) => {
+                (name.len(), true)
+            }
+            _ => self.scan_end_tag(grammar),
+        };
+        self.end_tag_tokens(len, false);
+        if matched && let Open::Element { namespace, .. } = self.pop() {
+            self.end(S::Element(namespace));
+        }
+    }
+
+    // Locate an ancestor, an omitted start tag, or an unexpected end tag.
+    #[cold]
+    fn scan_end_tag(&mut self, grammar: &impl Grammar) -> (usize, bool) {
         let name = scan_name(&self.rest()[2..]);
+        let syntax = grammar.tag_syntax();
         let target = self.stack.iter().rposition(|frame| {
-            matches!(frame.open, Open::Element { name: open, .. }
+            matches!(frame, Open::Element { name: open, .. }
                 if syntax.same(open.as_bytes(), name.as_bytes()))
         });
         if let Some(index) = target {
             self.unwind(index + 1);
-        } else if let Some(depth) = grammar.omitted_start(name, &self.stack) {
+            return (name.len(), true);
+        }
+        if let Some(depth) = grammar.omitted_start(name, &self.stack) {
             self.unwind(depth);
         } else {
             self.error(Error::UnexpectedEndTag);
         }
-
-        self.end_tag_tokens(name.len(), false);
-        if target.is_some()
-            && let Open::Element { namespace, .. } = self.stack.pop().unwrap().open
-        {
-            self.end(S::Element(namespace));
-        }
+        (name.len(), false)
     }
 
     fn end_tag_tokens(&mut self, name_len: usize, rcdata: bool) {
@@ -205,7 +232,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     }
 
     fn finish_end_tag(&mut self, rcdata: bool) {
-        if self.source.as_bytes().get(self.pos) == Some(&b'>') || self.end_tag_suffix(rcdata) {
+        if self.at_tag_end() || self.end_tag_suffix(rcdata) {
             self.take(K::TagEnd, 1);
         }
         self.end(S::EndTag);
@@ -216,7 +243,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     #[inline(never)]
     fn end_tag_suffix(&mut self, rcdata: bool) -> bool {
         self.whitespace();
-        if self.rest().starts_with('>') {
+        if self.at_tag_end() {
             return true;
         }
         // Once the RCDATA terminator matched, its whitespace-separated
@@ -228,7 +255,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         self.error(Error::InvalidTag);
         let n = self.rest().find(['<', '>']).unwrap_or(self.rest().len());
         self.take(K::Invalid, n);
-        self.rest().starts_with('>')
+        self.at_tag_end()
     }
 
     pub(super) fn rcdata_end(&self, start: usize, name: &str) -> usize {
@@ -250,4 +277,17 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             })
             .unwrap_or(bytes.len())
     }
+}
+
+// A spelling match needs no case conversion or grammar lookup. The
+// token emitter consumes whitespace after the name in either path.
+#[inline]
+fn matches_end_tag(bytes: &[u8], name: &str, grammar: &impl Grammar) -> bool {
+    let Some((candidate, suffix)) = bytes.split_at_checked(name.len()) else {
+        return false;
+    };
+    suffix.first().is_some_and(|&b| b == b'>' || space(b))
+        && (candidate == name.as_bytes()
+            || grammar.tag_syntax().ignores_case()
+                && candidate.eq_ignore_ascii_case(name.as_bytes()))
 }

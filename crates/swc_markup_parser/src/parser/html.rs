@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use super::{
-    AttributeSyntax, ChildNamespace, Content, Context, Element, Frame, Grammar, Namespace, Open,
-    Parser, S, Sink, TagSyntax, TrailingSlash, space,
+    AttributeSyntax, ChildNamespace, Content, Context, Element, Grammar, Namespace, Open, Parser,
+    S, Sink, TagSyntax, TrailingSlash, space,
 };
 
 pub(super) struct Html {
@@ -29,7 +29,7 @@ impl Grammar for Html {
         closes_in_html(open, next)
     }
 
-    fn omitted_start(&self, name: &str, stack: &[Frame<'_>]) -> Option<usize> {
+    fn omitted_start(&self, name: &str, stack: &[Open<'_>]) -> Option<usize> {
         if self.root != S::Document {
             return None;
         }
@@ -39,11 +39,11 @@ impl Grammar for Html {
 
 /// Document wrappers can omit just their start tag. Close any optional
 /// descendants before emitting the written end tag, without inventing a DOM.
-pub(super) fn omitted_start(name: &str, stack: &[Frame<'_>]) -> Option<usize> {
+pub(super) fn omitted_start(name: &str, stack: &[Open<'_>]) -> Option<usize> {
     let depth = if name.eq_ignore_ascii_case("html") {
         0
     } else if name.eq_ignore_ascii_case("head") || name.eq_ignore_ascii_case("body") {
-        usize::from(matches!(stack.first().map(|f| &f.open),
+        usize::from(matches!(stack.first(),
             Some(Open::Element { name, .. }) if name.eq_ignore_ascii_case("html")))
     } else {
         return None;
@@ -53,7 +53,7 @@ pub(super) fn omitted_start(name: &str, stack: &[Frame<'_>]) -> Option<usize> {
         return None;
     }
     tail.iter()
-        .all(|f| matches!(f.open, Open::Element { optional: true, .. }))
+        .all(|f| matches!(f, Open::Element { optional: true, .. }))
         .then_some(depth)
 }
 
@@ -88,14 +88,14 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
             if !closes {
                 break;
             }
-            self.stack.pop();
+            self.pop();
             self.end(S::Element(Namespace::Html));
         }
     }
 }
 
-fn optional_name<'a>(frame: &Frame<'a>) -> Option<&'a str> {
-    match frame.open {
+fn optional_name<'a>(frame: &Open<'a>) -> Option<&'a str> {
+    match *frame {
         Open::Element {
             name,
             optional: true,

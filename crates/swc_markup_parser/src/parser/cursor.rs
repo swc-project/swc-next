@@ -6,6 +6,10 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         &self.source[self.pos..]
     }
 
+    pub(super) fn rest_bytes(&self) -> &'a [u8] {
+        &self.source.as_bytes()[self.pos..]
+    }
+
     fn boundary(&mut self, kind: EventKind) {
         let at = self.pos as u32;
         self.sink.event(Event {
@@ -42,7 +46,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     }
 
     pub(super) fn whitespace(&mut self) {
-        self.take(K::Whitespace, spaces(self.rest()));
+        self.take(K::Whitespace, spaces(self.rest_bytes()));
     }
 }
 
@@ -50,22 +54,22 @@ pub(super) fn space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0c)
 }
 
-pub(super) fn spaces(s: &str) -> usize {
-    s.bytes().take_while(|&b| space(b)).count()
+pub(super) fn spaces(s: impl AsRef<[u8]>) -> usize {
+    s.as_ref().iter().take_while(|&&b| space(b)).count()
 }
 
 /// Keep the spelling and leave name resolution to the consumer.
-pub(super) fn entity(text: &str) -> Option<usize> {
-    let tail = text.strip_prefix('&')?;
+pub(super) fn entity(text: &[u8]) -> Option<usize> {
+    let tail = text.strip_prefix(b"&")?;
     let len = tail
-        .bytes()
-        .take_while(|&b| {
+        .iter()
+        .take_while(|&&b| {
             b.is_ascii_alphanumeric()
                 || matches!(b, b'#' | b'.' | b':' | b'-' | b'_')
                 || !b.is_ascii()
         })
         .count();
-    (len != 0 && tail.as_bytes().get(len) == Some(&b';')).then_some(len + 2)
+    (len != 0 && tail.get(len) == Some(&b';')).then_some(len + 2)
 }
 
 /// A tag or attribute name ends at the first delimiter.

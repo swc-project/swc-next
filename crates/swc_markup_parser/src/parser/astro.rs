@@ -28,12 +28,12 @@ impl Grammar for Astro {
     }
 
     fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
-        if matches!(p.stack.last().map(|f| &f.open), Some(Open::Expression(_))) {
+        if matches!(p.stack.last(), Some(Open::Expression(_))) {
             p.astro_code(self);
         } else if p.rest().starts_with('{') {
             p.start(S::Interpolation);
             p.take(K::Delimiter, 1);
-            p.push::<Self>(Open::Expression(Code::default()));
+            p.stack.push(Open::Expression(Code::default()));
         } else {
             return false;
         }
@@ -50,7 +50,7 @@ impl Grammar for Astro {
         )
     }
 
-    fn attribute_value(attrs: &mut Attributes, name: &str, _value: Option<&str>) {
+    fn attribute_value(attrs: &mut Attributes, name: &str, _value: Option<&[u8]>) {
         if name == "is:raw" {
             attrs.literal = true;
         }
@@ -73,7 +73,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
     /// Keep its group stack while parsing each child, including fragments.
     fn astro_code(&mut self, grammar: &mut Astro) {
         let rest = self.rest();
-        let Open::Expression(code) = &mut self.stack.last_mut().unwrap().open else {
+        let Open::Expression(code) = self.stack.last_mut().unwrap() else {
             unreachable!()
         };
         match code.astro(rest) {
@@ -84,7 +84,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
             Boundary::End(n) => {
                 self.take(K::Expression, n);
                 self.take(K::Delimiter, 1);
-                self.stack.pop();
+                self.pop();
                 self.end(S::Interpolation);
             }
             Boundary::Missing => {

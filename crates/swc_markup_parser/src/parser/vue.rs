@@ -1,7 +1,7 @@
 //! Vue single-file components, templates and directives in HTML documents.
 
 use super::{
-    AttributeSyntax, Attributes, ChildNamespace, Element, Frame, Grammar, Interpolation, Parser, S,
+    AttributeSyntax, Attributes, ChildNamespace, Element, Grammar, Interpolation, Open, Parser, S,
     Sink, TagSyntax, html, space,
 };
 
@@ -56,7 +56,7 @@ impl Grammar for Vue {
         matches!(self, Self::Html) && html::closes_in_html(open, next)
     }
 
-    fn omitted_start(&self, name: &str, stack: &[Frame<'_>]) -> Option<usize> {
+    fn omitted_start(&self, name: &str, stack: &[Open<'_>]) -> Option<usize> {
         match self {
             Self::Html => html::omitted_start(name, stack),
             _ => None,
@@ -94,10 +94,10 @@ impl Grammar for Vue {
         !attrs.literal || name == "v-pre"
     }
 
-    fn attribute_value(attrs: &mut Attributes, name: &str, value: Option<&str>) {
+    fn attribute_value(attrs: &mut Attributes, name: &str, value: Option<&[u8]>) {
         if name == "lang" {
             attrs.preprocessor =
-                value.is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("html"));
+                value.is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case(b"html"));
         }
     }
 

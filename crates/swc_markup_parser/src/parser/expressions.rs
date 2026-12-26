@@ -102,8 +102,8 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         find: impl Fn(&[u8]) -> Option<usize>,
     ) -> Option<Interpolation> {
         while self.pos < end {
-            let text = &self.source[self.pos..end];
-            let Some(next) = find(text.as_bytes()) else {
+            let text = &self.source.as_bytes()[self.pos..end];
+            let Some(next) = find(text) else {
                 self.take(kind, text.len());
                 break;
             };
@@ -112,7 +112,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
             if let Some(n) = entity(tail) {
                 self.take(K::Entity, n);
             } else if let Some(delimiter) = delimiter
-                && tail.starts_with(delimiter.open())
+                && tail.starts_with(delimiter.open().as_bytes())
             {
                 return Some(delimiter);
             } else {

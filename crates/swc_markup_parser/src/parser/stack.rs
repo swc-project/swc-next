@@ -1,18 +1,14 @@
-use super::{ChildNamespace, Error, Grammar, Namespace, Parser, S, Sink};
+use super::{ChildNamespace, Error, Namespace, Parser, S, Sink};
 use crate::{BlockKind, code::Code};
 
-/// Restore the parent's content model by popping its child, including on
-/// recovery. Control flow and embedded Astro markup share the element stack.
-pub(super) struct Frame<'a> {
-    pub(super) open: Open<'a>,
-    pub(super) children: Context,
-}
-
+/// Elements change the content model. Non-element frames (including
+/// embedded Astro code) inherit it without saving another copy.
 pub(super) enum Open<'a> {
     Element {
         name: &'a str,
         namespace: Namespace,
         optional: bool,
+        parent: Context,
     },
     Expression(Code),
     Block(BlockKind),
@@ -34,21 +30,20 @@ impl Context {
 }
 
 impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
-    pub(super) fn context<G: Grammar>(&self) -> Context {
-        self.stack.last().map_or(G::ROOT, |frame| frame.children)
-    }
-
-    pub(super) fn push<G: Grammar>(&mut self, open: Open<'a>) {
-        self.stack.push(Frame {
-            open,
-            children: self.context::<G>(),
-        });
+    /// All exits, including implicit end tags and recovery, restore the
+    /// parent context before parsing the next child.
+    pub(super) fn pop(&mut self) -> Open<'a> {
+        let frame = self.stack.pop().unwrap();
+        if let Open::Element { parent, .. } = frame {
+            self.context = parent;
+        }
+        frame
     }
 
     pub(super) fn unwind(&mut self, depth: usize) {
         while self.stack.len() > depth {
-            let frame = self.stack.pop().unwrap();
-            let kind = match frame.open {
+            let frame = self.pop();
+            let kind = match frame {
                 Open::Element {
                     namespace,
                     optional,
@@ -69,7 +64,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                 }
                 Open::Expansion | Open::Case => {
                     self.error(Error::UnclosedBlock);
-                    if matches!(frame.open, Open::Case) {
+                    if matches!(frame, Open::Case) {
                         S::ExpansionCase
                     } else {
                         S::Expansion

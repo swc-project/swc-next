@@ -116,7 +116,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
             b'#' if let Some(kind) = block(word) => {
                 self.start(S::Block(kind));
                 self.svelte_header(S::BlockHeader, gap, len);
-                self.push::<Svelte>(Open::Block(kind));
+                self.stack.push(Open::Block(kind));
             }
             b'/' if let Some(kind) = block(word)
                 && tail[len + spaces(&tail[len..])..].starts_with('}') =>
@@ -124,7 +124,7 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                 let target = self
                     .stack
                     .iter()
-                    .rposition(|f| matches!(f.open, Open::Block(k) if k == kind));
+                    .rposition(|f| matches!(*f, Open::Block(k) if k == kind));
                 if let Some(i) = target {
                     self.unwind(i + 1);
                 } else {
@@ -136,18 +136,15 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                 self.take(K::Delimiter, 1);
                 self.end(S::BlockEnd);
                 if target.is_some() {
-                    self.stack.pop();
+                    self.pop();
                     self.end(S::Block(kind));
                 }
             }
             b':' => {
-                let target = self
-                    .stack
-                    .iter()
-                    .rposition(|f| matches!(f.open, Open::Block(_)));
+                let target = self.stack.iter().rposition(|f| matches!(f, Open::Block(_)));
                 if let Some(i) = target
                     && matches!(
-                        (&self.stack[i].open, word),
+                        (&self.stack[i], word),
                         (Open::Block(Block::If | Block::Each), "else")
                             | (Open::Block(Block::Await), "then" | "catch")
                     )
