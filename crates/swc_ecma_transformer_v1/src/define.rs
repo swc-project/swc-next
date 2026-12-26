@@ -378,6 +378,7 @@ fn collect_decls(ast: &Ast<'_>, resolver: &Resolver) -> FxHashSet<SymbolId> {
     }
 
     impl<'ast> Visit<'ast> for DeclCollector<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
@@ -546,6 +547,7 @@ impl<'ast> InlineGlobals<'_, 'ast, '_> {
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_optimization/src/inline_globals.rs#L59>.
 impl<'ast> VisitMut<'ast> for InlineGlobals<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
