@@ -538,9 +538,6 @@ impl<'a> Doc<'a> {
     /// delimiter across text boundaries and all possible group layouts.
     pub fn max_text_run(&self, marker: u8) -> usize {
         assert!(marker.is_ascii_graphic());
-        if !self.any_text(|text| text.as_bytes().contains(&marker)) {
-            return 0;
-        }
         query::runs::maximum(self.root, marker)
     }
 

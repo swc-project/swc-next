@@ -3457,6 +3457,25 @@ fn text_queries() {
     assert_eq!(doc.max_text_run(b'-'), 0);
 
     let mut writer = Writer::new(&allocator);
+    let isolated = record(&mut writer, |writer| {
+        writer.text("α");
+        writer.group(false, |writer| writer.if_break("~~"));
+        writer.text("β");
+    });
+    writer.write_fragment(isolated);
+    writer.write_fragment(isolated);
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 2);
+
+    let mut writer = Writer::new(&allocator);
+    let unbound = writer.next_group_id();
+    writer.text("a~");
+    writer.indent_if_break(unbound, |writer| writer.text("x"));
+    writer.text("~b");
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 2);
+
+    let mut writer = Writer::new(&allocator);
     let unbound = writer.next_group_id();
     let a = record(&mut writer, |writer| writer.text("a"));
     let b = record(&mut writer, |writer| writer.text("b"));
@@ -3467,6 +3486,15 @@ fn text_queries() {
     writer.line_suffix(|writer| writer.text("~~"));
     let doc = writer.finish();
     assert_eq!(doc.max_text_run(b'~'), 5);
+
+    let mut writer = Writer::new(&allocator);
+    let visible = record(&mut writer, |writer| writer.text("value"));
+    let stored = record(&mut writer, Writer::trim);
+    writer.text("~~ ");
+    writer.write_group_with_states(GroupRequest::Auto, None, visible, stored, &[visible]);
+    writer.text("~");
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 3);
 
     let mut writer = Writer::new(&allocator);
     writer.align_text("~~ \t", |w| {
