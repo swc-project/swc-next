@@ -550,6 +550,17 @@ fn recovery() {
     assert_eq!(parsed.errors[0].1, (6..6).into());
     assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
 
+    let parsed = inspect("a, /*x*/ {}");
+    assert_eq!(
+        parsed.errors,
+        [(ErrorKind::ExpectedSelector, (9..9).into())]
+    );
+    assert!(parsed.regions.contains(&(S::Selector, " /*x*/ ")));
+
+    let parsed = inspect("a{x: /*x*/ ;y:0}");
+    assert_eq!(parsed.errors, [(ErrorKind::ExpectedValue, (11..11).into())]);
+    assert!(parsed.regions.contains(&(S::Value, " /*x*/ ")));
+
     let parsed = inspect("a{color:rgb(1}b{width:0}");
     assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
     assert!(parsed.regions.contains(&(S::QualifiedRule, "b{width:0}")));
