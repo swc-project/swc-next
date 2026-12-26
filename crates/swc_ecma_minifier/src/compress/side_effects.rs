@@ -70,14 +70,21 @@ impl Compressor {
             | ExprData::ThisExpression(_)
             | ExprData::Super(_)
             | ExprData::ImportExpression(_) => Some(Some(expr)),
-            ExprData::CallExpression(_)
-                if effects::pure_arguments(ast, expr).is_none()
-                    && !self.candidates.pure_calls.contains(expr.node_id()) =>
+            ExprData::CallExpression(call)
+                if !call.pure(ast)
+                    && (self.fast_flags & super::FF_HAS_PURE_COMMENTS == 0
+                        || effects::pure_arguments(ast, expr).is_none())
+                    && (self.fast_flags & super::FF_HAS_PURE_FUNCS == 0
+                        || !self.candidates.pure_calls.contains(expr.node_id())) =>
             {
                 Some(Some(expr))
             }
             ExprData::NewExpression(new) if self.creates_empty_collection(ast, new) => Some(None),
-            ExprData::NewExpression(_) if effects::pure_arguments(ast, expr).is_none() => {
+            ExprData::NewExpression(new)
+                if !new.pure(ast)
+                    && (self.fast_flags & super::FF_HAS_PURE_COMMENTS == 0
+                        || effects::pure_arguments(ast, expr).is_none()) =>
+            {
                 Some(Some(expr))
             }
             ExprData::StringLiteral(_)

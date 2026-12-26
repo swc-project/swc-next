@@ -39,20 +39,109 @@ impl<'a> Value<'a> {
         Self::of_data(ast, ast.expr_data(expr))
     }
 
+    #[inline(always)]
+    pub(super) fn may_be_constant(data: ExprData) -> bool {
+        matches!(
+            data,
+            ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::UnaryExpression(_)
+                | ExprData::BinaryExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ParenthesizedExpression(_)
+        )
+    }
+
     #[inline]
     pub(super) fn of_data(ast: &Ast<'a>, data: ExprData) -> Option<Self> {
+        if Self::may_be_constant(data) {
+            Self::of_data_slow(ast, data)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `Value::of(ast, expr)?.to_boolean()` without building an
+    /// intermediate 24-byte `Option<Value<'a>>` on the hot non-constant paths
+    /// (`if (a === b)`, `if (!x)`, `a && b`).
+    #[inline]
+    pub(super) fn to_boolean_of(ast: &Ast<'a>, expr: Expr) -> Option<bool> {
+        Self::to_boolean_of_data(ast, ast.expr_data(expr))
+    }
+
+    #[inline]
+    pub(super) fn to_boolean_of_data(ast: &Ast<'a>, data: ExprData) -> Option<bool> {
+        if Self::may_be_constant(data) {
+            Self::to_boolean_of_data_slow(ast, data)
+        } else {
+            None
+        }
+    }
+
+    #[inline(never)]
+    fn to_boolean_of_data_slow(ast: &Ast<'a>, data: ExprData) -> Option<bool> {
         match data {
-            ExprData::StringLiteral(_)
-            | ExprData::NumericLiteral(_)
-            | ExprData::BigIntLiteral(_)
-            | ExprData::BooleanLiteral(_)
-            | ExprData::NullLiteral(_)
-            | ExprData::UnaryExpression(_)
-            | ExprData::BinaryExpression(_)
-            | ExprData::TemplateLiteral(_)
-            | ExprData::ParenthesizedExpression(_) => Self::of_data_slow(ast, data),
+            ExprData::BooleanLiteral(literal) => Some(literal.value(ast)),
+            ExprData::NullLiteral(_) => Some(false),
+            ExprData::NumericLiteral(literal) => {
+                let value = literal.value(ast);
+                Some(value != 0.0 && !value.is_nan())
+            }
+            ExprData::StringLiteral(literal) => Some(!ast.get_wtf8(literal.value(ast)).is_empty()),
+            ExprData::UnaryExpression(unary) => Self::to_boolean_of_unary(ast, unary),
+            ExprData::BinaryExpression(binary) => Self::to_boolean_of_binary(ast, binary),
+            ExprData::TemplateLiteral(template) => Self::to_boolean_of_template(ast, template),
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                Self::to_boolean_of_paren(ast, parenthesized.expression(ast))
+            }
             _ => None,
         }
+    }
+
+    #[inline(never)]
+    fn to_boolean_of_unary(ast: &Ast<'a>, unary: UnaryExpression) -> Option<bool> {
+        let arg_data = ast.expr_data(unary.argument(ast));
+        if matches!(
+            arg_data,
+            ExprData::NumericLiteral(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ParenthesizedExpression(_)
+        ) {
+            Self::of_unary_lit(ast, unary, arg_data)?.to_boolean()
+        } else {
+            None
+        }
+    }
+
+    #[inline(never)]
+    fn to_boolean_of_binary(ast: &Ast<'a>, binary: BinaryExpression) -> Option<bool> {
+        let left_data = ast.expr_data(binary.left(ast));
+        if Self::is_operand_data(&left_data) {
+            let right_data = ast.expr_data(binary.right(ast));
+            if Self::is_operand_data(&right_data) {
+                return Self::of_binary(ast, binary, left_data, right_data)?.to_boolean();
+            }
+        }
+        None
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn to_boolean_of_template(ast: &Ast<'a>, template: TemplateLiteral) -> Option<bool> {
+        Some(!static_template_cooked(ast, template)?.is_empty())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn to_boolean_of_paren(ast: &Ast<'a>, expr: Expr) -> Option<bool> {
+        Self::to_boolean_of_data(ast, skip_parentheses_data(ast, expr).1)
     }
 
     #[inline(always)]
@@ -80,20 +169,23 @@ impl<'a> Value<'a> {
             ExprData::NullLiteral(_) => Self::Null,
             ExprData::UnaryExpression(unary) => {
                 let arg_data = ast.expr_data(unary.argument(ast));
-                let literal = match arg_data {
-                    ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
-                    ExprData::StringLiteral(literal) => {
-                        Self::String(ast.get_wtf8(literal.value(ast)))
-                    }
-                    ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
-                    ExprData::NullLiteral(_) => Self::Null,
-                    ExprData::BigIntLiteral(_) => Self::BigInt,
-                    ExprData::TemplateLiteral(_) | ExprData::ParenthesizedExpression(_) => {
-                        return Self::of_unary_slow(ast, unary, arg_data);
-                    }
-                    _ => return None,
-                };
-                return Self::unary(unary.operator(ast), literal);
+                if matches!(
+                    arg_data,
+                    ExprData::NumericLiteral(_)
+                        | ExprData::StringLiteral(_)
+                        | ExprData::BooleanLiteral(_)
+                        | ExprData::NullLiteral(_)
+                        | ExprData::BigIntLiteral(_)
+                ) {
+                    return Self::of_unary_lit(ast, unary, arg_data);
+                }
+                if matches!(
+                    arg_data,
+                    ExprData::TemplateLiteral(_) | ExprData::ParenthesizedExpression(_)
+                ) {
+                    return Self::of_unary_slow(ast, unary, arg_data);
+                }
+                return None;
             }
             ExprData::BinaryExpression(binary) => {
                 let left_data = ast.expr_data(binary.left(ast));
@@ -111,6 +203,22 @@ impl<'a> Value<'a> {
             }
             _ => return None,
         })
+    }
+
+    #[inline(never)]
+    fn of_unary_lit(ast: &Ast<'a>, unary: UnaryExpression, arg_data: ExprData) -> Option<Self> {
+        let literal = match arg_data {
+            ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+            ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+            ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+            ExprData::NullLiteral(_) => Self::Null,
+            ExprData::BigIntLiteral(_) => Self::BigInt,
+            ExprData::TemplateLiteral(_) | ExprData::ParenthesizedExpression(_) => {
+                return Self::of_unary_slow(ast, unary, arg_data);
+            }
+            _ => return None,
+        };
+        Self::unary(unary.operator(ast), literal)
     }
 
     #[cold]

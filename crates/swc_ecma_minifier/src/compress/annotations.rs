@@ -234,6 +234,23 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
     }
 }
 
+/// Whether any block comment in `ast` is a `@__PURE__` or `#__PURE__`
+/// annotation. Computed once per compression pass to skip comment binary
+/// searches when no pure annotations exist in the file.
+pub(super) fn has_any_pure_annotation(ast: &Ast<'_>) -> bool {
+    let comments = ast.comments();
+    if comments.is_empty() {
+        return false;
+    }
+    let source = ast.source().as_bytes();
+    comments.iter().any(|comment| {
+        comment.kind == CommentKind::Block && {
+            let value = ast.get_utf8(comment.value(source)).as_bytes().trim_ascii();
+            PURE_ANNOTATIONS.contains(&value)
+        }
+    })
+}
+
 /// Whether a `/* @__PURE__ */` or `/* #__PURE__ */` annotation comes right
 /// before `span`, the span of a call or a `new` expression, also before
 /// parentheses that hold only the expression, as in `/* #__PURE__ */ (f())`,
