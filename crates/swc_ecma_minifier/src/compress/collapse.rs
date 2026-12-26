@@ -74,7 +74,7 @@ pub(super) struct Collapse {
     /// Reads of the standard global objects in `STABLE_NAMESPACES`, whose
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
-    namespaces: IdSet<NodeId>,
+    pub(super) namespaces: IdSet<NodeId>,
     /// Reads of unresolved names that the program does not assign, which a
     /// moved value can pass: reads of global variables have no side effects,
     /// as in the SWC v1 minifier assumptions.

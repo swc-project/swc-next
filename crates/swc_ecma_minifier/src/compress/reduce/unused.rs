@@ -41,11 +41,12 @@ use super::{
         DECL_TAG_FUNCTION, DECL_TAG_MASK, DECL_TAG_MAYBE_FUNC_DECLARATOR, Write,
     },
     in_nested_code,
+    pure_calls::reads_object_literal,
 };
 use crate::{
     CompressOptions,
     compress::{
-        builtins::creates_empty_collection,
+        builtins::{creates_empty_collection, is_object_literal, listed_object},
         effects::{
             class_members, class_part_runs_code, computed_keys, may_have_side_effects,
             may_have_side_effects_with, may_have_side_effects_with_calls, pure_arguments,
@@ -632,6 +633,9 @@ impl Reduction {
                     // initializer, without the reads of local bindings.
                     let mut reads = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
+                    let init = unused_listed_object(ast, context, init)
+                        .filter(|&object| is_object_literal(ast, object))
+                        .unwrap_or(init);
                     dropped_parts(ast, init, context.options, &mut finder, &pure, &mut reads);
                     for read in reads {
                         self.dropped_reads.insert(read);
@@ -846,6 +850,16 @@ impl Reduction {
                 // effects, but the traversal does not know these calls; see
                 // `is_pure_call`.
                 let used_pure_call = Cell::new(false);
+                let mut init = init;
+                if let Some(object) = unused_listed_object(ast, context, init) {
+                    if reads_object_literal(ast, context, declarations, object.node_id()) {
+                        return Some((container, true));
+                    }
+                    if is_object_literal(ast, object) {
+                        used_pure_call.set(true);
+                        init = object;
+                    }
+                }
                 let has_effects =
                     may_have_side_effects_with_calls(ast, init, &pure, &|expr| match ast
                         .expr_data(expr)
@@ -1062,6 +1076,19 @@ pub(super) fn members_without_keys<'a>(
             ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {}
         }
     }
+}
+
+/// The object whose keys the unused initializer `init` lists, when the
+/// traversal drops the call; see `listed_object`.
+fn unused_listed_object(ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) -> Option<Expr> {
+    let options = context.options;
+    if !options.side_effects {
+        return None;
+    }
+    let object = listed_object(ast, init, context.namespaces)?;
+    // A define replaces the function.
+    (!options.defines.contains_key("Object") && !options.defines.contains_key("Object.keys"))
+        .then_some(object)
 }
 
 /// Finds the references in the parts of `expr` that

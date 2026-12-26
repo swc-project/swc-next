@@ -32,7 +32,9 @@ use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{Context, Declarations, Reduction, in_nested_code};
 use crate::{
-    compress::{effects::may_have_side_effects_with, value::skip_parentheses},
+    compress::{
+        builtins::is_object_literal, effects::may_have_side_effects_with, value::skip_parentheses,
+    },
     node_flags::NodeFlags,
 };
 
@@ -95,6 +97,40 @@ impl Reduction {
         }
         true
     }
+}
+
+/// Whether `node` reads a local binding that holds the object or array literal
+/// of its initializer: the binding is declared once and never written, and the
+/// read runs after the initialization. Code can have changed the properties of
+/// the object.
+pub(super) fn reads_object_literal(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    declarations: &Declarations,
+    node: NodeId,
+) -> bool {
+    let semantic = context.semantic;
+    let Some(id) = semantic.reference_of(node) else {
+        return false;
+    };
+    let reference = semantic.reference(id);
+    let Some(symbol) = reference.symbol else {
+        return false;
+    };
+    if !context.in_function.contains(symbol) || context.not_read_only.contains(symbol) {
+        return false;
+    }
+    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+    let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+        return false;
+    };
+    declarator
+        .init
+        .is_some_and(|init| is_object_literal(ast, skip_parentheses(ast, init)))
+        && declarations
+            .init_end(ast, semantic, declaration, declarator)
+            .is_some_and(|end| context.order.start(node) >= end)
+        && !in_nested_code(semantic, reference.scope, declaration.scope)
 }
 
 /// The end of the initialization of `symbol`, `0` for a function

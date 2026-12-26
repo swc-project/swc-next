@@ -115,6 +115,57 @@ pub(super) fn creates_empty_collection(
         && collections.contains(skip_parentheses(ast, new.callee(ast)).node_id())
 }
 
+/// Returns `a` for `Object.keys(a)` and `Object.keys(a).length`, where
+/// `Object` is the global constructor and the program does not modify it; see
+/// `Collapse::namespaces`.
+///
+/// Listing the keys of an ordinary object, such as an object literal, runs no
+/// user code and cannot throw.
+#[inline]
+pub(super) fn listed_object(ast: &Ast<'_>, expr: Expr, namespaces: &IdSet<NodeId>) -> Option<Expr> {
+    if namespaces.is_known_empty() {
+        return None;
+    }
+    let mut expr = skip_parentheses(ast, expr);
+    if let ExprData::MemberExpression(member) = ast.expr_data(expr)
+        && calls::property_name(ast, member) == Some("length")
+    {
+        expr = skip_parentheses(ast, member.object(ast));
+    }
+    let ExprData::CallExpression(call) = ast.expr_data(expr) else {
+        return None;
+    };
+    let ExprData::MemberExpression(callee) = ast.expr_data(skip_parentheses(ast, call.callee(ast)))
+    else {
+        return None;
+    };
+    let object = skip_parentheses(ast, callee.object(ast));
+    if calls::property_name(ast, callee) != Some("keys")
+        || !namespaces.contains(object.node_id())
+        || !matches!(ast.expr_data(object), ExprData::IdentifierReference(reference)
+            if ast.get_utf8(reference.name(ast)) == "Object")
+    {
+        return None;
+    }
+    let arguments = call.arguments(ast);
+    if arguments.len() != 1 {
+        return None;
+    }
+    match ast.argument_data(arguments.get_node(ast, 0)?) {
+        ArgumentData::Expr(argument) => Some(skip_parentheses(ast, argument)),
+        ArgumentData::SpreadElement(_) => None,
+    }
+}
+
+/// Whether `expr` creates an ordinary object or an array.
+#[inline]
+pub(super) fn is_object_literal(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        ast.expr_data(expr),
+        ExprData::ObjectExpression(_) | ExprData::ArrayExpression(_)
+    )
+}
+
 /// Returns the index of `name` if it is a tracked global constructor or
 /// standard numeric function.
 ///
@@ -229,6 +280,14 @@ impl Compressor {
     #[inline]
     pub(super) fn creates_empty_collection(&self, ast: &Ast<'_>, new: NewExpression) -> bool {
         creates_empty_collection(ast, new, &self.candidates.collections)
+    }
+
+    /// The object literal whose keys `expr` lists, which is its only side
+    /// effect; see [`listed_object`].
+    #[inline]
+    pub(super) fn listed_literal(&self, ast: &Ast<'_>, expr: Expr) -> Option<Expr> {
+        listed_object(ast, expr, &self.candidates.collapse.namespaces)
+            .filter(|&object| is_object_literal(ast, object))
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from

@@ -223,10 +223,11 @@ pub struct CompressOptions {
     /// `Number`, `String`, `RegExp`, `console`), and built-in prototypes are
     /// unmodified to simplify builtin calls, remove unused `new Map()`,
     /// `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments
-    /// (with a `target` of ES2015 or later), and allow `collapse_vars` to move
-    /// values past reads of the static properties of `Object`, `Array`, `Math`,
-    /// `JSON`, `Number`, `String`, `Symbol`, `Reflect`, and `Promise`, and of
-    /// the Console Standard methods of `console`. Enabled by default.
+    /// (with a `target` of ES2015 or later) and unused `Object.keys` calls on
+    /// object and array literals, and allow `collapse_vars` to move values past
+    /// reads of the static properties of `Object`, `Array`, `Math`, `JSON`,
+    /// `Number`, `String`, `Symbol`, `Reflect`, and `Promise`, and of the
+    /// Console Standard methods of `console`. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
     /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->

@@ -1,6 +1,7 @@
 //! Strips unused side-effect-free expressions and `/* #__PURE__ */` calls
 //! (`side_effects`), and with `pristine_globals`, empty `Map`, `Set`,
-//! `WeakMap`, and `WeakSet` constructions.
+//! `WeakMap`, and `WeakSet` constructions and `Object.keys` calls on object
+//! and array literals.
 //!
 //! Keeps only observable sub-expressions in statement expressions, `void`
 //! operands, `for` headers, and non-final sequence items.
@@ -11,6 +12,7 @@
 //! (a, b());
 //! /* #__PURE__ */ wrap(effect());
 //! new Map();
+//! Object.keys({ a: 1 }).length;
 //!
 //! // After
 //! b();
@@ -52,6 +54,11 @@ impl Compressor {
     #[inline(always)]
     fn drop_value_fast(&self, ast: &Ast<'_>, expr: Expr) -> Option<Option<Expr>> {
         match ast.expr_data(expr) {
+            ExprData::MemberExpression(_) | ExprData::CallExpression(_)
+                if self.listed_literal(ast, expr).is_some() =>
+            {
+                None
+            }
             ExprData::AssignmentExpression(_)
             | ExprData::UpdateExpression(_)
             | ExprData::AwaitExpression(_)
@@ -477,6 +484,11 @@ impl Compressor {
                 }
             }
             ExprData::NewExpression(new) if self.creates_empty_collection(ast, new) => {}
+            ExprData::MemberExpression(_) | ExprData::CallExpression(_)
+                if let Some(object) = self.listed_literal(ast, expr) =>
+            {
+                self.collect_effects(ast, object, effects);
+            }
             ExprData::CallExpression(_) | ExprData::NewExpression(_)
                 if let Some(arguments) = effects::pure_arguments(ast, expr) =>
             {

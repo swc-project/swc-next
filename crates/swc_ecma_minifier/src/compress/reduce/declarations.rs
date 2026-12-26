@@ -827,6 +827,19 @@ impl Declarations {
         ) {
             return None;
         }
+        self.init_end(ast, semantic, declaration, declarator)
+    }
+
+    /// The first tree position after `declarator`, the declarator of
+    /// `declaration`, when all code after it in the scope of the declaration
+    /// runs after its initialization. The caller excludes nested code.
+    pub(super) fn init_end(
+        &self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        declaration: Declaration,
+        declarator: Declarator,
+    ) -> Option<u32> {
         let dominates = match declarator.kind {
             VariableKind::Var => self.top_level.contains(declarator.holder.node_id()),
             // A switch can jump past a lexical initialization.
