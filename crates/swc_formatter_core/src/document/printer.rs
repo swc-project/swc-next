@@ -4,10 +4,7 @@ use std::{fmt, range::Range};
 
 use super::{
     AlignText, Condition, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction,
-    indent,
-    instruction::IndentPart,
-    layout::Mode,
-    text::{Text, Width},
+    indent, instruction::IndentPart, layout::Mode, text::Text,
 };
 use crate::{IndentStyle, LineEnding, PrintOptions};
 use swc_next_allocator::vec::ArenaVec;
@@ -39,14 +36,9 @@ trait ProbeKind {
 
     fn continuation(&self) -> Option<ContinuationProbe>;
 
-    /// An exact prefix advances the cursor before the continuation is measured.
-    fn prepare(
-        &self,
-        _current: &mut Frame<'_>,
-        _column: usize,
-        _pending_line: &mut bool,
-    ) -> Option<usize> {
-        None
+    /// Returns whether an exact prefix was consumed before the continuation.
+    fn prepare(&self, _current: &mut Frame<'_>, _width: &mut ProbeWidth) -> bool {
+        false
     }
 
     fn start_entry(
@@ -846,6 +838,12 @@ fn print_impl<
             }
             break;
         };
+        // Plain text survives flattening unchanged. Dispatch it directly before
+        // projecting other instructions, which can themselves produce text.
+        if let Instruction::Text { source, width } = *source_element {
+            output.write(Text::from_parts(source, width), options);
+            continue;
+        }
         let flattened;
         let element = if flat {
             let Some(element) = source_element.flattened() else {
@@ -1161,7 +1159,7 @@ fn print_impl<
                 if flat {
                     let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
                     cursor.current.remaining = rest;
-                    output.write_flat_contents(group, options);
+                    output.write_flat_group(group, summary, options);
                     continue;
                 }
                 modes.push(GroupState { restore_mode: mode });
@@ -1366,19 +1364,47 @@ fn fill_part<'a>(
 }
 
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
-    // Only measured flat groups and runs of unconditional text may skip
-    // the interpreter. Neither can change the surrounding layout state.
+    // A measured group emits only single-column ASCII and line spaces.
+    // Fitting merges adjacent line spaces, so count the bytes actually written.
     #[inline(never)]
-    fn write_flat_contents(&mut self, contents: &[Instruction<'_>], options: PrintOptions) {
+    fn write_flat_group(
+        &mut self,
+        contents: &[Instruction<'_>],
+        summary: FlatSummary,
+        options: PrintOptions,
+    ) {
+        // A group with no visible text or line spaces leaves indentation pending.
+        if summary.width == 0 && !summary.starts_with_line && !summary.ends_with_line {
+            return;
+        }
+        self.write_indent(options);
+        let start = self.text.len();
         for element in contents {
-            let text = match *element {
-                Instruction::Text { source, width } | Instruction::TextIfFlat { source, width } => {
-                    Text::from_parts(source, width)
+            match *element {
+                Instruction::Text { source, .. } | Instruction::TextIfFlat { source, .. } => {
+                    let source = source.as_str();
+                    // Most punctuation and separators contain just one byte.
+                    if let [byte] = source.as_bytes() {
+                        self.text.push(char::from(*byte));
+                    } else {
+                        self.text.push_str(source);
+                    }
                 }
-                Instruction::NormalLine => Text::new(" "),
-                _ => continue,
+                Instruction::NormalLine => self.text.push(' '),
+                _ => {}
+            }
+        }
+        self.view.column += self.text.len() - start;
+    }
+
+    // A Fill prefix may contain Unicode or multiline text.
+    #[inline(never)]
+    fn write_text_run(&mut self, contents: &[Instruction<'_>], options: PrintOptions) {
+        for part in contents {
+            let Instruction::Text { source, width } = *part else {
+                unreachable!("fill prefix requires a run of text")
             };
-            self.write(text, options);
+            self.write(Text::from_parts(source, width), options);
         }
     }
 
@@ -1410,7 +1436,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         let mut prefix = prefix;
         let mut write_word = |output: &mut Self, word| {
             if !prefix.is_empty() {
-                output.write_flat_contents(prefix, options);
+                output.write_text_run(prefix, options);
                 prefix = &[];
             }
             output.write(word, options);
@@ -1461,24 +1487,20 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
-    #[inline]
-    fn write(&mut self, text: Text<'_>, options: PrintOptions) {
-        self.write_parts(text.source(), text.width(), options);
-    }
-
     // Keep common text emission inline in both interpreter specializations.
     #[inline(always)]
-    fn write_parts(&mut self, source: &str, width: Width, options: PrintOptions) {
+    fn write(&mut self, text: Text<'_>, options: PrintOptions) {
+        let source = text.source();
         if INDENT_SLOTS != 0 && source.is_empty() {
             return;
         }
         self.write_indent(options);
-        if options.line_ending != LineEnding::Lf && source.contains('\n') {
+        if options.line_ending != LineEnding::Lf && !text.is_single_line() {
             self.write_text_lines(source, options.line_ending);
         } else {
             self.text.push_str(source);
         }
-        self.view.column = Text::from_source_parts(source, width).advance_column(self.view.column);
+        self.view.column = text.advance_column(self.view.column);
     }
 
     fn write_text_lines(&mut self, source: &str, ending: LineEnding) {
@@ -1492,6 +1514,9 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
 
     #[inline]
     fn trim_text(&mut self) -> usize {
+        if !matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
+            return 0;
+        }
         let len = self.text.trim_end_matches([' ', '\t']).len();
         let trimmed = self.text.len() - len;
         self.text.truncate(len);
@@ -1607,14 +1632,50 @@ impl ProbeKind for PreparedGroup {
         Some(ContinuationProbe::Group)
     }
 
-    fn prepare(
-        &self,
-        current: &mut Frame<'_>,
-        column: usize,
-        pending_line: &mut bool,
-    ) -> Option<usize> {
+    fn prepare(&self, current: &mut Frame<'_>, width: &mut ProbeWidth) -> bool {
         current.remaining = &current.remaining[self.end_offset..];
-        Some(self.summary.advance(column, pending_line))
+        width.advance(self.summary);
+        true
+    }
+}
+
+/// Column state used by fit probes. A line space contributes to a fit
+/// only when followed by nonempty text.
+#[derive(Default)]
+struct ProbeWidth {
+    column: usize,
+    pending_line_space: bool,
+    trailing_space: usize,
+}
+
+impl ProbeWidth {
+    fn advance(&mut self, summary: FlatSummary) {
+        self.column = summary.advance(self.column, &mut self.pending_line_space);
+    }
+
+    #[inline(always)]
+    fn fits_text<const EXTENDED: bool>(&mut self, text: Text<'_>, line_width: usize) -> bool {
+        let source = text.source();
+        if EXTENDED && source.is_empty() {
+            return true;
+        }
+        if self.pending_line_space {
+            self.column += 1;
+            if EXTENDED {
+                self.trailing_space += 1;
+            }
+        }
+        self.pending_line_space = false;
+        if EXTENDED {
+            let trimmed = source.trim_end_matches([' ', '\t']).len();
+            self.trailing_space = if trimmed == 0 {
+                self.trailing_space + source.len()
+            } else {
+                source.len() - trimmed
+            };
+        }
+        self.column = text.advance_column(self.column);
+        self.column <= line_width
     }
 }
 
@@ -1647,6 +1708,14 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             fills: parent_fills,
             entries: parent_entries,
         } = request;
+        let mut measure = ProbeWidth {
+            column: output.column,
+            ..ProbeWidth::default()
+        };
+        let prepared = kind.prepare(&mut current, &mut measure);
+        if measure.column > line_width {
+            return false;
+        }
         let Self {
             options,
             modes,
@@ -1663,17 +1732,13 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
         // Count these Fills instead of storing their scopes. Their entry tags
         // must not consume the borrowed contexts of Fills already being printed.
         let mut uncommitted_fills = 0usize;
-        let mut pending_line_space = false;
-        let mut trailing_space = 0;
-        let mut column = output.column;
         modes.clear();
         frames.clear();
         if let Some(continuation) = continuation {
             frames.push(continuation);
         }
         let mut mode = Mode::Flat;
-        if let Some(next_column) = kind.prepare(&mut current, column, &mut pending_line_space) {
-            column = next_column;
+        if prepared {
             mode = incoming_mode;
         } else if let Some(ContinuationProbe::Group) = kind.continuation() {
             modes.push(GroupState {
@@ -1687,61 +1752,36 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             parent_len: pending_frames.len(),
         };
         let mut parent_len = parents.len();
-        if column > line_width {
-            return false;
-        }
-        // Active text and committed flat line spaces advance the probe column.
         while let Some((source_element, flat)) = cursor.next(&mut mode) {
-            let element = source_element;
+            // As in the print loop, plain text needs no flat projection.
+            if let Instruction::Text { source, width } = *source_element {
+                if !measure.fits_text::<EXTENDED>(Text::from_parts(source, width), line_width) {
+                    return false;
+                }
+                continue;
+            }
             let flattened;
             let element = if flat {
-                let Some(element) = element.flattened() else {
+                let Some(element) = source_element.flattened() else {
                     continue;
                 };
                 flattened = element;
                 &flattened
             } else {
-                element
+                source_element
             };
             match *element {
-                Instruction::Text { .. }
-                | Instruction::TextIfBreak { .. }
-                | Instruction::TextIfFlat { .. }
-                | Instruction::IndentPadding(_) => {
-                    let text = match *element {
-                        Instruction::TextIfBreak { .. } if mode == Mode::Flat => continue,
-                        Instruction::TextIfFlat { .. } if mode == Mode::Break => continue,
-                        Instruction::Text { source, width }
-                        | Instruction::TextIfBreak { source, width }
-                        | Instruction::TextIfFlat { source, width } => {
-                            Text::from_parts(source, width)
-                        }
-                        Instruction::IndentPadding(used) => indent::padding(used, *options),
-                        _ => unreachable!(),
-                    };
-                    let source = text.source();
-                    if EXTENDED && source.is_empty() {
-                        continue;
+                Instruction::TextIfBreak { .. } if mode == Mode::Flat => continue,
+                Instruction::TextIfFlat { .. } if mode == Mode::Break => continue,
+                Instruction::Text { source, width }
+                | Instruction::TextIfBreak { source, width }
+                | Instruction::TextIfFlat { source, width } => {
+                    if !measure.fits_text::<EXTENDED>(Text::from_parts(source, width), line_width) {
+                        return false;
                     }
-                    if pending_line_space {
-                        // Prettier fits defers `line` spaces until nonempty text,
-                        // independently of the number of spaces actually printed.
-                        column += 1;
-                        if EXTENDED {
-                            trailing_space += 1;
-                        }
-                    }
-                    pending_line_space = false;
-                    if EXTENDED {
-                        let trimmed = source.trim_end_matches([' ', '\t']).len();
-                        trailing_space = if trimmed == 0 {
-                            trailing_space + source.len()
-                        } else {
-                            source.len() - trimmed
-                        };
-                    }
-                    column = text.advance_column(column);
-                    if column > line_width {
+                }
+                Instruction::IndentPadding(used) => {
+                    if !measure.fits_text::<EXTENDED>(indent::padding(used, *options), line_width) {
                         return false;
                     }
                 }
@@ -1767,10 +1807,10 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                     if mode == Mode::Flat =>
                 {
                     if flat_line_space(element).is_some() {
-                        if kind.line(pending_line_space) {
+                        if kind.line(measure.pending_line_space) {
                             return true;
                         }
-                        pending_line_space = true;
+                        measure.pending_line_space = true;
                     }
                 }
                 Instruction::SoftLine
@@ -1785,11 +1825,11 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 Instruction::IndentedLineGroup(_) => {
                     if kind.layout_dependency()
                         || mode == Mode::Break
-                        || kind.line(pending_line_space)
+                        || kind.line(measure.pending_line_space)
                     {
                         return true;
                     }
-                    pending_line_space = true;
+                    measure.pending_line_space = true;
                 }
                 Instruction::StartGroup {
                     request,
@@ -1819,8 +1859,8 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         return true;
                     }
                     if !EXTENDED && mode == Mode::Flat {
-                        column = summary.advance(column, &mut pending_line_space);
-                        if column > line_width {
+                        measure.advance(summary);
+                        if measure.column > line_width {
                             return false;
                         }
                         cursor.current.remaining = &cursor.current.remaining[end_offset as usize..];
@@ -1913,8 +1953,8 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         if kind.layout_dependency() {
                             return true;
                         }
-                        column = column.saturating_sub(trailing_space);
-                        trailing_space = 0;
+                        measure.column = measure.column.saturating_sub(measure.trailing_space);
+                        measure.trailing_space = 0;
                     }
                 }
                 Instruction::StartFill if !K::BOUNDED => {
@@ -1957,7 +1997,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                     }
                 }
                 Instruction::StartFillPart { end_offset } => {
-                    if kind.start_entry(column, pending_line_space, || {
+                    if kind.start_entry(measure.column, measure.pending_line_space, || {
                         cursor.ends_fill_after_part(end_offset)
                     }) {
                         return true;
@@ -1988,6 +2028,6 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::EndRichIndent(_) => {}
             }
         }
-        column <= line_width
+        measure.column <= line_width
     }
 }

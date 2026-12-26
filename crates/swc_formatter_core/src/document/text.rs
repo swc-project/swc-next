@@ -105,14 +105,6 @@ impl<'a> Text<'a> {
         self.source
     }
 
-    pub(super) const fn from_source_parts(source: &'a str, width: Width) -> Self {
-        Self { source, width }
-    }
-
-    pub(super) const fn width(self) -> Width {
-        self.width
-    }
-
     pub(super) fn is_single_line(self) -> bool {
         matches!(self.width.kind, WidthKind::Ascii | WidthKind::Unicode)
     }

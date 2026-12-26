@@ -40,16 +40,28 @@ pub(super) fn padding(used: u32, options: PrintOptions) -> Text<'static> {
 }
 
 pub(super) fn append_whitespace(output: &mut String, style: IndentStyle, count: usize) {
+    const BLOCK: usize = 16;
+    if count == 0 {
+        return;
+    }
     let byte = match style {
         IndentStyle::Space => b' ',
         IndentStyle::Tab => b'\t',
     };
-    let end = output
+    // SAFETY: Appending ASCII whitespace and truncating within that suffix preserves UTF-8.
+    let bytes = unsafe { output.as_mut_vec() };
+    // Emit short runs with one fixed-size copy when it cannot force a reallocation.
+    if count <= BLOCK && bytes.capacity() - bytes.len() >= BLOCK {
+        let end = bytes.len() + count;
+        bytes.extend_from_slice(&[byte; BLOCK]);
+        bytes.truncate(end);
+        return;
+    }
+    let end = bytes
         .len()
         .checked_add(count)
         .expect("indentation exceeds output capacity");
-    // SAFETY: Resizing upwards with ASCII whitespace preserves UTF-8.
-    unsafe { output.as_mut_vec().resize(end, byte) };
+    bytes.resize(end, byte);
 }
 
 #[derive(Clone, Copy, Default)]

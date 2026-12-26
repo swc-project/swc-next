@@ -1350,15 +1350,26 @@ fn pending_whitespace() {
 
 #[test]
 fn standard_line_spaces() {
-    let adjacent = flat_width_document(3, |writer| {
+    let adjacent_lines = |writer: &mut Writer<'_>| {
         writer.group(false, |writer| {
             writer.text("a");
             writer.line();
             writer.line();
             writer.text("b");
         });
-    });
+    };
+    let adjacent = flat_width_document(3, adjacent_lines);
     assert_eq!(adjacent, "a  b");
+
+    let following = flat_width_document(6, |writer| {
+        adjacent_lines(writer);
+        writer.group(false, |writer| {
+            writer.text("c");
+            writer.line();
+            writer.text("d");
+        });
+    });
+    assert_eq!(following, "a  bc\nd");
 
     let trailing = flat_width_document(3, |writer| {
         writer.group(false, |writer| {

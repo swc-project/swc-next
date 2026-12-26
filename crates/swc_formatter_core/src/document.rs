@@ -301,8 +301,11 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             _ => return None,
         };
         let separator = summary.ends_with_line || starts_with_line;
-        total_width += width + u64::from(summary.has_text && separator);
-        summary.starts_with_line |= !summary.has_text && separator;
+        total_width += width;
+        if separator {
+            total_width += u64::from(summary.has_text);
+            summary.starts_with_line |= !summary.has_text;
+        }
         summary.has_text = true;
         summary.ends_with_line = ends_with_line;
     }
