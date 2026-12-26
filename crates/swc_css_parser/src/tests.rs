@@ -350,6 +350,13 @@ fn tokens() {
 
 #[test]
 fn nesting() {
+    let parsed = valid(r#".a{a:hover[href^="data:text/html;"]{color:red}}"#);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Selector, r#"a:hover[href^="data:text/html;"]"#))
+    );
+
     let parsed = valid(".a{a:hover,b:is(.x,.y){color:red}left:calc(2px + var(--n))}");
     assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
     assert!(parsed.regions.contains(&(S::Selector, "b:is(.x,.y)")));
@@ -578,7 +585,8 @@ fn editing() {
     edits("@mixin x($图:1){.#{$图}{font:{size:1em}}}", Dialect::Scss);
     edits("@rules:{.@{图}{.m(1;2)}};//😀\na{@rules()}", Dialect::Less);
 
-    let layers = "url(a),".repeat(64);
+    // Keep the semicolon inside the URL so these values exercise lookahead.
+    let layers = "url(a;b),".repeat(64);
     let source = format!("a{{background:{layers}blue;mask:{layers}none;color:red}}");
     let parsed = valid(&source);
     assert!(parsed.regions.contains(&(S::Declaration, "color:red")));

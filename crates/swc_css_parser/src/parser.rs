@@ -3,7 +3,7 @@
 //! the queue in order, without retokenizing or replaying sink callbacks.
 
 use crate::{
-    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, ParseOptions, Sink,
+    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, ParseOptions, Sink, Span,
     SyntaxKind as S, TokenKind as K,
     lexer::{Lexer, Token, ascii_prefix, custom_name},
     recovery::closes_group,
@@ -63,6 +63,7 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
         source,
         sink,
         token: lexer.first(),
+        token_start: 0,
         lexer,
         pending: Lookahead::new(),
         depth: 0,
@@ -108,7 +109,7 @@ impl Lookahead {
         Self {
             prefix: [Token {
                 kind: K::Eof,
-                span: (0..0).into(),
+                end: 0,
             }; INLINE_TOKENS],
             overflow: Vec::new(),
             read: 0,
@@ -164,6 +165,9 @@ struct Parser<'a, 's, T: ?Sized, const EXTENDED: bool, const POSTCSS: bool> {
     sink: &'s mut T,
     lexer: Lexer<'a, EXTENDED, POSTCSS>,
     token: Token,
+    // Tokens partition the input, including trivia and errors. Lookahead
+    // stores just their ends and only bump advances this cursor.
+    token_start: u32,
     pending: Lookahead,
     depth: usize,
     // In a conditional prelude, the byte boundary already known to be
@@ -174,8 +178,12 @@ struct Parser<'a, 's, T: ?Sized, const EXTENDED: bool, const POSTCSS: bool> {
 impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     Parser<'_, '_, T, EXTENDED, POSTCSS>
 {
+    fn token_span(&self) -> Span {
+        (self.token_start..self.token.end).into()
+    }
+
     fn boundary(&mut self, kind: EventKind) {
-        let at = self.token.span.start;
+        let at = self.token_start;
         self.sink.event(Event {
             kind,
             span: (at..at).into(),
@@ -197,7 +205,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
 
     #[inline(always)]
     fn bump(&mut self) {
-        let Token { kind, span } = self.token;
+        let Token { kind, end } = self.token;
         match kind {
             K::Eof => unreachable!(),
             K::BadUrl => self.error(Error::InvalidUrl),
@@ -208,8 +216,9 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         }
         self.sink.event(Event {
             kind: EventKind::Token(kind),
-            span,
+            span: self.token_span(),
         });
+        self.token_start = end;
         self.token = self.pending.pop().unwrap_or_else(|| self.lexer.next());
     }
 
@@ -256,7 +265,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     // custom property, whose value may contain arbitrary blocks.
     fn item_kind(&mut self, body: Body) -> S {
         if (EXTENDED || POSTCSS) && body == Body::Declarations && self.token.kind == K::Ident {
-            return if custom_name(span_text(self.source, self.token.span)) {
+            return if custom_name(span_text(self.source, self.token_span())) {
                 S::CustomProperty
             } else {
                 S::Declaration
@@ -275,7 +284,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         if self.token.kind != K::Ident {
             return S::QualifiedRule;
         }
-        let custom = custom_name(span_text(self.source, self.token.span));
+        let custom = custom_name(span_text(self.source, self.token_span()));
         if !POSTCSS && body == Body::Rules && !custom {
             return S::QualifiedRule;
         }
@@ -357,6 +366,14 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     // Look only as far as the first exposed block or statement terminator.
     // A Less mixin can have exactly the same head as a qualified rule.
     fn before_block(&mut self, mut i: usize, statement: S) -> S {
+        // Only probe at the lexer cursor. If a simple declaration ends
+        // before a block can start, its value needs no token queue.
+        if statement == S::Declaration
+            && self.pending.read + i == self.pending.len
+            && self.lexer.has_plain_terminator()
+        {
+            return statement;
+        }
         let mut empty = true;
         let start = i;
         loop {
@@ -415,7 +432,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         let Some(until) = self.condition_checked_until else {
             return false;
         };
-        let start = self.token.span.start;
+        let start = self.token_start;
         if start < until {
             return false;
         }
@@ -424,7 +441,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         let mut end = 0;
         if !closes_group(K::LParen, self.depth - 1, || {
             let token = lexer.next();
-            end = token.span.end;
+            end = token.end;
             token.kind
         }) {
             return true;
@@ -440,7 +457,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         if less
             && (matches!(first, K::Hash | K::Delim('.' | '#' | '&'))
                 || (matches!(first, K::Dimension | K::Number)
-                    && span_text(self.source, self.token.span).starts_with('.')))
+                    && span_text(self.source, self.token_span()).starts_with('.')))
         {
             return self.before_block(0, S::MixinCall);
         }
@@ -475,7 +492,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                     if variable {
                         return S::VariableDeclaration;
                     }
-                    if custom_name(span_text(self.source, self.token.span)) {
+                    if custom_name(span_text(self.source, self.token_span())) {
                         return if body != Body::Rules {
                             S::CustomProperty
                         } else {
@@ -740,7 +757,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     }
 
     fn at_rule(&mut self, parent: Body) {
-        let name = &span_text(self.source, self.token.span)[1..];
+        let name = &span_text(self.source, self.token_span())[1..];
         let mut at = if EXTENDED && self.lexer.dialect == Dialect::Scss && directive(name) {
             At::Scss
         } else {

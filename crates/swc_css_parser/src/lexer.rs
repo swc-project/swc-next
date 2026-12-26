@@ -1,12 +1,14 @@
 //! CSS Syntax tokenization over the original UTF-8. Treat CRLF as one
 //! newline and NUL as a replacement character without rewriting the input.
 
-use crate::{Dialect, Span, TokenKind as K};
+use swc_next_simd::memchr::AsciiByteSet;
+
+use crate::{Dialect, TokenKind as K};
 
 #[derive(Clone, Copy)]
 pub(super) struct Token {
     pub kind: K,
-    pub span: Span,
+    pub end: u32,
 }
 
 const fn newline(c: u8) -> bool {
@@ -17,39 +19,84 @@ const fn space(c: u8) -> bool {
     matches!(c, b' ' | b'\t') || newline(c)
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum NameByte {
-    Other,
-    Space,
-    Continue,
-    Start,
-}
-
-// Every byte of a non-ASCII code point continues a name. Escapes are handled separately.
-const NAME: [NameByte; 256] = {
-    let mut table = [NameByte::Other; 256];
+// Single-byte punctuation has a fixed token kind. The EOF sentinel
+// identifies all other bytes when building BYTE_CLASS.
+const PUNCTUATION: [K; 256] = {
+    let mut table = [K::Eof; 256];
     let mut i = 0;
     while i < table.len() {
-        let byte = i as u8;
-        if byte.is_ascii_alphabetic() || byte == b'_' || byte >= 128 || byte == 0 {
-            table[i] = NameByte::Start;
-        } else if byte.is_ascii_digit() || byte == b'-' {
-            table[i] = NameByte::Continue;
-        } else if space(byte) {
-            table[i] = NameByte::Space;
-        }
+        table[i] = match i as u8 {
+            b'{' => K::LBrace,
+            b'}' => K::RBrace,
+            b'[' => K::LBracket,
+            b']' => K::RBracket,
+            b'(' => K::LParen,
+            b')' => K::RParen,
+            b':' => K::Colon,
+            b';' => K::Semicolon,
+            b',' => K::Comma,
+            c @ (b'&' | b'*' | b'>' | b'=' | b'~' | b'!' | b'|' | b'%') => K::Delim(c as char),
+            _ => K::Eof,
+        };
+        i += 1;
+    }
+    table
+};
+
+// Share byte classes between token dispatch and name scans. A fieldless
+// class avoids decoding a TokenKind tag for every leading byte.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ByteClass {
+    Punctuation,
+    Space,
+    NameStart,
+    Digit,
+    Dot,
+    Other,
+}
+
+// Every non-ASCII byte continues a name. Escapes are handled separately.
+const BYTE_CLASS: [ByteClass; 256] = {
+    let mut table = [ByteClass::Other; 256];
+    let mut i = 0;
+    while i < table.len() {
+        table[i] = match i as u8 {
+            c if c.is_ascii_alphabetic() || c == b'_' || c >= 128 || c == 0 => ByteClass::NameStart,
+            c if space(c) => ByteClass::Space,
+            b'0'..=b'9' => ByteClass::Digit,
+            b'.' => ByteClass::Dot,
+            _ if !matches!(PUNCTUATION[i], K::Eof) => ByteClass::Punctuation,
+            _ => ByteClass::Other,
+        };
         i += 1;
     }
     table
 };
 
 const fn name_start(c: u8) -> bool {
-    matches!(NAME[c as usize], NameByte::Start)
+    matches!(BYTE_CLASS[c as usize], ByteClass::NameStart)
 }
 
-fn name_char(c: u8) -> bool {
-    matches!(NAME[usize::from(c)], NameByte::Start | NameByte::Continue)
+const fn name_char(c: u8) -> bool {
+    c == b'-'
+        || matches!(
+            BYTE_CLASS[c as usize],
+            ByteClass::NameStart | ByteClass::Digit
+        )
 }
+
+// Non-ASCII bytes and NUL continue a name. Only ASCII can end the run.
+const NAME_END: AsciiByteSet = {
+    let mut end = AsciiByteSet::new(b"");
+    let mut byte = 0;
+    while byte < 128 {
+        if !name_char(byte) {
+            end = end.with_range(byte, byte);
+        }
+        byte += 1;
+    }
+    end
+};
 
 fn valid_escape(bytes: &[u8]) -> bool {
     matches!(bytes, [b'\\', c, ..] if !newline(*c))
@@ -122,6 +169,7 @@ pub(super) fn ascii_prefix(name: &str, prefix: &[u8]) -> Option<usize> {
     Some(i)
 }
 
+#[inline]
 pub(super) fn custom_name(name: &str) -> bool {
     match name.as_bytes() {
         [b'-', b'-', ..] => true,
@@ -158,83 +206,91 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             self.pos = '\u{feff}'.len_utf8();
             return Token {
                 kind: K::Bom,
-                span: (0..self.pos as u32).into(),
+                end: self.pos as u32,
             };
         }
         self.next()
     }
 
+    // Ordinary functions can be balanced without buffering their tokens.
+    // Only accept an exposed terminator. Leave nested delimiters (including
+    // semicolons in URLs), strings, comments and escapes to token lookahead.
+    pub fn has_plain_terminator(&self) -> bool {
+        const STOP: AsciiByteSet = AsciiByteSet::new(b";}{()[/\\\"'`");
+        let mut rest = &self.bytes[self.pos..];
+        let mut depth = 0usize;
+        while let Some(i) = STOP.find(rest) {
+            match rest[i] {
+                b';' | b'}' => return depth == 0,
+                b'(' if depth < crate::parser::MAX_DEPTH => depth += 1,
+                b')' if depth != 0 => depth -= 1,
+                _ => return false,
+            }
+            rest = &rest[i + 1..];
+        }
+        false
+    }
+
     pub fn next(&mut self) -> Token {
-        let start = self.pos;
-        let kind = self.scan();
         Token {
-            kind,
-            span: (start as u32..self.pos as u32).into(),
+            kind: self.scan(),
+            end: self.pos as u32,
         }
     }
 
     #[inline(always)]
     fn scan(&mut self) -> K {
         let start = self.pos;
-        let rest = &self.bytes[start..];
-        let Some(&first) = rest.first() else {
+        let Some(&first) = self.bytes.get(start) else {
             return K::Eof;
         };
         self.pos += 1;
-        // The end of input was handled above. Use its tag for bytes that
-        // need a full token scan, keeping punctuation on one dispatch path.
-        const DISPATCH: [K; 256] = {
-            let mut table = [K::Eof; 256];
-            let mut i = 0;
-            while i < table.len() {
-                table[i] = match i as u8 {
-                    b'{' => K::LBrace,
-                    b'}' => K::RBrace,
-                    b'[' => K::LBracket,
-                    b']' => K::RBracket,
-                    b'(' => K::LParen,
-                    b')' => K::RParen,
-                    b':' => K::Colon,
-                    b';' => K::Semicolon,
-                    b',' => K::Comma,
-                    c @ (b'&' | b'*' | b'>' | b'=' | b'~' | b'!' | b'|' | b'%') => {
-                        K::Delim(c as char)
-                    }
-                    c if space(c) => K::Whitespace,
-                    c if name_start(c) => K::Ident,
-                    b'0'..=b'9' | b'.' => K::Number,
-                    _ => K::Eof,
-                };
-                i += 1;
-            }
-            table
-        };
-        match DISPATCH[first as usize] {
-            K::Eof => self.scan_token(start, first),
-            K::Ident => self.ident(start),
-            K::Number => {
-                // A class selector is just a delimiter followed by a name.
-                if first == b'.' {
-                    if !rest.get(1).is_some_and(u8::is_ascii_digit) {
-                        return K::Delim('.');
-                    }
-                    self.pos = start;
-                }
-                self.number()
-            }
-            K::Whitespace => {
+        match BYTE_CLASS[usize::from(first)] {
+            ByteClass::Punctuation => PUNCTUATION[usize::from(first)],
+            ByteClass::NameStart => self.ident(start),
+            ByteClass::Space => {
                 self.skip_spaces();
                 K::Whitespace
             }
-            kind => kind,
+            ByteClass::Digit => self.number(),
+            ByteClass::Dot => {
+                // A class selector is just a delimiter followed by a name.
+                if !self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
+                    return K::Delim('.');
+                }
+                self.pos = start;
+                self.number()
+            }
+            ByteClass::Other => self.scan_token(start, first),
         }
     }
 
-    // Avoid duplicating names, strings and numeric scanning at each
-    // punctuation and trivia dispatch in the parser.
+    // Keep uncommon token forms out of the inlined punctuation, name
+    // and whitespace dispatch.
     #[inline(never)]
     fn scan_token(&mut self, start: usize, first: u8) -> K {
         let rest = &self.bytes[start..];
+        match first {
+            b'-' if rest.starts_with(b"-->") => {
+                self.pos += 2;
+                K::Cdc
+            }
+            b'-' if starts_ident(rest) => self.ident_tail(start),
+            b'+' | b'-' if starts_number(rest) => self.number(),
+            b'\\' if valid_escape(rest) => {
+                self.pos = start;
+                self.ident_tail(start)
+            }
+            b'\\' => K::BadEscape,
+            _ => self.scan_symbol(first),
+        }
+    }
+
+    // Keep scans of strings, comments and prefixed names off the path
+    // for ordinary identifiers beginning with a hyphen.
+    #[inline(never)]
+    fn scan_symbol(&mut self, first: u8) -> K {
+        let rest = &self.bytes[self.pos..];
         match first {
             b'/' if self.eat(b'*') => self.block_comment(),
             b'/' if EXTENDED && !self.raw_value && self.eat(b'/') => {
@@ -245,61 +301,67 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
                 self.pos += 1;
                 K::InterpolationStart
             }
-            b'$' if (EXTENDED || POSTCSS) && starts_ident(&rest[1..]) => {
+            b'$' if (EXTENDED || POSTCSS) && starts_ident(rest) => {
                 self.name();
                 K::Variable
             }
             b'\'' | b'"' => self.string(first),
             b'`' if EXTENDED && self.dialect == Dialect::Less => self.string(first),
-            b'<' if rest.starts_with(b"<!--") => {
+            b'<' if rest.starts_with(b"!--") => {
                 self.pos += 3;
                 K::Cdo
             }
-            b'-' if rest.starts_with(b"-->") => {
-                self.pos += 2;
-                K::Cdc
-            }
-            b'@' if starts_ident(&rest[1..])
+            b'@' if starts_ident(rest)
                 || (EXTENDED
                     && self.dialect == Dialect::Less
-                    && rest.get(1).is_some_and(|&c| name_char(c))) =>
+                    && rest.first().is_some_and(|&c| name_char(c))) =>
             {
                 self.name();
                 K::AtKeyword
             }
-            b'#' if rest.get(1).is_some_and(|&c| name_char(c)) || valid_escape(&rest[1..]) => {
+            b'#' if rest.first().is_some_and(|&c| name_char(c)) || valid_escape(rest) => {
                 self.name();
                 K::Hash
             }
-            b'+' | b'-' if starts_number(rest) => self.number(),
-            b'-' | b'\\' if starts_ident(rest) => {
-                // The first name byte is already consumed unless it opens an escape.
-                if first == b'\\' {
-                    self.pos = start;
-                }
-                self.ident(start)
-            }
-            b'\\' => K::BadEscape,
             _ => K::Delim(first as char),
         }
     }
 
-    #[inline(never)]
+    // Most identifiers end within one SIMD block. Inline just that block
+    // in token dispatch and resume at the first escape or unscanned byte.
+    #[inline(always)]
     fn ident(&mut self, start: usize) -> K {
+        if let Some(block) = self.bytes[self.pos..].first_chunk::<16>() {
+            if let Some(n) = NAME_END.find(block) {
+                self.pos += n;
+                return match block[n] {
+                    b'(' => self.function(start),
+                    b'\\' => self.ident_tail(start),
+                    _ => K::Ident,
+                };
+            }
+            self.pos += block.len();
+        }
+        self.ident_tail(start)
+    }
+
+    #[inline(never)]
+    fn ident_tail(&mut self, start: usize) -> K {
         if self.name() != Some(b'(') {
             return K::Ident;
         }
-        // Only a possible escaped URL name needs a UTF-8 slice and decoding.
-        let name = &self.bytes[start..self.pos];
+        self.function(start)
+    }
+
+    #[inline(always)]
+    fn function(&mut self, start: usize) -> K {
+        // The first byte rules out most names without decoding escapes.
         self.pos += 1;
-        if name.eq_ignore_ascii_case(b"url")
-            || name.len() > 3
-                && matches!(name[0], b'u' | b'U' | b'\\')
-                && ascii_prefix(&self.source[start..self.pos - 1], b"url") == Some(name.len())
-        {
-            return self.url();
+        if matches!(self.bytes[start], b'u' | b'U' | b'\\') {
+            self.url_or_function(start)
+        } else {
+            K::Function
         }
-        K::Function
     }
 
     fn eat(&mut self, byte: u8) -> bool {
@@ -312,7 +374,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
 
     fn skip_spaces(&mut self) {
         while let Some(&c) = self.bytes.get(self.pos)
-            && NAME[usize::from(c)] == NameByte::Space
+            && BYTE_CLASS[usize::from(c)] == ByteClass::Space
         {
             self.pos += 1;
         }
@@ -334,11 +396,29 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         K::BadComment
     }
 
+    // Leave the matching byte for the caller, advancing to EOF on a miss.
+    #[inline]
+    fn skip_until(&mut self, special: &AsciiByteSet) -> Option<u8> {
+        let rest = &self.bytes[self.pos..];
+        self.pos += special.find(rest).unwrap_or(rest.len());
+        self.bytes.get(self.pos).copied()
+    }
+
     // Return the terminator so an identifier can recognize a function
     // without reading the byte after the name a second time.
     #[inline]
     fn name(&mut self) -> Option<u8> {
+        match self.skip_until(&NAME_END) {
+            Some(b'\\') => self.escaped_name(),
+            end => end,
+        }
+    }
+
+    #[inline(never)]
+    fn escaped_name(&mut self) -> Option<u8> {
         let mut pos = self.pos;
+        // Escapes often occur in runs. Finish the name without starting a
+        // new byte-set search after each escape.
         while let Some(&c) = self.bytes.get(pos) {
             if name_char(c) {
                 pos += 1;
@@ -353,34 +433,32 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         None
     }
 
-    fn digits(&mut self) {
-        while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
-            self.pos += 1;
-        }
-    }
-
     // Dispatch consumes the optional sign or first digit, but a leading
     // decimal point must still be read by the fraction scanner.
     #[inline(never)]
     fn number(&mut self) -> K {
-        self.digits();
-        if matches!(self.bytes[self.pos..], [b'.', b'0'..=b'9', ..]) {
-            self.pos += 1;
-            self.digits();
+        fn skip_digits(mut bytes: &[u8]) -> &[u8] {
+            while let [b'0'..=b'9', tail @ ..] = bytes {
+                bytes = tail;
+            }
+            bytes
         }
-        let exponent = match &self.bytes[self.pos..] {
-            [b'e' | b'E', b'+' | b'-', b'0'..=b'9', ..] => 2,
-            [b'e' | b'E', b'0'..=b'9', ..] => 1,
-            _ => 0,
-        };
-        if exponent != 0 {
-            self.pos += exponent;
-            self.digits();
+
+        let mut rest = skip_digits(&self.bytes[self.pos..]);
+        if let [b'.', b'0'..=b'9', tail @ ..] = rest {
+            rest = skip_digits(tail);
         }
-        if starts_ident(&self.bytes[self.pos..]) {
+        if let [b'e' | b'E', exponent @ ..] = rest
+            && let [b'+' | b'-', b'0'..=b'9', tail @ ..] | [b'0'..=b'9', tail @ ..] = exponent
+        {
+            rest = skip_digits(tail);
+        }
+        self.pos = self.bytes.len() - rest.len();
+        if starts_ident(rest) {
             self.name();
             K::Dimension
-        } else if self.eat(b'%') {
+        } else if rest.first() == Some(&b'%') {
+            self.pos += 1;
             K::Percentage
         } else {
             K::Number
@@ -401,27 +479,8 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
     fn string(&mut self, quote: u8) -> K {
         // A byte in the unmarked run cannot end a string, start an
         // escape or begin a nested SCSS interpolation.
-        const SPECIAL: [bool; 256] = {
-            let mut table = [false; 256];
-            let mut i = 0;
-            while i < 256 {
-                table[i] = matches!(
-                    i as u8,
-                    b'\\' | b'\'' | b'"' | b'\n' | b'\r' | 12 | b'#' | b'`'
-                );
-                i += 1;
-            }
-            table
-        };
-        loop {
-            let mut pos = self.pos;
-            while self.bytes.get(pos).is_some_and(|&c| !SPECIAL[c as usize]) {
-                pos += 1;
-            }
-            self.pos = pos;
-            let Some(&c) = self.bytes.get(pos) else {
-                break;
-            };
+        const SPECIAL: AsciiByteSet = AsciiByteSet::new(b"\\'\"\n\r\x0c#`");
+        while let Some(c) = self.skip_until(&SPECIAL) {
             if c == quote {
                 self.pos += 1;
                 return K::String;
@@ -481,7 +540,12 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         closed
     }
 
-    fn url(&mut self) -> K {
+    #[inline(never)]
+    fn url_or_function(&mut self, name_start: usize) -> K {
+        let name = &self.source[name_start..self.pos - 1];
+        if ascii_prefix(name, b"url") != Some(name.len()) {
+            return K::Function;
+        }
         let start = self.pos;
         self.skip_spaces();
         // Less allows an escaped quoted string as a URL argument. Expose
@@ -520,8 +584,11 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         }
         // Unquoted data URLs may contain semicolons, braces and comment-like
         // sequences. Even a bad URL consumes through the next unescaped ')'.
+        // The range includes whitespace and non-printable controls. CSS
+        // treats NUL as a replacement character, so it stays in the run.
+        const SPECIAL: AsciiByteSet = AsciiByteSet::new(b"()'\"\\\x7f").with_range(1, b' ');
         let mut bad = false;
-        while let Some(&c) = self.bytes.get(self.pos) {
+        while let Some(c) = self.skip_until(&SPECIAL) {
             if c == b')' {
                 self.pos += 1;
                 return if bad { K::BadUrl } else { K::Url };
@@ -533,7 +600,7 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             } else if valid_escape(&self.bytes[self.pos..]) {
                 self.pos = escape(self.source, self.pos).1;
             } else {
-                bad |= matches!(c, b'\'' | b'"' | b'(' | b'\\' | 1..=8 | 11 | 14..=31 | 127);
+                bad = true;
                 self.pos += 1;
             }
         }
@@ -543,8 +610,9 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
     // In particular, never start a line comment in a protocol-relative URL.
     // A preprocessor may also compute a URL with a nested function call.
     fn preprocessor_url(&mut self) -> K {
+        const SPECIAL: AsciiByteSet = AsciiByteSet::new(b"()'\"\\#@$");
         let mut depth = 1;
-        while let Some(&c) = self.bytes.get(self.pos) {
+        while let Some(c) = self.skip_until(&SPECIAL) {
             self.pos += 1;
             match c {
                 b')' => {
