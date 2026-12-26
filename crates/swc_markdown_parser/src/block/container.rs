@@ -173,26 +173,27 @@ impl Parser<'_> {
                 .rposition(|line| !line.blank(source))
                 .map_or(1, |i| i + 1),
         };
-        // With no following content, unindented text cannot become a
-        // heading, table or description list. Inline parsing still waits
-        // for definitions. MDX has additional block openers such as import.
-        if end == 1
-            && depth + 1 < self.options.max_nesting
+        // If every row starts with ordinary prose, no block opener, setext
+        // underline, table delimiter or description marker can split the body.
+        // Inline parsing still waits for definitions. MDX has other openers.
+        if depth + 1 < self.options.max_nesting
             && matches!(self.options.dialect, Dialect::Markdown | Dialect::Extended)
-            && first.virtual_spaces == 0
-            && matches!(
-                first.content_bytes(source).first(),
-                Some(b'a'..=b'z' | b'A'..=b'Z' | 0x80..)
-            )
+            && first.starts_prose(source)
+            && body[1..end].iter().all(|line| line.starts_prose(source))
         {
+            let lines = if end == 1 {
+                first.into()
+            } else {
+                SourceLines::from(&body[..end])
+            };
             self.records.push(Block {
-                lines: first.into(),
+                lines,
                 kind: BlockEvent::Paragraph,
             });
             return ContainerBody {
                 scanned,
                 next_item,
-                consumed: 1,
+                consumed: end,
                 children: 1,
                 task: None,
             };

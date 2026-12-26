@@ -225,7 +225,7 @@ impl<'a> Parser<'a> {
                 && p < *last_description.get_or_insert_with(|| {
                     p + rest
                         .iter()
-                        .rposition(|line| line.first_content_byte(source) == Some(b':'))
+                        .rposition(|line| line.has_description_marker(source))
                         .unwrap_or(0)
                 })
                 && let Some(list) = self.description_list(rest, depth)
@@ -683,6 +683,9 @@ fn paragraph_continuation(
     previous: SourceLine,
     line: SourceLine,
 ) -> ParagraphContinuation {
+    if line.starts_prose(source) {
+        return ParagraphContinuation::Text;
+    }
     let first = line.first_content_byte(source);
     if matches!(first, Some(b'-' | b'='))
         && let Some((level, marker)) = setext(source, line)
@@ -700,7 +703,31 @@ fn paragraph_continuation(
     }
 }
 
+// A link target immediately after the first closing bracket rules out a
+// definition or task marker. Leave escaped labels to the full parser.
+#[inline(never)]
+fn has_link_target_opener(text: &[u8]) -> bool {
+    memchr::memchr2(b']', b'\\', text)
+        .is_some_and(|i| matches!(&text[i..], [b']', b'(' | b'[', ..]))
+}
+
 impl SourceLine {
+    // Recognize only unindented lines that cannot open a non-paragraph
+    // block in Markdown. MDX checks module declarations separately.
+    #[inline]
+    fn starts_prose(self, source: &str) -> bool {
+        if self.virtual_spaces != 0 {
+            return false;
+        }
+        let text = self.content_bytes(source);
+        match text.first() {
+            Some(b'a'..=b'z' | b'A'..=b'Z' | b'(' | b'!' | 0x80..) => true,
+            Some(b'`') => !text.starts_with(b"```"),
+            Some(b'[') => has_link_target_opener(text),
+            _ => false,
+        }
+    }
+
     /// Whether this parser ends a paragraph at a type 7 HTML tag because an enclosing
     /// container accepted the line as a lazy continuation.
     pub fn starts_lazy_html(self, source: &str) -> bool {
@@ -720,10 +747,11 @@ impl SourceLine {
 
     /// Whether the first non-space text is a description marker in Extended.
     pub fn has_description_marker(self, source: &str) -> bool {
-        self.content_text(source)
-            .trim_start_matches([' ', '\t'])
-            .strip_prefix(':')
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+        let mut text = self.content_bytes(source);
+        while let [b' ' | b'\t', rest @ ..] = text {
+            text = rest;
+        }
+        matches!(text, [b':'] | [b':', b' ' | b'\t', ..])
     }
 
     /// Whether dedenting both lines and writing explicit container prefixes would
