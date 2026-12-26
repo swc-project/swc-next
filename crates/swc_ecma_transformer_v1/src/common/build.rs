@@ -113,9 +113,11 @@ pub(crate) fn clone_expr(ast: &mut Ast<'_>, resolver: &mut Resolver, expression:
         nodes: Vec<NodeId>,
     }
     impl<'ast> Visit<'ast> for Nodes<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
+        #[inline(never)]
         fn enter_node(&mut self, node: NodeKindData) {
             self.nodes.push(node.node_id());
         }
