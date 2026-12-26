@@ -39,6 +39,7 @@ fn is_line(element: I<'_>) -> bool {
         element,
         I::SoftLine
             | I::SoftLineIfGroupBreaks(_)
+            | I::IndentedLineGroup(_)
             | I::NormalLine
             | I::HardLine
             | I::HardLineOnly

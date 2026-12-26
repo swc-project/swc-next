@@ -379,6 +379,24 @@ pub(super) fn map_element<'a>(
     if operation.removes_lines() {
         match element {
             I::NormalLine | I::NormalLiteralLine => return Some(I::text(Text::new(" "))),
+            I::IndentedLineGroup(id) => {
+                // Removing the line must retain the group's binding for later conditions.
+                return Some(I::fragment(summarize_array(
+                    allocator,
+                    [
+                        I::StartGroup {
+                            request: GroupRequest::Auto,
+                            effect: Default::default(),
+                            id: Some(id),
+                            end_offset: 4,
+                        },
+                        I::StartIndent,
+                        I::text(Text::new(" ")),
+                        I::EndIndent,
+                        I::EndGroup(ScopeFacts::default()),
+                    ],
+                )));
+            }
             I::TextIfFlat { source, width } => return Some(I::Text { source, width }),
             I::IfBreak(c) => return Some(I::fragment(lookup(c.flat))),
             I::FlatIfBreak(c) => return Some(I::flat_fragment(FlatFragment(lookup(c.flat)))),
@@ -514,6 +532,7 @@ pub(super) fn map_element<'a>(
             id: Some(id),
             end_offset,
         }),
+        I::IndentedLineGroup(id) => remap_id(id).map(I::IndentedLineGroup),
         I::SoftLineIfGroupBreaks(id) => remap_id(id).map(I::SoftLineIfGroupBreaks),
         I::StartIndentIfBreak {
             target,

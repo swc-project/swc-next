@@ -199,7 +199,7 @@ fn completed_delimiter_layouts() {
     let fallback = writer.indented_delimited_fragment("(", prefix, body, suffix, ")");
     assert!(fallback.preferred_breaks());
     assert!(fallback.try_flat().is_none());
-    writer.flat(|writer| writer.write_fragment(fallback));
+    writer.write_fragment(fallback);
     let doc = writer.finish();
     assert_eq!(doc.print(PrintOptions::default()), "(source\n  valuetail)");
 
@@ -231,7 +231,7 @@ fn completed_delimiter_layouts() {
     let enclosed =
         writer.conditional_group_fragment(prefix, GroupRequest::Expanded, "(", body, ")");
     assert!(enclosed.try_flat().is_none());
-    writer.flat(|writer| writer.write_fragment(enclosed));
+    writer.write_fragment(enclosed);
     writer.line_suffix(|writer| write_comment_suffix(writer, "// outside"));
     writer.hard_line();
     let doc = writer.finish();

@@ -1012,6 +1012,49 @@ fn print_impl<
                     cursor.enter(LINE_BREAK, false, None);
                 }
             }
+            Instruction::IndentedLineGroup(id) => {
+                // The group contributes just a pending space. Measure the continuation
+                // in the enclosing mode, before committing the group's own mode.
+                let fits = output.view.start_group(mode)
+                    || probe.fits(
+                        ProbeRequest {
+                            current: cursor.current,
+                            pending: &cursor.suspended,
+                            continuation: None,
+                            kind: PreparedGroup {
+                                summary: FlatSummary {
+                                    ends_with_line: true,
+                                    ..Default::default()
+                                },
+                                end_offset: 0,
+                            },
+                            has_line_suffix: !suffixes.is_empty(),
+                            fills: fills.contexts(),
+                            entries: &entries,
+                        },
+                        &modes,
+                        &output.view,
+                        line_width,
+                        mode,
+                        group_modes,
+                    );
+                if fits {
+                    group_modes[id.index()] = Some(Mode::Flat);
+                    output.write(Text::new(" "), options);
+                } else {
+                    group_modes[id.index()] = Some(Mode::Break);
+                    cursor.enter(
+                        &[
+                            Instruction::StartIndent,
+                            Instruction::NormalLine,
+                            Instruction::EndIndent,
+                        ],
+                        false,
+                        Some(mode),
+                    );
+                    mode = Mode::Break;
+                }
+            }
             Instruction::StartGroup {
                 request,
                 effect,
@@ -1676,6 +1719,15 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::LiteralLine
                 | Instruction::LiteralLineOnly
                 | Instruction::LiteralLineAtCurrentIndent => return true,
+                Instruction::IndentedLineGroup(_) => {
+                    if kind.layout_dependency()
+                        || mode == Mode::Break
+                        || kind.line(pending_line_space)
+                    {
+                        return true;
+                    }
+                    pending_line_space = true;
+                }
                 Instruction::StartGroup {
                     request,
                     effect,

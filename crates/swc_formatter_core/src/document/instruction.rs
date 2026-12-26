@@ -56,6 +56,8 @@ pub(super) enum Instruction<'a> {
     SoftLine,
     /// Fused `ifBreak(softline, "", { groupId })`; the ID selects the tested group.
     SoftLineIfGroupBreaks(GroupId),
+    /// Fused `group(indent(line), { id })`. The group still commits its own mode.
+    IndentedLineGroup(GroupId),
     /// Prettier `line`: `{ type: "line" }`, a space in flat mode.
     NormalLine,
     /// Prettier `hardline`: `[hardlineWithoutBreakParent, breakParent]`, fused.
@@ -234,6 +236,16 @@ impl<'a> Instruction<'a> {
     }
 
     #[inline]
+    pub(super) fn inline_group_end(self) -> Option<u32> {
+        match self {
+            Self::StartGroup { end_offset, .. }
+            | Self::StartGroupWithFlatWidth { end_offset, .. } => Some(end_offset),
+            Self::IndentedLineGroup(_) => Some(0),
+            _ => None,
+        }
+    }
+
+    #[inline]
     pub(super) fn group_key(&self) -> Option<usize> {
         match self {
             Self::CompactGroup(group) => Some(group.key()),
@@ -283,7 +295,8 @@ impl<'a> Instruction<'a> {
             | Self::BreakParent
             // Named groups commit an observable layout decision. Removing that
             // decision cannot be expressed by a flat view of standard Doc.
-            | Self::StartGroup { id: Some(_), .. } => false,
+            | Self::StartGroup { id: Some(_), .. }
+            | Self::IndentedLineGroup(_) => false,
             Self::IfBreak(conditional) | Self::FlatIfBreak(conditional) => {
                 conditional.broken.capabilities().permits_flat()
                     && conditional.flat.capabilities().permits_flat()
@@ -303,7 +316,9 @@ impl<'a> Instruction<'a> {
     #[inline(never)]
     pub(super) fn flattened(self) -> Option<Self> {
         match self {
-            Self::NormalLine | Self::NormalLiteralLine => Some(Self::text(Text::new(" "))),
+            Self::NormalLine | Self::NormalLiteralLine | Self::IndentedLineGroup(_) => {
+                Some(Self::text(Text::new(" ")))
+            }
             Self::TextIfFlat { source, width } => Some(Self::Text { source, width }),
             Self::IfBreak(conditional) | Self::FlatIfBreak(conditional) => {
                 Some(match conditional.target {

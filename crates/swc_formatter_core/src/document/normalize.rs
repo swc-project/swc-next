@@ -355,6 +355,7 @@ fn only_group(mut elements: &[I<'_>]) -> Option<(GroupRequest, Option<super::Gro
                     elements: child, ..
                 },
             ] => elements = child.get(),
+            [I::IndentedLineGroup(id)] => return Some((GroupRequest::Auto, Some(*id))),
             [
                 I::StartGroup {
                     request,
