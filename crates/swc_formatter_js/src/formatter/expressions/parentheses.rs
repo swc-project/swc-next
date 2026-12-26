@@ -1804,8 +1804,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             );
         }
-        // Move the prepared content directly into the body on the normal
-        // path. Only a flat layout needs to capture it in a closure.
+        // The body resolves any source pair it consumes in the current position.
         self.format_expression_content_with_entry(expression, prepared, context, entry, writer)
     }
 
@@ -1919,6 +1918,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(target)
     }
 
+    #[cold]
     fn format_expression_head_enclosure_with_entry<P: ExpressionEntry<'ast>>(
         &mut self,
         expression: Expr,
@@ -2216,7 +2216,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => None,
         };
-        let inner = if required {
+        let mut inner = if required {
             deferred_frame.unwrap_or(context).inside_parentheses()
         } else {
             ExpressionContext {
@@ -2228,7 +2228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let (body, output) = writer.record_with_value(|writer| {
             self.format_expression_body(
                 content,
-                inner,
+                &mut inner,
                 entry,
                 false,
                 required.then_some(&mut layout),
@@ -2317,7 +2317,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         expression: Expr,
         prepared: Option<ExpressionContent>,
-        context: ExpressionContext<'ast>,
+        mut context: ExpressionContext<'ast>,
         entry: P,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -2364,16 +2364,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ) {
             return self.format_operand_parentheses(content, parenthesize, context, entry, writer);
         }
-        self.format_expression_body(content, context, entry, parenthesize, None, writer)
+        self.format_expression_body(content, &mut context, entry, parenthesize, None, writer)
     }
 
     /// A recording boundary enters here with the operand already resolved.
     /// Ordinary expressions write directly without collecting a layout.
+    /// Each caller lends its own context so leaves need no additional copy.
     #[inline(always)]
     fn format_expression_body<P: ExpressionEntry<'ast>>(
         &mut self,
         content: ExpressionContent,
-        mut context: ExpressionContext<'ast>,
+        context: &mut ExpressionContext<'ast>,
         entry: P,
         parenthesize: bool,
         layout: Option<&mut OperandLayout<'ast>>,
@@ -2386,16 +2387,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return self.format_sequence_output(
                 sequence,
                 &[],
-                context,
+                *context,
                 parenthesize,
                 layout,
                 writer,
             );
         }
         if parenthesize {
-            context = context.with_punctuation_destination(
-                crate::formatter::comments::PunctuationDestination::Local,
-            );
+            context.punctuation_destination =
+                crate::formatter::comments::PunctuationDestination::Local;
         }
         if parenthesize
             && (Self::for_head_grammar_pair_is_enclosed(data, context.position)
@@ -2411,7 +2411,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layout: CommentRunLayout::Source,
                     gap_end: None,
                 }),
-                context,
+                *context,
                 writer,
             );
         }
@@ -2441,7 +2441,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut continuation = None;
                 let output = self.format_binary_output(
                     binary,
-                    context,
+                    *context,
                     BinaryLayout::Split(&mut continuation),
                     writer,
                 )?;
@@ -2465,7 +2465,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context.expression_start = ExpressionStart::None;
             }
             let output =
-                self.format_binary_output(binary, context, BinaryLayout::Grouped, writer)?;
+                self.format_binary_output(binary, *context, BinaryLayout::Grouped, writer)?;
             if parenthesize {
                 writer.text(")");
                 return Ok(ExpressionOutput::closed(output.pending));
@@ -2474,11 +2474,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         if let ExprData::ConditionalExpression(conditional) = data
             && parenthesize
-            && Self::conditional_grammar_pair_is_enclosed(context)
+            && Self::conditional_grammar_pair_is_enclosed(*context)
         {
             let _scope = self.recursion_scope(conditional)?;
             return self
-                .format_conditional_enclosed(conditional, context, writer)
+                .format_conditional_enclosed(conditional, *context, writer)
                 .map(ExpressionOutput::closed);
         }
         if let ExprData::ConditionalExpression(conditional) = data
@@ -2501,27 +2501,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("(");
             context.expression_start = ExpressionStart::None;
         }
-        // Leaves finish here without entering the recursive node dispatcher.
-        let output = match data {
+        // Only a closing pair needs to consume the child's pending comments.
+        let mut pending = None;
+        match data {
             ExprData::IdentifierReference(node) => {
-                writer.text(self.ast.get_utf8(node.name(self.ast)));
-                ExpressionOutput::closed(None)
+                writer.text(self.ast.get_utf8(node.name(self.ast)))
             }
-            ExprData::BooleanLiteral(node) => {
-                writer.text(if node.value(self.ast) {
-                    "true"
-                } else {
-                    "false"
-                });
-                ExpressionOutput::closed(None)
-            }
-            ExprData::NullLiteral(_) => {
-                writer.text("null");
-                ExpressionOutput::closed(None)
-            }
+            ExprData::BooleanLiteral(node) => writer.text(if node.value(self.ast) {
+                "true"
+            } else {
+                "false"
+            }),
+            ExprData::NullLiteral(_) => writer.text("null"),
             ExprData::StringLiteral(node) => {
                 self.format_string_literal(node, StringContext::Expression, writer);
-                ExpressionOutput::closed(None)
             }
             ExprData::NumericLiteral(node) => {
                 let text = self.numeric_literal_text(node);
@@ -2538,56 +2531,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if decimal_point {
                     writer.text(".");
                 }
-                ExpressionOutput::closed(None)
             }
-            ExprData::BigIntLiteral(node) => {
-                self.format_bigint_literal(node, writer);
-                ExpressionOutput::closed(None)
-            }
-            ExprData::RegExpLiteral(node) => {
-                self.format_regexp_literal(node, writer);
-                ExpressionOutput::closed(None)
-            }
-            ExprData::Super(_) => {
-                writer.text("super");
-                ExpressionOutput::closed(None)
-            }
+            ExprData::BigIntLiteral(node) => self.format_bigint_literal(node, writer),
+            ExprData::RegExpLiteral(node) => self.format_regexp_literal(node, writer),
+            ExprData::Super(_) => writer.text("super"),
             ExprData::PrivateIdentifier(identifier) => {
                 writer.text("#");
                 writer.text(self.ast.get_utf8(identifier.name(self.ast)));
-                ExpressionOutput::closed(None)
             }
-            ExprData::ThisExpression(_) => {
-                writer.text("this");
-                ExpressionOutput::closed(None)
+            ExprData::ThisExpression(_) => writer.text("this"),
+            ExprData::MetaProperty(node) => self.format_meta_property(node, writer)?,
+            _ => {
+                let output = self.format_recursive_expression_data(
+                    expression,
+                    data,
+                    *context,
+                    parenthesize,
+                    entry,
+                    writer,
+                );
+                if !parenthesize {
+                    return output;
+                }
+                pending = output?.pending;
             }
-            ExprData::MetaProperty(node) => {
-                self.format_meta_property(node, writer)?;
-                ExpressionOutput::closed(None)
-            }
-            _ => self.format_recursive_expression_data(
-                expression,
-                data,
-                context,
-                parenthesize,
-                entry,
-                writer,
-            )?,
-        };
+        }
         if parenthesize {
-            let (tail, close_on_next_line) = self.format_parentheses_tail(
-                context.source_parentheses_tail,
-                output.pending,
-                writer,
-            )?;
+            let (tail, close_on_next_line) =
+                self.format_parentheses_tail(context.source_parentheses_tail, pending, writer)?;
             if close_on_next_line {
                 writer.hard_line();
             }
             writer.text(")");
-            Ok(ExpressionOutput::closed(tail))
-        } else {
-            Ok(output)
+            pending = tail;
         }
+        Ok(ExpressionOutput::closed(pending))
     }
 
     fn format_head_prefix(
