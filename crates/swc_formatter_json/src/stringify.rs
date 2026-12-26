@@ -56,9 +56,9 @@ pub(super) fn print(source: &str, sort: bool, options: PrintOptions) -> Result<S
         Part::Text(text) => out.text.push_str(text),
         Part::Indent => depth += 1,
         Part::Dedent => depth -= 1,
-        Part::Line => out.line(depth),
+        Part::Line => out.hard_line(depth),
     })?;
-    out.line(0);
+    out.hard_line(0);
     Ok(out.text)
 }
 

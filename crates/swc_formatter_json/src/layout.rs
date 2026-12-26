@@ -98,7 +98,6 @@ impl Open {
             }
             return Gap::Normal;
         }
-        self.width = self.width.saturating_add(2); // ", "
         if gap.len() < 2 {
             return Gap::Normal;
         }
@@ -123,12 +122,15 @@ impl Open {
             Group::Numbers if self.items.count < 2 => Group::Array,
             group => group,
         };
+        // Account for all ", " separators once, after the final item.
+        let commas = self.items.count.saturating_sub(1) as u32;
+        let width = self.width.saturating_add(commas.saturating_mul(2));
         let width = match group {
             Group::Object if self.has_blank => MUST_BREAK,
-            Group::Object if spacing && self.items.count != 0 => self.width.saturating_add(2),
+            Group::Object if spacing && self.items.count != 0 => width.saturating_add(2),
             Group::Numbers if self.has_blank => MUST_BREAK,
             Group::Array if self.items.is_matrix() => MUST_BREAK,
-            _ => self.width,
+            _ => width,
         };
         (group, width)
     }
@@ -193,7 +195,7 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
     #[cold]
     fn line_comment(&mut self, event: Event) {
         if !self.can_lead(event) {
-            return self.start_doc(event);
+            return self.doc_event(event);
         }
         if let Some(parent) = self.stack.last_mut() {
             parent.width = MUST_BREAK;
@@ -214,11 +216,17 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         self.doc.take()
     }
 
+    // Keep document dispatch out of the direct layout loop.
     #[cold]
-    fn start_doc(&mut self, event: Event) {
-        let mut doc = self.doc_builder();
+    fn doc_event(&mut self, event: Event) {
+        let doc = match &mut self.doc {
+            Some(doc) => doc,
+            None => {
+                let doc = self.doc_builder();
+                self.doc.insert(doc)
+            }
+        };
         doc.event(event);
-        self.doc = Some(doc);
     }
 
     // The parser keeps its cursor and stack. Only the consumer changes.
@@ -356,7 +364,7 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
                 width = if parent.group == Group::Numbers {
                     text.len() as u32
                 } else {
-                    measure_text_width(text) as u32
+                    text_width(text)
                 };
                 if origin.kind == Key {
                     width = width.saturating_add(key_width(self.source, key));
@@ -380,8 +388,8 @@ impl Sink for Builder<'_, '_> {
     fn event(&mut self, event: Event) {
         use EventKind::*;
 
-        if let Some(doc) = &mut self.doc {
-            return doc.event(event);
+        if self.doc.is_some() {
+            return self.doc_event(event);
         }
         match event.kind {
             Key => self.pending.key = event.span,
@@ -389,7 +397,7 @@ impl Sink for Builder<'_, '_> {
             Comma => self.pending.comma = event.span.end,
             ArrayEnd | ObjectEnd => {
                 if self.has_pending_comments() {
-                    return self.start_doc(event);
+                    return self.doc_event(event);
                 }
                 self.pending.comma = 0;
                 self.close(event.kind);
@@ -400,7 +408,7 @@ impl Sink for Builder<'_, '_> {
                 self.previous = Some(event);
             }
             LineComment => self.line_comment(event),
-            BlockComment => self.start_doc(event),
+            BlockComment => self.doc_event(event),
             Invalid => unreachable!(),
         }
     }
@@ -413,7 +421,17 @@ impl Node<'_> {
 }
 
 fn key_width(source: &str, key: Span) -> u32 {
-    (measure_text_width(span_text(source, key)) as u32).saturating_add(2)
+    text_width(span_text(source, key)).saturating_add(2)
+}
+
+// JSON strings cannot contain unescaped bytes below 0x20. ASCII tokens
+// and any joined ": " separator therefore occupy one column per byte.
+fn text_width(text: &str) -> u32 {
+    if text.is_ascii() {
+        text.len() as u32
+    } else {
+        measure_text_width(text) as u32
+    }
 }
 
 impl Pending {

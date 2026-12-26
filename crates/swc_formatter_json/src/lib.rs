@@ -281,16 +281,13 @@ impl<'a> DocBuilder<'a> {
 
     // A nested container disqualifies its parent, so only one numeric
     // prefix can be pending, regardless of nesting depth.
-    fn array_item(&mut self, event: Event) {
+    fn finish_numeric_prefix(&mut self, event: Event) {
         use EventKind::*;
         let Self {
             formatter,
             prefix,
             separator: pending,
         } = self;
-        if prefix.try_push(formatter.source, event) {
-            return;
-        }
         let count = std::mem::take(&mut prefix.numbers);
         if event.kind == ArrayEnd && count > 1 {
             formatter.numeric_array(&prefix.events, count);
@@ -306,6 +303,9 @@ impl<'a> DocBuilder<'a> {
 }
 
 impl Sink for DocBuilder<'_> {
+    // Collect numeric items in the parser loop. Only the first event
+    // outside the prefix needs to decide between a fill and normal items.
+    #[inline(always)]
     fn event(&mut self, event: Event) {
         if self
             .formatter
@@ -313,7 +313,10 @@ impl Sink for DocBuilder<'_> {
             .is_some_and(|e| e.kind == EventKind::ArrayStart)
             && self.separator.comments.is_empty()
         {
-            return self.array_item(event);
+            if !self.prefix.try_push(self.formatter.source, event) {
+                self.finish_numeric_prefix(event);
+            }
+            return;
         }
         self.formatter.event(event, &mut self.separator);
     }
@@ -419,6 +422,7 @@ impl<'a> Formatter<'a> {
 
     // Keep the directive in the queue until the last token of the ignored
     // item. Ordinary events never need to inspect the suppression state.
+    #[cold]
     fn commented(&mut self, event: Event, pending: &mut PendingSeparator) {
         use EventKind::*;
 
