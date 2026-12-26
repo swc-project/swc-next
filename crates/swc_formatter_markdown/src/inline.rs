@@ -1137,7 +1137,7 @@ impl<'a> Formatter<'a, '_, '_> {
         })
     }
 
-    fn plain_inline_text(&self, nodes: &[Inline]) -> Option<&'a str> {
+    pub(super) fn plain_inline_text(&self, nodes: &[Inline]) -> Option<&'a str> {
         let [
             Inline {
                 span,

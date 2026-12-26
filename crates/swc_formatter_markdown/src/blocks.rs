@@ -30,7 +30,7 @@ pub(super) enum Container<'a> {
 impl Container<'_> {
     fn continuation_indent(self, first: bool) -> &'static str {
         match self {
-            Self::Item(item) if !first => item.continuation_indent,
+            Self::Item(item) if !first => item.continuation_indent(),
             _ => "",
         }
     }
@@ -473,6 +473,14 @@ impl<'a> Formatter<'a, '_, '_> {
     ) -> Result<(), EmbeddedError> {
         match container {
             Container::Item(item) => {
+                if let list::Continuation::Hanging(hanging) = item.continuation
+                    && previous.is_some()
+                {
+                    let (content, ()) = writer.record_with_value(|w| {
+                        self.block(block, container, previous, layout, "", w)
+                    })?;
+                    return self.hanging_block(writer, hanging, content);
+                }
                 let (opening, alignment) =
                     item.block_prefix(block, self.document.source, previous.is_none());
                 writer.text(opening);

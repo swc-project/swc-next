@@ -97,7 +97,7 @@ impl Sink for Builder {
                     marker,
                     task,
                     blocks: if n == 1 {
-                        smallvec::smallvec![self.blocks.pop().unwrap()]
+                        ItemBlocks::from_buf([self.blocks.pop().unwrap()])
                     } else {
                         self.blocks.drain(self.blocks.len() - n..).collect()
                     },

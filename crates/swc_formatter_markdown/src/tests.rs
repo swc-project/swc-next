@@ -210,6 +210,29 @@ fn list_indentation() {
     let bytes = encode(source, tabs);
     assert_eq!(reprint(source, &bytes, defaults), source);
     assert_eq!(reprint(source, &bytes, zero), "1. first\n2. second\n");
+
+    let wide = PrintOptions {
+        indent_width: 7.try_into().unwrap(),
+        ..tabs
+    };
+    let source = "9.  first\n10. second\n    - child\n";
+    let bytes = encode(source, defaults);
+    assert_eq!(
+        reprint(source, &bytes, zero),
+        "9. first\n10. second\n    - child\n"
+    );
+    assert_eq!(
+        reprint(source, &bytes, wide),
+        "9. first\n10. second\n       - child\n"
+    );
+
+    let source = "1.   parent\n     - child\n\n    code\n";
+    let bytes = encode(source, defaults);
+    assert_eq!(reprint(source, &bytes, zero), source);
+    assert_eq!(
+        reprint(source, &bytes, wide),
+        "1.   parent\n       - child\n\n    code\n"
+    );
 }
 
 #[test]
