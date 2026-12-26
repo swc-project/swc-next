@@ -5514,7 +5514,7 @@ mod tests {
                         &mut writer,
                     )
                     .unwrap();
-                let output = writer.finish().print(formatter.options.into());
+                let output = writer.finish().print(Default::default());
                 assert_eq!(output.matches("// note").count(), expected_comments);
             }
         });

@@ -689,7 +689,7 @@ mod tests {
                 .unwrap();
                 assert!(f.comments.first().is_none());
 
-                let mut printed = writer.finish().print(formatter.options.into());
+                let mut printed = writer.finish().print(Default::default());
                 for (i, comment) in comments.iter().enumerate() {
                     let marker = f.source(comment.span);
                     assert_eq!(printed.matches(marker).count(), usize::from(i >= claimed));

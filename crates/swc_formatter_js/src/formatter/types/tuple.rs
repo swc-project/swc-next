@@ -393,7 +393,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let mut writer = Writer::new(f.allocator);
                 f.format_tuple_type_body(tuple, &mut writer).unwrap();
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 assert!(printed.contains(protected), "{printed}");
                 assert!(f.comments.first().is_none());
                 for (index, comment) in comments.iter().enumerate() {

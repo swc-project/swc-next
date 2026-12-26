@@ -774,7 +774,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let mut writer = Writer::new(formatter.allocator);
                 f.format_program(&mut writer).unwrap();
-                let out = writer.finish().print(formatter.options.into());
+                let out = writer.finish().print(Default::default());
                 for (i, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         out.matches(formatter.source(comment.span)).count(),

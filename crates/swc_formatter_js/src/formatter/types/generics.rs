@@ -1971,7 +1971,7 @@ mod tests {
                 assert_eq!(after.right_mode == ContentMode::Verbatim, right);
                 let mut writer = Writer::new(f.allocator);
                 f.format_type_list_prefix(&prefix, &mut writer).unwrap();
-                let output = writer.finish().print(f.options.into());
+                let output = writer.finish().print(Default::default());
                 for (i, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         output.matches(f.source(comment.span)).count(),

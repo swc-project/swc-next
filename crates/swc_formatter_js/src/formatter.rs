@@ -51,7 +51,7 @@ use self::candidates::SourceObjectObservation;
 use self::comments::{CommentCursor, FileCommentAnalysis};
 use self::range::RangeFormatting;
 use self::statements::{StatementItems, StatementSequenceKind};
-use crate::{FormatError, FormatOptions, document::Writer};
+use crate::{FormatError, LineEnding, SyntaxOptions, document::Writer};
 pub(crate) use embedded_templates::EmbeddedTemplates;
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
@@ -60,7 +60,8 @@ pub(crate) struct Formatter<'ast, 'host> {
     ast: &'ast Ast<'ast>,
     pub(crate) template_host: Option<&'host swc_next_formatter_host::FormatContext<'ast, 'host>>,
     pub(crate) allocator: &'ast swc_next_allocator::Allocator,
-    options: FormatOptions,
+    options: SyntaxOptions,
+    line_ending: LineEnding,
     input_origin: InputOrigin,
     embedded: bool,
     fragment_boundary: fragments::Boundary,
@@ -153,13 +154,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     #[cfg(test)]
     pub(crate) fn new(
         ast: &'ast Ast<'ast>,
-        options: FormatOptions,
+        options: SyntaxOptions,
         allocator: &'ast swc_next_allocator::Allocator,
     ) -> Self {
         Self::for_program(
             ast,
             options,
             allocator,
+            LineEnding::Lf,
             InputOrigin::Unspecified,
             false,
             None,
@@ -168,8 +170,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(crate) fn for_program(
         ast: &'ast Ast<'ast>,
-        options: FormatOptions,
+        options: SyntaxOptions,
         allocator: &'ast swc_next_allocator::Allocator,
+        line_ending: LineEnding,
         input_origin: InputOrigin,
         embedded: bool,
         embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
@@ -185,6 +188,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ast,
             allocator,
             options,
+            line_ending,
             input_origin,
             embedded,
             fragment_boundary: fragments::Boundary::Ordinary,

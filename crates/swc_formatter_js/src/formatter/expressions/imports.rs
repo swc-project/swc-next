@@ -407,7 +407,7 @@ mod tests {
                     &mut writer,
                 )
                 .unwrap();
-                let output = writer.finish().print(f.options.into());
+                let output = writer.finish().print(Default::default());
                 assert!(output.contains(argument));
                 for (index, comment) in comments.iter().enumerate() {
                     assert_eq!(

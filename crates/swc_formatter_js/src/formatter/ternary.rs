@@ -1,10 +1,10 @@
 //! Shared layout of experimental JavaScript ternaries and TypeScript conditional types.
 
 use super::line_layout::{FlatSeparator, LineConstraint};
+use crate::FormatError;
 use crate::document::{
     ConditionTarget, GroupId, GroupRequest, GroupScope, Writer, parentheses_on_break, record,
 };
-use crate::{FormatError, FormatOptions, IndentStyle};
 
 pub(super) struct TernaryLayout {
     pub chain: bool,
@@ -93,7 +93,6 @@ impl TernaryBranch {
     pub(super) fn value<'a, T>(
         self,
         gap: Option<LineConstraint>,
-        options: FormatOptions,
         writer: &mut Writer<'a>,
         print: impl FnOnce(&mut Writer<'a>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
@@ -144,7 +143,7 @@ impl TernaryBranch {
                         if nested {
                             writer.space();
                         } else {
-                            alternate_spacing(writer, options, head, chain || parenthesize);
+                            alternate_spacing(writer, head, chain || parenthesize);
                         }
                     });
                 }
@@ -176,22 +175,8 @@ impl TernaryBranch {
 
 /// A leading colon occupies the first column of one indent. Compact heads can
 /// keep the alternate on their line even when a surrounding ternary breaks.
-fn alternate_spacing(
-    writer: &mut Writer<'_>,
-    options: FormatOptions,
-    head: Option<GroupId>,
-    compact_head: bool,
-) {
-    if options.indent_style == IndentStyle::Space && options.indent_width.value() <= 2 {
-        writer.space();
-        return;
-    }
-    let padding = record(writer, |writer| match options.indent_style {
-        IndentStyle::Tab => writer.text("\t"),
-        IndentStyle::Space => {
-            writer.text(" ".repeat(usize::from(options.indent_width.value()) - 1))
-        }
-    });
+fn alternate_spacing(writer: &mut Writer<'_>, head: Option<GroupId>, compact_head: bool) {
+    let padding = record(writer, |writer| writer.indent_padding(1));
     let space = record(writer, Writer::space);
     let Some(head) = head else {
         writer.if_break_doc(ConditionTarget::Current, padding, space);

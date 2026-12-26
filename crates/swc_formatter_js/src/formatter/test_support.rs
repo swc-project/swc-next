@@ -6,7 +6,7 @@ use swc_next_ecma_parser::Options as ParserOptions;
 
 use super::Formatter;
 use crate::document::Writer;
-use crate::{EcmaDocumentProducer, FormatOptions};
+use crate::{EcmaDocumentProducer, SyntaxOptions};
 
 pub(super) fn with_first_statement<T>(
     source: &str,
@@ -31,7 +31,7 @@ pub(super) fn with_first_statement_in<T>(
     // SAFETY: The formatter only reads handles from this unmodified AST.
     let ast = unsafe { parsed.ast() };
     let first = ast.root_program().body(ast).iter().next().unwrap();
-    let mut formatter = Formatter::new(ast, FormatOptions::prettier(), &allocator);
+    let mut formatter = Formatter::new(ast, SyntaxOptions::prettier(), &allocator);
     check(&mut formatter, ast.get_node_in_sub_range(first))
 }
 
@@ -57,7 +57,7 @@ pub(super) fn assert_output_after_claims_in(source: &str, lang: Lang, expected: 
             formatter.comments.claim(&comments[..claimed]).unwrap();
             let mut writer = Writer::new(base.allocator);
             formatter.format_program(&mut writer).unwrap();
-            let output = writer.finish().print(base.options.into());
+            let output = writer.finish().print(Default::default());
             assert!(output.contains(expected), "{output}");
             for comment in comments {
                 let text = base.source(comment.span);

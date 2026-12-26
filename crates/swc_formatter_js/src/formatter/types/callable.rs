@@ -1083,7 +1083,7 @@ mod tests {
                 f.format_expression_tail(result.pending, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 for (i, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         printed.matches(f.source(comment.span)).count(),
@@ -1143,7 +1143,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let mut writer = Writer::new(f.allocator);
                 f.format_program(&mut writer).unwrap();
-                let output = writer.finish().print(base.options.into());
+                let output = writer.finish().print(Default::default());
                 assert!(output.contains("< T >"));
                 assert_eq!(output.matches("new").count(), 1 + usize::from(claimed == 0));
                 for (i, comment) in comments.iter().enumerate() {

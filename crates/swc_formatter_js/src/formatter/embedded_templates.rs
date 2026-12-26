@@ -296,8 +296,10 @@ impl<'a> EmbeddedTemplates<'a> {
                     multiline,
                 } => {
                     let expression = writer.resolve_labels(*expression, &replacements);
+                    // A single line has no continuation indentation. Probe it at
+                    // unlimited width independently of the host's print settings.
                     let chosen = writer
-                        .single_line_fragment(expression, context.print_options())
+                        .single_line_fragment(expression, Default::default())
                         .unwrap_or_else(|| writer.resolve_labels(*multiline, &replacements));
                     (Some(chosen), None)
                 }

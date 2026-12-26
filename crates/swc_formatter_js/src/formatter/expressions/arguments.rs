@@ -1602,7 +1602,7 @@ mod tests {
                     &mut writer,
                 )
                 .unwrap();
-            let printed = writer.finish().print(f.options.into());
+            let printed = writer.finish().print(Default::default());
             for comment in source_head {
                 assert_eq!(
                     printed.matches(f.source(comment.span)).count(),
