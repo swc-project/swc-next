@@ -36,6 +36,12 @@ use crate::{
     node_flags::NodeFlags,
 };
 
+/// Cache sentinel indicating `pure_callee` has not been computed for a symbol.
+const PURE_CALLEE_UNKNOWN: u32 = u32::MAX;
+
+/// Cache sentinel indicating a symbol is not a pure callee.
+const PURE_CALLEE_NONE: u32 = u32::MAX - 1;
+
 impl Reduction {
     /// Whether `call` invokes a local function whose body only returns a value
     /// without side effects, at a point where the function is initialized; see
@@ -73,16 +79,36 @@ impl Reduction {
         {
             return false;
         }
-        let initialized = if let Some(&cached) = self.pure_callees.borrow().get(&symbol) {
+        let idx = symbol.index();
+        let cached = self
+            .pure_callees
+            .borrow()
+            .get(idx)
+            .copied()
+            .unwrap_or(PURE_CALLEE_UNKNOWN);
+        let encoded = if cached != PURE_CALLEE_UNKNOWN {
             cached
         } else {
-            let computed = pure_callee(ast, context, declarations, symbol);
-            self.pure_callees.borrow_mut().insert(symbol, computed);
-            computed
+            let encoded = match pure_callee(ast, context, declarations, symbol) {
+                Some(end) => {
+                    debug_assert!(end < PURE_CALLEE_NONE);
+                    end
+                }
+                None => PURE_CALLEE_NONE,
+            };
+            let mut cache = self.pure_callees.borrow_mut();
+            if cache.is_empty() {
+                cache.resize(semantic.symbol_count().max(idx + 1), PURE_CALLEE_UNKNOWN);
+            } else if idx >= cache.len() {
+                cache.resize(idx + 1, PURE_CALLEE_UNKNOWN);
+            }
+            cache[idx] = encoded;
+            encoded
         };
-        let Some(initialized) = initialized else {
+        if encoded == PURE_CALLEE_NONE {
             return false;
-        };
+        }
+        let initialized = encoded;
         // A function declaration is initialized when its scope is entered. Code
         // in a nested function can run before a variable is initialized.
         if initialized != 0 {
