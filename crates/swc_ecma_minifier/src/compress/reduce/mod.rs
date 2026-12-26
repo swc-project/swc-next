@@ -207,8 +207,9 @@ pub(super) struct Reduction {
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
     /// Lazily computed initialization end position of local functions that
-    /// only return values without side effects, by symbol; see `is_pure_call`.
-    pure_callees: RefCell<FxHashMap<SymbolId, Option<u32>>>,
+    /// only return values without side effects, indexed by `SymbolId`; see
+    /// `is_pure_call`.
+    pure_callees: RefCell<Vec<u32>>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
@@ -1495,5 +1496,40 @@ mod tests {
             output,
             "function m(){function run(v){return v+1}return[run,run]}"
         );
+    }
+
+    #[test]
+    fn unused_group_updates() {
+        let defaults = CompressOptions::default();
+
+        let output = compress_script(
+            "function f(ext){let flag=false;if(flag)ext(a);function a(){return b()+b()}function b(){return a()+a()}return 1}",
+            &defaults,
+        );
+        assert_eq!(output, "function f(ext){return 1}");
+
+        let output = compress_script(
+            "function f(ext){let flag=false;function stay(){return a()+a()}function a(){return b()+b()}function b(){return a()+a()}if(flag)ext(stay);return 1}",
+            &defaults,
+        );
+        assert_eq!(output, "function f(ext){return 1}");
+
+        let output = compress_script(
+            "function f(ext){let flag=false;function a(){return b()+b()}function b(){return a()+a()}var x=ext(a);if(flag)ext(x);return 1}",
+            &defaults,
+        );
+        assert!(output.contains("ext(a)") && output.contains("function a"));
+
+        let output = compress_script(
+            "function f(ext){const ok=false;function stay(){var x=ext(a);if(ok)ext(x);return 1}function a(){return b()+b()}function b(){return a()+a()}if(ok)ext(stay);return 1}",
+            &defaults,
+        );
+        assert_eq!(output, "function f(ext){return 1}");
+
+        let output = compress_script(
+            "function f(ext){let flag=false;function make(fn){return()=>fn()}function a(){return b()+b()}function b(){return a()+a()}const lazy1=make(a),lazy2=make(b);if(flag)ext(lazy1,lazy2);return 1}",
+            &defaults,
+        );
+        assert_eq!(output, "function f(ext){return 1}");
     }
 }

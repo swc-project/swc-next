@@ -729,7 +729,11 @@ impl Declarations {
 
     /// Whether `position` is in a computed key of the class whose body has
     /// `body` as its extent.
+    #[inline]
     pub(super) fn in_class_key(&self, body: Extent, position: Extent) -> bool {
+        if self.class_keys.is_empty() {
+            return false;
+        }
         // The keys of a class do not overlap, so their ends are sorted too.
         let index = self.class_keys.partition_point(|&(start, key)| {
             start < body.start || start == body.start && key.end <= position.start
@@ -737,6 +741,21 @@ impl Declarations {
         self.class_keys
             .get(index)
             .is_some_and(|&(start, key)| start == body.start && key.contains(position))
+    }
+
+    /// Whether a leaf node at `pos` is in a computed key of the class whose
+    /// body starts at `body_start`.
+    #[inline]
+    pub(super) fn in_class_key_start(&self, body_start: u32, pos: u32) -> bool {
+        if self.class_keys.is_empty() {
+            return false;
+        }
+        let index = self.class_keys.partition_point(|&(start, key)| {
+            start < body_start || start == body_start && key.end <= pos
+        });
+        self.class_keys
+            .get(index)
+            .is_some_and(|&(start, key)| start == body_start && key.contains_start(pos))
     }
 
     /// Records the `var` declarations of a statement in an `if` branch that
