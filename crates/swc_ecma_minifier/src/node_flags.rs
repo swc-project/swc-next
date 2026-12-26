@@ -50,14 +50,13 @@ pub(crate) const PARAMS_COMPLEX: u8 = 1 << 0;
 pub(crate) const BODY_STRICT: u8 = 1 << 0;
 
 // Logical presence bitmask flags in `NodeFlags::present`.
-pub(crate) const P_TWO_USE_FUNC: u32 = 1 << 0;
-pub(crate) const P_REPLACED: u32 = 1 << 1;
-pub(crate) const P_LOCAL_REF: u32 = 1 << 2;
-pub(crate) const P_COLLAPSE_STABLE: u32 = 1 << 3;
-pub(crate) const P_PURE_READ: u32 = 1 << 4;
-pub(crate) const P_STABLE_BASE: u32 = 1 << 5;
-pub(crate) const P_COLLAPSE_CAPTURED: u32 = 1 << 6;
-pub(crate) const P_COLLAPSE_ASSIGNABLE: u32 = 1 << 7;
+const P_TWO_USE_FUNC: u32 = 1 << 0;
+const P_REPLACED: u32 = 1 << 1;
+#[cfg(test)]
+const P_LOCAL_REF: u32 = 1 << 2;
+const P_COLLAPSE_STABLE: u32 = 1 << 3;
+const P_PURE_READ: u32 = 1 << 4;
+const P_COLLAPSE_ASSIGNABLE: u32 = 1 << 7;
 const P_UNUSED: u32 = 1 << 8;
 const P_CONSTANT: u32 = 1 << 9;
 const P_COLLAPSE_BINDING: u32 = 1 << 10;
@@ -103,8 +102,15 @@ impl NodeFlags {
     }
 
     #[inline(always)]
-    pub(crate) fn mark_present(&mut self, presence: u32) {
-        self.present |= presence;
+    pub(crate) fn mark_expr_present(&mut self, expr_bits: u8) {
+        const _: () = {
+            assert!(P_TWO_USE_FUNC == EXPR_TWO_USE_FUNC as u32);
+            assert!(P_REPLACED == EXPR_REPLACED as u32);
+            assert!(P_COLLAPSE_STABLE == EXPR_COLLAPSE_STABLE as u32);
+            assert!(P_PURE_READ == EXPR_PURE_READ as u32);
+            assert!(P_COLLAPSE_ASSIGNABLE == EXPR_COLLAPSE_ASSIGNABLE as u32);
+        };
+        self.present |= u32::from(expr_bits);
     }
 
     #[inline(always)]
