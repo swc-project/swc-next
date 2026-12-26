@@ -30,5 +30,6 @@ serde_json = { workspace = true }
 [dev-dependencies]
 insta                 = { workspace = true, features = ["glob"] }
 serde_json            = { workspace = true }
+sourcemap             = { workspace = true }
 swc_next              = { workspace = true, features = ["js_transformer_v1", "serde"] }
 swc_next_ecma_parser  = { workspace = true }
