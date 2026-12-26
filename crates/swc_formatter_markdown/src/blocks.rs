@@ -476,9 +476,13 @@ impl<'a> Formatter<'a, '_, '_> {
                 let (opening, alignment) =
                     item.block_prefix(block, self.document.source, previous.is_none());
                 writer.text(opening);
-                self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
-                    formatter.block(block, container, previous, layout, alignment, writer)
-                })
+                self.aligned(
+                    Prefix::Columns(alignment.len()),
+                    writer,
+                    |formatter, writer| {
+                        formatter.block(block, container, previous, layout, alignment, writer)
+                    },
+                )
             }
             Container::Footnote(_) if previous.is_none() => {
                 // Indented code needs its own line to retain its code-block indentation.

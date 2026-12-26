@@ -441,12 +441,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 if !starts_on_next_line {
                     writer.text(&"    "[..padding]);
                 }
-                // Parsed items fit three leading spaces, nine digits, a delimiter and four
-                // spaces of padding. A caller-edited marker can require a wider prefix.
-                const ITEM_INDENT: &str = "                 ";
-                let prefix = ITEM_INDENT
-                    .get(..indent)
-                    .unwrap_or_else(|| self.context.allocator().alloc_str(&" ".repeat(indent)));
                 let preceding_bullets = if index == 0 {
                     layout.opening_bullets
                 } else {
@@ -483,7 +477,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 if changed_width {
                     self.original_item_widths = false;
                 }
-                let result = self.aligned(Prefix::Indent(prefix), writer, |formatter, writer| {
+                let result = self.aligned(Prefix::Columns(indent), writer, |formatter, writer| {
                     if starts_on_next_line {
                         writer.hard_line();
                     }

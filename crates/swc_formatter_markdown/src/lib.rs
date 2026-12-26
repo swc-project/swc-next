@@ -196,7 +196,7 @@ struct Formatter<'a, 'services, 'slots> {
 
 #[derive(Clone, Copy)]
 enum Prefix<'a> {
-    Indent(&'a str),
+    Columns(usize),
     Quote(&'a str),
     Footnote,
 }
@@ -267,11 +267,12 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
         render: impl FnOnce(&mut Self, &mut Writer<'a>) -> T,
     ) -> T {
-        let text = match prefix {
-            Prefix::Indent(text) | Prefix::Quote(text) => text,
-            Prefix::Footnote => "    ",
+        let columns = match prefix {
+            Prefix::Columns(width) => width,
+            Prefix::Quote(text) => text.len(),
+            Prefix::Footnote => 4,
         };
-        if text.is_empty() {
+        if columns == 0 {
             return render(self, writer);
         }
         let outer = self.blank_prefix;
@@ -280,9 +281,15 @@ impl<'a> Formatter<'a, '_, '_> {
             Prefix::Footnote if matches!(outer, BlankPrefix::Quote) => BlankPrefix::QuotedFootnote,
             _ => outer,
         };
-        self.prefix_columns += text.len();
-        let result = writer.align_text(text, |writer| render(self, writer));
-        self.prefix_columns -= text.len();
+        self.prefix_columns += columns;
+        // Markdown counts marker columns independently of the printer's
+        // indent style. A nested quote or code block must keep those columns.
+        let write = |writer: &mut Writer<'a>| render(self, writer);
+        let result = match prefix {
+            Prefix::Quote(text) => writer.align_text(text, write),
+            Prefix::Columns(_) | Prefix::Footnote => writer.align_spaces(columns, write),
+        };
+        self.prefix_columns -= columns;
         self.blank_prefix = outer;
         result
     }

@@ -4,7 +4,7 @@ use crate::document::{
     BlockExtension, BlockKind, Document, parse_document as parse,
     parse_document_with_options as parse_with_options,
 };
-use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
+use swc_next_formatter_core::{Doc, IndentStyle, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
@@ -172,6 +172,19 @@ fn list_items() {
         ..layout
     };
     let syntax = SyntaxOptions::default();
+
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..layout
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- > First\n  > Second\n";
+    for options in [tabs, zero] {
+        assert_eq!(format(source, options, syntax), source);
+    }
 
     let source = "- <!-- prettier-ignore -->\n  > a\n  >\n  b\n";
     assert_eq!(format(source, layout, syntax), source);
