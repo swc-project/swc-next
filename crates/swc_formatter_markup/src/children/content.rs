@@ -90,9 +90,12 @@ impl<'a> Formatter<'a, '_> {
         let display = self.display(name, ns, position);
         let sensitive = display == Display::Inline;
         let html = self.html_layout();
-        let mut children = siblings(nodes).filter(|n| {
-            !matches!(n.kind, T(K::Text | K::Rcdata))
-                || !n.text(self.source).trim_ascii().is_empty()
+        let mut children = siblings(nodes).filter(|n| match n.kind {
+            // The index excludes blank text from visible descendants.
+            // RCDATA counts as a text boundary even when it is all whitespace.
+            T(K::Text) => n.ends_in_text,
+            T(K::Rcdata) => !n.text(self.source).trim_ascii_start().is_empty(),
+            _ => true,
         });
         let Some(first) = children.next() else {
             let dangling = matches!(display, Display::Inline | Display::Hidden)
@@ -307,6 +310,19 @@ impl<'a> Formatter<'a, '_> {
             layout.leading.write(layout.hug, w);
             if layout.leading == Edge::Tag {
                 w.text(">");
+            }
+            // The edges already own the surrounding whitespace. A lone text
+            // node has no sibling gap or inline element to merge into it.
+            if let [entry] = nodes
+                && !entry.damaged
+                && matches!(entry.kind, T(K::Text | K::Rcdata))
+            {
+                let text = span_text(self.source, entry.span).trim_ascii();
+                if !text.is_empty() {
+                    let name = if layout.close_in_text { end } else { None };
+                    words(text, name, w);
+                }
+                return Ok(());
             }
             let tail = if layout.child_marker.is_some() {
                 Tail::Marker

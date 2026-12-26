@@ -69,12 +69,12 @@ impl<'a> Formatter<'a, '_> {
                 .split_whitespace()
                 .collect::<std::collections::HashSet<_>>()
         });
-        w.group_with_id(
-            (separate || line_comment || own_line).into(),
-            opening.group,
-            |w| {
-                w.text("<");
-                w.text(name);
+        // XML may break before the final bracket even without attributes.
+        let can_break = count != 0 || self.dialect() == Dialect::Xml;
+        let write = |w: &mut Writer<'a>| {
+            w.text("<");
+            w.text(name);
+            if count != 0 {
                 w.indent(|w| {
                     let mut previous = None;
                     for attr in attributes {
@@ -130,42 +130,52 @@ impl<'a> Formatter<'a, '_> {
                     }
                     Ok::<_, EmbeddedError>(())
                 })?;
-                if closing {
-                    if opening.marker != EndMarker::Own
-                        || count == 0 && self.dialect() != Dialect::Xml
-                        || self.options.bracket_same_line
-                            && !line_comment
-                            && self.dialect() != Dialect::Astro
-                    {
-                        w.space();
-                    } else {
-                        w.line();
-                    }
-                    if opening.marker != EndMarker::Deferred {
-                        w.text("/>");
-                    }
-                } else if opening.bracket != Bracket::Deferred {
-                    if !script_src
-                        && (count != 0 || self.dialect() == Dialect::Xml)
-                        && ((!self.options.bracket_same_line || opening.shape == Content::Tight)
-                            && opening.bracket != Bracket::Preserve
-                            || line_comment)
-                    {
-                        w.soft_line();
-                    }
-                    w.text(">");
-                    if self.dialect() == Dialect::Svelte
-                        && self.options.bracket_same_line
-                        && opening.shape == Content::Empty
-                        && count > 0
+            }
+            if closing {
+                if opening.marker != EndMarker::Own
+                    || !can_break
+                    || self.options.bracket_same_line
                         && !line_comment
-                    {
-                        w.soft_line();
-                    }
+                        && self.dialect() != Dialect::Astro
+                {
+                    w.space();
+                } else {
+                    w.line();
                 }
-                Ok(())
-            },
-        )
+                if opening.marker != EndMarker::Deferred {
+                    w.text("/>");
+                }
+            } else if opening.bracket != Bracket::Deferred {
+                if !script_src
+                    && can_break
+                    && ((!self.options.bracket_same_line || opening.shape == Content::Tight)
+                        && opening.bracket != Bracket::Preserve
+                        || line_comment)
+                {
+                    w.soft_line();
+                }
+                w.text(">");
+                if self.dialect() == Dialect::Svelte
+                    && self.options.bracket_same_line
+                    && opening.shape == Content::Empty
+                    && count > 0
+                    && !line_comment
+                {
+                    w.soft_line();
+                }
+            }
+            Ok(())
+        };
+        // A named group can still control the edges of a hugged interpolation.
+        if can_break || opening.group.is_some() {
+            w.group_with_id(
+                (separate || line_comment || own_line).into(),
+                opening.group,
+                write,
+            )
+        } else {
+            write(w)
+        }
     }
 
     fn attribute_interpolations(

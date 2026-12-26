@@ -35,6 +35,8 @@ impl<'t> Node<'t> {
         span_text(source, self.span)
     }
 
+    // The requested region or token kind is known at each call site.
+    #[inline(always)]
     pub fn find(self, kind: Kind) -> Option<Self> {
         siblings(self.children).find(|n| n.kind == kind)
     }
@@ -177,6 +179,12 @@ struct Index<'a> {
     depth: usize,
 }
 
+fn has_text(source: &str, span: Span) -> bool {
+    !source.as_bytes()[span.start as usize..span.end as usize]
+        .iter()
+        .all(u8::is_ascii_whitespace)
+}
+
 impl Sink for Index<'_> {
     // Most parser calls have a known event kind. Specialize the common
     // index updates and discard ignored tokens at the call site.
@@ -225,8 +233,7 @@ impl Sink for Index<'_> {
                 let text = matches!(
                     kind,
                     K::Entity | K::Comment | K::Cdata | K::Rcdata | K::RawText
-                ) || kind == K::Text
-                    && !span_text(self.source, span).trim_ascii().is_empty();
+                ) || kind == K::Text && has_text(self.source, span);
                 if text {
                     self.nodes[self.open - 1].ends_in_text = true;
                 }
@@ -244,16 +251,37 @@ impl Sink for Index<'_> {
 }
 
 impl Index<'_> {
-    // Keep the shared recovery and Angular projection out of the parser.
+    // At most call sites the parser knows which region is closing.
+    #[inline(always)]
     fn finish_region(&mut self, kind: S, end: u32) {
         self.depth -= 1;
         let closing = self.open;
         let subtree_len = self.nodes.len() + 1 - self.open;
-        let (parents, children) = self.nodes.split_at_mut(closing);
-        let node = &mut parents[closing - 1];
+        let node = &mut self.nodes[closing - 1];
         self.open = node.subtree_len as usize;
         node.span.end = end;
         node.subtree_len = subtree_len as u32;
+
+        let project = self.non_bindable.is_some() || self.angular && kind == S::StartTag;
+        let text = if node.damaged || project {
+            self.project_or_recover(closing, kind)
+        } else {
+            node.ends_in_text
+        };
+        // Cache the last visible descendant while unwinding. A chain
+        // of nested inline elements must not rescan its descendants.
+        if matches!(
+            kind,
+            S::Element(_) | S::Interpolation | S::Expansion | S::Block(_)
+        ) {
+            self.nodes[self.open - 1].ends_in_text = text;
+        }
+    }
+
+    // Keep Angular projection and error propagation shared across region kinds.
+    fn project_or_recover(&mut self, closing: usize, kind: S) -> bool {
+        let (parents, children) = self.nodes.split_at_mut(closing);
+        let node = &mut parents[closing - 1];
         if self.non_bindable.is_some() {
             if self.non_bindable == Some(closing) {
                 self.non_bindable = None;
@@ -266,6 +294,8 @@ impl Index<'_> {
                 S::BlockHeader | S::BlockEnd | S::LetDeclaration | S::Interpolation | S::Expansion
             ) {
                 node.kind = Kind::Token(K::Text);
+                // Projected tokens use the same visibility rule as ordinary text.
+                node.ends_in_text = has_text(self.source, node.span);
             }
         } else if kind == S::StartTag
             && self.angular
@@ -291,17 +321,10 @@ impl Index<'_> {
                         | S::BlockEnd
                 )
             );
-        // Cache the last visible descendant while unwinding. A chain
-        // of nested inline elements must not rescan its descendants.
         let text = node.ends_in_text || node.kind == Kind::Token(K::Text);
         if invalidate {
             parents[self.open - 1].damaged = true;
         }
-        if matches!(
-            kind,
-            S::Element(_) | S::Interpolation | S::Expansion | S::Block(_)
-        ) {
-            parents[self.open - 1].ends_in_text = text;
-        }
+        text
     }
 }

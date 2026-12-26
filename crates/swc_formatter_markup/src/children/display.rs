@@ -250,7 +250,7 @@ impl<'a> Formatter<'a, '_> {
     // In mixed content, whitespace around hidden elements is visible.
     pub(crate) fn has_only_metadata(&self, nodes: &[syntax::Entry]) -> bool {
         siblings(nodes).all(|node| match node.kind {
-            T(K::Text) => node.text(self.source).trim_ascii().is_empty(),
+            T(K::Text) => !node.ends_in_text,
             T(K::Comment | K::Doctype | K::ProcessingInstruction) => true,
             R(S::Element(Namespace::Html)) => {
                 let tag = node.find(R(S::StartTag)).unwrap();
