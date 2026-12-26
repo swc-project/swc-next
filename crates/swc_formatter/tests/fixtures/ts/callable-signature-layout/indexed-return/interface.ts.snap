@@ -7,7 +7,9 @@ interface I { p: <T>(a: T) => { b?: string }[keyof A] }
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 interface I {
-  p: <T>(a: T) => {
+  p: <T>(
+    a: T,
+  ) => {
     b?: string;
   }[keyof A];
 }
@@ -16,7 +18,9 @@ interface I {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 interface I {
-  p: <T>(a: T) => {
+  p: <T>(
+    a: T
+  ) => {
     b?: string
   }[keyof A]
 }

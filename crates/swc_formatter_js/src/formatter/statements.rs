@@ -240,7 +240,6 @@ enum BodySource<'ast> {
         FunctionBody,
         Option<IncomingStatement>,
         StatementBodyLeading<'ast>,
-        FunctionBodyLayout,
     ),
     Static {
         body: StaticBlock,
@@ -258,7 +257,7 @@ impl BodySource<'_> {
                 BlockRangeTrigger::BracesOrWhitespace,
                 Some(leading),
             ),
-            Self::Function(node, _, leading, _) => (
+            Self::Function(node, _, leading) => (
                 node.span(ast),
                 StatementItems::new(Some(node.directives(ast)), node.body(ast)),
                 BlockRangeTrigger::BracesOrWhitespace,
@@ -283,26 +282,12 @@ impl BodySource<'_> {
             && !leading.comments.is_empty()
         {
             leading.comments = super::comments::comments_in_range(leading.comments, span);
-            if let Self::Function(_, _, _, layout) = self {
-                layout.braces = None;
-            }
         }
         Some(span)
     }
 }
 
-pub(super) struct FunctionBodyLayout {
-    pub(super) braces: Option<BracedBodyLayout>,
-}
-
-impl FunctionBodyLayout {
-    pub(super) fn after_parameters() -> Self {
-        Self { braces: None }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum BracedBodyLayout {
+enum BracedBodyLayout {
     Verbatim,
     Empty,
     Nonempty(LineConstraint),
@@ -2064,32 +2049,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         incoming: Option<IncomingStatement>,
         leading: StatementBodyLeading<'ast>,
-        layout: FunctionBodyLayout,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         self.comments.claim(leading.comments())?;
-        self.format_braced_body(
-            BodySource::Function(body, incoming, leading, layout),
-            mode,
-            writer,
-        )
-    }
-
-    pub(super) fn prepare_function_body_layout(
-        &self,
-        body: FunctionBody,
-        mode: ContentMode,
-        leading: StatementBodyLeading<'ast>,
-    ) -> BracedBodyLayout {
-        let ast = self.ast;
-        let span = body.span(ast);
-        self.prepare_braced_body_layout(
-            Span::new(span.start + 1, span.end - 1),
-            Some(body.directives(ast)),
-            body.body(ast),
-            mode,
-            leading,
-        )
+        self.format_braced_body(BodySource::Function(body, incoming, leading), mode, writer)
     }
 
     fn prepare_braced_body_layout(
@@ -2170,7 +2133,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
 
-        let (span, directives, body, kind, empty_layout, leading, layout) = match source {
+        let (span, directives, body, kind, empty_layout, leading) = match source {
             BodySource::Static {
                 body,
                 span,
@@ -2182,7 +2145,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementSequenceKind::Static { incoming },
                 EmptyBlock::Compact,
                 StatementBodyLeading::empty(),
-                None,
             ),
             BodySource::Block {
                 node,
@@ -2197,7 +2159,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementSequenceKind::Block { incoming, leading },
                 empty,
                 leading,
-                None,
             ),
             BodySource::Module(module) => (
                 module.span(ast),
@@ -2206,26 +2167,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 StatementSequenceKind::Module,
                 EmptyBlock::Compact,
                 StatementBodyLeading::empty(),
-                None,
             ),
-            BodySource::Function(function, incoming, leading, layout) => (
+            BodySource::Function(function, incoming, leading) => (
                 function.span(ast),
                 Some(function.directives(ast)),
                 function.body(ast),
                 StatementSequenceKind::Function { incoming, leading },
                 EmptyBlock::Compact,
                 leading,
-                layout.braces,
             ),
         };
         let content = Span::new(span.start + 1, span.end - 1);
-        let opening = match layout.unwrap_or_else(|| {
-            self.prepare_braced_body_layout(content, directives, body, mode, leading)
-        }) {
-            BracedBodyLayout::Verbatim => return self.format_remaining_verbatim(span, writer),
-            BracedBodyLayout::Empty => None,
-            BracedBodyLayout::Nonempty(opening) => Some(opening),
-        };
+        let opening =
+            match self.prepare_braced_body_layout(content, directives, body, mode, leading) {
+                BracedBodyLayout::Verbatim => return self.format_remaining_verbatim(span, writer),
+                BracedBodyLayout::Empty => None,
+                BracedBodyLayout::Nonempty(opening) => Some(opening),
+            };
         writer.text("{");
         if let Some(opening) = opening {
             let items = StatementItems::new(directives, body);

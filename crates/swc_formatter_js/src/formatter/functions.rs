@@ -7,9 +7,7 @@ use super::line_layout::{FlatSeparator, LineConstraint};
 use super::parameters::{
     CallbackParameterShape, FunctionParameters, ParameterFrame, SignatureParameterLayout,
 };
-use super::statements::{
-    BracedBodyLayout, FunctionBodyLayout, IncomingStatement, StatementBodyLeading,
-};
+use super::statements::{IncomingStatement, StatementBodyLeading};
 use super::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
 use super::types::TypeGap;
 use super::types::callable::{SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget};
@@ -187,7 +185,6 @@ pub(super) struct PreparedFunctionBody<'ast> {
     mode: ContentMode,
     first_statement: Option<IncomingStatement>,
     constraint: LineConstraint,
-    layout: FunctionBodyLayout,
 }
 
 pub(super) enum FunctionBodyAttachment {
@@ -601,15 +598,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         callback_shape: Option<&mut CallbackParameterShape>,
         writer: &mut Writer<'ast>,
     ) -> Result<PreparedFunctionBody<'ast>, FormatError> {
-        self.format_function_signature_contents(signature, callback_shape, writer)
-    }
-
-    fn format_function_signature_contents(
-        &mut self,
-        mut signature: PreparedFunctionSignature<'ast>,
-        callback_shape: Option<&mut CallbackParameterShape>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<PreparedFunctionBody<'ast>, FormatError> {
         let independent_parameters = self.signature_parameters_can_group(
             signature.parameters.has_single_parameter,
             signature.generics.as_ref().map(|generic| generic.node),
@@ -639,8 +627,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             self.format_type_gap(generic.following, FlatSeparator::Empty, writer)?;
         }
-        match signature.result {
-            Some(result) if independent_parameters => {
+        writer.group(false, |writer| {
+            if independent_parameters && let Some(result) = signature.result {
                 let (parameters, ()) = writer.record_group_with_value(|writer| {
                     self.format_source_parameters_with_layout(
                         signature.parameters.source,
@@ -649,64 +637,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         writer,
                     )
                 })?;
-                let result = self.prepare_function_return(result);
-                let continuation_width = if signature.body.comments.is_empty()
-                    && !matches!(signature.body.constraint, LineConstraint::NewLine(_))
-                {
-                    let body = &mut signature.body;
-                    let layout =
-                        self.prepare_function_body_layout(body.body, body.mode, body.leading);
-                    body.layout.braces = Some(layout);
-                    match layout {
-                        BracedBodyLayout::Empty => " {}".len(),
-                        _ => " {".len(),
-                    }
-                } else {
-                    0
-                };
-                let (recorded, ()) = self.record_signature(
+                return self.format_signature_with_return(
                     parameters,
                     result,
-                    continuation_width,
                     writer,
                     |formatter, result, writer| {
                         let output =
                             formatter.format_function_return_before_body_output(result, writer)?;
                         formatter.format_expression_tail(output.pending, writer)
                     },
-                )?;
-                writer.group(false, |writer| recorded.write(writer));
+                );
             }
-            result => {
-                let layout = if signature.parameters.force_break {
-                    SignatureParameterLayout::Forced
-                } else if result
-                    .as_ref()
-                    .is_some_and(|result| result.preceding_mode == ContentMode::Verbatim)
-                {
-                    SignatureParameterLayout::Independent
-                } else {
-                    SignatureParameterLayout::Shared
-                };
-                writer.group(false, |writer| {
-                    self.format_source_parameters_with_layout(
-                        signature.parameters.source,
-                        callback_shape,
-                        layout,
-                        writer,
-                    )?;
-                    if let Some(result) = result {
-                        let write_result = |formatter: &mut Self, writer: &mut Writer<'ast>| {
-                            let tail =
-                                formatter.format_signature_return_before_body(result, writer)?;
-                            formatter.format_expression_tail(tail, writer)
-                        };
-                        write_result(self, writer)?;
-                    }
-                    Ok::<_, FormatError>(())
-                })?;
+            let layout = if signature.parameters.force_break {
+                SignatureParameterLayout::Forced
+            } else if signature
+                .result
+                .as_ref()
+                .is_some_and(|result| result.preceding_mode == ContentMode::Verbatim)
+            {
+                SignatureParameterLayout::Independent
+            } else {
+                SignatureParameterLayout::Shared
+            };
+            self.format_source_parameters_with_layout(
+                signature.parameters.source,
+                callback_shape,
+                layout,
+                writer,
+            )?;
+            if let Some(result) = signature.result {
+                let tail = self.format_signature_return_before_body(result, writer)?;
+                self.format_expression_tail(tail, writer)?;
             }
-        }
+            Ok(())
+        })?;
         Ok(signature.body)
     }
 
@@ -749,7 +713,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             first_statement,
             constraint,
-            layout: FunctionBodyLayout::after_parameters(),
         }
     }
 
@@ -919,7 +882,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             first_statement,
             constraint,
-            layout,
         } = source;
         let comments = if self.comments.has_claimed_after(signature_end) {
             self.comments.pending_suffix(comments)
@@ -940,6 +902,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             constraint.write(writer, FlatSeparator::Space, Writer::space);
         }
-        self.format_function_body(body, mode, first_statement, leading, layout, writer)
+        self.format_function_body(body, mode, first_statement, leading, writer)
     }
 }

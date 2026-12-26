@@ -24,7 +24,6 @@ use swc_next_ecma_ast::{
     AssignmentExpression, Comment, CommentKind, Expr, ExprData, GetSpan, MemberExpression,
     PropertyKeyData, Span, UnaryExpression,
 };
-use swc_next_formatter_core::PrintOptions;
 
 /// Layout sees the prepared packet even when its source owner stops projection.
 struct AssignmentExpressionHead<'ast> {
@@ -52,7 +51,7 @@ pub(in crate::formatter) enum RhsLayout {
     Ternary { multiline_comment: bool },
     BreakAfterOperator,
     NeverBreakAfterOperator,
-    GenericCall(GenericCallContinuation),
+    GenericCall,
 }
 
 /// An operator can keep its value attached when the left side supplies (or
@@ -80,14 +79,6 @@ impl RhsByLeft {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::formatter) enum GenericCallContinuation {
-    /// A function type can expand before its nested type bodies.
-    Flat(PrintOptions),
-    /// The call's type and value arguments can wrap on the continuation.
-    Grouped,
-}
-
 impl RhsLayout {
     pub(in crate::formatter) fn write_separator(self, writer: &mut Writer<'_>) {
         if matches!(self, Self::NeverBreakAfterOperator) {
@@ -99,10 +90,9 @@ impl RhsLayout {
 
     pub(in crate::formatter) fn operand_indent(self) -> super::OperandIndent {
         match self {
-            Self::Fluid
-            | Self::Ternary { .. }
-            | Self::BreakAfterOperator
-            | Self::GenericCall(_) => super::OperandIndent::Parent,
+            Self::Fluid | Self::Ternary { .. } | Self::BreakAfterOperator | Self::GenericCall => {
+                super::OperandIndent::Parent
+            }
             Self::NeverBreakAfterOperator => super::OperandIndent::Expression,
         }
     }
@@ -114,7 +104,7 @@ impl RhsLayout {
         right: impl FnOnce(&mut Writer<'ast>) -> T,
     ) -> T {
         match self {
-            Self::Fluid | Self::GenericCall(_) => {
+            Self::Fluid | Self::GenericCall => {
                 let group = writer.named_group(false, |writer| writer.indent(separator));
                 writer.indent_if_break(group, right)
             }
@@ -152,19 +142,12 @@ impl RhsLayout {
         separator: impl FnOnce(&mut Writer<'ast>),
         right: impl FnOnce(&mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
-        if let Self::GenericCall(continuation) = self {
+        if matches!(self, Self::GenericCall) {
             let (call, result) = writer.record_with_value(right)?;
-            let flat = (!call.preferred_breaks())
-                .then(|| call.try_flat())
-                .flatten();
-            let (layout, call) = match continuation {
-                GenericCallContinuation::Flat(print)
-                    if !flat.is_some_and(|flat| writer.flat_fits_on_continuation(flat, print)) =>
-                {
-                    (Self::Fluid, writer.group_fragment(true, call))
-                }
-                GenericCallContinuation::Grouped if flat.is_none() => (Self::Fluid, call),
-                _ => (Self::BreakAfterOperator, call),
+            let layout = if call.preferred_breaks() || call.try_flat().is_none() {
+                Self::Fluid
+            } else {
+                Self::BreakAfterOperator
             };
             layout.write(writer, separator, |writer| writer.write_fragment(call));
             Ok(result)
@@ -1787,20 +1770,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && let Some(layout) = self.call_rhs_layout(call, types)
         {
             return match layout {
-                CallTypeArgumentLayout::Noncompact => RhsLayout::Fluid,
-                CallTypeArgumentLayout::Function => {
-                    RhsLayout::GenericCall(self.standalone_layout().map_or(
-                        GenericCallContinuation::Grouped,
-                        GenericCallContinuation::Flat,
-                    ))
-                }
+                CallTypeArgumentLayout::OwnBreaks => RhsLayout::Fluid,
                 CallTypeArgumentLayout::TypeBody => {
                     // Once the type body expands on a continuation, it acquires a
                     // source-preferred break. Keep that continuation on the next pass.
                     if self.line_breaks(boundary.operator_span.end, boundary.right_start) != 0 {
                         RhsLayout::BreakAfterOperator
                     } else {
-                        RhsLayout::GenericCall(GenericCallContinuation::Grouped)
+                        RhsLayout::GenericCall
                     }
                 }
             };

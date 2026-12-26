@@ -272,7 +272,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 signature.parameters,
                 signature.result,
                 generics,
-                Default::default(),
+                false,
                 writer,
             )
             .map(|output| output.pending)

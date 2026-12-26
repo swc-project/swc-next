@@ -49,7 +49,7 @@ fn print_member<'ast>(
 ) -> String {
     let mut writer = Writer::new(formatter.allocator);
     let tail = formatter
-        .format_type_member(member, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
+        .format_type_member(member, PropertyKeyQuoting::AsNeeded, &mut writer)
         .unwrap();
     formatter.format_expression_tail(tail, &mut writer).unwrap();
     assert!(formatter.comments.first().is_none());

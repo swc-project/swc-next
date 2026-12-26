@@ -29,8 +29,9 @@ use crate::{
 };
 
 pub(in crate::formatter) enum CallTypeArgumentLayout {
-    Noncompact,
-    Function,
+    /// The argument can wrap independently of its nested bodies.
+    OwnBreaks,
+    /// Expanding a nested body can change the source preference on reparse.
     TypeBody,
 }
 
@@ -204,7 +205,7 @@ pub(in crate::formatter) struct TypeAnglePacket<'ast> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TypeArgumentBreakBasis {
     Source,
-    WidthSensitiveBody,
+    ExpandableBody,
 }
 
 /// Source-preferred expansion and bodies whose width-driven expansion can
@@ -229,7 +230,7 @@ impl<'ast> Visit<'ast> for TypeArgumentBreak<'_, 'ast, '_> {
     fn visit_ts_type_literal(&mut self, node: TsTypeLiteral) {
         self.found |= match self.basis {
             TypeArgumentBreakBasis::Source => self.formatter.type_literal_requires_break(node),
-            TypeArgumentBreakBasis::WidthSensitiveBody => !node.members(self.ast()).is_empty(),
+            TypeArgumentBreakBasis::ExpandableBody => !node.members(self.ast()).is_empty(),
         };
         if !self.found {
             node.visit_children_with(self);
@@ -237,7 +238,7 @@ impl<'ast> Visit<'ast> for TypeArgumentBreak<'_, 'ast, '_> {
     }
 
     fn visit_ts_mapped_type(&mut self, node: TsMappedType) {
-        self.found |= self.basis == TypeArgumentBreakBasis::WidthSensitiveBody
+        self.found |= self.basis == TypeArgumentBreakBasis::ExpandableBody
             || self.formatter.mapped_type_requires_break(node);
         if !self.found {
             node.visit_children_with(self);
@@ -247,7 +248,7 @@ impl<'ast> Visit<'ast> for TypeArgumentBreak<'_, 'ast, '_> {
     fn visit_object_expression(&mut self, node: ObjectExpression) {
         self.found |= match self.basis {
             TypeArgumentBreakBasis::Source => self.formatter.object_body_expands(node),
-            TypeArgumentBreakBasis::WidthSensitiveBody => !node.properties(self.ast()).is_empty(),
+            TypeArgumentBreakBasis::ExpandableBody => !node.properties(self.ast()).is_empty(),
         };
         if !self.found {
             node.visit_children_with(self);
@@ -1902,14 +1903,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let projected = super::context::type_without_parentheses(data, self.ast);
         // Releasing a pair around a noncompact type keeps the type's own layout.
         if call_type_is_noncompact(projected) {
-            return Some(CallTypeArgumentLayout::Noncompact);
+            return Some(CallTypeArgumentLayout::OwnBreaks);
         }
         let layout = if matches!(projected, TsTypeData::TsFunctionType(_)) {
-            CallTypeArgumentLayout::Function
+            CallTypeArgumentLayout::OwnBreaks
         } else {
             CallTypeArgumentLayout::TypeBody
         };
-        self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::WidthSensitiveBody)
+        self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::ExpandableBody)
             .then_some(layout)
     }
 
