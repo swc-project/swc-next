@@ -1805,6 +1805,49 @@ fn tables() {
     let source = "1. [r]: /u \"t\"\n   :---:\n";
     let result = format(source, narrow, wrap);
     assert_eq!(result, "1. | [r]: /u \"t\" |\n   | :---------: |\n");
+
+    let compact = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..syntax
+    };
+    let source = "A | B\n:-- | --:\nx | y\n";
+    let result = format(source, layout, compact);
+    assert_eq!(result, "| A   |   B |\n| :-- | --: |\n| x   |   y |\n");
+
+    let result = format(source, narrow, compact);
+    assert_eq!(result, "| A | B |\n| :-- | --: |\n| x | y |\n");
+
+    let source = "name | id\n:--- | ---:\na\nb | | c\n";
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&MarkdownDocumentProducer, source, &compact)
+            .unwrap()
+            .encode()
+    };
+    let bytes = encode(layout);
+    assert_eq!(bytes, encode(narrow));
+    let session = FormatSession::default();
+    let print = |layout| {
+        Doc::decode(session.allocator(), &bytes)
+            .unwrap()
+            .print(layout)
+    };
+
+    let result = format(source, narrow, compact);
+    assert_eq!(
+        result,
+        "| name | id |\n| :-- | --: |\n| a |\n| b |  | c |\n"
+    );
+    // At 14 columns the header fits, but the body has an extra column.
+    let header_width = PrintOptions {
+        line_width: 14,
+        ..layout
+    };
+    assert_eq!(print(header_width), result);
+    assert_eq!(
+        print(layout),
+        "| name |  id |\n| :--- | --: |\n| a    |\n| b    |     | c   |\n"
+    );
 }
 
 #[test]

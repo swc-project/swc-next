@@ -36,7 +36,12 @@ use swc_next_markdown_parser::{RecoveryReason, Span};
 pub struct SyntaxOptions {
     /// Input dialect when formatting source. Preparsed documents carry their own.
     pub dialect: Dialect,
-    /// How to wrap paragraphs and other prose.
+    /// How to handle soft line breaks in paragraphs. This syntax option
+    /// determines which breaks and layout alternatives the Doc contains.
+    ///
+    /// With [`ProseWrap::Never`], the printer also removes extra column padding
+    /// when an aligned table would exceed the available width. Other modes
+    /// keep columns aligned. Table cells never wrap to fit the line width.
     pub prose_wrap: ProseWrap,
     /// Prefer single quotes for link titles when both quote styles fit.
     pub single_quote: bool,
