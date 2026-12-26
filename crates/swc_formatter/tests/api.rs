@@ -4217,6 +4217,15 @@ fn markdown_markup() {
 
     let output = format("```html\n<p   >hello</p>\n```\n", options).unwrap();
     assert_eq!(output, "```html\n<p>hello</p>\n```\n");
+
+    let output = format("```html\n---\na:   3\n---\n```\n", options).unwrap();
+    assert_eq!(output, "```html\n---\na: 3\n---\n```\n");
+
+    let source = "```html\n<plaintext>example\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "```html\n<span attr=\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
 }
 
 #[test]
@@ -4288,6 +4297,53 @@ fn markup_ranges() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "<text x=\"1\">a   b</text>");
+}
+
+#[test]
+fn markup_range_embedding() {
+    use swc_next_formatter::markup::{MarkupDocumentProducer, SyntaxOptions};
+
+    struct Guest(Range<u32>);
+
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch_text<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
+            let syntax = SyntaxOptions::default();
+            let selected =
+                context.produce_range(&MarkupDocumentProducer, request.source, self.0, &syntax);
+            let selected = selected.unwrap().unwrap();
+            assert_eq!(
+                selected.source_range(),
+                (0..request.source.len() as u32).into()
+            );
+            Ok(DispatchOutcome::Formatted(selected.into_document()))
+        }
+    }
+
+    let session = FormatSession::default();
+    let source = "<p  >x</p>";
+    let syntax = SyntaxOptions::default();
+    let selected = text_range(source, "p");
+    let root = session.produce_range(&MarkupDocumentProducer, source, selected, &syntax);
+    assert_eq!(
+        root.unwrap().unwrap().print(session.print_options()),
+        "<p>x</p>\n"
+    );
+
+    for range in [selected, (0..source.len() as u32).into()] {
+        let guest = Guest(range);
+        let context = session.context_with_dispatcher(&guest, EmbeddedOptions::default());
+        for kind in [InputKind::Document, InputKind::Fragment] {
+            let outcome = context.embed_text("html", kind, source).unwrap();
+            let DispatchOutcome::Formatted(body) = outcome else {
+                panic!("expected an embedded document")
+            };
+            assert_eq!(body.print(session.print_options()), "<p>x</p>");
+        }
+    }
 }
 
 #[test]
@@ -4446,6 +4502,9 @@ fn markdown_graphql() {
     let options = FormatOptions::default();
     let output = format("```gql\nquery{a}\n```\n", options).unwrap();
     assert_eq!(output, "```gql\nquery {\n  a\n}\n```\n");
+
+    let output = format("```graphql\nquery{a} # tail\n```\n", options).unwrap();
+    assert_eq!(output, "```graphql\nquery {\n  a\n} # tail\n```\n");
 
     let source = "```graphql\nquery{  a\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
@@ -4745,6 +4804,9 @@ fn markdown_json_fences() {
 
     let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
     assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
+
+    let output = format("```jsonc\n{\"x\":1} // tail\n```\n", options).unwrap();
+    assert_eq!(output, "```jsonc\n{ \"x\": 1 } // tail\n```\n");
 
     let output = format("```json.stringify\n[1,2]\n```\n", options).unwrap();
     assert_eq!(output, "```json.stringify\n[\n  1,\n  2\n]\n```\n");

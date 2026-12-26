@@ -62,7 +62,7 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
     if source.starts_with('\u{feff}') {
         writer.text("\u{feff}");
     }
-    write_document(&mut writer, source, options.syntax)?;
+    write_document(&mut writer, source, options.syntax, true)?;
     Ok(writer.with_doc(|doc| doc.print_with_capacity(options.layout, source.len())))
 }
 
@@ -72,6 +72,7 @@ pub struct GraphqlDocumentProducer;
 
 impl GraphqlDocumentProducer {
     /// Build instructions for immediate printing or encoding with [`Writer::with_doc`].
+    /// An enclosing document supplies the final line break for embedded GraphQL.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
@@ -79,7 +80,7 @@ impl GraphqlDocumentProducer {
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
         let mut writer = Writer::new(context.allocator());
-        write_document(&mut writer, source, options)?;
+        write_document(&mut writer, source, options, !context.is_embedded())?;
         Ok(writer)
     }
 }
@@ -88,15 +89,22 @@ fn write_document<'a>(
     writer: &mut Writer<'a>,
     source: &'a str,
     options: SyntaxOptions,
+    final_line: bool,
 ) -> Result<(), Error> {
     let (tokens, ignore_markers) = syntax::parse(source)?;
+    if tokens.is_empty() {
+        return Ok(());
+    }
     writer.reserve_instructions(tokens.len().saturating_mul(2));
     Formatter {
         source,
         options,
         ignore_markers,
     }
-    .document(writer, &tokens);
+    .definitions(writer, &tokens, 0, source.len() as u32);
+    if final_line {
+        writer.hard_line();
+    }
     Ok(())
 }
 

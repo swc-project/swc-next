@@ -29,7 +29,7 @@ impl<'a> Formatter<'a, '_> {
         // A hashbang has to be the very first source token. Moving the
         // containing program onto a new line changes the guest grammar.
         if script && raw.trim_ascii_start().starts_with("#!") {
-            w.literal_text(raw);
+            w.literal_text(self.verbatim(tag.span.end, raw));
             return Ok(());
         }
         let style = name.eq_ignore_ascii_case("style");
@@ -51,7 +51,7 @@ impl<'a> Formatter<'a, '_> {
             }
         });
         let Some(doc) = doc else {
-            w.literal_text(raw);
+            w.literal_text(self.verbatim(tag.span.end, raw));
             return Ok(());
         };
         if doc.is_empty() {
@@ -255,7 +255,6 @@ impl<'a> Formatter<'a, '_> {
         } else {
             w.literal_text(header.raw);
         }
-        w.hard_line();
         Ok(())
     }
 }

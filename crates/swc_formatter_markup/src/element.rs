@@ -199,7 +199,7 @@ impl<'a> Formatter<'a, '_> {
             if self.editable_in_text(node) {
                 self.preformatted_node(node, position, w)?;
             } else {
-                w.literal_text(node.text(self.source));
+                w.literal_text(self.verbatim(node.span.start, node.text(self.source)));
             }
         }
         Ok(())
@@ -256,7 +256,7 @@ impl<'a> Formatter<'a, '_> {
             unreachable!()
         };
         let Some(content) = self.element_body(node, tag, rest) else {
-            w.literal_text(node.text(self.source));
+            w.literal_text(self.verbatim(node.span.start, node.text(self.source)));
             return Ok(());
         };
         let ElementBody {
@@ -358,7 +358,7 @@ impl<'a> Formatter<'a, '_> {
             match mode {
                 Body::Empty => {}
                 Body::Children => self.element_children(body, layout, closing_name, w)?,
-                Body::Verbatim => w.literal_text(contents),
+                Body::Verbatim => w.literal_text(self.verbatim(tag.span.end, contents)),
                 Body::Guest => self.raw_body(tag, contents, top, w)?,
                 Body::Xml => self.xml_children(tag, body, contents, position.preformatted, w)?,
                 Body::HtmlPre { start, defer } => self.html_preformatted(

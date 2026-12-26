@@ -152,20 +152,24 @@ impl JsonDocumentProducer {
     }
 
     /// Write layout instructions in source order, stopping on the first error.
+    /// An enclosing document supplies the final line break for embedded JSON.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
+        let final_line = !context.is_embedded();
         match self.kind {
             SourceKind::Json | SourceKind::Jsonc => {
-                Formatter::write(context, source, self.kind, self.syntax(options), true)
+                Formatter::write(context, source, self.kind, self.syntax(options), final_line)
             }
             SourceKind::JsonStringify | SourceKind::PackageJson => {
                 let mut writer =
                     stringify::write(context, source, self.sort_package_json(options))?;
-                writer.hard_line();
+                if final_line {
+                    writer.hard_line();
+                }
                 Ok(writer)
             }
         }

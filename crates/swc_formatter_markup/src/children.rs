@@ -477,7 +477,7 @@ impl<'a> Formatter<'a, '_> {
             // Only the enclosing layout should emit that indentation.
             let raw = if node.damaged && node.span.end as usize != self.source.len() {
                 raw.trim_ascii_end()
-            } else if node.damaged {
+            } else if node.damaged && !self.context.is_embedded() {
                 raw
             } else {
                 raw.trim_end_matches(['\r', '\n'])

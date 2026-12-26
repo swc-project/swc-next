@@ -82,7 +82,7 @@ impl DocumentProducer for MarkupDocumentProducer {
 }
 
 impl MarkupDocumentProducer {
-    /// Build instructions without a file BOM. Fragments omit the file's final newline.
+    /// Build instructions without a file BOM. Only standalone documents add a final newline.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
@@ -123,24 +123,26 @@ impl MarkupDocumentProducer {
         let mut w = Writer::new(context.allocator());
         let (mut f, header) = Formatter::from_source(context, source, options, kind);
         f.template = template;
+        let has_body = !f.source.trim_ascii().is_empty();
         if let Some(header) = header {
             f.html_header(&header, &mut w)?;
-            if !f.source.trim_ascii().is_empty() {
+            if has_body {
+                w.hard_line();
+                w.hard_line();
+            } else if !context.is_embedded() {
                 w.hard_line();
             }
         }
         let entries = syntax::parse(f.source, options.dialect, fragment);
         let Some(root) = f.prepare(&entries, kind) else {
-            w.literal_text(f.source);
+            w.literal_text(f.verbatim(0, f.source));
             return Ok((w, false));
         };
-        if !f.source.trim_ascii().is_empty() {
+        if has_body {
             // Each indexed region typically emits both text and layout instructions.
             w.reserve_instructions(entries.len() * 2);
             f.root(root, fragment, &mut w)?;
-            if !fragment && !f.verbatim_tail(root) {
-                w.hard_line();
-            }
+            f.finish_document(root, kind, &mut w);
         } else if fragment && !f.source.is_empty() {
             w.space();
         }
@@ -260,6 +262,22 @@ impl<'a, 'host> Formatter<'a, 'host> {
 
     fn dialect(&self) -> Dialect {
         self.options.dialect
+    }
+
+    // A parent supplies the closing line even for plaintext and unfinished
+    // source. Preserve any whitespace that precedes the line endings.
+    fn verbatim(&self, start: u32, raw: &'a str) -> &'a str {
+        if self.context.is_embedded() && start as usize + raw.len() == self.source.len() {
+            raw.trim_end_matches(['\r', '\n'])
+        } else {
+            raw
+        }
+    }
+
+    fn finish_document(&self, root: Node<'_>, kind: InputKind, w: &mut Writer<'a>) {
+        if kind == InputKind::Document && !self.context.is_embedded() && !self.verbatim_tail(root) {
+            w.hard_line();
+        }
     }
 
     // A trailing newline would become part of plaintext or an unfinished

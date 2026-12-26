@@ -92,11 +92,6 @@ impl BuiltinFormatters {
     }
 }
 
-// Adapt producers that return complete files to the embedded body contract.
-fn embedded_body(doc: Doc<'_>) -> DispatchOutcome<Doc<'_>> {
-    DispatchOutcome::Formatted(doc.strip_trailing_hardline())
-}
-
 impl EmbeddedDispatcher for BuiltinFormatters {
     fn dispatch_text<'a>(
         &self,
@@ -115,7 +110,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             };
             return context
                 .produce(&MarkupDocumentProducer, request.source, &options)
-                .map(embedded_body);
+                .map(DispatchOutcome::Formatted);
         }
         if context.input_kind() == InputKind::Fragment {
             use swc_next_formatter_js::MdxBlock;
@@ -153,7 +148,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             "graphql" | "gql" | "graphqls" => {
                 return Ok(context
                     .produce(&GraphqlDocumentProducer, request.source, &self.graphql)
-                    .map_or(unsupported, embedded_body));
+                    .map_or(unsupported, DispatchOutcome::Formatted));
             }
             language @ ("json" | "jsonc" | "json.stringify") => {
                 let kind = match language {
@@ -164,7 +159,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 let producer = JsonDocumentProducer::new(kind);
                 return Ok(context
                     .produce(&producer, request.source, &self.json)
-                    .map_or(unsupported, embedded_body));
+                    .map_or(unsupported, DispatchOutcome::Formatted));
             }
             "yaml" | "yml" => {
                 return Ok(context

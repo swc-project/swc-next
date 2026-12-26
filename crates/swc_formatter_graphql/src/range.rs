@@ -66,7 +66,7 @@ impl RangeDocumentProducer for GraphqlDocumentProducer {
             if source.starts_with('\u{feff}') {
                 w.text("\u{feff}");
             }
-            crate::write_document(&mut w, source, *options)?;
+            crate::write_document(&mut w, source, *options, !context.is_embedded())?;
             return Ok(Some(RangeDocument::new(requested, "", "", w.finish())));
         }
         let (tokens, ignore_markers) = syntax::parse(source)?;

@@ -43,14 +43,6 @@ impl Separator {
 }
 
 impl<'a> Formatter<'a> {
-    pub fn document(&self, w: &mut Writer<'a>, tokens: &[Token]) {
-        if tokens.is_empty() {
-            return;
-        }
-        self.definitions(w, tokens, 0, self.source.len() as u32);
-        w.hard_line();
-    }
-
     pub fn definitions(&self, w: &mut Writer<'a>, tokens: &[Token], start: u32, end: u32) {
         self.sequence(w, tokens, K::Document, start, end, Separator::None);
     }
