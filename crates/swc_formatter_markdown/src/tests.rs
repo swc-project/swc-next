@@ -2750,10 +2750,10 @@ fn fence_body_lines() {
     let BlockKind::Fence(fence) = &mut document.blocks[0].kind else {
         panic!("expected a fenced code block");
     };
-    fence.replacement = Some("body\nnew line".into());
-    assert_eq!(fence.value(document.source), "body\nnew line");
+    fence.replacement = Some("body\n```".into());
+    assert_eq!(fence.value(document.source), "body\n```");
     assert_eq!(fence.original().value(document.source), "body");
     let session = FormatSession::default();
     let result = format_ast(&document, session.context(), SyntaxOptions::default()).unwrap();
-    assert_eq!(result, "```\nbody\nnew line\n```\n");
+    assert_eq!(result, "````\nbody\n```\n````\n");
 }
