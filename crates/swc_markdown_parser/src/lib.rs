@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn mdx_events() {
         let mdx = mdx_options();
-        let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {x * y * z} {/*ok*/}";
+        let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {/* note */ x * y * z} {/*ok*/}";
         assert_events(source, mdx);
         let mut tokens = Vec::new();
         parse(source, mdx, |event| {
@@ -461,7 +461,7 @@ mod tests {
             [
                 (SyntaxKind::MdxEsm, "import A from 'a'"),
                 (SyntaxKind::MdxJsx, "<A key={/}/.test(x)}/>"),
-                (SyntaxKind::MdxExpression, "{x * y * z}"),
+                (SyntaxKind::MdxExpression, "{/* note */ x * y * z}"),
                 (SyntaxKind::MdxComment, "{/*ok*/}"),
             ]
         );

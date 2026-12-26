@@ -124,6 +124,16 @@ fn javascript<'a>(allocator: &'a Allocator, text: &'a str) -> Parser<'a> {
 
 #[inline(never)]
 fn expression_end(text: &str) -> Option<usize> {
+    // A lone block comment contains no JS tokens. Check only the first
+    // possible terminator and let the parser handle any interior stars or
+    // trailing expression. Without a star the comment cannot close.
+    if let Some(body) = text.strip_prefix("{/*") {
+        let star = memchr::memchr(b'*', body.as_bytes())?;
+        if let Some(rest) = body[star..].strip_prefix("*/}") {
+            return Some(text.len() - rest.len());
+        }
+    }
+
     javascript(&Allocator::default(), text)
         .expression_container_end()
         .map(|end| end as usize)
