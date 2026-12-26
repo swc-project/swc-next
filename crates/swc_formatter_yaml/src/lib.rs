@@ -80,7 +80,9 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
     Ok(output)
 }
 
-/// Produce a reusable layout document without the file-leading BOM.
+/// Produce a layout document without the file-leading BOM.
+/// The document records YAML's indentation constraints. The printer resolves
+/// indentation levels using the configured width.
 /// An enclosing document supplies the final line break for embedded streams.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct YamlDocumentProducer;

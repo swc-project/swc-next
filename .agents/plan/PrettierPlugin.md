@@ -211,7 +211,8 @@ A fragment that defines a named group cannot be forced flat. For a flat
 projection, Rust removes eligible anonymous layout scopes and resolves
 current-mode conditions before transport. Named conditions retain their
 group references. For a named conditional indent, only the body is
-projected. The decoder reuses the resulting Doc without measuring fit.
+projected. The decoder preserves the condition and leaves all fit
+decisions to Prettier.
 
 ## Verification
 

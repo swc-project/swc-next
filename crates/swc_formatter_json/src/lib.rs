@@ -1,4 +1,5 @@
-//! Format JSON and JSONC events as text or reusable layout documents.
+//! Format JSON and JSONC events as text or a layout document.
+//! Document construction is independent of print width and indentation settings.
 
 #![deny(clippy::all)]
 #![deny(unused)]
