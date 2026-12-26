@@ -725,11 +725,13 @@ impl Compressor {
             keep_left
         } else {
             let (operator, left) = (logical.operator(ast), logical.left(ast));
-            match Value::of(ast, left) {
+            let left_data = ast.expr_data(left);
+            match Value::of_data(ast, left_data) {
                 Some(value) => reduce::keeps_left(operator, value)?,
                 // `b()` never runs in `a() && false && b()`.
                 None if operator != LogicalOperator::NullishCoalescing
-                    && Self::always(ast, left, operator == LogicalOperator::Or) =>
+                    && Self::always_non_constant(ast, left_data)
+                        == Some(operator == LogicalOperator::Or) =>
                 {
                     true
                 }
@@ -758,23 +760,56 @@ impl Compressor {
     /// The truthiness of the test of an `if` statement or a conditional
     /// expression at `node`, and whether the side effects of the test stay.
     fn kept_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<(bool, bool)> {
-        if let Some(value) = self.branch_test(ast, node, test) {
+        if !self.candidates.branches.is_empty()
+            && let Some(&value) = self.candidates.branches.get(&node)
+        {
             return Some((value, self.candidates.kept_tests.contains(node)));
         }
-        [false, true]
-            .into_iter()
-            .find(|&value| Self::always(ast, test, value))
-            .map(|value| (value, true))
+        let data = ast.expr_data(test);
+        if let Some(value) = Value::of_data(ast, data).and_then(Value::to_boolean) {
+            return Some((value, false));
+        }
+        Self::always_non_constant(ast, data).map(|value| (value, true))
     }
 
-    /// Whether a compressed expression always has the truthiness `value`,
-    /// also when its value is not constant. A constant can reach a test only
-    /// in the traversal, as `debug` in
-    /// `(debug => { if (a() && debug) b() })(false)`; see
+    /// Fast gate for [`Self::always_truthiness_data`] when `Value::of_data`
+    /// already returned no boolean value: only compound expressions, `void`,
+    /// `!`, or parenthesized expressions can still have a constant truthiness.
+    #[inline]
+    fn always_non_constant(ast: &Ast<'_>, data: ExprData) -> Option<bool> {
+        match data {
+            ExprData::LogicalExpression(_)
+            | ExprData::ConditionalExpression(_)
+            | ExprData::SequenceExpression(_)
+            | ExprData::ParenthesizedExpression(_) => Self::always_truthiness_data(ast, data),
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Void => Some(false),
+                UnaryOperator::LogicalNot => {
+                    Self::always_truthiness(ast, unary.argument(ast)).map(|value| !value)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The constant truthiness of a compressed expression, also when its value
+    /// is not constant. A constant can reach a test only in the traversal, as
+    /// `debug` in `(debug => { if (a() && debug) b() })(false)`; see
     /// `Reduction::truthiness`.
-    fn always(ast: &Ast<'_>, expr: Expr, value: bool) -> bool {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
+    #[inline]
+    fn always_truthiness(ast: &Ast<'_>, expr: Expr) -> Option<bool> {
+        Self::always_truthiness_data(ast, ast.expr_data(expr))
+    }
+
+    fn always_truthiness_data(ast: &Ast<'_>, data: ExprData) -> Option<bool> {
+        let data = match data {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                skip_parentheses_data(ast, parenthesized.expression(ast)).1
+            }
+            data => data,
+        };
+        match data {
             ExprData::LogicalExpression(logical)
                 if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
             {
@@ -782,27 +817,32 @@ impl Compressor {
                 // anymore, so only the right operand can decide it. The
                 // operands of a long chain are not visited again for each
                 // operator then.
-                Self::always(ast, logical.right(ast), value)
-                    && (value == (logical.operator(ast) == LogicalOperator::Or)
-                        || Self::always(ast, logical.left(ast), value))
+                let right = Self::always_truthiness(ast, logical.right(ast))?;
+                if right == (logical.operator(ast) == LogicalOperator::Or)
+                    || Self::always_truthiness(ast, logical.left(ast)) == Some(right)
+                {
+                    Some(right)
+                } else {
+                    None
+                }
             }
             ExprData::ConditionalExpression(conditional) => {
-                Self::always(ast, conditional.consequent(ast), value)
-                    && Self::always(ast, conditional.alternate(ast), value)
+                let consequent = Self::always_truthiness(ast, conditional.consequent(ast))?;
+                (Self::always_truthiness(ast, conditional.alternate(ast)) == Some(consequent))
+                    .then_some(consequent)
             }
             ExprData::SequenceExpression(sequence) => {
                 let last = sequence.expressions(ast).last().unwrap();
-                Self::always(ast, ast.get_node_in_sub_range(last), value)
+                Self::always_truthiness(ast, ast.get_node_in_sub_range(last))
             }
-            ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::Void => {
-                !value
-            }
-            ExprData::UnaryExpression(unary)
-                if unary.operator(ast) == UnaryOperator::LogicalNot =>
-            {
-                Self::always(ast, unary.argument(ast), !value)
-            }
-            _ => Value::of(ast, expr).and_then(Value::to_boolean) == Some(value),
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Void => Some(false),
+                UnaryOperator::LogicalNot => {
+                    Self::always_truthiness(ast, unary.argument(ast)).map(|value| !value)
+                }
+                _ => Value::of_data(ast, data)?.to_boolean(),
+            },
+            _ => Value::of_data(ast, data)?.to_boolean(),
         }
     }
 
