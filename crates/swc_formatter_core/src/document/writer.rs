@@ -11,6 +11,7 @@ use super::{
     facts::{Facts, ScopeFacts},
     query,
     text::Text,
+    thin::ThinStr,
     transform,
 };
 use crate::{IndentWidth, LineEnding, PrintOptions};
@@ -561,6 +562,24 @@ impl<'a> Writer<'a> {
         let width = indentation_width(width);
         self.elements
             .push(Instruction::StartAbsoluteIndent { width });
+        let result = write(self);
+        self.elements.push(Instruction::EndIndent);
+        result
+    }
+
+    /// Uses the column after a prefix of spaces and tabs as an absolute indent.
+    /// Tab stops are resolved when printing. An empty prefix restores the root.
+    pub fn absolute_indent_prefix<T>(
+        &mut self,
+        prefix: &'a str,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        assert!(
+            super::indent::valid_prefix(prefix),
+            "indentation must contain only spaces and tabs"
+        );
+        self.elements
+            .push(Instruction::StartAbsoluteIndentPrefix(ThinStr::new(prefix)));
         let result = write(self);
         self.elements.push(Instruction::EndIndent);
         result

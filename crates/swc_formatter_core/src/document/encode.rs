@@ -315,6 +315,12 @@ impl<'a> Encoder<'a> {
                     output.push(19);
                     word(&mut output, width as usize);
                 }
+                Instruction::StartAbsoluteIndentPrefix(prefix) => {
+                    let (start, length) = self.string(prefix.as_str());
+                    output.push(32);
+                    word(&mut output, start);
+                    word(&mut output, length);
+                }
                 Instruction::StartIndentIfBreak { .. } => {
                     unreachable!("named indent scopes are encoded before projection")
                 }

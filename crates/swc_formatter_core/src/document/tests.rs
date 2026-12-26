@@ -1659,6 +1659,44 @@ fn space_indentation() {
 }
 
 #[test]
+fn responsive_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        line_width: 5,
+        ..PrintOptions::default()
+    };
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..spaces
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..spaces
+    };
+
+    let absolute = doc(&allocator, |w| {
+        w.indent(|w| {
+            w.absolute_indent_prefix(" \t", |w| {
+                w.hard_line();
+                w.text("x");
+            });
+            w.absolute_indent_prefix("", |w| {
+                w.hard_line();
+                w.text("y");
+            });
+        });
+    });
+    assert!(absolute.any_text(|s| s == " \t"));
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..absolute }, options);
+    }
+    assert_eq!(Doc { ..absolute }.print(spaces), "\n    x\ny");
+    assert_eq!(Doc { ..absolute }.print(tabs), "\n\tx\ny");
+    assert_eq!(absolute.clean().print(zero), "\n  x\ny");
+}
+
+#[test]
 fn rich_indentation() {
     let spaces = PrintOptions::default();
     let tabs = PrintOptions {
@@ -5952,6 +5990,9 @@ fn decode_invalid_wire_scopes() {
     assert!(Doc::decode(&allocator, &bytes).is_err());
 
     let bytes = document_buffer(&[&[2, 9]], &[]);
+    assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[32, 0, 0, 0, 0, 1, 0, 0, 0, 17, 4]], b"x");
     assert!(Doc::decode(&allocator, &bytes).is_err());
 
     let bytes = document_buffer(&[&[4, 17, 3]], &[]);

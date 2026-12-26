@@ -34,6 +34,7 @@ function readFragment(view, offset, end, count, emit, visitReference) {
     switch (op) {
       case 0:
       case 23:
+      case 32:
         emit(op, integer(), integer());
         break;
       case 2:
@@ -221,6 +222,25 @@ function fillParts(parts, entryLists) {
   return output;
 }
 
+// A template prefix records literal source indentation. Tabs advance to
+// the next stop even when the host prints indentation with spaces.
+function prefixWidth(prefix, tabWidth) {
+  const unit = Math.max(1, tabWidth);
+  let column = 0;
+  for (const char of prefix) {
+    if (char === " ") column++;
+    else if (char === "\t") column += unit - (column % unit);
+    else throw invalid();
+  }
+  return column;
+}
+
+function absoluteIndent(doc, width, tabWidth) {
+  return width > 0 && tabWidth > 0
+    ? b.addAlignmentToDoc(doc, width, tabWidth)
+    : b.dedentToRoot(b.align(width, doc));
+}
+
 function build(
   view,
   { start, end },
@@ -267,6 +287,7 @@ function build(
       case 26:
       case 29:
       case 30:
+      case 32:
         if ((op === 3 || op === 7 || op === 8) && first > 1) throw invalid();
         if (op === 12 && stack.length !== 1 && stack.at(-1).op !== 11)
           throw invalid();
@@ -324,7 +345,10 @@ function build(
       case 17: {
         if (stack.length === 1) throw invalid();
         const frame = stack.pop();
-        if (frame.op !== first && !(first === 4 && [7, 19].includes(frame.op)))
+        if (
+          frame.op !== first &&
+          !(first === 4 && [7, 19, 32].includes(frame.op))
+        )
           throw invalid();
         if (frame.op !== 11 && frame.parts.some(hasEntries)) throw invalid();
         const doc = contents(frame.parts);
@@ -368,12 +392,15 @@ function build(
             append(b.lineSuffix(doc));
             break;
           case 19:
+            append(absoluteIndent(doc, frame.first, tabWidth));
+            break;
+          case 32: {
+            const prefix = text(frame.first, frame.second);
             append(
-              frame.first > 0 && tabWidth > 0
-                ? b.addAlignmentToDoc(doc, frame.first, tabWidth)
-                : b.dedentToRoot(b.align(frame.first, doc)),
+              absoluteIndent(doc, prefixWidth(prefix, tabWidth), tabWidth),
             );
             break;
+          }
           case 23:
             append(b.align(text(frame.first, frame.second), doc));
             break;

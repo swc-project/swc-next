@@ -133,6 +133,8 @@ pub(super) enum Instruction<'a> {
         /// Root-relative indentation width; distinct from relative `align(n, contents)`.
         width: u32,
     },
+    /// Root-relative offset measured at the active tab stops.
+    StartAbsoluteIndentPrefix(ThinStr<'a>),
     /// Opens Prettier `indentIfBreak(contents, { groupId, negate })`.
     StartIndentIfBreak {
         /// Prettier `groupId`; `Current` corresponds to an omitted group ID.

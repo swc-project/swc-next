@@ -1177,6 +1177,11 @@ fn print_impl<
                 indents.push(indent);
                 indent = output.model.absolute(indent, width as usize, options);
             }
+            Instruction::StartAbsoluteIndentPrefix(prefix) => {
+                indents.push(indent);
+                let width = indent::prefix_width(prefix.as_str(), options);
+                indent = output.model.absolute(indent, width, options);
+            }
             Instruction::StartIndentIfBreak {
                 target,
                 negate,
@@ -1948,6 +1953,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 }
                 Instruction::StartIndent
                 | Instruction::StartAbsoluteIndent { .. }
+                | Instruction::StartAbsoluteIndentPrefix(_)
                 | Instruction::EndIndent
                 | Instruction::StartAlign { .. }
                 | Instruction::EndAlign { .. }

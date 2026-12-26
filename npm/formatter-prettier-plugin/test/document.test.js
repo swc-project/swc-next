@@ -97,3 +97,17 @@ function render(buffer, tabWidth, useTabs = false) {
   const { doc } = decodeDoc(buffer, options);
   return printer.printDocToString(doc, options).formatted;
 }
+
+test("template prefixes count tab stops from the marked root", () => {
+  const prefix = [32, ...word(0), ...word(3)];
+  const body = [2, 2, ...text(3)];
+  const scope = [4, ...prefix, ...body, 17, 4, 17, 4];
+  const buffer = document("\t \tx", scope);
+  assert.equal(render(buffer, 0), "\n   x");
+  assert.equal(render(buffer, 2), "\n    x");
+  assert.equal(render(buffer, 4), "\n        x");
+  assert.equal(render(buffer, 4, true), "\n\t\tx");
+  assert.throws(() => decodeDoc(document("\t!\tx", scope)));
+  assert.throws(() => decodeDoc(document("", scope)));
+  assert.throws(() => decodeDoc(document("   ", [...prefix, 17, 33])));
+});

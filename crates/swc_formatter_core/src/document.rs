@@ -285,6 +285,7 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             | Instruction::TextIfBreak { .. }
             | Instruction::StartIndent
             | Instruction::StartAbsoluteIndent { .. }
+            | Instruction::StartAbsoluteIndentPrefix(_)
             | Instruction::EndIndent
             | Instruction::StartSpaceIndent(_)
             | Instruction::EndRichIndent(RichIndentKind::SpaceIndent(_))

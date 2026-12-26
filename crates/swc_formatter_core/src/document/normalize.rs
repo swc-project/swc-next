@@ -228,6 +228,7 @@ impl<'a> Normalizer<'a> {
                 | I::StartGroupWithFlatWidth { .. }
                 | I::StartIndent
                 | I::StartAbsoluteIndent { .. }
+                | I::StartAbsoluteIndentPrefix(_)
                 | I::StartIndentIfBreak { .. }
                 | I::StartAlign { .. }
                 | I::StartSpaceIndent(_)
@@ -554,6 +555,7 @@ fn strip_tail<'a>(
             I::StartGroup { .. }
                 | I::StartIndent
                 | I::StartAbsoluteIndent { .. }
+                | I::StartAbsoluteIndentPrefix(_)
                 | I::StartIndentIfBreak { .. }
                 | I::StartAlign { .. }
                 | I::StartSpaceIndent(_)
@@ -585,6 +587,7 @@ fn strip_tail<'a>(
         if matches!(
             *start,
             I::StartAbsoluteIndent { .. }
+                | I::StartAbsoluteIndentPrefix(_)
                 | I::StartAlign { .. }
                 | I::StartSpaceIndent(_)
                 | I::StartAlignText(_)

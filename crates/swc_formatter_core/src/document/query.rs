@@ -14,6 +14,7 @@ pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> 
         I::Text { source, .. } | I::TextIfBreak { source, .. } | I::TextIfFlat { source, .. } => {
             predicate(source.as_str())
         }
+        I::StartAbsoluteIndentPrefix(prefix) => predicate(prefix.as_str()),
         I::StartAlignText(align) => predicate(align.source),
         _ => false,
     })

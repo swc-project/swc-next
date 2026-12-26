@@ -2,6 +2,23 @@
 use super::AlignText;
 use crate::{IndentStyle, PrintOptions};
 
+pub(super) fn valid_prefix(prefix: &str) -> bool {
+    prefix.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
+}
+
+pub(super) fn prefix_width(prefix: &str, options: PrintOptions) -> usize {
+    let stop = usize::from(options.indent_width.value().max(1));
+    let mut column = 0;
+    for byte in prefix.bytes() {
+        column += if byte == b'\t' {
+            stop - column % stop
+        } else {
+            1
+        };
+    }
+    column
+}
+
 pub(super) fn append_whitespace(output: &mut String, style: IndentStyle, count: usize) {
     let byte = match style {
         IndentStyle::Space => b' ',

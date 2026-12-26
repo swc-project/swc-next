@@ -7,6 +7,7 @@ use super::{
     GroupRequest, IndentRange, Instruction, LabelId, RichIndentKind,
     facts::{Facts, ScopeFacts},
     text::Text,
+    thin::ThinStr,
     wire,
 };
 use crate::IndentWidth;
@@ -68,6 +69,7 @@ enum ScopeStart {
     FillPart,
     Suffix,
     AbsoluteIndent(u32),
+    AbsoluteIndentPrefix(u32, u32),
     AlignText(u32, u32),
     RichIndent(RichIndentKind),
     Label(LabelId),
@@ -259,11 +261,15 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     states,
                 }
             }
-            23 => {
+            23 | 32 => {
                 let start = r.word()?;
                 let len = r.word()?;
                 stack.push(tag);
-                Op::Start(ScopeStart::AlignText(start, len))
+                Op::Start(if tag == 23 {
+                    ScopeStart::AlignText(start, len)
+                } else {
+                    ScopeStart::AbsoluteIndentPrefix(start, len)
+                })
             }
             24..=26 => {
                 stack.push(tag);
@@ -279,7 +285,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
             17 => {
                 let end = r.byte()?;
                 let start = stack.pop().ok_or(DocumentBufferError::InvalidDocument)?;
-                if start != end && !(end == 4 && matches!(start, 7 | 19)) {
+                if start != end && !(end == 4 && matches!(start, 7 | 19 | 32)) {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 Op::End
@@ -522,7 +528,23 @@ fn make_conditional<'a>(
 struct StringCache<'a> {
     texts: HashMap<(u32, u32), Text<'a>>,
     prefixes: HashMap<(u32, u32), &'a AlignText<'a>>,
+    indent_prefixes: HashMap<(u32, u32), ThinStr<'a>>,
     budget: usize,
+}
+
+// Charge distinct pool ranges before validating UTF-8 or measuring a prefix.
+fn pool_string<'a>(pool: &'a [u8], budget: &mut usize, start: u32, len: u32) -> Result<&'a str> {
+    let start = start as usize;
+    let end = start
+        .checked_add(len as usize)
+        .ok_or(DocumentBufferError::InvalidDocument)?;
+    let bytes = pool
+        .get(start..end)
+        .ok_or(DocumentBufferError::InvalidDocument)?;
+    *budget = budget
+        .checked_sub(len as usize)
+        .ok_or(DocumentBufferError::LimitExceeded)?;
+    std::str::from_utf8(bytes).map_err(|_| DocumentBufferError::InvalidDocument)
 }
 
 fn build<'a>(
@@ -540,6 +562,7 @@ fn build<'a>(
     let StringCache {
         texts,
         prefixes,
+        indent_prefixes,
         budget: text_budget,
     } = strings;
     let mut context = Context::new(allocator);
@@ -552,20 +575,7 @@ fn build<'a>(
                 let text = if let Some(text) = texts.get(&key) {
                     *text
                 } else {
-                    let start = *start as usize;
-                    let end = start
-                        .checked_add(*len as usize)
-                        .ok_or(DocumentBufferError::InvalidDocument)?;
-                    let source_bytes = pool
-                        .get(start..end)
-                        .ok_or(DocumentBufferError::InvalidDocument)?;
-                    // Each distinct range is measured once. Charge its byte length
-                    // before UTF-8 validation or width computation.
-                    *text_budget = text_budget
-                        .checked_sub(*len as usize)
-                        .ok_or(DocumentBufferError::LimitExceeded)?;
-                    let source = std::str::from_utf8(source_bytes)
-                        .map_err(|_| DocumentBufferError::InvalidDocument)?;
+                    let source = pool_string(pool, text_budget, *start, *len)?;
                     let text = Text::new(source);
                     texts.insert(key, text);
                     text
@@ -654,17 +664,7 @@ fn build<'a>(
                         let text = if let Some(text) = prefixes.get(&key) {
                             *text
                         } else {
-                            let end = (start as usize)
-                                .checked_add(len as usize)
-                                .ok_or(DocumentBufferError::InvalidDocument)?;
-                            let bytes = pool
-                                .get(start as usize..end)
-                                .ok_or(DocumentBufferError::InvalidDocument)?;
-                            *text_budget = text_budget
-                                .checked_sub(len as usize)
-                                .ok_or(DocumentBufferError::LimitExceeded)?;
-                            let source = std::str::from_utf8(bytes)
-                                .map_err(|_| DocumentBufferError::InvalidDocument)?;
+                            let source = pool_string(pool, text_budget, start, len)?;
                             let text = &*allocator.alloc(AlignText {
                                 source,
                                 width: crate::measure_text_width(source),
@@ -688,6 +688,22 @@ fn build<'a>(
                             }
                         });
                         ScopeFrame::RichIndent(kind)
+                    }
+                    ScopeStart::AbsoluteIndentPrefix(start, len) => {
+                        let key = (start, len);
+                        let prefix = if let Some(prefix) = indent_prefixes.get(&key) {
+                            *prefix
+                        } else {
+                            let source = pool_string(pool, text_budget, start, len)?;
+                            if !super::indent::valid_prefix(source) {
+                                return Err(DocumentBufferError::InvalidDocument);
+                            }
+                            let prefix = ThinStr::new(source);
+                            indent_prefixes.insert(key, prefix);
+                            prefix
+                        };
+                        context.push(Instruction::StartAbsoluteIndentPrefix(prefix));
+                        ScopeFrame::Indent
                     }
                     ScopeStart::AbsoluteIndent(width) => {
                         context.push(Instruction::StartAbsoluteIndent { width });
@@ -943,6 +959,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
     let mut strings = StringCache {
         texts: HashMap::default(),
         prefixes: HashMap::default(),
+        indent_prefixes: HashMap::default(),
         budget: reader
             .at
             .checked_mul(8)
