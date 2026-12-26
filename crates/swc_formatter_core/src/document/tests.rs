@@ -6391,6 +6391,31 @@ fn document_composition_layout() {
     assert_decoded_prints(Doc { ..document }, options);
     assert_eq!(document.print(options), "pa\n  b");
 
+    // The binding and each reference can live in separate scopes.
+    let child = doc(&child_allocator, |writer| {
+        let id = writer.named_group(true, |writer| writer.text("a"));
+        let line = record(writer, |writer| writer.soft_line_if_break(id));
+        let tail = record(writer, |writer| {
+            writer.indent_if_break(id, |writer| {
+                writer.hard_line();
+                writer.text("c");
+            });
+        });
+        writer.write_fragment(line);
+        writer.text("b");
+        writer.write_fragment(tail);
+    });
+    let bytes = Doc { ..child }.encode();
+    let decoded = Doc::decode(&child_allocator, &bytes).unwrap();
+    for child in [&child, &decoded] {
+        let document = doc(&allocator, |writer| {
+            writer.named_group(false, |writer| writer.text("p"));
+            writer.write_doc(child);
+        });
+        assert_decoded_prints(Doc { ..document }, options);
+        assert_eq!(document.print(options), "pa\nb\n  c");
+    }
+
     let child = doc(&child_allocator, |writer| {
         let id = writer.next_group_id();
         let contents = record(writer, |writer| writer.text("contents"));
@@ -6557,6 +6582,29 @@ fn document_interpolation() {
     let result = writer.interpolate(&guest, &[hole]).unwrap();
     writer.write_fragment(result);
     assert_eq!(writer.finish().print(PrintOptions::default()), "p a\n  b!");
+}
+
+#[test]
+fn label_resolution() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let group = record(&mut writer, |w| {
+        w.group(false, |w| {
+            w.label(LabelId(0), |w| {
+                w.text("old");
+                w.line();
+                w.label(LabelId(1), |w| w.text("name"));
+            });
+            w.line();
+            w.label(LabelId(2), |w| w.text("world"));
+            w.text("!");
+        });
+    });
+    let replacement = record(&mut writer, |w| w.text("hello"));
+    let resolved = writer.resolve_labels(group, &[Some(replacement)]);
+    writer.write_fragment(resolved);
+    let doc = writer.finish().remove_lines();
+    assert_eq!(doc.print(PrintOptions::default()), "hello world!");
 }
 
 #[test]
@@ -7079,6 +7127,93 @@ fn logical_breaks_and_line_removal() {
         writer.write_group_with_states(GroupRequest::Auto, None, primary, primary, &[expanded]);
     });
     assert!(!document.will_break());
+}
+
+#[test]
+fn unwrap_fragments() {
+    let allocator = Allocator::new();
+    let options = PrintOptions::default();
+    let empty = doc(&allocator, |_| ());
+    assert!(empty.unwrapped().is_empty());
+
+    let boundary = |writer: &mut Writer<'_>| {
+        writer.indent(|writer| {
+            writer.line_suffix_boundary();
+            writer.text("b");
+        });
+    };
+    let suffix = |writer: &mut Writer<'_>| {
+        writer.text("a");
+        writer.line_suffix(|writer| writer.text(" // note"));
+    };
+
+    let direct = doc(&allocator, |writer| {
+        suffix(writer);
+        boundary(writer);
+    });
+    let expected = direct.unwrapped().print(options);
+    assert_eq!(expected, "a // note\n  b");
+
+    let recorded = doc(&allocator, |writer| {
+        suffix(writer);
+        let fragment = record(writer, boundary);
+        writer.write_fragment(fragment);
+    });
+    assert_eq!(recorded.unwrapped().print(options), expected);
+
+    let bytes = doc(&allocator, boundary).encode();
+    let nested = Doc::decode(&allocator, &bytes).unwrap().unwrapped();
+    let imported = doc(&allocator, |writer| {
+        suffix(writer);
+        writer.write_doc(&nested);
+    });
+    assert_eq!(imported.print(options), expected);
+}
+
+#[test]
+fn transform_layout_alternatives() {
+    let allocator = Allocator::new();
+    let narrow = PrintOptions {
+        line_width: 1,
+        ..PrintOptions::default()
+    };
+    let document = doc(&allocator, |writer| {
+        let primary = record(writer, |writer| {
+            writer.group(true, |writer| {
+                writer.text("a");
+                writer.line();
+                let words = record(writer, |writer| {
+                    writer.text("b");
+                    writer.line();
+                    writer.text("c");
+                });
+                writer.write_fragment(words);
+            });
+        });
+        let fallback = record(writer, |writer| writer.text("fallback"));
+        writer.write_alternatives(&[primary], fallback);
+    });
+    let unwrapped = document.unwrapped();
+    assert_decoded_prints(Doc { ..unwrapped }, narrow);
+    assert_eq!(unwrapped.print(narrow), "a\nb c");
+
+    let document = doc(&allocator, |writer| {
+        writer.indent(|writer| {
+            writer.mark_as_root(|writer| {
+                let primary = record(writer, |writer| writer.text("wide"));
+                let fallback = record(writer, |writer| {
+                    writer.text("a");
+                    writer.hard_line();
+                    writer.hard_line();
+                    writer.text("b");
+                });
+                writer.write_alternatives(&[primary], fallback);
+            });
+        });
+    });
+    let preserved = document.preserve_blank_indent();
+    assert_decoded_prints(Doc { ..preserved }, narrow);
+    assert_eq!(preserved.print(narrow), "a\n  \n  b");
 }
 
 #[test]

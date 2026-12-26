@@ -156,9 +156,14 @@ impl FragmentSummary {
     const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
     const MULTILINE_TEXT: u16 = 1 << 10;
     const SPACE_INDENT: u16 = 1 << 11;
+    const HAS_ALTERNATIVES: u16 = 1 << 12;
+    // Both bindings and references require renaming on document import.
+    const HAS_GROUP_IDS: u16 = 1 << 13;
+    const HAS_SUFFIX_BOUNDARY: u16 = 1 << 14;
 
     // Structural transforms visit even the inactive states of a source group.
-    const STRUCTURAL: u16 = Self::HAS_LABELS | Self::MULTILINE_TEXT;
+    const STRUCTURAL: u16 =
+        Self::HAS_LABELS | Self::MULTILINE_TEXT | Self::HAS_ALTERNATIVES | Self::HAS_GROUP_IDS;
 
     fn effect(self) -> BreakEffect {
         BreakEffect((self.0 & Self::REQUIRED) as u8)
@@ -570,7 +575,10 @@ impl<'a> Doc<'a> {
 
     /// Keep explicit group breaks and suppress optional wrapping in their children.
     pub fn unwrapped(mut self) -> Self {
-        self.root = transform::rewrite(self.allocator, self.root, transform::Operation::Unwrap);
+        let operation = transform::Operation::Unwrap {
+            anonymous: self.group_count == 0,
+        };
+        self.root = transform::rewrite(self.allocator, self.root, operation);
         self
     }
 

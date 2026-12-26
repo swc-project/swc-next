@@ -809,7 +809,7 @@ fn build<'a>(
                         else {
                             return Err(DocumentBufferError::InvalidDocument);
                         };
-                        let inner = context.facts.end_group(request, outer);
+                        let inner = context.facts.end_group(request, id, outer);
                         let effect = inner.effect();
                         // The wire format omits flat widths. Completed children
                         // already have their summaries, or stop this scan.
@@ -980,7 +980,7 @@ fn build<'a>(
                         end_offset: 2,
                     });
                     context.push(Instruction::fragment(contents));
-                    let inner = context.facts.end_group(request, outer);
+                    let inner = context.facts.end_group(request, id, outer);
                     context.push(Instruction::EndGroup(inner));
                 }
             }

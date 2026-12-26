@@ -389,6 +389,7 @@ impl<'a> Writer<'a> {
     }
 
     pub fn line_suffix_boundary(&mut self) {
+        self.facts.line_suffix_boundary();
         self.elements.push(Instruction::LineSuffixBoundary);
     }
 
@@ -434,7 +435,7 @@ impl<'a> Writer<'a> {
                 ]
             )
         {
-            self.facts.end_group(request, scope.outer);
+            self.facts.end_group(request, Some(id), scope.outer);
             self.elements[scope.start] = Instruction::IndentedLineGroup(id);
             self.elements.truncate(scope.start + 1);
             self.last_unmeasured_group_end = scope.start + 1;
@@ -506,8 +507,6 @@ impl<'a> Writer<'a> {
             request,
             outer,
         } = scope;
-        let inner = self.facts.end_group(request, outer);
-        let effect = inner.effect();
         let distance = instruction_offset(self.elements.len() - start);
         let Instruction::StartGroup {
             effect: group_effect,
@@ -518,6 +517,8 @@ impl<'a> Writer<'a> {
         else {
             unreachable!("group scope retains its opening instruction");
         };
+        let inner = self.facts.end_group(request, *id, outer);
+        let effect = inner.effect();
         let measure =
             id.is_none() && matches!(request, GroupRequest::Auto) && !effect.preferred_breaks();
         *group_effect = effect;
@@ -626,6 +627,7 @@ impl<'a> Writer<'a> {
         write: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let start = self.elements.len();
+        self.facts.indent_if_break(options.target);
         self.elements.push(Instruction::StartIndentIfBreak {
             target: options.target,
             negate: options.negate,
@@ -919,7 +921,7 @@ impl<'a> Writer<'a> {
         };
         let mut facts = Facts::default();
         facts.fragment(fragment);
-        facts.include_request(request);
+        facts.include_group(request, id);
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
                 request,
