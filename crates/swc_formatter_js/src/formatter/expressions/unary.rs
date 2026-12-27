@@ -14,6 +14,7 @@ use super::{
     ResolvedExpressionHead, SourceTailOwner,
 };
 use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -422,11 +423,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .trailing
                         .partition_point(|comment| comment.span.end <= tail_end);
                     let trailing = &source.trailing[already_leased..];
+                    // Removed closers can span lines. Only the gap after the
+                    // last one determines whether the suffix starts a line.
+                    let suffix_start = trailing.first().map_or(tail_end, |first| {
+                        let gap = self.source(Span::new(tail_end, first.span.start));
+                        tail_end + gap.trim_end_matches(is_source_whitespace).len() as u32
+                    });
                     let adjacency = self.format_expression_tail_adjacency(tail, writer)?;
                     self.comments.claim(trailing)?;
                     self.format_comment_run_after(
                         trailing,
-                        CommentRunLayout::SourceAfter(tail_end),
+                        CommentRunLayout::SourceAfter(suffix_start),
                         adjacency,
                         writer,
                     )

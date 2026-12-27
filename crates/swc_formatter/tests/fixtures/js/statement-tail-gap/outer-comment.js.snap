@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+for (const value of values) {
+  if (value.active) {
+    add(value);
+  } else if (value.expired) {
+    remove(value);
+  } // condition
+
+} // loop
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+for (const value of values) {
+  if (value.active) {
+    add(value);
+  } else if (value.expired) {
+    remove(value);
+  } // condition
+} // loop
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+for (const value of values) {
+  if (value.active) {
+    add(value)
+  } else if (value.expired) {
+    remove(value)
+  } // condition
+} // loop
