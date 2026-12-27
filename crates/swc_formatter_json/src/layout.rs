@@ -1,6 +1,8 @@
 //! Each closed group records the index past its children and its width on
-//! a single line. Leading line comments always break. Other comments need
-//! the Doc builder, which takes over the layout and remaining events.
+//! a single line. Standalone comments force breaks. Comments that need
+//! more than fixed text and line breaks switch the layout to the Doc builder.
+
+mod comments;
 
 use std::borrow::Cow;
 
@@ -9,8 +11,9 @@ use swc_next_formatter_host::FormatContext;
 use swc_next_json_parser::{Event, EventKind, Sink, Span, span_text};
 
 use super::{
-    DocBuilder, Formatter, Items, SyntaxOptions, has_blank_line, has_newline, ignore::is_directive,
+    DocBuilder, Formatter, Items, SyntaxOptions, has_blank_line, has_newline, is_verbatim_scalar,
 };
+pub(super) use comments::{Comment, Edge};
 
 pub(super) const MUST_BREAK: u32 = u32::MAX;
 
@@ -43,29 +46,6 @@ pub(super) struct Node<'a> {
     pub value: Value<'a>,
     pub width: u32,
     pub gap: Gap,
-}
-
-// Index standalone line comments by the node they precede. A comment
-// with no node yet is still pending if we switch to the Doc builder.
-pub(super) struct LeadingComment {
-    node: u32,
-    span: Span,
-    blank_after: bool,
-}
-
-impl LeadingComment {
-    pub fn take<'a>(
-        leading: &mut &[Self],
-        node: usize,
-        source: &'a str,
-    ) -> Option<(&'a str, bool)> {
-        let (comment, rest) = leading.split_first()?;
-        if comment.node as usize != node {
-            return None;
-        }
-        *leading = rest;
-        Some((span_text(source, comment.span), comment.blank_after))
-    }
 }
 
 // At most one separator and one unfinished property can precede a value.
@@ -141,7 +121,7 @@ pub(super) struct Builder<'a, 'ctx> {
     source: &'a str,
     syntax: SyntaxOptions,
     pub nodes: Vec<Node<'a>>,
-    pub leading: Vec<LeadingComment>,
+    pub comments: Vec<Comment>,
     stack: Vec<Open>,
     pending: Pending,
     previous: Option<Event>,
@@ -155,57 +135,12 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
             source,
             syntax,
             nodes: Vec::new(),
-            leading: Vec::new(),
+            comments: Vec::new(),
             stack: Vec::new(),
             pending: Pending::default(),
             previous: None,
             doc: None,
         }
-    }
-
-    fn has_pending_comments(&self) -> bool {
-        self.leading
-            .last()
-            .is_some_and(|comment| comment.node as usize == self.nodes.len())
-    }
-
-    // The first comment can start a document or object. Between items it
-    // must follow a comma and a line break. A numeric prefix still needs
-    // the fill builder to decide where its comments go.
-    fn can_lead(&self, event: Event) -> bool {
-        if self.pending.key.end != 0 || is_directive(self.source, event) {
-            return false;
-        }
-        let Some(previous) = self.previous else {
-            return true;
-        };
-        if previous.kind == EventKind::ObjectStart || self.has_pending_comments() {
-            return true;
-        }
-        let comma = self.pending.comma;
-        comma != 0
-            && comma - 1 == previous.span.end
-            && self
-                .stack
-                .last()
-                .is_some_and(|open| open.group != Group::Numbers)
-            && has_newline(&self.source.as_bytes()[comma as usize..event.span.start as usize])
-    }
-
-    #[cold]
-    fn line_comment(&mut self, event: Event) {
-        if !self.can_lead(event) {
-            return self.doc_event(event);
-        }
-        if let Some(parent) = self.stack.last_mut() {
-            parent.width = MUST_BREAK;
-        }
-        self.leading.push(LeadingComment {
-            node: self.nodes.len() as u32,
-            span: event.span,
-            // The parser ends the span immediately before the line ending.
-            blank_after: has_blank_line(&self.source.as_bytes()[event.span.end as usize..]),
-        });
     }
 
     pub fn take_doc(&mut self) -> Option<DocBuilder<'a>> {
@@ -241,8 +176,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         for open in &self.stack {
             self.nodes[open.index].value = Value::Group(open.group, 0);
         }
-        let mut leading = self.leading.as_slice();
-        doc.write_layout(&self.nodes, &mut leading);
+        let mut comments = self.comments.as_slice();
+        doc.write_layout(&self.nodes, &mut comments);
         doc.formatter.previous = if doc.prefix.numbers != 0 {
             // The open array has not decided between a fill and ordinary items.
             let start = self.stack.last().unwrap().start;
@@ -255,8 +190,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         };
         self.nodes = Vec::new();
         self.stack = Vec::new();
-        self.pending.emit(&mut doc, leading);
-        self.leading = Vec::new();
+        self.pending.emit(&mut doc, comments);
+        self.comments = Vec::new();
         doc
     }
 
@@ -340,8 +275,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
             return;
         }
         let (origin, text) = if key.end != 0
-            && kind != Number
             && &self.source.as_bytes()[key.end as usize..span.start as usize] == b": "
+            && is_verbatim_scalar(kind)
         {
             (event, span_text(self.source, (key.start..span.end).into()))
         } else {
@@ -397,7 +332,10 @@ impl Sink for Builder<'_, '_> {
             Comma => self.pending.comma = event.span.end,
             ArrayEnd | ObjectEnd => {
                 if self.has_pending_comments() {
-                    return self.doc_event(event);
+                    if self.pending.comma == 0 {
+                        return self.doc_event(event);
+                    }
+                    self.close_comments();
                 }
                 self.pending.comma = 0;
                 self.close(event.kind);
@@ -407,8 +345,7 @@ impl Sink for Builder<'_, '_> {
                 self.value(event);
                 self.previous = Some(event);
             }
-            LineComment => self.line_comment(event),
-            BlockComment => self.doc_event(event),
+            LineComment | BlockComment => self.comment(event),
             Invalid => unreachable!(),
         }
     }
@@ -435,15 +372,12 @@ fn text_width(text: &str) -> u32 {
 }
 
 impl Pending {
-    fn emit(&self, doc: &mut DocBuilder<'_>, leading: &[LeadingComment]) {
+    fn emit(&self, doc: &mut DocBuilder<'_>, comments: &[Comment]) {
         if self.comma != 0 {
             doc.event(punctuation(EventKind::Comma, self.comma));
         }
-        for comment in leading {
-            doc.event(Event {
-                kind: EventKind::LineComment,
-                span: comment.span,
-            });
+        for comment in comments {
+            doc.event(comment.event());
         }
         if self.key.end != 0 {
             doc.event(Event {
@@ -466,14 +400,14 @@ fn punctuation(kind: EventKind, end: u32) -> Event {
 
 struct Frame {
     group: Group,
-    first: usize,
+    start: usize,
     end: usize,
 }
 
 impl<'a> DocBuilder<'a> {
     // Closed groups have a known end. Leave the others on the formatter's
     // stack so it can consume the rest of the events.
-    fn write_layout(&mut self, nodes: &[Node<'a>], leading: &mut &[LeadingComment]) {
+    fn write_layout(&mut self, nodes: &[Node<'a>], comments: &mut &[Comment]) {
         let mut frames = Vec::<Frame>::new();
         for (index, node) in nodes.iter().enumerate() {
             let parent = frames.last();
@@ -484,15 +418,18 @@ impl<'a> DocBuilder<'a> {
                 });
             } else {
                 if let Some(frame) = parent {
-                    self.formatter
-                        .layout_separator(frame.group, frame.first == index, node.gap);
+                    self.formatter.layout_separator(
+                        frame.group,
+                        frame.start + 1 == index,
+                        node.gap,
+                    );
                 }
-                while let Some((text, blank_after)) =
-                    LeadingComment::take(leading, index, self.formatter.source)
-                {
-                    self.formatter.writer.text(text);
+                while let Some(comment) = Comment::take(comments, index, Edge::Item) {
+                    self.formatter
+                        .writer
+                        .text(comment.text(self.formatter.source));
                     self.formatter.writer.hard_line();
-                    if blank_after {
+                    if comment.blank {
                         self.formatter.writer.hard_line();
                     }
                 }
@@ -500,13 +437,13 @@ impl<'a> DocBuilder<'a> {
                 if let Value::Group(group, end) = node.value {
                     frames.push(Frame {
                         group,
-                        first: index + 1,
+                        start: index,
                         end: end as usize,
                     });
                 }
             }
             while frames.last().is_some_and(|frame| frame.end == index + 1) {
-                self.finish_group(frames.pop().unwrap());
+                self.finish_group(frames.pop().unwrap(), comments);
             }
         }
     }
@@ -524,8 +461,8 @@ impl<'a> DocBuilder<'a> {
         self.prefix.numbers += 1;
     }
 
-    fn finish_group(&mut self, frame: Frame) {
-        let empty = frame.first == frame.end;
+    fn finish_group(&mut self, frame: Frame, comments: &mut &[Comment]) {
+        let empty = frame.start + 1 == frame.end;
         let formatter = &mut self.formatter;
         if frame.group == Group::Numbers {
             formatter.numeric_array(&self.prefix.events, self.prefix.numbers);
@@ -533,6 +470,13 @@ impl<'a> DocBuilder<'a> {
             self.prefix.numbers = 0;
         } else if !empty && formatter.options.trailing_commas {
             formatter.writer.if_break(",");
+        }
+        while let Some(comment) = Comment::take(comments, frame.start, Edge::Close) {
+            formatter.writer.hard_line();
+            if comment.blank {
+                formatter.writer.hard_line();
+            }
+            formatter.writer.text(comment.text(formatter.source));
         }
         let object = frame.group == Group::Object;
         let kind = if object {

@@ -5,14 +5,14 @@ use swc_next_json_parser::span_text;
 
 use crate::{
     Position,
-    layout::{Gap, Group, LeadingComment, MUST_BREAK, Node, Value},
+    layout::{Comment, Edge, Gap, Group, MUST_BREAK, Node, Value},
 };
 
 struct Frame {
     group: Group,
     end: usize,
     flat: bool,
-    first: bool,
+    start: u32,
 }
 
 pub(super) struct Output<'a> {
@@ -97,7 +97,7 @@ impl<'a> Output<'a> {
 #[inline(never)]
 pub(super) fn print(
     nodes: &[Node<'_>],
-    mut leading: &[LeadingComment],
+    mut comments: &[Comment],
     source: &str,
     options: PrintOptions,
     spacing: bool,
@@ -118,9 +118,9 @@ pub(super) fn print(
         let mut flat = false;
         let mut comma = false;
         let width = node.width as usize;
-        if let Some(parent) = stack.last_mut() {
+        if let Some(parent) = stack.last() {
             flat = parent.flat;
-            let first = std::mem::take(&mut parent.first);
+            let first = parent.start as usize + 1 == index;
             let end = match node.value {
                 Value::Text(_) => index + 1,
                 Value::Group(_, end) => end as usize,
@@ -148,9 +148,10 @@ pub(super) fn print(
                 column = out.line_with_column(stack.len());
             }
         }
-        while let Some((text, blank_after)) = LeadingComment::take(&mut leading, index, source) {
-            out.text.push_str(text.trim_end_matches([' ', '\t']));
-            if blank_after {
+        while let Some(comment) = Comment::take(&mut comments, index, Edge::Item) {
+            out.text
+                .push_str(comment.text(source).trim_end_matches([' ', '\t']));
+            if comment.blank {
                 out.text.push_str(eol);
             }
             column = out.line_with_column(stack.len());
@@ -177,7 +178,7 @@ pub(super) fn print(
                         group,
                         end,
                         flat,
-                        first: true,
+                        start: index as u32,
                     });
                 }
             }
@@ -188,6 +189,16 @@ pub(super) fn print(
             if !frame.flat {
                 if trailing {
                     out.text.push(',');
+                }
+                while let Some(comment) =
+                    Comment::take(&mut comments, frame.start as usize, Edge::Close)
+                {
+                    if comment.blank {
+                        out.text.push_str(eol);
+                    }
+                    out.line(stack.len() + 1);
+                    out.text
+                        .push_str(comment.text(source).trim_end_matches([' ', '\t']));
                 }
                 column = out.line_with_column(stack.len());
             } else if object && spacing {

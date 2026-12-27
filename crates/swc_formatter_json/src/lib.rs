@@ -365,7 +365,7 @@ impl<'a> Formatter<'a> {
             }
             return Ok(printer::print(
                 &tree.nodes,
-                &tree.leading,
+                &tree.comments,
                 source,
                 layout,
                 syntax.bracket_spacing,
@@ -697,12 +697,10 @@ impl<'a> Formatter<'a> {
     // Only join text separated by a fixed space. Nested groups and numbers
     // that may need normalization still own their value instructions.
     fn property(&mut self, key: Event, value: Event) {
-        use EventKind::*;
-
         if gap(self.source, key, value) != b": " {
             self.writer.text(span_text(self.source, key.span));
             self.writer.text(": ");
-        } else if matches!(value.kind, String | Integer | True | False | Null) {
+        } else if is_verbatim_scalar(value.kind) {
             self.scopes.last_mut().unwrap().items.push(None);
             self.writer.text(span_text(
                 self.source,
@@ -955,6 +953,14 @@ fn write_multiline_comment<'a>(writer: &mut Writer<'a>, text: &'a str, first_end
         writer.literal_line();
         writer.literal_text(skip_newline(rest));
     }
+}
+
+// Joining a scalar to adjacent text requires its entire source spelling.
+// A normalized number can borrow only a prefix of the original token.
+fn is_verbatim_scalar(kind: EventKind) -> bool {
+    use EventKind::*;
+
+    matches!(kind, String | Integer | True | False | Null)
 }
 
 fn ends_value(kind: EventKind) -> bool {
