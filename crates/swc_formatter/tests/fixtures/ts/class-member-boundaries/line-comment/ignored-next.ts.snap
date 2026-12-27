@@ -11,7 +11,7 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  a = 1
+  a = 1;
   // @ts-ignore
-  ; /* prettier-ignore */ [b] =  2
+  /* prettier-ignore */ [b] =  2
 }

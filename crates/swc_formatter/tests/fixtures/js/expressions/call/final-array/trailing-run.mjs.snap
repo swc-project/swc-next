@@ -9,7 +9,12 @@ f(first,[1,
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-f(first, [
-  1 /* block */, // line
-  2,
-]);
+f(
+  first,
+  [
+    1,
+    /* block */
+    // line
+    2,
+  ],
+);

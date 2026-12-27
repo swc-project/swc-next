@@ -170,8 +170,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Let the operator own the same outer frame when formatting its output again.
         let operand = if let Some(pair) = source_argument.as_parenthesized_expression(self.ast)
             && !self.has_suppression_in(pair.span(self.ast))
-            && !self.has_leading_jsdoc(pair.span(self.ast).start)
-            && !(self.has_jsdoc
+            && self.can_change_grouping(pair.span(self.ast).start)
+            && !(self.has_head_annotations
                 && self
                     .source_comments_in_range(Span::new(
                         pair.span(self.ast).start,
@@ -244,7 +244,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> PreparedUnaryOperand<'ast> {
         let annotation =
             if let ExprData::ParenthesizedExpression(parenthesized) = source.content.data {
-                let body_context = self.unary_operand_body_context(unary, &source, head.is_some());
+                let body_context = self.unary_operand_body_context(&source, head.is_some());
                 self.prepare_annotation_parentheses(parenthesized, &source.content, body_context)
             } else {
                 None
@@ -274,17 +274,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn unary_operand_body_context(
         &self,
-        unary: UnaryExpression,
         source: &UnaryOperandSource<'ast>,
         framed: bool,
     ) -> ExpressionContext<'ast> {
         if framed {
-            self.unary_frame_body_context(
-                unary.operator(self.ast),
-                source.content.data,
-                source.context.content_mode,
-            )
-            .with_source_tail_owner(source.context.source_tail_owner)
+            self.unary_frame_body_context(source.content.data, source.context.content_mode)
+                .with_source_tail_owner(source.context.source_tail_owner)
         } else {
             source.context
         }
@@ -337,8 +332,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source = &prepared.source;
         let content = source.content();
         let argument = content.expression;
-        let mut body_context =
-            self.unary_operand_body_context(prepared.owner, source, prepared.head.is_some());
+        let mut body_context = self.unary_operand_body_context(source, prepared.head.is_some());
         let Some(head) = &prepared.head else {
             if let Some(frame) = &prepared.annotation {
                 let plan = PreparedExpressionPlan::Annotation(frame);

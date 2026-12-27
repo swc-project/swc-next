@@ -11,7 +11,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_parser::TokenReader;
 
-use super::super::{ExpressionOrType, StatementItem, StatementPrinting};
+use super::super::{ExpressionOrType, StatementItem};
 use super::StatementGap;
 use crate::Semicolons;
 use crate::formatter::Formatter;
@@ -50,11 +50,8 @@ impl ShiftContinuation {
         {
             return false;
         }
-        let lookahead = following_type_parameter(
-            formatter,
-            next.item,
-            gap.following_printing(formatter, next),
-        );
+        let lookahead =
+            following_type_parameter(formatter, next.item, gap.following_mode(formatter, next));
         if formatter.options.semicolons == Semicolons::Always {
             // Only this ignored boundary is optional. A later sibling may print
             // verbatim without resolving the rest of the type-parameter list.
@@ -68,11 +65,10 @@ impl ShiftContinuation {
 fn following_type_parameter(
     formatter: &Formatter<'_, '_>,
     statement: StatementItem,
-    printing: StatementPrinting,
+    mode: ContentMode,
 ) -> TypeParameterLookahead {
     use TypeParameterLookahead::*;
     let ast = formatter.ast;
-    let mode = printing.preferred_mode();
     let StatementItem::Statement(statement) = statement else {
         return Ends;
     };

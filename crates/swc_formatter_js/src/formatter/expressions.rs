@@ -39,7 +39,7 @@ use self::assignment::AssignmentParent;
 use self::binary::{BinaryLayout, BinaryLike, BinaryOperatorKind, OperandSide};
 use self::conditional::{ConditionalChain, ConditionalEnvelope};
 use self::parentheses::{
-    ExpressionContent, ExpressionEntry, OrdinaryExpressionEntry, PlannedExpressionEntry,
+    ExpressionContent, ExpressionEntry, Grouping, OrdinaryExpressionEntry, PlannedExpressionEntry,
     PreparedExpressionPlan, ResolvedExpressionHead,
 };
 use super::Formatter;
@@ -147,7 +147,7 @@ pub(super) enum ExpressionPosition {
     SequenceMember,
     ForSequenceMember,
     UnaryArgument(UnaryOperator),
-    ParenthesizedUnaryArgument(UnaryOperator),
+    ParenthesizedUnaryArgument,
     UpdateArgument,
     AssignmentTarget,
     AssignmentRight(AssignmentParent),
@@ -476,14 +476,6 @@ impl<'ast> ExpressionContext<'ast> {
 
     pub(super) fn is_verbatim(self) -> bool {
         self.content_mode == ContentMode::Verbatim
-    }
-
-    fn is_verbatim_statement_string(self, data: ExprData) -> bool {
-        self.content_mode == ContentMode::Verbatim
-            && matches!(
-                (self.position, data),
-                (ExpressionPosition::Statement(_), ExprData::StringLiteral(_))
-            )
     }
 
     pub(super) fn variable_initializer() -> Self {
@@ -1011,16 +1003,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    fn verbatim_expression_opening(
-        &self,
-        expression: Expr,
-        context: ExpressionContext<'ast>,
-        parenthesized: bool,
-    ) -> ExpressionOpening {
-        if parenthesized || context.is_verbatim_statement_string(self.ast.expr_data(expression)) {
+    fn verbatim_expression_opening(&self, span: Span, parenthesized: bool) -> ExpressionOpening {
+        if parenthesized {
             return ExpressionOpening::AsiContinuation;
         }
-        let source = self.source(expression.span(self.ast));
+        let source = self.source(span);
         match source.as_bytes() {
             [b'+', b'+', ..] | [b'-', b'-', ..] => ExpressionOpening::Other,
             [b'(' | b'[' | b'/' | b'+' | b'-' | b'`' | b'<', ..] => {
@@ -1048,7 +1035,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(super) fn expression_needs_asi_guard(
+    fn expression_needs_asi_guard(
         &self,
         expression: Expr,
         context: ExpressionContext<'ast>,
@@ -1091,14 +1078,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 data => data,
             };
             if self.expression_is_parenthesized(data, context)
-                || matches!(
-                    data,
-                    ExprData::ParenthesizedExpression(_) | ExprData::SequenceExpression(_)
-                )
+                || matches!(data, ExprData::ParenthesizedExpression(_))
             {
                 return Ok(ExpressionOpening::AsiContinuation);
             }
             let operand = match data {
+                ExprData::SequenceExpression(sequence) => {
+                    sequence.expressions(self.ast).first().map(|id| {
+                        (
+                            self.ast.get_node_in_sub_range(id),
+                            ExpressionContext::at(ExpressionPosition::SequenceMember)
+                                .with_parent_head(context),
+                        )
+                    })
+                }
                 ExprData::AssignmentExpression(assignment) => {
                     self.assignment_head_operand(assignment, context)?
                 }
@@ -1159,13 +1152,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         data: ExprData,
         context: ExpressionContext<'ast>,
     ) -> ExpressionOpening {
-        let opening = self.verbatim_expression_opening(
-            expression,
-            context,
-            self.verbatim_expression_is_parenthesized(data, context),
-        );
+        let span = expression.span(self.ast);
+        let parenthesized = self.verbatim_expression_is_parenthesized(data, context);
+        let opening = self.verbatim_expression_opening(span, parenthesized);
         if IDENTIFIERS && opening == ExpressionOpening::Other {
-            self.identifier_opening(self.source(expression.span(self.ast)))
+            self.identifier_opening(self.source(span))
         } else {
             opening
         }
@@ -1313,8 +1304,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.parentheses_owner != ParenthesesOwner::Expression {
             return false;
         }
-        if self.expression_needs_parentheses(data, context.position, context.content_mode)
-            == Some(true)
+        if self.resolve_expression_parentheses(
+            data,
+            context.position,
+            context.content_mode,
+            context.protected_head_start,
+        ) == Some(true)
         {
             return true;
         }
@@ -1357,10 +1352,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return true;
                 }
                 match name {
-                    // A new pair after JSDoc can turn a statement annotation into a cast.
                     "await" => {
                         head == ExpressionHead::Statement
-                            && !self.has_leading_jsdoc(identifier.span(self.ast).start)
+                            && self.can_change_grouping(identifier.span(self.ast).start)
                     }
                     "let" => computed_receiver.is_some_and(|receiver| {
                         matches!(self.expression_data(receiver),
@@ -1496,6 +1490,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         position: ExpressionPosition,
         mode: ContentMode,
     ) -> Option<bool> {
+        self.resolve_expression_parentheses(data, position, mode, None)
+    }
+
+    fn resolve_expression_parentheses(
+        &self,
+        data: ExprData,
+        position: ExpressionPosition,
+        mode: ContentMode,
+        protected_head: Option<u32>,
+    ) -> Option<bool> {
         if mode == ContentMode::Formatted
             && matches!(
                 position,
@@ -1552,10 +1556,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 Some(false)
             }
-            ExprData::NumericLiteral(_) => Some(matches!(
-                position,
-                ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject
-            )),
+            ExprData::NumericLiteral(number) => Some(match position {
+                ExpressionPosition::MemberObject(_)
+                | ExpressionPosition::MemberAssignmentObject => {
+                    Grouping::Preferred(number.span(self.ast).start).resolve(self, protected_head)
+                }
+                _ => false,
+            }),
             ExprData::StringLiteral(_) => Some(
                 mode == ContentMode::Formatted
                     && matches!(
@@ -1563,28 +1570,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ExpressionPosition::Statement(StringStatement::Parenthesized)
                     ),
             ),
-            _ => self.compound_expression_needs_parentheses(data, position, mode),
+            _ => self
+                .compound_expression_grouping(data, position, mode)
+                .map(|rule| rule.resolve(self, protected_head)),
         }
     }
 
-    fn compound_expression_needs_parentheses(
+    fn compound_expression_grouping(
         &self,
         data: ExprData,
         position: ExpressionPosition,
         mode: ContentMode,
-    ) -> Option<bool> {
+    ) -> Option<Grouping> {
         if let ExpressionPosition::BinaryOperand { operator, side } = position
             && self.ts_binary_operand_needs_parentheses(data, operator, side, mode)
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if self.comparison_list_parentheses(data) {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if let Some(scope) = self.for_initializer_span {
             if mode == ContentMode::Verbatim && self.opaque_initializer_needs_enclosure(data, scope)
             {
-                return Some(true);
+                return Some(Grouping::Required);
             }
             if let ExprData::BinaryExpression(node) = data
                 && self.for_initializer_in_needs_parentheses(
@@ -1592,7 +1601,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Expr::BinaryExpression(node),
                 )
             {
-                return Some(true);
+                return Some(Grouping::Required);
             }
         }
         let data = if matches!(position, ExpressionPosition::Superclass) {
@@ -1640,20 +1649,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if matches!(position, ExpressionPosition::ExportDefault)
             && self.expression_has_declaration_head(data, mode)
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if matches!(
             position,
-            ExpressionPosition::Superclass | ExpressionPosition::ArrowBody
+            ExpressionPosition::Superclass
+                | ExpressionPosition::ArrowBody
+                | ExpressionPosition::NewCallee
         ) && matches!(data, ExprData::Class(node) if !node.decorators(self.ast).is_empty())
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if matches!(position, ExpressionPosition::TemplateTag)
             && matches!(
                 data,
-                ExprData::Function(_)
-                    | ExprData::ArrowFunctionExpression(_)
+                ExprData::ArrowFunctionExpression(_)
                     | ExprData::AssignmentExpression(_)
                     | ExprData::ConditionalExpression(_)
                     | ExprData::BinaryExpression(_)
@@ -1665,25 +1675,50 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     | ExprData::ChainExpression(_)
             )
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
-        if matches!(data, ExprData::JsxElement(_) | ExprData::JsxFragment(_)) {
-            return Some(Self::jsx_expression_needs_parentheses(position));
+        match data {
+            ExprData::JsxElement(node) => {
+                return Some(Self::jsx_expression_grouping(
+                    position,
+                    node.span(self.ast).start,
+                ));
+            }
+            ExprData::JsxFragment(node) => {
+                return Some(Self::jsx_expression_grouping(
+                    position,
+                    node.span(self.ast).start,
+                ));
+            }
+            _ => {}
+        }
+        if matches!(
+            position,
+            ExpressionPosition::SpreadArgument | ExpressionPosition::JsxSpreadAttribute
+        ) {
+            match data {
+                ExprData::BinaryExpression(node) => {
+                    return Some(Grouping::Preferred(node.span(self.ast).start));
+                }
+                ExprData::LogicalExpression(node) => {
+                    return Some(Grouping::Preferred(node.span(self.ast).start));
+                }
+                ExprData::ConditionalExpression(node) => {
+                    return Some(Grouping::Preferred(node.span(self.ast).start));
+                }
+                _ => {}
+            }
         }
         if matches!(position, ExpressionPosition::JsxSpreadAttribute)
             && matches!(
                 data,
-                ExprData::ConditionalExpression(_)
-                    | ExprData::BinaryExpression(_)
-                    | ExprData::LogicalExpression(_)
-                    | ExprData::TsAsExpression(_)
-                    | ExprData::TsSatisfiesExpression(_)
+                ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_)
             )
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if let Some(needed) = typescript::type_expression_needs_parentheses(data, position) {
-            return Some(needed);
+            return Some(Grouping::required_if(needed));
         }
         // Both TypeScript suffixes attach to left-hand-side expressions.
         if matches!(
@@ -1693,7 +1728,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             data,
             ExprData::UnaryExpression(_) | ExprData::UpdateExpression(_)
         ) {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if matches!(
             position,
@@ -1710,17 +1745,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::BinaryExpression(_)
                 | ExprData::YieldExpression(_)
         ) {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         match data {
-            ExprData::SequenceExpression(_)
+            ExprData::SequenceExpression(sequence)
                 if matches!(position, ExpressionPosition::Statement(_)) =>
             {
-                // A statement's source can contain an unparenthesized comma expression.
-                return Some(mode == ContentMode::Formatted);
+                // A bare sequence exposes its first item to the statement list.
+                return Some(if mode == ContentMode::Formatted {
+                    Grouping::Preferred(sequence.span(self.ast).start)
+                } else {
+                    Grouping::Bare
+                });
             }
             ExprData::SequenceExpression(_) => {
-                return Some(!matches!(
+                return Some(Grouping::required_if(!matches!(
                     position,
                     ExpressionPosition::ForTest
                         | ExpressionPosition::ForUpdate
@@ -1728,13 +1767,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             grammar: ForInitializerGrammar::Expression,
                             parentheses: false,
                         }
-                ));
+                )));
             }
             ExprData::ArrowFunctionExpression(_) => {
-                return Some(matches!(
+                return Some(Grouping::required_if(matches!(
                     position,
                     ExpressionPosition::UnaryArgument(_)
-                        | ExpressionPosition::ParenthesizedUnaryArgument(_)
+                        | ExpressionPosition::ParenthesizedUnaryArgument
                         | ExpressionPosition::AwaitArgument
                         | ExpressionPosition::BinaryOperand { .. }
                         | ExpressionPosition::MemberObject(_)
@@ -1743,13 +1782,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::NewCallee
                         | ExpressionPosition::Superclass
                         | ExpressionPosition::ConditionalTest
-                ));
+                )));
             }
             ExprData::AwaitExpression(_) | ExprData::YieldExpression(_) => {
                 let low_precedence_parent = matches!(
                     position,
                     ExpressionPosition::UnaryArgument(_)
-                        | ExpressionPosition::ParenthesizedUnaryArgument(_)
+                        | ExpressionPosition::ParenthesizedUnaryArgument
                         | ExpressionPosition::BinaryOperand { .. }
                         | ExpressionPosition::SpreadArgument
                         | ExpressionPosition::MemberObject(_)
@@ -1764,10 +1803,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
                 let awaited_yield = matches!(data, ExprData::YieldExpression(_))
                     && matches!(position, ExpressionPosition::AwaitArgument);
-                return Some(low_precedence_parent || awaited_yield);
+                return Some(Grouping::required_if(
+                    low_precedence_parent || awaited_yield,
+                ));
             }
             ExprData::ChainExpression(_) => {
-                return Some(matches!(
+                return Some(Grouping::required_if(matches!(
                     position,
                     ExpressionPosition::MemberObject(AccessKind::Ordinary)
                         | ExpressionPosition::CallCallee {
@@ -1777,11 +1818,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         | ExpressionPosition::MemberAssignmentObject
                         | ExpressionPosition::NewCallee
                         | ExpressionPosition::NonNullOperand
-                ));
+                )));
             }
             ExprData::NewExpression(constructor) => {
                 if matches!(position, ExpressionPosition::Superclass) {
-                    return Some(true);
+                    return Some(Grouping::Preferred(constructor.span(self.ast).start));
                 }
                 if mode == ContentMode::Formatted
                     || !matches!(
@@ -1793,13 +1834,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             | ExpressionPosition::NewCallee
                     )
                 {
-                    return Some(false);
+                    return Some(Grouping::Bare);
                 }
                 let suffix_end = constructor.type_arguments(self.ast).map_or_else(
                     || constructor.callee(self.ast).span(self.ast).end,
                     |arguments| arguments.span(self.ast).end,
                 );
-                return Some(constructor.span(self.ast).end == suffix_end);
+                return Some(Grouping::required_if(
+                    constructor.span(self.ast).end == suffix_end,
+                ));
             }
             ExprData::IdentifierReference(_)
             | ExprData::Function(_)
@@ -1835,31 +1878,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if matches!(position, ExpressionPosition::NewCallee)
             && self.new_callee_spine_needs_parentheses(data, mode)
         {
-            return Some(true);
+            return Some(Grouping::Required);
         }
         if matches!(position, ExpressionPosition::Superclass) {
-            return Some(matches!(
-                data,
+            return Some(match data {
+                ExprData::ObjectExpression(node) => Grouping::Preferred(node.span(self.ast).start),
+                ExprData::TaggedTemplateExpression(node) => {
+                    Grouping::Preferred(node.span(self.ast).start)
+                }
                 ExprData::ArrowFunctionExpression(_)
-                    | ExprData::ObjectExpression(_)
-                    | ExprData::TaggedTemplateExpression(_)
-                    | ExprData::SequenceExpression(_)
-                    | ExprData::AssignmentExpression(_)
-                    | ExprData::ConditionalExpression(_)
-                    | ExprData::UnaryExpression(_)
-                    | ExprData::UpdateExpression(_)
-                    | ExprData::BinaryExpression(_)
-                    | ExprData::LogicalExpression(_)
-                    | ExprData::YieldExpression(_)
-                    | ExprData::AwaitExpression(_)
-            ));
+                | ExprData::SequenceExpression(_)
+                | ExprData::AssignmentExpression(_)
+                | ExprData::ConditionalExpression(_)
+                | ExprData::UnaryExpression(_)
+                | ExprData::UpdateExpression(_)
+                | ExprData::BinaryExpression(_)
+                | ExprData::LogicalExpression(_)
+                | ExprData::YieldExpression(_)
+                | ExprData::AwaitExpression(_) => Grouping::Required,
+                _ => Grouping::Bare,
+            });
         }
         Some(match (position, data) {
-            (ExpressionPosition::NewCallee, ExprData::Class(_)) => true,
+            (ExpressionPosition::NewCallee, ExprData::Class(node)) => {
+                Grouping::Preferred(node.span(self.ast).start)
+            }
             (
-                ExpressionPosition::NewCallee | ExpressionPosition::CallCallee { .. },
-                ExprData::Function(_),
-            ) => true,
+                ExpressionPosition::NewCallee
+                | ExpressionPosition::CallCallee { .. }
+                | ExpressionPosition::TemplateTag,
+                ExprData::Function(function),
+            ) => Grouping::Preferred(function.span(self.ast).start),
             (
                 ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject,
                 ExprData::UnaryExpression(_)
@@ -1867,7 +1916,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::BinaryExpression(_)
                 | ExprData::LogicalExpression(_)
                 | ExprData::ConditionalExpression(_),
-            ) => true,
+            ) => Grouping::Required,
             (
                 ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee,
                 ExprData::UnaryExpression(_)
@@ -1875,75 +1924,85 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExprData::BinaryExpression(_)
                 | ExprData::LogicalExpression(_)
                 | ExprData::ConditionalExpression(_),
-            ) => true,
-            (ExpressionPosition::Statement(_), ExprData::AssignmentExpression(node)) => matches!(
-                self.ast.assignment_target_data(node.left(self.ast)),
-                swc_next_ecma_ast::AssignmentTargetData::ObjectAssignmentTarget(_)
-            ),
-            // An optional pair immediately after JSDoc would introduce a new cast.
-            (ExpressionPosition::SequenceMember, ExprData::AssignmentExpression(node))
-                if self.has_leading_jsdoc(node.span(self.ast).start) =>
-            {
-                false
-            }
-            (position, ExprData::AssignmentExpression(_)) => !matches!(
-                position,
+            ) => Grouping::Required,
+            (position, ExprData::AssignmentExpression(node)) => match position {
+                ExpressionPosition::Statement(_) | ExpressionPosition::ArrowBody
+                    if matches!(
+                        self.ast.assignment_target_data(node.left(self.ast)),
+                        swc_next_ecma_ast::AssignmentTargetData::ObjectAssignmentTarget(_)
+                    ) =>
+                {
+                    Grouping::Required
+                }
                 ExpressionPosition::Statement(_)
-                    | ExpressionPosition::Embedded
-                    | ExpressionPosition::AssignmentRight(_)
-                    | ExpressionPosition::TypePropertyKey
-                    | ExpressionPosition::EnumInitializer
-                    | ExpressionPosition::ForUpdate
-                    | ExpressionPosition::ForSequenceMember
-                    | ExpressionPosition::ForInitializer {
-                        grammar: ForInitializerGrammar::Expression,
-                        ..
-                    }
-            ),
+                | ExpressionPosition::Embedded
+                | ExpressionPosition::AssignmentRight(_)
+                | ExpressionPosition::TypePropertyKey
+                | ExpressionPosition::EnumInitializer
+                | ExpressionPosition::ForUpdate
+                | ExpressionPosition::ForSequenceMember
+                | ExpressionPosition::ForInitializer {
+                    grammar: ForInitializerGrammar::Expression,
+                    ..
+                } => Grouping::Bare,
+                ExpressionPosition::Nested
+                | ExpressionPosition::Initializer(_)
+                | ExpressionPosition::SequenceMember
+                | ExpressionPosition::PropertyValue
+                | ExpressionPosition::ConditionalConsequent
+                | ExpressionPosition::ConditionalAlternate
+                | ExpressionPosition::ArrowBody
+                | ExpressionPosition::SpreadArgument
+                | ExpressionPosition::JsxSpreadAttribute
+                | ExpressionPosition::TemplateInterpolation
+                | ExpressionPosition::RestrictedArgument
+                | ExpressionPosition::YieldArgument
+                | ExpressionPosition::ControlCondition(_) => {
+                    Grouping::Preferred(node.span(self.ast).start)
+                }
+                _ => Grouping::Required,
+            },
             (
                 ExpressionPosition::UnaryArgument(_)
-                | ExpressionPosition::ParenthesizedUnaryArgument(_)
+                | ExpressionPosition::ParenthesizedUnaryArgument
                 | ExpressionPosition::AwaitArgument
-                | ExpressionPosition::SpreadArgument
                 | ExpressionPosition::BinaryOperand { .. }
                 | ExpressionPosition::ConditionalTest,
                 ExprData::ConditionalExpression(_),
-            ) => true,
-            (
-                ExpressionPosition::UnaryArgument(parent)
-                | ExpressionPosition::ParenthesizedUnaryArgument(parent),
-                ExprData::UnaryExpression(unary),
-            ) => {
-                matches!(parent, UnaryOperator::Positive | UnaryOperator::Negate)
-                    && unary.operator(self.ast) == parent
+            ) => Grouping::Required,
+            (ExpressionPosition::UnaryArgument(parent), ExprData::UnaryExpression(unary)) => {
+                Grouping::required_if(
+                    matches!(parent, UnaryOperator::Positive | UnaryOperator::Negate)
+                        && unary.operator(self.ast) == parent,
+                )
+            }
+            (ExpressionPosition::UnaryArgument(parent), ExprData::UpdateExpression(update)) => {
+                Grouping::required_if(
+                    update.prefix(self.ast)
+                        && matches!(
+                            (parent, update.operator(self.ast)),
+                            (UnaryOperator::Positive, UpdateOperator::Increment)
+                                | (UnaryOperator::Negate, UpdateOperator::Decrement)
+                        ),
+                )
             }
             (
-                ExpressionPosition::UnaryArgument(parent)
-                | ExpressionPosition::ParenthesizedUnaryArgument(parent),
-                ExprData::UpdateExpression(update),
-            ) => {
-                update.prefix(self.ast)
-                    && matches!(
-                        (parent, update.operator(self.ast)),
-                        (UnaryOperator::Positive, UpdateOperator::Increment)
-                            | (UnaryOperator::Negate, UpdateOperator::Decrement)
-                    )
-            }
-            (
-                ExpressionPosition::UnaryArgument(_)
-                | ExpressionPosition::AwaitArgument
-                | ExpressionPosition::SpreadArgument,
+                ExpressionPosition::UnaryArgument(_) | ExpressionPosition::AwaitArgument,
                 ExprData::BinaryExpression(_) | ExprData::LogicalExpression(_),
-            ) => true,
-            (position, _) if self.is_nullish_conditional_operand(data, position) => true,
+            ) => Grouping::Required,
+            (position, ExprData::LogicalExpression(node))
+                if self.is_nullish_conditional_operand(data, position) =>
+            {
+                Grouping::Preferred(node.span(self.ast).start)
+            }
             (ExpressionPosition::BinaryOperand { operator, side }, _) => {
-                operator.operand_needs_parentheses(data, side, self.ast)
+                operator.operand_grouping(data, side, self.ast)
             }
             (
                 ExpressionPosition::Statement(_),
                 ExprData::ObjectExpression(_) | ExprData::Function(_) | ExprData::Class(_),
-            ) => true,
-            _ => false,
+            ) => Grouping::Required,
+            _ => Grouping::Bare,
         })
     }
 
@@ -1957,7 +2016,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && context.expression_start.is_statement()
                 && self.expression_has_declaration_head(data, ContentMode::Verbatim)
             || context.jsx_field_initializer
-                && matches!(data, ExprData::JsxElement(_) | ExprData::JsxFragment(_))
+                && match data {
+                    ExprData::JsxElement(node) => {
+                        self.can_change_grouping(node.span(self.ast).start)
+                    }
+                    ExprData::JsxFragment(node) => {
+                        self.can_change_grouping(node.span(self.ast).start)
+                    }
+                    _ => false,
+                }
             || matches!(context.expression_head, ExpressionHead::Iteration(_))
     }
 
@@ -1982,7 +2049,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let statement_guard = context.expression_start.guard_for_head(|| {
             Ok(self
-                .verbatim_expression_opening(expression, context, parenthesize)
+                .verbatim_expression_opening(span, parenthesize)
                 .needs_asi_guard())
         })?;
         Ok(PreparedVerbatimExpression {
@@ -2050,14 +2117,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let _scope = self.recursion_scope(expression)?;
         match data {
             ExprData::JsxElement(node) => {
-                self.format_jsx_expression(context, writer, |formatter, writer| {
-                    formatter.format_jsx_element(node, writer)
-                })?;
+                self.format_jsx_expression(
+                    context,
+                    Some(expression),
+                    writer,
+                    |formatter, writer| formatter.format_jsx_element(node, writer),
+                )?;
             }
             ExprData::JsxFragment(node) => {
-                self.format_jsx_expression(context, writer, |formatter, writer| {
-                    formatter.format_jsx_fragment(node, writer)
-                })?;
+                self.format_jsx_expression(
+                    context,
+                    Some(expression),
+                    writer,
+                    |formatter, writer| formatter.format_jsx_fragment(node, writer),
+                )?;
             }
 
             ExprData::TemplateLiteral(template) => {

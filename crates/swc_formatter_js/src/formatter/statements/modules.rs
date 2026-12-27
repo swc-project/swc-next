@@ -10,7 +10,7 @@ use swc_next_ecma_ast::{
 
 use super::{Formatter, PrintedStatement, StatementBoundary, StatementPunctuation};
 use crate::formatter::bindings::InitializerLayout;
-use crate::formatter::comments::{CommentRunLayout, NodeHead};
+use crate::formatter::comments::{CommentRunLayout, InputPlacement, NodeHead};
 use crate::formatter::decorators::{DecoratorLayout, DecoratorPrefix};
 use crate::formatter::expressions::assignment::AssignmentBoundary;
 use crate::formatter::expressions::{ExpressionContext, ExpressionPosition};
@@ -20,7 +20,7 @@ use crate::formatter::lists::{
 };
 use crate::formatter::literals::StringContext;
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use crate::formatter::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedSuppression};
 use crate::{FormatError, TrailingCommas, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -927,7 +927,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             } else {
                 for position in self.suppression_positions(before, from.start) {
-                    if matches!(position, SuppressionPosition::OwnLine) && list.is_none() {
+                    if matches!(position, InputPlacement::Leading) && list.is_none() {
                         mode = ContentMode::Verbatim;
                     } else if preceding.is_some() {
                         preceding_mode = ContentMode::Verbatim;
@@ -1038,7 +1038,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 } else {
                     for position in self.suppression_positions(comments, list.span.start) {
-                        if matches!(position, SuppressionPosition::OwnLine) {
+                        if matches!(position, InputPlacement::Leading) {
                             following_mode = ContentMode::Verbatim;
                         } else {
                             mode = ContentMode::Verbatim;
@@ -1084,7 +1084,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let next = run
                     .get(index + 1)
                     .map_or(boundary.end, |comment| comment.span.start);
-                let following = matches!(position, SuppressionPosition::OwnLine)
+                let following = matches!(position, InputPlacement::Leading)
                     && !self.comment_run_ends_line(comment, next);
                 if self.has_suppression_in(comment.span) {
                     if following {
@@ -1221,7 +1221,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let next = items.next();
                 let span = item.span(self);
                 let following = match next {
-                    Some(next) if named => FollowingItem::ModuleSpecifier(next.span(self)),
                     Some(next) => FollowingItem::Node(next.span(self)),
                     None => list
                         .terminal
@@ -1348,7 +1347,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         self.comments.in_range(Span::new(colon.end, gap.end)),
                         gap.end,
                     ) {
-                        if matches!(position, SuppressionPosition::EndOfLine) {
+                        if matches!(position, InputPlacement::Trailing) {
                             if key_printed {
                                 modes.left = ContentMode::Verbatim;
                             }
@@ -1410,7 +1409,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut source = ModulePrefixSource::Formatted;
             if self.has_suppression {
                 for position in self.suppression_positions(comments, span.end) {
-                    if matches!(position, SuppressionPosition::Inline) {
+                    if matches!(position, InputPlacement::Inline) {
                         source = ModulePrefixSource::Name;
                     } else {
                         source = ModulePrefixSource::Item;
@@ -1480,7 +1479,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .in_range(Span::new(left_span.end, operator.start)),
                 operator.start,
             ) {
-                if matches!(position, SuppressionPosition::Inline) {
+                if matches!(position, InputPlacement::Inline) {
                     modes.left = ContentMode::Verbatim;
                 } else {
                     modes.enclosing = ContentMode::Verbatim;
@@ -1491,7 +1490,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .in_range(Span::new(operator.end, right_span.start)),
                 right_span.start,
             ) {
-                if matches!(position, SuppressionPosition::Inline) {
+                if matches!(position, InputPlacement::Inline) {
                     modes.right = ContentMode::Verbatim;
                 } else {
                     modes.enclosing = ContentMode::Verbatim;
@@ -1940,6 +1939,14 @@ mod tests {
     fn module_source_comment_owners() {
         assert_output_after_claims("import /* prettier-ignore */ 'pkg';", "'pkg'");
         assert_output_after_claims("export { name } from /* prettier-ignore */ 'pkg';", "'pkg'");
+
+        let source = "export { first  as  a,\n// prettier-ignore\nsecond  as  b };";
+        assert_output_after_claims(source, "first as a,");
+        assert_output_after_claims(source, "second  as  b");
+
+        let source = "export { first  as  a, // prettier-ignore\nsecond  as  b };";
+        assert_output_after_claims(source, "first  as  a");
+        assert_output_after_claims(source, "second as b");
     }
 
     #[test]

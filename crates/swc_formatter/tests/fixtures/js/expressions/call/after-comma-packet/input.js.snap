@@ -8,6 +8,7 @@ g());
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  first /*#__PURE__*/, // @ts-expect-error
+  first,
+  /*#__PURE__*/ // @ts-expect-error
   g(),
 );

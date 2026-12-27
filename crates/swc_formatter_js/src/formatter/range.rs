@@ -146,14 +146,27 @@ impl<'ast> StatementRange<'ast> {
     /// owns a separate group namespace until the finished Doc is imported back.
     pub(super) fn begin(
         &mut self,
-        start: u32,
-        allocator: &'ast Allocator,
-        active: &mut Templates<'ast>,
+        formatter: &mut Formatter<'ast, '_>,
+        head_start: u32,
+        terminate_previous: Option<u32>,
     ) {
-        self.capture = Some(Box::new((
-            start,
-            RangeCapture::begin(allocator, active, self.formatted_arguments),
-        )));
+        let mut capture = RangeCapture::begin(
+            formatter.allocator,
+            &mut formatter.embedded_templates,
+            self.formatted_arguments,
+        );
+        // Extend only to the previous statement's end. The gap can contain
+        // trailing comments already claimed by that unformatted statement.
+        let start = if let Some(end) = terminate_previous {
+            capture.writer.text(";");
+            capture
+                .writer
+                .literal_text(formatter.source(Span::new(end, head_start)));
+            end
+        } else {
+            head_start
+        };
+        self.capture = Some(Box::new((start, capture)));
     }
 
     pub(super) fn writer<'w>(

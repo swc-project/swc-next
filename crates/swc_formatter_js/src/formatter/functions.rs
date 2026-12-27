@@ -2,13 +2,13 @@
 pub(super) mod bodyless;
 mod methods;
 use super::Formatter;
-use super::comments::{CommentBinding, CommentRunLayout};
+use super::comments::{CommentBinding, CommentRunLayout, InputPlacement};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::parameters::{
     CallbackParameterShape, FunctionParameters, ParameterFrame, SignatureParameterLayout,
 };
 use super::statements::{IncomingStatement, StatementBodyLeading};
-use super::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use super::suppression::{ContentMode, DelimitedFollowing};
 use super::types::TypeGap;
 use super::types::callable::{SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget};
 use super::types::generics::{TypeListKind, TypeListPrefix, TypeParameterContext};
@@ -346,8 +346,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = self.source_comments_in_range(span);
         for position in self.suppression_positions(comments, span.end) {
             match position {
-                SuppressionPosition::OwnLine => modes.following = ContentMode::Verbatim,
-                SuppressionPosition::Inline | SuppressionPosition::EndOfLine => {
+                InputPlacement::Leading => modes.following = ContentMode::Verbatim,
+                InputPlacement::Inline | InputPlacement::Trailing => {
                     modes.name = ContentMode::Verbatim;
                 }
             }
@@ -531,9 +531,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let comments = self.source_comments_in_range(gap);
                 for position in self.suppression_positions(comments, gap.end) {
                     source = true;
-                    if matches!(position, SuppressionPosition::EndOfLine)
+                    if matches!(position, InputPlacement::Trailing)
                         || (!parameters.source.has_parameters()
-                            && matches!(position, SuppressionPosition::Inline))
+                            && matches!(position, InputPlacement::Inline))
                     {
                         mode = ContentMode::Verbatim;
                     } else if parameters.source.has_parameters() {
@@ -855,7 +855,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 match role {
                     SignatureBoundaryRole::PrivateMethod {
                         has_preceding: true,
-                    } if matches!(position, SuppressionPosition::EndOfLine) => {
+                    } if matches!(position, InputPlacement::Trailing) => {
                         modes.preceding = ContentMode::Verbatim;
                     }
                     SignatureBoundaryRole::Function { .. } if comment.kind == CommentKind::Line => {
@@ -863,13 +863,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     SignatureBoundaryRole::Function {
                         has_preceding: true,
-                    } if matches!(position, SuppressionPosition::EndOfLine) => {
+                    } if matches!(position, InputPlacement::Trailing) => {
                         modes.preceding = ContentMode::Verbatim;
                     }
                     SignatureBoundaryRole::Arrow {
                         has_parameters: true,
                     } if comment.kind == CommentKind::Line
-                        || matches!(position, SuppressionPosition::EndOfLine) =>
+                        || matches!(position, InputPlacement::Trailing) =>
                     {
                         needs_first_statement = true;
                     }

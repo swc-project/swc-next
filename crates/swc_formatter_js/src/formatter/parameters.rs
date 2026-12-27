@@ -7,11 +7,11 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::CommentRunLayout;
+use super::comments::{CommentRunLayout, InputPlacement};
 use super::decorators::DecoratorPrefix;
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lists::{DelimitedClose, FollowingItem, ListPosition, TrailingCommaPolicy};
-use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
+use super::suppression::{ContentMode, DelimitedSuppression};
 mod items;
 pub(super) mod list;
 
@@ -481,8 +481,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut preceding = None;
                 for position in self.suppression_positions(comments, content.end) {
                     match position {
-                        SuppressionPosition::OwnLine => body_mode = ContentMode::Verbatim,
-                        SuppressionPosition::Inline | SuppressionPosition::EndOfLine => {
+                        InputPlacement::Leading => body_mode = ContentMode::Verbatim,
+                        InputPlacement::Inline | InputPlacement::Trailing => {
                             if let Some(tail) = tail {
                                 preceding = Some(
                                     RuntimeParameterEntry::new(

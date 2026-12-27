@@ -4,10 +4,10 @@ use swc_next_ecma_ast::{GetSpan, Span, TsFunction, TsTypeAnnotation, TsTypeParam
 
 use super::SignaturePreceding;
 use crate::formatter::Formatter;
-use crate::formatter::comments::ExpressionTail;
+use crate::formatter::comments::{ExpressionTail, InputPlacement};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::parameters::list::CallableParameters;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
     SignatureGenerics, SignatureIncoming, SignatureReturn, SignatureReturnDelimiter,
@@ -138,11 +138,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let owner =
                             self.signature_incoming(&parameters, annotation, &mut incoming)?;
                         if preceding.is_some()
-                            && (matches!(position, SuppressionPosition::EndOfLine)
+                            && (matches!(position, InputPlacement::Trailing)
                                 || matches!(
                                     owner,
                                     SignatureIncoming::Return(_) | SignatureIncoming::Empty
-                                ) && matches!(position, SuppressionPosition::Inline))
+                                ) && matches!(position, InputPlacement::Inline))
                         {
                             preceding_mode = ContentMode::Verbatim;
                         } else {
@@ -173,11 +173,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
                         let owner =
                             self.signature_incoming(&parameters, annotation, &mut incoming)?;
-                        if matches!(position, SuppressionPosition::EndOfLine)
+                        if matches!(position, InputPlacement::Trailing)
                             || matches!(
                                 owner,
                                 SignatureIncoming::Return(_) | SignatureIncoming::Empty
-                            ) && matches!(position, SuppressionPosition::Inline)
+                            ) && matches!(position, InputPlacement::Inline)
                         {
                             generic_mode = ContentMode::Verbatim;
                         } else {

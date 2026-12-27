@@ -2,10 +2,10 @@
 
 use super::{CompoundBlock, CompoundGap, Formatter};
 use crate::formatter::bindings::{BindingGroup, PreparedAnnotatedBinding};
-use crate::formatter::comments::CommentRunLayout;
+use crate::formatter::comments::{CommentRunLayout, InputPlacement};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{EmptyBlock, StatementBoundary};
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{FormatError, document::Writer};
 use swc_next_ecma_ast::{
     BindingPattern, CatchClause, Comment, CommentKind, GetSpan, Span, TryStatement,
@@ -102,8 +102,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             for position in self.suppression_positions(gap.comments, gap.span.end) {
                 match position {
-                    SuppressionPosition::Inline => handler_mode = ContentMode::Verbatim,
-                    SuppressionPosition::EndOfLine | SuppressionPosition::OwnLine => {
+                    InputPlacement::Inline => handler_mode = ContentMode::Verbatim,
+                    InputPlacement::Trailing | InputPlacement::Leading => {
                         handler_first = ContentMode::Verbatim
                     }
                 }
@@ -123,14 +123,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.suppression_positions(boundary.before.comments, boundary.before.span.end)
                 {
                     match position {
-                        SuppressionPosition::Inline => {
+                        InputPlacement::Inline => {
                             if handler.is_some() {
                                 handler_mode = ContentMode::Verbatim;
                             } else {
                                 body.mode = ContentMode::Verbatim;
                             }
                         }
-                        SuppressionPosition::EndOfLine | SuppressionPosition::OwnLine => {
+                        InputPlacement::Trailing | InputPlacement::Leading => {
                             self.protect_block_first(finalizer)
                         }
                     }
@@ -249,8 +249,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     for position in self.suppression_positions(after_close, body_start) {
                         match position {
-                            SuppressionPosition::Inline => body.mode = ContentMode::Verbatim,
-                            SuppressionPosition::EndOfLine | SuppressionPosition::OwnLine => {
+                            InputPlacement::Inline => body.mode = ContentMode::Verbatim,
+                            InputPlacement::Trailing | InputPlacement::Leading => {
                                 mode = ContentMode::Verbatim
                             }
                         }

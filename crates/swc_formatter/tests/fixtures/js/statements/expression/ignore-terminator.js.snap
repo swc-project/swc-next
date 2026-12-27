@@ -7,27 +7,23 @@ first    +second // prettier-ignore
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-first    +second // prettier-ignore
-;
+first    +second; // prettier-ignore
 next;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first    +second // prettier-ignore
-;
 next
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-first    +second // prettier-ignore
-;
+first    +second; // prettier-ignore
 next;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":80}
 ---------- Output ----------
-first    +second // prettier-ignore
-;
+first    +second; // prettier-ignore
 next;

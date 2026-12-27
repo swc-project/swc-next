@@ -10,7 +10,7 @@ start();
 ---------- Output ----------
 start()
 // prettier-ignore
-;"custom hint"
+"custom hint"
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}

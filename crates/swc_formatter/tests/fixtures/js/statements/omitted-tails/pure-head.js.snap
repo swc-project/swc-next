@@ -10,10 +10,12 @@ a;
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 a; /* tail */
+
 /*#__PURE__*/ next();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 a /* tail */
+
 /*#__PURE__*/ next()

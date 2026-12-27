@@ -9,5 +9,5 @@ function f() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  /** @type {Missing} */ ;
+  /** @type {Missing} */
 }

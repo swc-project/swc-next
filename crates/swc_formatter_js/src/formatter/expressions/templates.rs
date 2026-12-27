@@ -9,12 +9,12 @@ use super::{
     TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement, NodeHead,
     PreparedCommentAdjacency,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::templates::{TemplateSlot, TemplateSlotLayout};
 use crate::formatter::{Formatter, embedded_templates::TemplateLanguage};
 use crate::{FormatError, document::Writer};
@@ -310,7 +310,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut quasi_mode = ContentMode::Formatted;
         if self.content_mode(comments) == ContentMode::Verbatim {
             for (_, position) in self.suppressed_comment_runs(comments, start) {
-                if matches!(position, SuppressionPosition::EndOfLine) {
+                if matches!(position, InputPlacement::Trailing) {
                     tag_mode = ContentMode::Verbatim;
                     if let Some(types) = &mut types {
                         types.mode = ContentMode::Verbatim;

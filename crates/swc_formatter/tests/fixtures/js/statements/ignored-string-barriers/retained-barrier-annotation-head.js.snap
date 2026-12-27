@@ -9,7 +9,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-"use strict" /* prettier-ignore */; ;
+"use strict" /* prettier-ignore */
+;;
 /** @type {number} */
 // prettier-ignore
 "custom"
@@ -17,7 +18,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-"use strict" /* prettier-ignore */; ;
+"use strict"; /* prettier-ignore */
+;
 /** @type {number} */
 // prettier-ignore
 "custom";

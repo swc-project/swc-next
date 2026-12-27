@@ -9,11 +9,11 @@ first,
 ---------- Output ----------
 (first,
   /* @__PURE__ */
-  second + third);
+  (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(first,
   /* @__PURE__ */
-  second + third)
+  (second + third))

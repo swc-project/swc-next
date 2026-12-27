@@ -3,7 +3,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---
 ---------- Input ----------
 switch (s) {
-  case 1:
+  case 1+2:
     // prettier-ignore
     [a , b];
 }
@@ -11,16 +11,16 @@ switch (s) {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (s) {
-  case 1:
+  case 1 + 2:
     // prettier-ignore
-    [a , b]
+    ;[a , b]
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (s) {
-	case 1:
+	case 1 + 2:
 		// prettier-ignore
-		[a , b]
+		;[a , b]
 }

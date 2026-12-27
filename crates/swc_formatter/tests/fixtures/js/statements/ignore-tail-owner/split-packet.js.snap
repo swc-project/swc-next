@@ -13,5 +13,5 @@ f( 1 ); /* prettier-ignore */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-f( 1 ); /* prettier-ignore */
+f( 1 ) /* prettier-ignore */
 /* prettier-ignore */ g( 2 )

@@ -8,12 +8,12 @@ use super::{
     TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
+    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::member_separator::{MemberBody, MemberSeparator};
 use crate::formatter::source::SourceKeywordSpacing;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 struct MappedToken<'ast> {
@@ -538,7 +538,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 super::TypeSuppressionContext::TypeBoundary,
             );
             selection.retain_source_head(right, self.ast);
-            if !matches!(position, SuppressionPosition::OwnLine)
+            if !matches!(position, InputPlacement::Leading)
                 && let Some(owner) = key
                 && let Some((packet, after)) = self.prepare_type_operator_boundary(
                     comments,
@@ -554,7 +554,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(MappedPrecedingBoundary { packet, after }),
                 );
             }
-            if matches!(position, SuppressionPosition::OwnLine) {
+            if matches!(position, InputPlacement::Leading) {
                 self.select_type_head_with_attachment(right, attachment, position);
             } else {
                 left_mode = ContentMode::Verbatim;
@@ -570,7 +570,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 position,
                 super::TypeSuppressionContext::TypeBoundary,
             );
-            let end_of_line = matches!(position, SuppressionPosition::EndOfLine);
+            let end_of_line = matches!(position, InputPlacement::Trailing);
             let selected = selection.target();
             selection.retain_source_head(right, self.ast);
             // Prettier's mapped EOL ownership differs for real compound types.

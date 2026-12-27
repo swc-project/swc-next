@@ -7,10 +7,12 @@ const value = { key: /* #__PURE__ */ (factory()).method() };
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const value = {
-  key: /* #__PURE__ */ factory().method(),
+  key: /* #__PURE__ */ (
+    factory()
+  ).method(),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value = { key: /* #__PURE__ */ factory().method() };
+const value = { key: /* #__PURE__ */ (factory()).method() };

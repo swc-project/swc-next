@@ -13,11 +13,11 @@ use super::{
 };
 use crate::formatter::bindings::BindingInitializerOwner;
 use crate::formatter::comments::{
-    CommentBinding, CommentCursor, CommentRunLayout, HeadGapPlacement, NodeHead, PreparedHeadGap,
-    PreparedHeadGaps,
+    CommentBinding, CommentCursor, CommentRunLayout, HeadGapPlacement, InputPlacement, NodeHead,
+    PreparedHeadGap, PreparedHeadGaps,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{FormatError, document::Writer};
 use swc_next_ecma_ast::{
@@ -351,31 +351,19 @@ impl<'ast> AssignmentBoundary<'ast> {
 pub(in crate::formatter) struct InitializerSource {
     /// An ignore before the equals sign binds the value and its preceding source line.
     pub(in crate::formatter) suppressed_before_equals: bool,
-    tail: InitializerTail,
-}
-
-enum InitializerTail {
-    Value,
-    /// A list owns a comment beyond the value that occupies its trailing edge.
-    ThroughComment(u32),
-    /// A class-field terminator binds the original value tail.
-    Bound,
+    /// A list can own a comment beyond the value at its trailing edge.
+    following_comment_end: Option<u32>,
 }
 
 impl InitializerSource {
     pub(in crate::formatter) const VALUE: Self = Self {
         suppressed_before_equals: false,
-        tail: InitializerTail::Value,
-    };
-
-    pub(in crate::formatter) const BOUND_VALUE: Self = Self {
-        tail: InitializerTail::Bound,
-        ..Self::VALUE
+        following_comment_end: None,
     };
 
     pub(in crate::formatter) fn with_following_comment(end: Option<u32>) -> Self {
         Self {
-            tail: end.map_or(InitializerTail::Value, InitializerTail::ThroughComment),
+            following_comment_end: end,
             ..Self::VALUE
         }
     }
@@ -824,7 +812,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for (run, position) in runs {
             // Only a post-operator packet can reach the existing RHS head.
             // Pre-operator and enclosed packets resolve their own raw RHS owner.
-            if matches!(position, SuppressionPosition::OwnLine)
+            if matches!(position, InputPlacement::Leading)
                 && operator.end <= run[0].span.start
                 && run[0].span.start < gap.end
             {
@@ -835,9 +823,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     continue;
                 }
                 let left = match position {
-                    SuppressionPosition::OwnLine => false,
-                    SuppressionPosition::EndOfLine => comment.kind == CommentKind::Line && !complex,
-                    SuppressionPosition::Inline => comment.span.end <= operator.start,
+                    InputPlacement::Leading => false,
+                    InputPlacement::Trailing => comment.kind == CommentKind::Line && !complex,
+                    InputPlacement::Inline => comment.span.end <= operator.start,
                 };
                 if left {
                     source.left = ContentMode::Verbatim;
@@ -931,7 +919,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || retains_source_head
                 || head.parentheses.is_some_and(|removed| {
                     !removed.head.binding.allows_relocation(None)
-                        || self.expression_has_generated_head_frame(&head, context)
+                        || self.expression_is_parenthesized(head.data, context)
                 })
             {
                 if annotation.is_some() {
@@ -1187,10 +1175,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = left.end;
         let mut boundary = 'prepared: {
             let value = rhs.expression.span(self.ast);
-            let source_right_end = match initializer.tail {
-                InitializerTail::ThroughComment(end) => end,
-                _ => value.end,
-            };
+            let source_right_end = initializer.following_comment_end.unwrap_or(value.end);
             let content = rhs.content;
             let enclosing = content.expression;
             let source_opening = content
@@ -1560,7 +1545,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             removed.source.outer.end
                         })
             {
-                let enclosed = if self.has_jsdoc
+                let enclosed = if self.has_head_annotations
                     && leading.iter().any(|&comment| self.is_jsdoc(comment))
                     && self.expression_is_parenthesized(content.data, *head_context)
                 {

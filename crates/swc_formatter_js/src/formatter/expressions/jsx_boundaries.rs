@@ -2,7 +2,7 @@
 
 use super::arrows::ArrowLayout;
 use super::binary::{BinaryOperatorKind, OperandSide};
-use super::parentheses::ExpressionContent;
+use super::parentheses::{ExpressionContent, Grouping};
 use super::{
     ExpressionContext, ExpressionPosition, Formatter, JsxCallbackContext, OperandIndent,
     ParenthesesOwner, TailOwner,
@@ -62,7 +62,7 @@ impl ExpressionContext<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn jsx_expression_needs_parentheses(position: ExpressionPosition) -> bool {
+    fn jsx_prefers_parentheses(position: ExpressionPosition) -> bool {
         matches!(
             position,
             ExpressionPosition::UnaryArgument(_)
@@ -73,7 +73,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExpressionPosition::SequenceMember
                 | ExpressionPosition::ForSequenceMember
                 | ExpressionPosition::TemplateInterpolation
-                | ExpressionPosition::TypeBinaryOperand
+        )
+    }
+
+    fn jsx_requires_parentheses(position: ExpressionPosition) -> bool {
+        matches!(
+            position,
+            ExpressionPosition::TypeBinaryOperand
                 | ExpressionPosition::TypeAssertionOperand
                 | ExpressionPosition::NonNullOperand
                 | ExpressionPosition::InstantiationOperand { .. }
@@ -98,8 +104,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
+    pub(super) fn jsx_expression_grouping(position: ExpressionPosition, start: u32) -> Grouping {
+        if Self::jsx_prefers_parentheses(position) {
+            Grouping::Preferred(start)
+        } else {
+            Grouping::required_if(Self::jsx_requires_parentheses(position))
+        }
+    }
+
     pub(super) fn jsx_grammar_pair_is_enclosed(position: ExpressionPosition) -> bool {
-        Self::jsx_expression_needs_parentheses(position)
+        (Self::jsx_prefers_parentheses(position) || Self::jsx_requires_parentheses(position))
             && !matches!(
                 position,
                 ExpressionPosition::CallCallee { .. } | ExpressionPosition::NewCallee
@@ -127,11 +141,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_jsx_expression<T>(
         &mut self,
         context: ExpressionContext<'ast>,
+        exposed: Option<Expr>,
         writer: &mut Writer<'ast>,
         content: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<T, FormatError>,
     ) -> Result<T, FormatError> {
         let required = context.jsx_field_initializer;
-        if !Self::jsx_expression_has_optional_frame(context) {
+        // When the head is part of the group, the new pair comes before
+        // its comments. Otherwise even the broken layout must leave the
+        // exposed JSX adjacent to any annotation already emitted.
+        if !Self::jsx_expression_has_optional_frame(context)
+            || exposed.is_some_and(|expr| !self.can_change_grouping(expr.span(self.ast).start))
+        {
             return content(self, writer);
         }
         let callback_body = matches!(context.jsx_callback, JsxCallbackContext::Body);

@@ -108,7 +108,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 | ExpressionPosition::RestrictedArgument
                 | ExpressionPosition::YieldArgument
                 | ExpressionPosition::UnaryArgument(_)
-                | ExpressionPosition::ParenthesizedUnaryArgument(_)
+                | ExpressionPosition::ParenthesizedUnaryArgument
         )
     }
     pub(in crate::formatter) fn sequence_member_pair_is_enclosed(
@@ -198,6 +198,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         sequence: SequenceExpression,
         inherited: &'ast [Comment],
         context: ExpressionContext<'ast>,
+        parenthesize: bool,
         layout: Option<&mut OperandLayout<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -207,7 +208,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .map(|id| Some(Argument::Expr(ast.get_node_in_sub_range(id))));
         self.with_comparison_list(items, sequence.span(ast).end, |formatter| {
-            formatter.format_sequence_body(sequence, inherited, context, layout, writer)
+            formatter.format_sequence_body(
+                sequence,
+                inherited,
+                context,
+                parenthesize,
+                layout,
+                writer,
+            )
         })
     }
 
@@ -216,6 +224,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         sequence: SequenceExpression,
         inherited: &'ast [Comment],
         mut context: ExpressionContext<'ast>,
+        parenthesize: bool,
         layout: Option<&mut OperandLayout<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -265,8 +274,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             layout: CommentRunLayout::Leading(first_start),
             gap_end: None,
         };
-        let parenthesize =
-            self.expression_is_parenthesized(ExprData::SequenceExpression(sequence), context);
         if parenthesize && !leading.is_empty() {
             let binding = self.expression_head_binding(leading, first);
             let binding = first_content
@@ -288,10 +295,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.format_node_head(head, context.expression_start, writer)?
         };
-        if start.needs_asi_guard() {
-            writer.text(";");
-        }
         if parenthesize {
+            if start.needs_asi_guard() {
+                writer.text(";");
+            }
             writer.text("(");
             context.head_placement.scope = None;
             context = context.with_punctuation_destination(PunctuationDestination::Local);
@@ -330,7 +337,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .with_expression_start(if parenthesize {
                             super::ExpressionStart::None
                         } else {
-                            context.expression_start
+                            start
                         })
                         .with_tail_owner(context.tail_owner),
                     writer,

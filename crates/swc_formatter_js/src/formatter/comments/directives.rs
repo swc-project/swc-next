@@ -3,11 +3,11 @@ use crate::formatter::{
     embedded_templates::{TemplateLanguage, annotated_templates},
     source::is_directive_whitespace,
 };
-use swc_next_ecma_ast::{Ast, CommentKind, Span};
+use swc_next_ecma_ast::{Ast, Comment, CommentKind, Span};
 
 pub(in crate::formatter) struct FileCommentAnalysis<'ast> {
     pub(in crate::formatter) annotated_templates: Box<[(u32, TemplateLanguage)]>,
-    pub(in crate::formatter) has_jsdoc: bool,
+    pub(in crate::formatter) has_head_annotations: bool,
     pub(in crate::formatter) suppressions: &'ast [Span],
 }
 
@@ -19,12 +19,12 @@ impl<'ast> FileCommentAnalysis<'ast> {
     ) -> Self {
         let source = ast.source();
         let mut suppressions = allocator.vec::<Span>();
-        let mut has_jsdoc = false;
+        let mut has_head_annotations = false;
         let mut markers = Vec::new();
         for (index, &comment) in ast.comments().iter().enumerate() {
             let span = comment.span;
             let raw = &source[span.start as usize..span.end as usize];
-            has_jsdoc |= is_jsdoc(raw);
+            has_head_annotations = has_head_annotations || is_head_annotation(source, comment);
             if embedded && let Some(language) = TemplateLanguage::from_comment(raw) {
                 markers.push((index, language));
             }
@@ -40,10 +40,15 @@ impl<'ast> FileCommentAnalysis<'ast> {
             } else {
                 annotated_templates(ast, &markers)
             },
-            has_jsdoc,
+            has_head_annotations,
             suppressions: suppressions.into_bump_slice(),
         }
     }
+}
+
+fn is_head_annotation(source: &str, comment: Comment) -> bool {
+    let span = comment.span;
+    is_jsdoc(&source[span.start as usize..span.end as usize]) || comment.is_annotation(source)
 }
 
 fn is_jsdoc(raw: &str) -> bool {
@@ -51,14 +56,16 @@ fn is_jsdoc(raw: &str) -> bool {
 }
 
 impl crate::formatter::Formatter<'_, '_> {
-    pub(in crate::formatter) fn is_jsdoc(&self, comment: swc_next_ecma_ast::Comment) -> bool {
-        self.has_jsdoc && is_jsdoc(self.source(comment.span))
+    /// A change of the next token can redirect a JSDoc cast or an optimizer annotation.
+    pub(in crate::formatter) fn is_head_annotation(&self, comment: Comment) -> bool {
+        self.has_head_annotations && is_head_annotation(self.ast.source(), comment)
     }
 
-    pub(in crate::formatter) fn is_jsdoc_type_annotation(
-        &self,
-        comment: swc_next_ecma_ast::Comment,
-    ) -> bool {
+    pub(in crate::formatter) fn is_jsdoc(&self, comment: Comment) -> bool {
+        self.has_head_annotations && is_jsdoc(self.source(comment.span))
+    }
+
+    pub(in crate::formatter) fn is_jsdoc_type_annotation(&self, comment: Comment) -> bool {
         self.is_jsdoc(comment)
             && self.source(comment.span).split('@').skip(1).any(|tag| {
                 let name = tag

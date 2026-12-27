@@ -11,12 +11,12 @@ use super::{
     MemberReceiverSuffix, OperandIndent, ParenthesesOwner, TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement, NodeHead,
     PreparedCommentAdjacency,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout};
 use crate::{
     FormatError,
@@ -394,6 +394,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     },
                     CommentBinding::Unbound,
                     test.context,
+                    None,
                     writer,
                 )?;
             }
@@ -1411,7 +1412,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !movable || before_operator == LineConstraint::SameLine {
             // A fixed operator cannot supply the opening break for a directive.
             if gap == LineConstraint::Unconstrained
-                && let Some((run, SuppressionPosition::OwnLine)) =
+                && let Some((run, InputPlacement::Leading)) =
                     self.suppressed_comment_runs(leading, end).next()
                 && run[0].span.start == first.span.start
             {

@@ -45,50 +45,60 @@ Do not rely on extra passes or output postprocessing.
 
 ## Comment ownership
 
-Every comment has an **owner** and a **placement**. The owner is the
-part of the source the comment goes with. Placement describes how the
-comment appears on the page. Line and block comments follow the same rules.
+The **owner** is the part of the syntax a comment belongs to. Use one
+ownership model for all comments, including `prettier-ignore`. Line and
+block comments follow the same rules.
+
+**Input placement** describes where the comment occurs in the original
+source. It helps identify the owner. **Output placement** describes
+where the comment appears in the formatted text.
 
 - **Always preserve the owner.** Reparsing must identify the same owner.
   Keep comments in order and inside their original container. If Prettier
   changes the binding, keep the original owner and [register the difference].
-- **Preserve placement by default.** If Prettier changes only placement
-  (for example, trailing to leading), weigh semantics, consistency, and
+- **Preserve input placement by default.** A different output placement
+  is legal only if the same rules applied to the output recover the
+  original owner and any [directive target](#prettier-ignore). When
+  Prettier changes only placement, weigh semantics, consistency, and
   implementation cost. Apply the decision to [equivalent syntax].
 
 ### Finding the owner
 
 Find the gap containing the comment in the original source. Identify
 the smallest syntactic construct that defines both sides of that gap.
-Only neighbors at that level can own the comment. A delimiter marks a
-boundary. A separator marks the transition between items.
+Only neighbors at that level are candidates. A delimiter marks a
+boundary. A separator can help choose between two items even when the
+separator itself cannot own a comment.
 
 1. Honor any binding required by the language. If the grammar assigns
    the comment to a single **slot** (a child position), that slot owns it.
-2. In a **container** (a sequence of items), a blank line separates an
-   opening comment group from the first item. Otherwise, consider the
-   adjacent items. If both are candidates, use [placement](#placement)
-   and the enclosing syntax to choose between them.
+2. In a **container** (a sequence of items), a blank line detaches an
+   opening comment group from the first item. The container owns that
+   group. Otherwise, consider the adjacent items. If both are candidates,
+   use [input placement](#placement) and the enclosing syntax to choose
+   between them.
 3. A sole candidate owns the comment. If neither neighbor can own it,
    the container does.
 
-An empty container owns its **dangling** comments. A nonempty container
-owns its **detached** opening comments. Keep the separating blank line.
+An empty container owns its **dangling** comments. Keep the blank line
+between **detached** comments and the first item of a nonempty container.
 
 ### Placement
 
-For a multiline comment, check for code before it on the first line and
-after it on the last. Use these defaults when both sides of a gap can
-own the comment.
+Read input placement from the complete source. For a multiline comment,
+check for code before it on the first line and after it on the last.
+Use these defaults when both sides of a gap can own the comment.
 
-| Placement | Position in the source         | Default owner                      |
-| --------- | ------------------------------ | ---------------------------------- |
-| Leading   | Starts a line                  | Following item or token            |
-| Trailing  | Follows code and ends the line | Preceding item or token            |
-| Inline    | Code on both sides             | Determined by the enclosing syntax |
+| Input placement | Position in the source         | Default owner                      |
+| --------------- | ------------------------------ | ---------------------------------- |
+| Leading         | Starts a line                  | Following item or token            |
+| Trailing        | Follows code and ends the line | Preceding item or token            |
+| Inline          | Code on both sides             | Determined by the enclosing syntax |
 
 A leading block comment may occupy its own line. The enclosing syntax
-controls spacing and line breaks around inline comments.
+controls spacing and line breaks around inline comments. For example,
+an inline comment on a [list item] can become trailing when the list
+wraps. Every layout in the Doc must keep it with that item.
 
 Keep comments on their original side of each retained token by default.
 Each language defines which punctuation can move without changing the
@@ -97,9 +107,37 @@ and punctuation.
 
 ### `prettier-ignore`
 
-Apply the same ownership rules to ignore comments. Also preserve each
-effective directive's target and its raw contents. Retain the line breaks
-and punctuation needed to keep the same target on the next pass.
+The **target** is the syntax a directive protects. Derive it from the
+comment's resolved owner and that owner's role in the original syntax.
+Never repeat the choice between neighboring items when resolving a
+target.
+
+- For an ordinary item, the item itself is the target.
+- For a slot, the target is the child occupying that slot.
+- For a detached or dangling comment, the language defines which syntax
+  the directive can select. Ownership by a container alone never
+  protects the whole container.
+
+Language rules may change which syntax an owner selects for protection.
+They must leave ownership intact. See [JavaScript ignore targets]. If
+there is no eligible target, treat the directive as an ordinary comment.
+It suppresses nothing.
+
+Preserve the target of **each** effective directive. Checking only the
+set of protected items would miss two directives swapping targets.
+Keep the line breaks and punctuation needed to recover each target in
+the original comment order on the next pass.
+
+#### Protected content
+
+The **protected content** is the source interval the target owns.
+Determine both ends from the grammar. The enclosing syntax controls its
+own separators and delimiters even when the parser includes them in the
+target's span. See [JavaScript boundary semicolons].
+
+Copy that interval verbatim, including nested syntax, whitespace, comments,
+and punctuation. Comments inside the interval are already printed by the
+copy. Comments outside it follow the usual placement rules.
 
 ## Architecture constraints
 
@@ -112,8 +150,9 @@ comments. They never insert markers or use them to skip formatting.
 
 ### Document construction
 
-- **Source.** Ownership follows the complete original source. Moving a
-  cursor, emitting a child, or measuring a layout must never change it.
+- **Source.** Resolve owners, directive targets, and protected content
+  from the complete original source. Moving a cursor, emitting a child,
+  or measuring a layout must never change those decisions.
 - **Syntax.** Language formatters decide which layouts are legal. Keep
   language policy out of the shared document model and validation rule
   tables out of production code.
@@ -180,5 +219,8 @@ should leave the layout of a parameter comment unchanged.
 [register the difference]: #registering-a-difference
 [equivalent syntax]: #structural-consistency
 [JavaScript comment ownership]: FormatterJavaScript.md#comment-ownership
+[list item]: FormatterJavaScript.md#list-items
+[JavaScript ignore targets]: FormatterJavaScript.md#ignore-targets
+[JavaScript boundary semicolons]: FormatterJavaScript.md#statement-boundaries-and-asi
 [the function type example]: FormatterJavaScript.md#function-types
 [registry]: ../../tasks/testsuite/src/formatter/divergences.rs

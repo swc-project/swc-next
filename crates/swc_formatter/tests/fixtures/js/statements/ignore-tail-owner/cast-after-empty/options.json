@@ -1,0 +1,11 @@
+[
+  {
+    "lineWidth": 35,
+    "indentStyle": "tab"
+  },
+  {
+    "lineWidth": 35,
+    "indentStyle": "tab",
+    "semicolons": "as-needed"
+  }
+]

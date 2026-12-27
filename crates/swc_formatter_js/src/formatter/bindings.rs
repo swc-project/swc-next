@@ -1,14 +1,17 @@
 //! Binding and assignment patterns with source-owned defaults and delimiters.
+
 use super::Formatter;
 use super::array_slots::{ArrayListLayout, ArraySlot, array_slots};
-use super::comments::{CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead};
+use super::comments::{
+    CommentRunLayout, ExpressionTail, HeadGapPlacement, InputPlacement, NodeHead,
+};
 use super::expressions::assignment::{AssignmentBoundary, InitializerSource, RhsByLeft, RhsLayout};
 use super::expressions::targets::{PreparedTarget, SimpleTarget};
 use super::expressions::{ExpressionContext, ExpressionOutput, ExpressionPosition};
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::lists::{DelimitedClose, FollowingItem, Separator, TrailingCommaPolicy};
 use super::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use super::suppression::{ContentMode, SuppressionPosition};
+use super::suppression::ContentMode;
 use super::types::PreparedBindingAnnotation;
 use super::types::generics::TypeArgumentOwner;
 use crate::{FormatError, TrailingCommas, document::Writer};
@@ -223,8 +226,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &comments[..comments.partition_point(|comment| comment.span.end <= operator)];
             for position in self.suppression_positions(before, operator) {
                 match position {
-                    SuppressionPosition::Inline => left = ContentMode::Verbatim,
-                    SuppressionPosition::OwnLine | SuppressionPosition::EndOfLine => {
+                    InputPlacement::Inline => left = ContentMode::Verbatim,
+                    InputPlacement::Leading | InputPlacement::Trailing => {
                         source.suppressed_before_equals = true;
                     }
                 }
@@ -688,17 +691,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (before, after) = comments.split_at(split);
             for position in self.suppression_positions(before, operator.start) {
                 match position {
-                    SuppressionPosition::OwnLine => whole = true,
-                    SuppressionPosition::Inline | SuppressionPosition::EndOfLine => {
+                    InputPlacement::Leading => whole = true,
+                    InputPlacement::Inline | InputPlacement::Trailing => {
                         left_mode = ContentMode::Verbatim;
                     }
                 }
             }
             for position in self.suppression_positions(after, right_start) {
                 match position {
-                    SuppressionPosition::OwnLine => whole = true,
-                    SuppressionPosition::EndOfLine => left_mode = ContentMode::Verbatim,
-                    SuppressionPosition::Inline => right_mode = ContentMode::Verbatim,
+                    InputPlacement::Leading => whole = true,
+                    InputPlacement::Trailing => left_mode = ContentMode::Verbatim,
+                    InputPlacement::Inline => right_mode = ContentMode::Verbatim,
                 }
             }
         }

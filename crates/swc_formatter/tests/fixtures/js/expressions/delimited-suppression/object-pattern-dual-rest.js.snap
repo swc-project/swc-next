@@ -12,7 +12,7 @@ function f({a = 1+2
 function f({
   a = 1+2
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   ...rest
 }) {}
 
@@ -22,7 +22,7 @@ function f({
 function f({
   a = 1+2
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   ...rest
 }) {}
 
@@ -32,7 +32,7 @@ function f({
 function f({
   a = 1+2
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   ...rest
 }) {}
 
@@ -42,7 +42,7 @@ function f({
 function f({
   a = 1+2
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   ...rest
 }) {}
 
@@ -52,6 +52,6 @@ function f({
 function f({
 	a = 1+2
 	/* prettier-ignore */
-, /* prettier-ignore */
+	, /* prettier-ignore */
 	...rest
 }) {}

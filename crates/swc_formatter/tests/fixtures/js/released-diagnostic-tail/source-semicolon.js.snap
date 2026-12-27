@@ -11,8 +11,8 @@ b;
 ---------- Output ----------
 (
   a /* @ts-ignore */
-);
-/* ordinary */ /** @type {x} */
+); /* ordinary */
+/** @type {x} */
 b;
 
 ---------- Options ----------
@@ -20,6 +20,6 @@ b;
 ---------- Output ----------
 ;(
   a /* @ts-ignore */
-)
-/* ordinary */ /** @type {x} */
+) /* ordinary */
+/** @type {x} */
 b

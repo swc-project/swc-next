@@ -14,8 +14,7 @@ call(
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
 call(
-  first,
-  /**
+  first, /**
    * Argument description.
    */
   // eslint-disable-next-line no-undef
@@ -26,8 +25,7 @@ call(
 {"indentStyle":"space","lineWidth":10,"semicolons":"always"}
 ---------- Output ----------
 call(
-  first,
-  /**
+  first, /**
    * Argument description.
    */
   // eslint-disable-next-line no-undef

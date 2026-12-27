@@ -8,17 +8,9 @@ const items = [1
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const items = [
-  1,
-  /* note */
-  2,
-];
+const items = [1 /* note */, 2];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
-const items = [
-  1,
-  /* note */
-  2
-];
+const items = [1 /* note */, 2];

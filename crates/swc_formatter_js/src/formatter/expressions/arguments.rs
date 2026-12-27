@@ -9,13 +9,13 @@ use super::{
     AccessKind, ArgumentValueOwner, ExpressionContext, ExpressionOutput, ExpressionPosition,
     Formatter, JsxCallbackContext, OperandIndent,
 };
-use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::comments::{CommentRunLayout, ExpressionTail, InputPlacement, NodeHead};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
     DelimitedClose, FollowingItem, ItemBoundary, ItemHead, ItemOpening, ListLayout, PreparedItem,
     Separator, TrailingCommaPolicy,
 };
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
     document::{Fragment, Writer},
@@ -663,7 +663,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(first) = first.as_mut()
                 && self
                     .suppression_positions(before, operator.start)
-                    .any(|position| matches!(position, SuppressionPosition::OwnLine))
+                    .any(|position| matches!(position, InputPlacement::Leading))
             {
                 first.mode = ContentMode::Verbatim;
             }
@@ -690,7 +690,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         for (run, position) in self.suppressed_comment_runs(comments, span.end) {
             // A line break after an inline directive, even after the opener,
             // makes the callee its target on the next pass.
-            if matches!(position, SuppressionPosition::OwnLine) {
+            if matches!(position, InputPlacement::Leading) {
                 first.mode = ContentMode::Verbatim;
             } else if last_line_break.is_some_and(|end| run[run.len() - 1].span.end <= end) {
                 callee_mode = ContentMode::Verbatim;

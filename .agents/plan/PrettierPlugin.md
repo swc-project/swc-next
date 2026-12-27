@@ -111,7 +111,7 @@ Setting `embeddedLanguageFormatting: "off"` disables guest formatting.
 ### Ranges
 
 Plugin range formatting requires [`printer.getRangeNodes`][range hook].
-The pinned Prettier 3.10.1 leaves plugin selections unchanged.
+The pinned version of Prettier leaves plugin selections unchanged.
 
 On a compatible host, the [range adapter] keeps the complete source and
 the requested half-open UTF-16 range. Rust expands the selection to

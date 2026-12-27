@@ -5,14 +5,16 @@ use swc_next_ecma_ast::{
     Precedence, Span,
 };
 
-use super::parentheses::{ExpressionContent, SourceParentheses};
+use super::parentheses::{ExpressionContent, Grouping, SourceParentheses};
 use super::{
     ExpressionContext, ExpressionHead, ExpressionOutput, ExpressionPosition, ExpressionStart,
     Formatter, HeadComments, HeadPlacement, TailOwner,
 };
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail};
+use crate::formatter::comments::{
+    CommentBinding, CommentRunLayout, ExpressionTail, InputPlacement,
+};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
     document::{Fragment, Writer, parentheses_on_break},
@@ -97,46 +99,71 @@ impl BinaryOperatorKind {
         }
     }
 
-    pub(super) fn operand_needs_parentheses(
+    pub(super) fn operand_grouping(
         self,
         data: ExprData,
         side: OperandSide,
         ast: &Ast<'_>,
-    ) -> bool {
+    ) -> Grouping {
         let Some(child) = Self::from_data(data, ast) else {
-            return matches!(
-                (side, self, data),
+            return match (side, self, data) {
                 (
                     OperandSide::Left,
                     Self::Binary(BinaryOperator::Exponent),
-                    ExprData::UnaryExpression(_) | ExprData::UpdateExpression(_)
-                ) | (
+                    ExprData::UnaryExpression(_),
+                ) => Grouping::Required,
+                (
+                    OperandSide::Left,
+                    Self::Binary(BinaryOperator::Exponent),
+                    ExprData::UpdateExpression(node),
+                ) => Grouping::Preferred(node.span(ast).start),
+                (
                     OperandSide::Left,
                     Self::Binary(BinaryOperator::In | BinaryOperator::Instanceof),
-                    ExprData::UnaryExpression(_)
-                )
-            );
+                    ExprData::UnaryExpression(node),
+                ) => Grouping::Preferred(node.span(ast).start),
+                _ => Grouping::Bare,
+            };
         };
-        if matches!((self, child), (Self::Logical(_), Self::Logical(_))) && self != child {
-            return true;
-        }
         let parent_precedence = self.precedence();
         let child_precedence = child.precedence();
-        if parent_precedence > child_precedence {
-            return true;
-        }
-        if parent_precedence == child_precedence
-            && (matches!(side, OperandSide::Right) || !self.flattens(child))
+        let associativity_requires_pair = match parent_precedence {
+            Precedence::Exponent => side == OperandSide::Left,
+            _ => side == OperandSide::Right,
+        };
+        // A weaker operand, a change of associativity, or mixing ?? with
+        // && or || needs a grammar boundary regardless of annotations.
+        if parent_precedence > child_precedence
+            || parent_precedence == child_precedence && associativity_requires_pair
+            || matches!(
+                (self, child),
+                (
+                    Self::Logical(LogicalOperator::NullishCoalescing),
+                    Self::Logical(LogicalOperator::Or | LogicalOperator::And)
+                )
+            )
         {
-            return true;
+            return Grouping::Required;
         }
-        matches!(
-            parent_precedence,
-            Precedence::Shift
-                | Precedence::BitwiseOr
-                | Precedence::BitwiseXor
-                | Precedence::BitwiseAnd
-        ) || (parent_precedence == Precedence::Add && child == Self::Binary(BinaryOperator::Modulo))
+        if parent_precedence == child_precedence && !self.flattens(child)
+            || matches!((self, child), (Self::Logical(_), Self::Logical(_))) && self != child
+            || matches!(
+                parent_precedence,
+                Precedence::Shift
+                    | Precedence::BitwiseOr
+                    | Precedence::BitwiseXor
+                    | Precedence::BitwiseAnd
+            )
+            || parent_precedence == Precedence::Add && child == Self::Binary(BinaryOperator::Modulo)
+        {
+            let start = match data {
+                ExprData::BinaryExpression(node) => node.span(ast).start,
+                ExprData::LogicalExpression(node) => node.span(ast).start,
+                _ => unreachable!(),
+            };
+            return Grouping::Preferred(start);
+        }
+        Grouping::Bare
     }
 }
 
@@ -476,16 +503,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut right_mode = ContentMode::Formatted;
         for position in self.suppression_positions(before, start) {
             match position {
-                SuppressionPosition::OwnLine => right_mode = ContentMode::Verbatim,
-                SuppressionPosition::Inline | SuppressionPosition::EndOfLine => {
+                InputPlacement::Leading => right_mode = ContentMode::Verbatim,
+                InputPlacement::Inline | InputPlacement::Trailing => {
                     left_mode = ContentMode::Verbatim;
                 }
             }
         }
         for position in self.suppression_positions(after, right_start) {
             match position {
-                SuppressionPosition::EndOfLine => left_mode = ContentMode::Verbatim,
-                SuppressionPosition::OwnLine | SuppressionPosition::Inline => {
+                InputPlacement::Trailing => left_mode = ContentMode::Verbatim,
+                InputPlacement::Leading | InputPlacement::Inline => {
                     right_mode = ContentMode::Verbatim;
                 }
             }
@@ -750,7 +777,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if context.operand_indent == super::OperandIndent::Parent
             || matches!(
                 context.position,
-                ExpressionPosition::ParenthesizedUnaryArgument(_)
+                ExpressionPosition::ParenthesizedUnaryArgument
             )
         {
             return writer.group(false, |writer| {
@@ -990,6 +1017,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 owner.data(self),
                 ExprData::JsxElement(_) | ExprData::JsxFragment(_)
             )
+            && self.can_change_grouping(owner.expression.span(self.ast).start)
             && self
                 .comments
                 .in_range(Span::new(

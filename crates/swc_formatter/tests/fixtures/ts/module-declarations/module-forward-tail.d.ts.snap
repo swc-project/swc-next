@@ -8,27 +8,23 @@ declare const next: string;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-declare module 'pkg';
-; // prettier-ignore
+declare module 'pkg'; // prettier-ignore
 declare const next: string;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-declare module 'pkg';
-; // prettier-ignore
+declare module 'pkg'; // prettier-ignore
 declare const next: string;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-declare module 'pkg';
-; // prettier-ignore
+declare module 'pkg'; // prettier-ignore
 declare const next: string
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-declare module 'pkg';
-; // prettier-ignore
+declare module 'pkg'; // prettier-ignore
 declare const next: string

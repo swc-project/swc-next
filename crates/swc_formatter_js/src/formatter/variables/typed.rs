@@ -9,9 +9,9 @@ use crate::formatter::Formatter;
 use crate::formatter::bindings::{
     BindingGroup, BindingInitializerOwner, DefiniteMarker, InitializerGap, InitializerLayout,
 };
-use crate::formatter::comments::PunctuationDestination;
+use crate::formatter::comments::{InputPlacement, PunctuationDestination};
 use crate::formatter::expressions::assignment::{InitializerSource, RhsByLeft, RhsLayout};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::TypeArgumentOwner;
 use crate::{FormatError, document::Writer};
 
@@ -196,11 +196,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             continue;
                         }
                         let binds_to_left = match position {
-                            SuppressionPosition::Inline => {
-                                comment.span.end <= equals.operator.start
-                            }
-                            SuppressionPosition::EndOfLine => comment.kind == CommentKind::Line,
-                            SuppressionPosition::OwnLine => false,
+                            InputPlacement::Inline => comment.span.end <= equals.operator.start,
+                            InputPlacement::Trailing => comment.kind == CommentKind::Line,
+                            InputPlacement::Leading => false,
                         };
                         if binds_to_left {
                             left = ContentMode::Verbatim;

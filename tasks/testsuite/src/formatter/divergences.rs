@@ -127,6 +127,15 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Use Prettier 3.10.2 semicolons for ignored statements in Astro frontmatter",
+        fixtures: &[markup_fixture(
+            "astro/other/prettier-ignore-js/input.astro",
+            ExpectedOutput::Sha256(
+                "576e130386ffd2f3b66e4c4218723338d306109b702b02975248511596e4ab8e",
+            ),
+        )],
+    },
+    Divergence {
         reason: "Keep punctuation attached to inline Astro links without adding visible whitespace",
         fixtures: &[markup_fixture(
             "astro/other/hugging/input.astro",
@@ -479,10 +488,10 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
     Divergence {
         reason: "Preserve whitespace before the semicolon in ignored class fields",
         fixtures: &[
-            fixture("js/ignore/semi/class-property.js", DEFAULT),
+            fixture("js/ignore/semi/class-property.js", BOTH_SEMI_OPTIONS),
             fixture(
                 "typescript/prettier-ignore/no-semi/class-property.ts",
-                DEFAULT,
+                BOTH_SEMI_OPTIONS,
             ),
         ],
     },
@@ -508,6 +517,13 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
                 "js/comments-closure-typecast/no-semi/with-other-comments.js",
                 NO_SEMI,
             ),
+        ],
+    },
+    Divergence {
+        reason: "Keep ASI guards off the opening line of multiline JSDoc comments",
+        fixtures: &[
+            fixture("js/comments-closure-typecast/no-semi/multiline.js", NO_SEMI),
+            fixture("js/comments/jsdoc.js", NO_SEMI),
         ],
     },
     Divergence {

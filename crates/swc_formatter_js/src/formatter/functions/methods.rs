@@ -9,13 +9,10 @@ use super::{
     FunctionNameModes, FunctionSignatureOwner, MethodSignatureKind, PreparedFunctionSignature,
 };
 use crate::formatter::classes::member_prefix::{ClassMemberPrefix, ClassMemberPrefixOwner};
-use crate::formatter::comments::{CommentBinding, CommentBoundary};
+use crate::formatter::comments::{CommentBinding, CommentBoundary, InputPlacement};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use crate::formatter::{
-    Formatter,
-    suppression::{ContentMode, SuppressionPosition},
-};
+use crate::formatter::{Formatter, suppression::ContentMode};
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -282,8 +279,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     for position in self.suppression_positions(comments, header_start) {
                         parameter_gap = Some(gap);
                         match position {
-                            SuppressionPosition::OwnLine => modes.following = ContentMode::Verbatim,
-                            SuppressionPosition::Inline if signature.has_parameters() => {
+                            InputPlacement::Leading => modes.following = ContentMode::Verbatim,
+                            InputPlacement::Inline if signature.has_parameters() => {
                                 modes.following = ContentMode::Verbatim
                             }
                             _ => modes.name = ContentMode::Verbatim,
@@ -323,9 +320,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .suppression_positions(comments, function_span.start)
                     .any(|position| {
                         if has_generics {
-                            !matches!(position, SuppressionPosition::EndOfLine)
+                            !matches!(position, InputPlacement::Trailing)
                         } else {
-                            matches!(position, SuppressionPosition::OwnLine)
+                            matches!(position, InputPlacement::Leading)
                         }
                     })
             {
@@ -496,14 +493,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let (before, after) = comments.split_at(split);
                 for position in self.suppression_positions(before, position) {
                     match position {
-                        SuppressionPosition::OwnLine => following_mode = ContentMode::Verbatim,
+                        InputPlacement::Leading => following_mode = ContentMode::Verbatim,
                         _ => key_mode = ContentMode::Verbatim,
                     }
                 }
                 for position in self.suppression_positions(after, header_start) {
                     match position {
-                        SuppressionPosition::OwnLine => following_mode = ContentMode::Verbatim,
-                        SuppressionPosition::Inline if has_generics => {
+                        InputPlacement::Leading => following_mode = ContentMode::Verbatim,
+                        InputPlacement::Inline if has_generics => {
                             following_mode = ContentMode::Verbatim
                         }
                         _ => key_mode = ContentMode::Verbatim,

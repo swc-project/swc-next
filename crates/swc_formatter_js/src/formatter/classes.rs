@@ -14,12 +14,14 @@ mod tests;
 use super::Formatter;
 use super::bindings::InitializerLayout;
 use super::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
-    HeadGapPlacement, NodeHead, PreparedHeadGap, PreparedHeadGaps,
+    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, CommentSeparator,
+    ExpressionTail, GapOwnership, HeadGapPlacement, InputPlacement, NodeHead, PreparedHeadGap,
+    PreparedHeadGaps,
 };
 use super::comments::{PunctuationDestination, PunctuationTail};
 use super::decorators::{DecoratorLayout, DecoratorPrefix, RemovedDecoratorHead};
 use super::expressions::assignment::{InitializerSource, RhsLayout};
+use super::expressions::raw_tail::raw_expression_has_open_type_end;
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionRightEdge, ExpressionStart,
     ExpressionTypeArguments, OperandIndent, TailOwner,
@@ -32,9 +34,7 @@ use super::member_separator::{MemberBody, MemberSeparator, ts_member_modifier_ne
 use super::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use super::statements::IncomingStatement;
-use super::suppression::{
-    ContentMode, DelimitedFollowing, DelimitedSourceGap, DelimitedSuppression, SuppressionPosition,
-};
+use super::suppression::ContentMode;
 use super::types::generics::{TypeListKind, TypeListPrefix};
 use super::types::members::PreparedIndexSignature;
 use super::types::{PreparedAnnotation, TypeGap, type_requires_terminator};
@@ -144,11 +144,11 @@ struct PreparedClassMember<'ast> {
     removed: Option<RemovedDecoratorHead<'ast>>,
     core_start: u32,
     content: ClassMemberContent<'ast>,
-    sibling: Option<DelimitedSuppression>,
+    sibling: Option<GapOwnership>,
 }
 
 enum ClassMemberContent<'ast> {
-    Verbatim,
+    Verbatim(ClassMemberTerminal),
     Method(SourceMethodHeader<'ast>),
     Bodyless(SourceBodylessClassMethod<'ast>),
     BodylessValue {
@@ -220,6 +220,14 @@ enum ClassMemberTerminal {
     Source(Span),
 }
 
+impl ClassMemberTerminal {
+    fn span(&self) -> Span {
+        match *self {
+            Self::Canonical { span, .. } | Self::Source(span) => span,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClassMemberEnd {
     Token,
@@ -247,43 +255,23 @@ impl From<ClassMemberEnd> for ClassMemberOutput<'_> {
     }
 }
 
-struct ClassMemberBoundary<'ast> {
-    following: bool,
-    layout: ClassMemberBoundaryLayout<'ast>,
-}
-
-enum ClassMemberBoundaryLayout<'ast> {
-    Formatted(ClassMemberGap<'ast>),
-    Source(DelimitedSourceGap),
-}
-
 impl ClassMemberBoundary<'_> {
-    fn has_formatted_tail_owner(&self) -> bool {
-        matches!(self.layout, ClassMemberBoundaryLayout::Formatted(_))
+    fn has_separator(&self) -> bool {
+        self.leading.is_some() && self.owners.is_some_and(|gap| gap.needs_separator())
     }
 
     fn requires_terminator(&self, terminal: ClassMemberEnd) -> bool {
-        if !self.following || terminal == ClassMemberEnd::LineComment {
-            return false;
-        }
-        match &self.layout {
-            ClassMemberBoundaryLayout::Formatted(gap) => {
-                matches!(
-                    gap.trailing.gap(),
-                    CommentGap::Source(LineConstraint::SameLine)
-                ) && !gap.blank_before
-            }
-            ClassMemberBoundaryLayout::Source(gap) => {
-                !gap.contains_line && gap.following == LineConstraint::SameLine
-            }
-        }
+        self.leading.is_some()
+            && terminal != ClassMemberEnd::LineComment
+            && self.separation == LineConstraint::SameLine
     }
 }
 
-struct ClassMemberGap<'ast> {
+struct ClassMemberBoundary<'ast> {
+    owners: Option<GapOwnership>,
     trailing: CommentBoundary<'ast>,
     leading: Option<NodeHead<'ast>>,
-    blank_before: bool,
+    separation: LineConstraint,
 }
 
 struct SourceStaticBlock<'ast> {
@@ -810,7 +798,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let first = self.class_body_first_member(body);
             for position in self.suppression_positions(body_comments, body_span.start) {
                 match position {
-                    SuppressionPosition::Inline => body_mode = ContentMode::Verbatim,
+                    InputPlacement::Inline => body_mode = ContentMode::Verbatim,
                     _ if first.is_some() => {
                         incoming = first.map(|node| IncomingClassMember {
                             node,
@@ -1077,6 +1065,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                 let tail = if matches!(heritage.caller, ClassCaller::Assignment)
                     && heritage.mode == ContentMode::Formatted
+                    && formatter.can_change_grouping(heritage.expression.span(formatter.ast).start)
                 {
                     writer.group(false, |writer| {
                         writer.if_break("(");
@@ -1244,7 +1233,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         let mode = current
                             .sibling
                             .as_ref()
-                            .map_or(ContentMode::Formatted, |source| source.following);
+                            .map_or(ContentMode::Formatted, |gap| gap.targets.following);
                         self.prepare_class_member(
                             node,
                             members.peek().copied(),
@@ -1256,31 +1245,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .transpose()?;
                 let node_span = current.span;
                 let next_span = next.as_ref().map(|next| next.span);
-                let gap = Span::new(
-                    node_span.end,
-                    next_span.map_or(content.end, |span| span.start),
-                );
-                // The class closer owns the whitespace after the last trailing comment.
-                let layout = if current.sibling.is_none() {
-                    ClassMemberBoundaryLayout::Formatted(
-                        self.prepare_class_member_gap(gap, next_span),
-                    )
-                } else {
-                    let source = self.prepare_delimited_source_gap(
-                        gap,
-                        if next.is_some() {
-                            DelimitedFollowing::Node
-                        } else {
-                            DelimitedFollowing::End
-                        },
-                    );
-                    ClassMemberBoundaryLayout::Source(source)
+                let gap_start = match &current.content {
+                    ClassMemberContent::Verbatim(terminal) => terminal.span().end,
+                    _ => node_span.end,
                 };
-                let boundary = ClassMemberBoundary {
-                    following: next.is_some(),
-                    layout,
-                };
-                if !matches!(current.content, ClassMemberContent::Verbatim) {
+                let gap = Span::new(gap_start, next_span.map_or(content.end, |span| span.start));
+                let boundary = self.prepare_class_member_gap(gap, next_span, current.sibling);
+                if !matches!(current.content, ClassMemberContent::Verbatim(_)) {
                     if let Some(head) = current.removed {
                         self.format_removed_decorator_head(head, writer)?;
                     }
@@ -1323,18 +1294,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn prepare_class_member_gap(&self, gap: Span, next: Option<Span>) -> ClassMemberGap<'ast> {
+    fn prepare_class_member_gap(
+        &self,
+        gap: Span,
+        next: Option<Span>,
+        owners: Option<GapOwnership>,
+    ) -> ClassMemberBoundary<'ast> {
         let comments = self.source_comments_in_range(gap);
-        let (trailing, leading) = if next.is_some() {
-            self.split_separator_comments(comments, 0, gap.start, Some(gap.end))
-        } else {
-            (comments, &[][..])
-        };
+        let (trailing, leading) =
+            owners.map_or((comments, &[][..]), |owners| owners.split(comments));
         let leading_start = leading
             .first()
             .map_or(gap.end, |comment| comment.span.start);
         let trailing = self.prepare_comment_boundary(trailing, gap.start, leading_start);
-        let blank_before = next.is_some() && self.next_line_is_empty(trailing.end(), leading_start);
+        // The trailing comment and the next member share one source gap.
+        let separation = if next.is_some() && self.next_line_is_empty(trailing.end(), leading_start)
+        {
+            LineConstraint::NewLine(2)
+        } else {
+            trailing.line_constraint()
+        };
         let leading = next.map(|target| {
             let source_bound = !matches!(
                 self.comment_binding(leading, Some(target)),
@@ -1358,10 +1337,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 gap_end: source_layout.then_some(target.start),
             }
         });
-        ClassMemberGap {
+        ClassMemberBoundary {
+            owners,
             trailing,
             leading,
-            blank_before,
+            separation,
         }
     }
 
@@ -1371,111 +1351,62 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         output: ClassMemberOutput<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(u32, ClassMemberEnd), FormatError> {
-        let following = boundary.following;
+        let gap = boundary;
         let ClassMemberOutput {
             end: terminal,
             pending,
             punctuation_tail,
         } = output;
-        match boundary.layout {
-            ClassMemberBoundaryLayout::Formatted(gap) => {
-                if let Some(operator) = punctuation_tail {
-                    let pending = self.capture_expression_tail(
-                        Span::new(operator.source_end, gap.trailing.end()),
-                        pending,
-                    )?;
-                    let adjacency = self.format_punctuation_tail_with_pending(
-                        operator.packet,
-                        pending,
-                        writer,
-                    )?;
-                    let terminal = if adjacency.ends_in_line_comment() {
-                        ClassMemberEnd::LineComment
-                    } else {
-                        ClassMemberEnd::Token
-                    };
-                    let Some(head) = gap.leading else {
-                        return Ok((gap.trailing.end(), terminal));
-                    };
-                    let separation = gap.trailing.gap();
-                    if adjacency.ends_in_line_comment() && !separation.requires_line() {
-                        writer.hard_line();
-                    } else {
-                        separation.constraint().write(
-                            writer,
-                            FlatSeparator::Space,
-                            Writer::hard_line,
-                        );
-                    }
-                    if gap.blank_before {
-                        writer.hard_line();
-                    }
-                    let end = head
-                        .comments
-                        .last()
-                        .map_or(gap.trailing.end(), |comment| comment.span.end);
-                    self.format_class_member_head(head, writer)?;
-                    return Ok((end, ClassMemberEnd::Token));
-                }
-                debug_assert!(pending.is_none());
-                let trailing = gap.trailing.pending(&self.comments);
-                if terminal == ClassMemberEnd::LineComment && (following || !trailing.is_empty()) {
-                    writer.hard_line();
-                    self.format_comment_boundary_after_separator(&trailing, writer)?;
-                } else {
-                    self.format_comment_boundary(&trailing, writer)?;
-                }
-                let Some(head) = gap.leading else {
-                    let end = match gap.trailing.comments().last() {
-                        Some(comment) if comment.kind == CommentKind::Line => {
-                            ClassMemberEnd::LineComment
-                        }
-                        Some(_) => ClassMemberEnd::Token,
-                        None => terminal,
-                    };
-                    return Ok((gap.trailing.end(), end));
-                };
-                if terminal != ClassMemberEnd::LineComment || !gap.trailing.is_empty() {
-                    gap.trailing.line_constraint().write(
-                        writer,
-                        FlatSeparator::Space,
-                        Writer::hard_line,
-                    );
-                }
-                if gap.blank_before {
-                    writer.hard_line();
-                }
-                let end = head
-                    .comments
-                    .last()
-                    .map_or(gap.trailing.end(), |comment| comment.span.end);
-                self.format_class_member_head(head, writer)?;
-                Ok((end, ClassMemberEnd::Token))
+        let terminal = if let Some(operator) = punctuation_tail {
+            let pending = self.capture_expression_tail(
+                Span::new(operator.source_end, gap.trailing.end()),
+                pending,
+            )?;
+            let adjacency =
+                self.format_punctuation_tail_with_pending(operator.packet, pending, writer)?;
+            if adjacency.ends_in_line_comment() {
+                ClassMemberEnd::LineComment
+            } else {
+                ClassMemberEnd::Token
             }
-            ClassMemberBoundaryLayout::Source(mut gap) => {
-                debug_assert!(pending.is_none() && punctuation_tail.is_none());
-                let has_content = gap.source.start != gap.source.end;
-                let supplied = terminal == ClassMemberEnd::LineComment
-                    && (following || has_content)
-                    && !gap.leading_line;
-                if supplied {
-                    self.start_source_gap_on_new_line(&mut gap, writer);
-                }
-                let gap = self.format_prepared_delimited_source_gap(gap, writer)?;
-                if following && (!supplied || has_content) {
-                    gap.following
-                        .write(writer, FlatSeparator::Space, Writer::hard_line);
-                }
-                let end = if gap.ends_in_line_comment {
-                    ClassMemberEnd::LineComment
-                } else if has_content {
-                    ClassMemberEnd::Token
-                } else {
-                    terminal
-                };
-                Ok((gap.end, end))
+        } else {
+            debug_assert!(pending.is_none());
+            let trailing = gap.trailing.pending(&self.comments);
+            if terminal == ClassMemberEnd::LineComment && !trailing.is_empty() {
+                writer.hard_line();
+                self.format_comment_boundary_after_separator(&trailing, writer)?;
+            } else if gap.leading.is_some() && !trailing.is_empty() {
+                self.format_separated_comments(
+                    ";",
+                    trailing.comments(),
+                    gap.owners.as_ref(),
+                    None,
+                    writer,
+                )?;
+            } else {
+                self.format_comment_boundary(&trailing, writer)?;
             }
+            match gap.trailing.comments().last() {
+                Some(comment) if comment.kind == CommentKind::Line => ClassMemberEnd::LineComment,
+                Some(_) => ClassMemberEnd::Token,
+                None => terminal,
+            }
+        };
+        let Some(head) = gap.leading else {
+            return Ok((gap.trailing.end(), terminal));
+        };
+        if terminal == ClassMemberEnd::LineComment && gap.separation == LineConstraint::SameLine {
+            writer.hard_line();
+        } else {
+            gap.separation
+                .write(writer, FlatSeparator::Space, Writer::hard_line);
         }
+        let end = head
+            .comments
+            .last()
+            .map_or(gap.trailing.end(), |comment| comment.span.end);
+        self.format_class_member_head(head, writer)?;
+        Ok((end, ClassMemberEnd::Token))
     }
 
     fn prepare_class_member(
@@ -1489,35 +1420,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let native = node.span(ast);
         let decorators = self.member_decorators(node);
-        let span = decorators.map_or(native, |prefix| prefix.envelope);
-        let sibling = self.delimited_suppression(
-            span,
-            following.map_or(end, |node| node.span(ast).start),
-            if following.is_some() {
-                DelimitedFollowing::Node
-            } else {
-                DelimitedFollowing::End
-            },
-        );
+        let mut span = decorators.map_or(native, |prefix| prefix.envelope);
         let member = ast.class_element_data(node);
-        let mode = if mode == ContentMode::Verbatim
-            || sibling
-                .as_ref()
-                .and_then(|source| source.preceding)
-                .is_some()
+        // A field's AST span can include a terminator and the comments
+        // before it. Give the class both sides of that separator together.
+        if let ClassElementData::PropertyDefinition(field) = member
+            && let Some(terminator) = self.statement_source_terminator(span)
+            && let Some(last) = self.source_comments_in_range(span).last()
+            && self
+                .source(Span::new(last.span.end, terminator.start()))
+                .chars()
+                .all(is_source_whitespace)
         {
-            ContentMode::Verbatim
-        } else {
-            ContentMode::Formatted
-        };
-        if mode == ContentMode::Verbatim {
+            span.end = self.field_content_end(field, span)?;
+        }
+        let limit = following.map_or(end, |node| node.span(ast).start);
+        let gap = Span::new(span.end, limit);
+        let comments = self.source_comments_in_range(gap);
+        let sibling = (!comments.is_empty()).then(|| {
+            self.separator_ownership(
+                gap,
+                comments,
+                if following.is_some() {
+                    CommentSeparator::Member
+                } else {
+                    CommentSeparator::End
+                },
+            )
+        });
+        let trailing = sibling.is_some_and(|gap| gap.targets.preceding == ContentMode::Verbatim);
+        if mode == ContentMode::Verbatim || trailing {
+            let terminal = match member {
+                ClassElementData::PropertyDefinition(field) => {
+                    self.prepare_verbatim_field(field, span, following, quoting)?
+                }
+                _ => ClassMemberTerminal::Source(span),
+            };
             return Ok(PreparedClassMember {
                 node,
                 span,
                 decorators,
                 removed: None,
                 core_start: native.start,
-                content: ClassMemberContent::Verbatim,
+                content: ClassMemberContent::Verbatim(terminal),
                 sibling,
             });
         }
@@ -1548,19 +1493,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.source_method_header_at(MethodOwner::Class(method), core_start, quoting)?,
             ),
             ClassElementData::TsMethodDefinition(method) => {
-                self.source_bodyless_class_method(method, sibling, core_start, quoting)?
+                self.source_bodyless_class_method(method, core_start, quoting)?
             }
-            ClassElementData::PropertyDefinition(field) => {
-                match self.source_class_field(field, sibling, core_start, quoting, following)? {
-                    Some(field) => ClassMemberContent::Field(field),
-                    None => ClassMemberContent::Verbatim,
-                }
-            }
+            ClassElementData::PropertyDefinition(field) => ClassMemberContent::Field(
+                self.source_class_field(field, span, core_start, quoting, following)?,
+            ),
             ClassElementData::StaticBlock(block) => {
                 ClassMemberContent::Static(self.source_static_block(block)?)
             }
             ClassElementData::TsIndexSignature(index) => {
-                ClassMemberContent::Index(self.source_class_index_signature(index, sibling)?)
+                ClassMemberContent::Index(self.source_class_index_signature(index)?)
             }
         };
         Ok(PreparedClassMember {
@@ -1583,10 +1525,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ClassMemberOutput<'ast>, FormatError> {
         match content {
-            ClassMemberContent::Verbatim => {
-                return self
-                    .format_class_member_source(span, writer)
-                    .map(Into::into);
+            ClassMemberContent::Verbatim(terminal) => {
+                let tail = terminal.span();
+                if !matches!(terminal, ClassMemberTerminal::Source(_)) {
+                    self.format_remaining_verbatim(Span::new(span.start, tail.start), writer)?;
+                }
+                // Only the original separator owns its preceding whitespace.
+                if let ClassMemberTerminal::Canonical { separator, .. } = terminal {
+                    let source = self.source(Span::new(tail.start, span.end));
+                    if source.ends_with(';') && !self.source_has_comment_in_range(tail) {
+                        let end = ClassMemberEnd::Token;
+                        let separator =
+                            self.resolve_member_separator(separator, following, boundary, end);
+                        if matches!(separator, MemberSeparator::Semicolon) {
+                            writer.literal_text(source);
+                        }
+                        return Ok(end.into());
+                    }
+                }
+                return self.format_class_member_terminal(
+                    terminal, None, None, following, boundary, writer,
+                );
             }
             ClassMemberContent::Method(header) => self.format_method_header(header, writer)?,
             ClassMemberContent::Bodyless(method) => {
@@ -1622,7 +1581,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn source_bodyless_class_method(
         &self,
         node: TsMethodDefinition,
-        sibling: Option<DelimitedSuppression>,
         core_start: u32,
         quoting: PropertyKeyQuoting,
     ) -> Result<ClassMemberContent<'ast>, FormatError> {
@@ -1670,7 +1628,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let result = function
             .return_type(ast)
             .map(|annotation| annotation.type_annotation(ast));
-        let (terminal, _) = self.prepare_typed_class_member_terminal(internal, sibling, result);
+        let (terminal, _) = self.prepare_typed_class_member_terminal(internal, result);
         Ok(ClassMemberContent::Bodyless(SourceBodylessClassMethod {
             prefix,
             signature,
@@ -1694,13 +1652,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn source_class_index_signature(
         &self,
         node: TsIndexSignature,
-        sibling: Option<DelimitedSuppression>,
     ) -> Result<SourceClassIndexSignature<'ast>, FormatError> {
         let mut signature = self.prepare_index_signature(node)?;
         let internal = Span::new(signature.content_end(), node.span(self.ast).end);
         let result = node.type_annotation(self.ast).type_annotation(self.ast);
-        let (terminal, mode) =
-            self.prepare_typed_class_member_terminal(internal, sibling, Some(result));
+        let (terminal, mode) = self.prepare_typed_class_member_terminal(internal, Some(result));
         if mode == ContentMode::Verbatim {
             signature.protect_result_type();
         }
@@ -1713,7 +1669,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn prepare_typed_class_member_terminal(
         &self,
         internal: Span,
-        sibling: Option<DelimitedSuppression>,
         result: Option<TsType>,
     ) -> (ClassMemberTerminal, ContentMode) {
         let comments = self.source_comments_in_range(internal);
@@ -1722,9 +1677,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             ContentMode::Formatted
         };
-        let source_terminal = mode == ContentMode::Verbatim
-            || sibling.is_some() && self.find_token(internal, comments, ";").is_some();
-        let terminal = if source_terminal {
+        let terminal = if mode == ContentMode::Verbatim {
             ClassMemberTerminal::Source(internal)
         } else {
             ClassMemberTerminal::Canonical {
@@ -1739,6 +1692,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         };
         (terminal, mode)
+    }
+
+    fn resolve_member_separator(
+        &self,
+        separator: MemberSeparator,
+        following: Option<&PreparedClassMember<'ast>>,
+        boundary: &ClassMemberBoundary<'_>,
+        end: ClassMemberEnd,
+    ) -> MemberSeparator {
+        if boundary.has_separator() {
+            return MemberSeparator::Omit;
+        }
+        if matches!(separator, MemberSeparator::Semicolon) {
+            return separator;
+        }
+        separator.require_if(
+            following.is_some_and(|member| self.class_member_needs_field_separator(member))
+                || boundary.requires_terminator(end),
+        )
     }
 
     fn format_class_member_terminal(
@@ -1767,16 +1739,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                     (tail, end)
                 };
-                let separator = if matches!(separator, MemberSeparator::Semicolon) {
-                    separator
-                } else {
-                    separator.require_if(
-                        following
-                            .is_some_and(|member| self.class_member_needs_field_separator(member))
-                            || boundary.requires_terminator(end),
-                    )
-                };
-                separator.write(writer);
+                self.resolve_member_separator(separator, following, boundary, end)
+                    .write(writer);
                 if let Some(operator) = punctuation_tail {
                     return Ok(ClassMemberOutput {
                         end,
@@ -1863,16 +1827,96 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(end)
     }
 
+    /// Stop after the last field token so the class can format trailing
+    /// comments and decide whether to keep the separator.
+    fn field_content_end(&self, field: PropertyDefinition, span: Span) -> Result<u32, FormatError> {
+        let ast = self.ast;
+        let end = if let Some(value) = field.value(ast) {
+            value.span(ast).end
+        } else if let Some(annotation) = field.type_annotation(ast) {
+            annotation.span(ast).end
+        } else {
+            let key_end = field.key(ast).span(ast).end;
+            if let Some(suffix) = self.source_field_suffix(field, key_end, span.end)? {
+                suffix.end
+            } else if field.computed(ast) {
+                self.find_source_token(Span::new(key_end, span.end), "]")
+                    .ok_or_else(|| self.unsupported("computed field closing boundary", field))?
+                    + 1
+            } else {
+                key_end
+            }
+        };
+        Ok(end)
+    }
+
+    fn prepare_verbatim_field(
+        &self,
+        field: PropertyDefinition,
+        span: Span,
+        following: Option<ClassElement>,
+        quoting: PropertyKeyQuoting,
+    ) -> Result<ClassMemberTerminal, FormatError> {
+        let ast = self.ast;
+        let tail = Span::new(self.field_content_end(field, span)?, span.end);
+        let separator =
+            self.class_field_separator(field, ContentMode::Verbatim, following, quoting);
+        let requires_fence = following.is_some()
+            && matches!(separator, MemberSeparator::Omit)
+            && field
+                .value(ast)
+                .is_some_and(|value| raw_expression_has_open_type_end(value, ast));
+        Ok(ClassMemberTerminal::Canonical {
+            span: tail,
+            separator: separator.require_if(requires_fence),
+        })
+    }
+
+    fn class_field_separator(
+        &self,
+        field: PropertyDefinition,
+        key_mode: ContentMode,
+        following: Option<ClassElement>,
+        quoting: PropertyKeyQuoting,
+    ) -> MemberSeparator {
+        let ast = self.ast;
+        let required = MemberSeparator::needs_requirement(self.options.semicolons)
+            && field.value(ast).is_none()
+            && match field.type_annotation(ast) {
+                Some(annotation) => type_requires_terminator(annotation.type_annotation(ast), ast),
+                None => {
+                    !field.optional(ast)
+                        && !field.definite(ast)
+                        && !field.computed(ast)
+                        && self.class_field_name_needs_separator(
+                            self.property_key_identifier(
+                                field.key(ast),
+                                ClassMemberPrefixOwner::Field(field).key_context(ast),
+                                key_mode,
+                                quoting,
+                            ),
+                            following,
+                            quoting,
+                        )
+                }
+            };
+        MemberSeparator::select(
+            MemberBody::Class,
+            self.options.semicolons,
+            following.is_some(),
+            required,
+        )
+    }
+
     fn source_class_field(
         &self,
         node: PropertyDefinition,
-        source_sibling: Option<DelimitedSuppression>,
+        span: Span,
         core_start: u32,
         quoting: PropertyKeyQuoting,
         following: Option<ClassElement>,
-    ) -> Result<Option<SourceClassField<'ast>>, FormatError> {
+    ) -> Result<SourceClassField<'ast>, FormatError> {
         let ast = self.ast;
-        let followed_by_member = following.is_some();
         // TypeScript checks initialization of identifier fields and accessors, but
         // skips quoted declarations. Keep the original key kind in both directions.
         let quoting = if ast.lang().is_typescript()
@@ -1882,7 +1926,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             quoting
         };
-        let span = node.span(ast);
         let key = node.key(ast);
         let key_span = key.span(ast);
         let parts =
@@ -1918,7 +1961,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut key_mode = ContentMode::Formatted;
         let mut right_mode = ContentMode::Formatted;
         let mut annotation_mode = ContentMode::Formatted;
-        let mut tail_source = false;
         let computed = if node.computed(ast) {
             let before = Span::new(prefix_end, key_span.start);
             let opening = match opening {
@@ -1950,10 +1992,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let before = self.source_comments_in_range(Span::new(key_end, marker.start));
             for position in self.suppression_positions(before, marker.start) {
                 match position {
-                    SuppressionPosition::OwnLine if annotation.is_some() => {
+                    InputPlacement::Leading if annotation.is_some() => {
                         annotation_mode = ContentMode::Verbatim;
                     }
-                    SuppressionPosition::OwnLine if value.is_some() => {
+                    InputPlacement::Leading if value.is_some() => {
                         right_mode = ContentMode::Verbatim;
                     }
                     _ => key_mode = ContentMode::Verbatim,
@@ -1970,7 +2012,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let before = self.source_comments_in_range(Span::new(key_end, colon));
             if self
                 .suppression_positions(before, colon)
-                .any(|position| matches!(position, SuppressionPosition::EndOfLine))
+                .any(|position| matches!(position, InputPlacement::Trailing))
             {
                 key_mode = ContentMode::Verbatim;
             }
@@ -1978,33 +2020,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let left_end = suffix.as_ref().map_or(key_end, |suffix| suffix.end);
         let end = value.map_or(left_end, |value| value.span(ast).end);
         let internal = Span::new(end, span.end);
-        if self.has_suppression {
-            let tail = self.source_comments_in_range(Span::new(end, tail_end));
-            // There is no following child after the value. Blocks and Lines
-            // therefore do not share the forward EOL relation used by siblings.
-            for (run, placement) in self.suppressed_comment_runs(tail, tail_end) {
-                for &comment in run {
-                    if !self.has_suppression_in(comment.span) {
-                        continue;
-                    }
-                    let position = if matches!(placement, SuppressionPosition::OwnLine) {
-                        SuppressionPosition::OwnLine
-                    } else {
-                        self.suppression_position(std::slice::from_ref(&comment), tail_end)
-                            .unwrap_or(placement)
-                    };
-                    if matches!(position, SuppressionPosition::Inline) {
-                        return Ok(None);
-                    }
-                    if value.is_some() {
-                        right_mode = ContentMode::Verbatim;
-                    } else {
-                        key_mode = ContentMode::Verbatim;
-                    }
-                    tail_source = true;
-                }
-            }
-        }
         if self.has_suppression {
             if self.source_content_mode(Span::new(span.start, key_span.start))
                 == ContentMode::Verbatim
@@ -2016,10 +2031,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.source_comments_in_range(Span::new(key_span.end, computed.end - 1));
                 for position in self.suppression_positions(trailing, computed.end - 1) {
                     match position {
-                        SuppressionPosition::OwnLine if annotation.is_some() => {
+                        InputPlacement::Leading if annotation.is_some() => {
                             annotation_mode = ContentMode::Verbatim
                         }
-                        SuppressionPosition::OwnLine if value.is_some() => {
+                        InputPlacement::Leading if value.is_some() => {
                             right_mode = ContentMode::Verbatim
                         }
                         _ => key_mode = ContentMode::Verbatim,
@@ -2027,7 +2042,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let has_suffix = suffix.is_some();
         let initializer = if let Some(right) = value {
             let right_start = right.span(ast).start;
             let gap = Span::new(left_end, right_start);
@@ -2040,7 +2054,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let split = comments.partition_point(|comment| comment.span.end <= operator);
                 for position in self.suppression_positions(&comments[..split], operator) {
                     match position {
-                        SuppressionPosition::OwnLine => right_mode = ContentMode::Verbatim,
+                        InputPlacement::Leading => right_mode = ContentMode::Verbatim,
                         _ if annotation.is_some() => annotation_mode = ContentMode::Verbatim,
                         _ => key_mode = ContentMode::Verbatim,
                     }
@@ -2048,7 +2062,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 for position in self.suppression_positions(&comments[split..], right_start) {
                     match position {
-                        SuppressionPosition::EndOfLine => {
+                        InputPlacement::Trailing => {
                             key_mode = ContentMode::Verbatim;
                             bound_gap = Some(gap);
                         }
@@ -2061,11 +2075,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 let content = self.expression_content(right);
                 let rhs = self.assignment_rhs(right, &content);
-                let source = if tail_source && semicolon.is_some() {
-                    InitializerSource::BOUND_VALUE
-                } else {
-                    InitializerSource::VALUE
-                };
                 let initializer_context = ExpressionContext::class_field_initializer()
                     .with_tail_owner(TailOwner::ParentOperation)
                     .with_content_mode(right_mode);
@@ -2073,7 +2082,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Span::new(key_start, left_end),
                     &rhs,
                     Span::new(operator, operator + 1),
-                    source,
+                    InitializerSource::VALUE,
                     initializer_context,
                 )?;
                 let rhs_layout = self.ordinary_rhs_layout(
@@ -2111,30 +2120,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if accessor.is_some() {
             key_mode = self.unquoted_key_mode(key, computed, key_context, key_mode, quoting);
         }
-        let terminal = if tail_source || source_sibling.is_some() && semicolon.is_some() {
-            ClassMemberTerminal::Source(internal)
-        } else {
-            ClassMemberTerminal::Canonical {
-                span: Span::new(end, tail_end),
-                separator: MemberSeparator::select(
-                    MemberBody::Class,
-                    self.options.semicolons,
-                    followed_by_member,
-                    MemberSeparator::needs_requirement(self.options.semicolons)
-                        && initializer.is_none()
-                        && (annotation.is_some_and(|annotation| {
-                            type_requires_terminator(annotation.type_annotation(ast), ast)
-                        }) || !has_suffix
-                            && computed.is_none()
-                            && self.class_field_name_needs_separator(
-                                self.property_key_identifier(key, key_context, key_mode, quoting),
-                                following,
-                                quoting,
-                            )),
-                ),
-            }
+        let terminal = ClassMemberTerminal::Canonical {
+            span: Span::new(end, tail_end),
+            separator: self.class_field_separator(node, key_mode, following, quoting),
         };
-        Ok(Some(SourceClassField {
+        Ok(SourceClassField {
             key,
             computed,
             key_start,
@@ -2147,7 +2137,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             initializer,
             terminal,
             source_terminal: semicolon.map(|_| internal),
-        }))
+        })
     }
 
     fn source_field_suffix(
@@ -2352,7 +2342,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .with_tail_owner(TailOwner::ParentOperation)
                     .with_punctuation_destination(
                         if matches!(terminal, ClassMemberTerminal::Canonical { .. })
-                            && boundary.has_formatted_tail_owner()
+                            && !boundary.has_separator()
                         {
                             PunctuationDestination::Terminator
                         } else {
@@ -2367,7 +2357,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )?;
             punctuation_tail = output.punctuation_tail;
-            if boundary.following
+            if boundary.leading.is_some()
                 && let (
                     ClassMemberTerminal::Canonical {
                         span,
@@ -2441,7 +2431,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> PropertyKeyQuoting {
         let ast = self.ast;
         if quoting != PropertyKeyQuoting::AsNeeded
-            || !matches!(previous.content, ClassMemberContent::Verbatim)
+            || !matches!(
+                previous.content,
+                ClassMemberContent::Verbatim(ClassMemberTerminal::Source(_))
+            )
             || !matches!(ast.class_element_data(previous.node),
                 ClassElementData::PropertyDefinition(field) if field.value(ast).is_some())
             || self.source(previous.span).ends_with(';')
@@ -2476,7 +2469,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn class_member_needs_field_separator(&self, member: &PreparedClassMember<'ast>) -> bool {
         if member.decorators.is_some() {
-            return matches!(member.content, ClassMemberContent::Verbatim)
+            return matches!(member.content, ClassMemberContent::Verbatim(_))
                 && self.source(member.span).starts_with('[');
         }
         match &member.content {
@@ -2501,7 +2494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             ClassMemberContent::Static(_) => false,
             ClassMemberContent::Index(index) => index.signature.starts_with_bracket(),
-            ClassMemberContent::Verbatim => {
+            ClassMemberContent::Verbatim(_) => {
                 let ast = self.ast;
                 match ast.class_element_data(member.node) {
                     ClassElementData::TsIndexSignature(index) => {

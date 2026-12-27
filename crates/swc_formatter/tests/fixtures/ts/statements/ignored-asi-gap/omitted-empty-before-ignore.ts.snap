@@ -10,14 +10,12 @@ finish();
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 import alias = require;
-(load)();
-; // prettier-ignore
+(load)() // prettier-ignore
 finish()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 import alias = require;
-(load)();
-; // prettier-ignore
+(load)(); // prettier-ignore
 finish();

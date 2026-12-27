@@ -9,9 +9,8 @@ outer: while (test()) {break outer
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 outer: while (test()) {
-  break outer
+  break outer;
   // prettier-ignore
-  ;
 }
 
 ---------- Options ----------
@@ -20,9 +19,8 @@ outer: while (test()) {
 outer: while (
   test()
 ) {
-  break outer
+  break outer;
   // prettier-ignore
-  ;
 }
 
 ---------- Options ----------
@@ -31,7 +29,6 @@ outer: while (
 outer: while (test()) {
   break outer
   // prettier-ignore
-  ;
 }
 
 ---------- Options ----------
@@ -42,7 +39,6 @@ outer: while (
 ) {
   break outer
   // prettier-ignore
-  ;
 }
 
 ---------- Options ----------
@@ -51,16 +47,14 @@ outer: while (
 outer: while (
 	test()
 ) {
-	break outer
+	break outer;
 	// prettier-ignore
-	;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 outer: while (test()) {
-  break outer
+  break outer;
   // prettier-ignore
-  ;
 }

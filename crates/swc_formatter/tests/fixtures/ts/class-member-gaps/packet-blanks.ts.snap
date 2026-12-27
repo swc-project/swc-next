@@ -15,7 +15,6 @@ class Value {
 class Value {
   first() {} /* trailing */
 
-
   /* leading */
 
   second() {}
@@ -27,7 +26,6 @@ class Value {
 class Value {
   first() {} /* trailing */
 
-
   /* leading */
 
   second() {}
@@ -38,7 +36,6 @@ class Value {
 ---------- Output ----------
 class Value {
   first() {} /* trailing */
-
 
   /* leading */
 

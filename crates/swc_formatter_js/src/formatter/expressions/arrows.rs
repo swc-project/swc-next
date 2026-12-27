@@ -12,7 +12,7 @@ use super::{
     ExpressionPosition, ExpressionStart, Formatter, JsxCallbackContext, SourceTailOwner, TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, NodeHead,
+    CommentBinding, CommentRunLayout, ExpressionTail, HeadGapPlacement, InputPlacement, NodeHead,
 };
 use crate::formatter::functions::{FunctionBodyAttachment, SignatureBoundaryRole};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
@@ -20,7 +20,7 @@ use crate::formatter::parameters::{
     ArrowParameterParentheses, ParameterFrame, SignatureParameterLayout, SourceParameters,
 };
 use crate::formatter::statements::{IncomingStatement, StatementBodyLeading};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
     SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
@@ -380,9 +380,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 following_source = self.content_mode(comments) == ContentMode::Verbatim;
                 if following_source {
                     for (_, position) in self.suppressed_comment_runs(comments, following_gap.end) {
-                        if matches!(position, SuppressionPosition::EndOfLine)
+                        if matches!(position, InputPlacement::Trailing)
                             || (!parameters.has_parameters()
-                                && matches!(position, SuppressionPosition::Inline))
+                                && matches!(position, InputPlacement::Inline))
                         {
                             mode = ContentMode::Verbatim;
                         } else if parameters.has_parameters() {

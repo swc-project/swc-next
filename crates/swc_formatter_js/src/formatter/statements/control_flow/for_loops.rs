@@ -11,17 +11,15 @@ use super::{
 };
 use crate::formatter::comments::PunctuationDestination;
 use crate::formatter::comments::{
-    CommentGap, CommentRunLayout, ExpressionTail, NodeHead, PreparedCommentAdjacency,
-    comments_in_range,
+    CommentGap, CommentRunLayout, ExpressionTail, InputPlacement, NodeHead,
+    PreparedCommentAdjacency, comments_in_range,
 };
 use crate::formatter::expressions::targets::SourceTarget;
 use crate::formatter::expressions::{
     ExpressionContext, ExpressionPosition, ForInitializerGrammar, TailOwner,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, DelimitedSourceGap};
 use crate::formatter::variables::VariableContext;
 use crate::{FormatError, document::Writer};
 
@@ -715,13 +713,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let preceding = match relation {
                 HeaderRelation::First | HeaderRelation::Empty => false,
                 HeaderRelation::Items(separator) => match position {
-                    SuppressionPosition::OwnLine => false,
-                    SuppressionPosition::EndOfLine => true,
-                    SuppressionPosition::Inline => last.span.end <= separator.start,
+                    InputPlacement::Leading => false,
+                    InputPlacement::Trailing => true,
+                    InputPlacement::Inline => last.span.end <= separator.start,
                 },
                 HeaderRelation::Body(closing) => {
-                    last.span.end <= closing.start
-                        && !matches!(position, SuppressionPosition::OwnLine)
+                    last.span.end <= closing.start && !matches!(position, InputPlacement::Leading)
                 }
             };
             if preceding {

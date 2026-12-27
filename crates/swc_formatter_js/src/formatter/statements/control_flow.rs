@@ -14,7 +14,7 @@ use swc_next_ecma_ast::{
 use super::{
     ContinuationBoundary, EmptyBlock, FollowingSyntax, Formatter, PrintedStatement,
     StatementBoundary, StatementContent, StatementItem, StatementLayout, StatementPunctuation,
-    StatementTailRelation, VerbatimContent,
+    VerbatimContent,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
@@ -24,7 +24,7 @@ use crate::formatter::expressions::{
     TailOwner,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::source::is_source_whitespace;
+use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 
@@ -124,9 +124,7 @@ impl<'ast> ControlledBody<'ast> {
         self.source_candidate = source.for_child(self.span);
         if matches!(
             punctuation,
-            StatementPunctuation::Canonical(Semicolons::Always)
-                | StatementPunctuation::Source(_)
-                | StatementPunctuation::SourcePacket
+            StatementPunctuation::Canonical(Semicolons::Always) | StatementPunctuation::Source(_)
         ) {
             self.punctuation = punctuation;
         }
@@ -582,11 +580,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ if matches!(role, ControlledBodyRole::Label) => ControlledBodyShape::Label,
             _ => ControlledBodyShape::Single,
         };
-        let needs_source_tail = self.has_suppression;
-        let needs_comment_tail = (!matches!(shape, ControlledBodyShape::Block)
-            || end.has_following())
-            && !self.ast.comments().is_empty();
-        let content_end = if needs_source_tail || needs_comment_tail {
+        // The outer list owns the final gap of every unbraced body. Only
+        // an intervening keyword introduces a boundary inside this body.
+        let local_tail =
+            !matches!(end, ControlledBodyEnd::Enclosing(_)) && !self.ast.comments().is_empty();
+        let content_end = if local_tail {
             self.statement_content_end(StatementItem::Statement(statement))
         } else {
             span.end
@@ -597,8 +595,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             (_, ContentMode::Verbatim) => ControlledBodyContent::Verbatim,
             _ => trailing_mode,
         };
-        let annotation_tail = if needs_comment_tail || self.has_suppression {
-            self.prepare_controlled_body_tail(span, content_end, end, shape)
+        let annotation_tail = if local_tail {
+            self.prepare_controlled_body_tail(content_end, end, shape)
         } else {
             None
         };
@@ -682,44 +680,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// original source boundary and the keyword consumes its own pending tail.
     fn prepare_controlled_body_tail(
         &self,
-        statement: Span,
         content_end: u32,
         end: ControlledBodyEnd,
         shape: ControlledBodyShape,
     ) -> Option<ControlledBodyTail<'ast>> {
-        let limit = match end {
-            ControlledBodyEnd::Enclosing(_) => self.ast.source().len() as u32,
-            _ => end.limit(),
-        };
-        let comments = self.source_comments_in_range(Span::new(content_end, limit));
-        let mut previous = content_end;
-        let mut count = 0;
-        for &comment in comments {
-            let gap = self.source(Span::new(previous, comment.span.start));
-            if !gap.chars().all(|character| {
-                character == ';'
-                    || is_source_whitespace(character)
-                        && !matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-            }) {
-                break;
-            }
-            previous = comment.span.end;
-            count += 1;
-            if comment.kind == CommentKind::Line {
-                break;
-            }
-        }
-        let comments = &comments[..count];
-        if comments.is_empty() {
-            return None;
-        }
-        let binding = self.comment_binding(comments, None);
-        let comments = if binding.allows_relocation(None) {
-            self.ordinary_controlled_body_tail(comments, statement, end)
-        } else {
-            let count = comments.partition_point(|comment| comment.span.start < end.limit());
-            &comments[..count]
-        };
+        let comments = self.inline_body_comments(content_end, end.limit());
         if comments.is_empty()
             || matches!(shape, ControlledBodyShape::Block)
                 && !end.has_following()
@@ -727,6 +692,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return None;
         }
+        let binding = self.comment_binding(comments, None);
         Some(ControlledBodyTail {
             tail: ExpressionTail {
                 source_end: content_end,
@@ -736,44 +702,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn ordinary_controlled_body_tail(
-        &self,
-        comments: &'ast [Comment],
-        statement: Span,
-        end: ControlledBodyEnd,
-    ) -> &'ast [Comment] {
-        if end.has_following() {
-            return comments;
+    fn inline_body_comments(&self, start: u32, limit: u32) -> &'ast [Comment] {
+        let (_, comments) = self.split_source_comments_by_start(start);
+        let mut previous = start;
+        let mut count = 0;
+        for comment in comments {
+            if comment.span.end > limit
+                || !self
+                    .source(Span::new(previous, comment.span.start))
+                    .chars()
+                    .all(|c| c == ';' || is_source_horizontal_whitespace(c))
+            {
+                break;
+            }
+            previous = comment.span.end;
+            count += 1;
+            if comment.kind == CommentKind::Line {
+                break;
+            }
         }
-        let Some(terminator) = self.statement_source_terminator(statement) else {
-            return comments;
-        };
-        let split = comments.partition_point(|comment| comment.span.end <= terminator.start);
-        let after = &comments[split..];
-        let Some(last) = after.last() else {
-            return comments;
-        };
-        if last.kind != CommentKind::Block
-            || !after.iter().any(|comment| {
-                comment.kind == CommentKind::Block
-                    && self.line_breaks(comment.span.start, comment.span.end) != 0
-            })
-        {
-            return comments;
-        }
-        // An exterior multiline block leads the next statement when its
-        // closing line continues into that statement. An internal packet
-        // stays with this body across the canonical semicolon.
-        let following = self.ast.source()[last.span.end as usize..]
-            .char_indices()
-            .find(|(_, character)| !is_source_whitespace(*character))
-            .map_or(self.ast.source().len() as u32, |(offset, _)| {
-                last.span.end + offset as u32
-            });
-        if self.line_breaks(last.span.end, following) != 0 {
-            return comments;
-        }
-        &comments[..split]
+        &comments[..count]
     }
 
     fn format_controlled_body(
@@ -857,6 +805,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let layout = StatementLayout {
                 punctuation_destination: super::PunctuationDestination::Local,
                 start: ExpressionStart::StatementBody,
+                guard: None,
                 string_statement: StringStatement::Bare,
                 empty_block,
                 source_candidate: if matches!(
@@ -921,16 +870,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     printed = self.flush_statement_tail(printed, writer)?.into();
                 }
             }
-            if printed.pending.is_some() {
+            if printed.pending.is_some() || matches!(end, ControlledBodyEnd::Enclosing(_)) {
                 return Ok(printed);
             }
             let limit = trailing_limit.max(printed.boundary.end());
             self.format_statement_tail(
                 &mut printed,
-                span.end,
-                limit,
-                end.has_following(),
-                None,
+                super::tails::StatementTailLayout {
+                    limit,
+                    has_following: end.has_following(),
+                    comments: None,
+                },
                 writer,
             )?;
             Ok(printed)
@@ -959,15 +909,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             preceding_mode: ControlledBodyContent::Formatted,
             enclosing_mode: ContentMode::Formatted,
         };
-        let Some(tail) = self.prepare_statement_suppression_tail(
-            StatementItem::Statement(consequent),
-            start,
-            StatementTailRelation::Keyword,
-        ) else {
+        let Some(tail) = self.keyword_targets(StatementItem::Statement(consequent), start) else {
             return Ok(boundary);
         };
-        boundary.enclosing_mode = tail.modes.enclosing;
-        if tail.modes.current == ContentMode::Verbatim {
+        boundary.enclosing_mode = tail.enclosing;
+        if tail.preceding == ContentMode::Verbatim {
             boundary.preceding_mode = ControlledBodyContent::SourceNode;
             let comments = self.source_comments_in_range(Span::new(gap.start, start));
             let block = matches!(self.ast.stmt_data(consequent), StmtData::BlockStatement(_));

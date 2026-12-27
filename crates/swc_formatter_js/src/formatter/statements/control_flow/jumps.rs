@@ -5,13 +5,11 @@ use swc_next_ecma_ast::{
     Stmt,
 };
 
-use super::super::{
-    Formatter, PrintedStatement, StatementContent, StatementItem, StatementPunctuation,
-};
+use super::super::{Formatter, PrintedStatement, StatementItem, StatementPunctuation};
 use super::{ControlledBodyEnd, ControlledBodyRole};
-use crate::formatter::comments::CommentRunLayout;
+use crate::formatter::comments::{CommentRunLayout, InputPlacement};
 use crate::formatter::line_layout::FlatSeparator;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -57,16 +55,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let keyword_end = span.start + keyword.len() as u32;
         let content_end = label.map_or(keyword_end, |label| label.span(ast).end);
-        if self.trailing_content_mode(Span::new(content_end, span.end), true)
-            == ContentMode::Verbatim
-        {
-            return self.format_verbatim_statement(
-                span,
-                StatementContent::Semicolon(content_end).into(),
-                punctuation,
-                writer,
-            );
-        }
         let mode = if self.has_suppression {
             label.map_or(ContentMode::Formatted, |label| {
                 self.source_content_mode(Span::new(keyword_end, label.span(ast).start))
@@ -176,7 +164,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut body = ContentMode::Formatted;
         if self.has_suppression {
             for (run, position) in self.suppressed_comment_runs(comments, end) {
-                if !matches!(position, SuppressionPosition::Inline) {
+                if !matches!(position, InputPlacement::Inline) {
                     return LabeledContent::Verbatim;
                 }
                 if run.last().is_some_and(|comment| comment.span.end <= colon) {

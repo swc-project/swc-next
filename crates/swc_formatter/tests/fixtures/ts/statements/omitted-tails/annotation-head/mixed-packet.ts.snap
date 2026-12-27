@@ -7,27 +7,27 @@ interface Value {} /* note */ /** @type {Function} */;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-interface Value {}
-/* note */ /** @type {Function} */ ;
+interface Value {} /* note */
+/** @type {Function} */
 consume(1);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-interface Value {}
-/* note */ /** @type {Function} */ ;
+interface Value {} /* note */
+/** @type {Function} */
 consume(1)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-interface Value {}
-/* note */ /** @type {Function} */ ;
+interface Value {} /* note */
+/** @type {Function} */
 consume(1);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-interface Value {}
-/* note */ /** @type {Function} */ ;
+interface Value {} /* note */
+/** @type {Function} */
 consume(1)
