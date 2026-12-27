@@ -76,7 +76,7 @@ pub(super) fn parse(
     source: &str,
     dialect: Dialect,
     root: Root,
-    emit: impl FnMut(Node<'_>),
+    mut emit: impl FnMut(Node<'_>),
 ) -> Result<(), Error> {
     if source.len() > u32::MAX as usize {
         return Err(Error {
@@ -93,7 +93,7 @@ pub(super) fn parse(
     let mut index = Index {
         nodes: Vec::with_capacity(estimate.min(128).next_power_of_two()),
         open: 0,
-        emit,
+        emit: &mut emit,
         error: None,
     };
     match root {
@@ -107,15 +107,17 @@ pub(super) fn parse(
     Ok(())
 }
 
-struct Index<F> {
-    emit: F,
+// Erase only the per-item callback so file, range and attribute formatting
+// share the same parser. Individual events still use a concrete sink.
+struct Index<'a> {
+    emit: &'a mut dyn FnMut(Node<'_>),
     nodes: Vec<Entry>,
     // One-based index of the innermost open region, or zero at the root.
     open: usize,
     error: Option<Error>,
 }
 
-impl<F: FnMut(Node<'_>)> Sink for Index<F> {
+impl Sink for Index<'_> {
     // The parser knows the event variant at each call site. Keep the hot
     // operations here and the complete rule callback out of the token loop.
     #[inline(always)]
@@ -172,8 +174,7 @@ impl<F: FnMut(Node<'_>)> Sink for Index<F> {
     }
 }
 
-impl<F: FnMut(Node<'_>)> Index<F> {
-    #[inline(never)]
+impl Index<'_> {
     fn flush(&mut self) {
         let (first, children) = self.nodes.split_first().unwrap();
         (self.emit)(Node {
