@@ -1,7 +1,7 @@
 //! Callable signatures and their return annotations.
 
 use swc_next_ecma_ast::{
-    Ast, CommentKind, FormalParameters, GetSpan, Span, TsConstructorType, TsFunctionType,
+    Ast, Comment, CommentKind, FormalParameters, GetSpan, Span, TsConstructorType, TsFunctionType,
     TsThisParameter, TsType, TsTypeAnnotation, TsTypeData, TsTypeParameterDeclaration,
     TsTypePredicate, TsTypePredicateNameData,
 };
@@ -390,6 +390,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             type_start,
         ));
         self.select_type_head_comments(&mut node, after, type_start);
+        self.preserve_callable_head(&mut node, after);
         let prefix = if source_before || node.source_owner.is_some() {
             TypeBoundaryLayout::Source(Span::new(preceding_end, type_start))
         } else {
@@ -407,6 +408,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             preceding_mode,
             delimiter,
+        }
+    }
+
+    // TypeScript only attaches JSDoc to an exposed callable. Both a
+    // signature and a predicate bound can instead have a parenthesized head.
+    fn preserve_callable_head(&self, node: &mut PreparedType, after: &[Comment]) {
+        if !after.is_empty()
+            && self.has_head_annotations
+            && matches!(
+                super::context::type_without_parentheses(node.data, self.ast),
+                TsTypeData::TsConstructorType(_) | TsTypeData::TsFunctionType(_)
+            )
+            && self.has_callable_jsdoc(after)
+        {
+            node.source_head = Some(node.node);
         }
     }
 
@@ -482,9 +498,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         result: SignatureReturn<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<Option<ExpressionTail<'ast>>, FormatError> {
+        // An optional pair here would detach JSDoc from the function type.
+        let wrap_function = !matches!(
+            &result.content,
+            AnnotationContent::Type(node)
+                if node.source_head == Some(node.node)
+                    && matches!(node.data, TsTypeData::TsFunctionType(_))
+        );
         self.format_signature_return_at_continuation(
             result,
-            TypeContext::ArrowReturn { nested: false },
+            TypeContext::ArrowReturn { wrap_function },
             Some(TypeContinuation::Arrow),
             writer,
         )
@@ -968,9 +991,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let content = if mode == ContentMode::Verbatim {
                     AnnotationContent::Wrapper(annotation)
                 } else {
-                    AnnotationContent::Type(
-                        self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted),
-                    )
+                    let mut node =
+                        self.prepare_type(annotation.type_annotation(ast), ContentMode::Formatted);
+                    self.preserve_callable_head(&mut node, after);
+                    AnnotationContent::Type(node)
                 };
                 Ok(PredicateBound { content, prefix })
             })

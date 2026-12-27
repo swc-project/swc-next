@@ -1644,6 +1644,29 @@ fn arrow_return_types() {
 }
 
 #[test]
+fn callable_return_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("const make=():\n/** @deprecated */\n(new () => D)=>{throw 0;};");
+    assert!(output.contains("/** @deprecated */\n(new () => D) =>"));
+
+    let output = check("const make=():\n/** @deprecated */\n() => D=>{throw 0;};");
+    assert!(output.contains("/** @deprecated */\n() => D =>"));
+
+    let output = check("declare function guard(x:X):x is\n/** docs */\n(new () => D);");
+    assert!(output.contains("x is\n/** docs */\n(new () => D)"));
+
+    let output = check("declare function f():\n/* docs */\n(new () => D);");
+    assert_eq!(output, "declare function f(): /* docs */ new () => D\n");
+
+    let output = check("declare function f():\n/** @ts-expect-error */\n(new () => Missing);");
+    assert!(output.contains("/** @ts-expect-error */\nnew () => Missing"));
+
+    let output = check("const f=():\n/** docs */\n/* prettier-ignore */\n(x:T)=> D=>0;");
+    assert!(output.contains("/* prettier-ignore */\n(x:T)=> D =>"));
+}
+
+#[test]
 fn tuple_union_boundaries() {
     let ts = ParserOptions {
         lang: Lang::Ts,

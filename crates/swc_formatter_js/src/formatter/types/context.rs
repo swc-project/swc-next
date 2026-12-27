@@ -16,7 +16,7 @@ pub(in crate::formatter) enum TypeContext {
     },
     Parenthesized,
     ArrowReturn {
-        nested: bool,
+        wrap_function: bool,
     },
     BeforeFunctionBody,
     AngleAssertion,
@@ -57,7 +57,9 @@ pub(super) enum TypeFrame {
 impl TypeEnclosure {
     pub(super) fn return_context(self) -> TypeContext {
         if self == Self::ArrowReturn {
-            TypeContext::ArrowReturn { nested: true }
+            TypeContext::ArrowReturn {
+                wrap_function: false,
+            }
         } else {
             TypeContext::Root
         }
@@ -173,8 +175,8 @@ impl TypeContext {
                         _ => super::type_data_requires_terminator(data, ast),
                     };
             }
-            Self::ArrowReturn { nested } => {
-                return !nested && matches!(data, TsTypeData::TsFunctionType(_));
+            Self::ArrowReturn { wrap_function } => {
+                return wrap_function && matches!(data, TsTypeData::TsFunctionType(_));
             }
             Self::BeforeFunctionBody => {
                 return matches!(
