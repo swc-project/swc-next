@@ -253,7 +253,7 @@ function bindingReadme(context) {
   return [
     `# \`${context.config.packageName}\``,
     "",
-    `WebAssembly package for \`${context.packageJson.name}\`. Works in browsers, bundlers, and Node.js (including as a fallback binding for \`${context.packageJson.name}\`). Running the binary requires WebAssembly SIMD support.`,
+    `WebAssembly package for \`${context.packageJson.name}\`. Works in browsers, bundlers, and Node.js (including as a fallback binding for \`${context.packageJson.name}\`).`,
     "",
     "```js",
     `import init, { ${exampleExport} } from "${context.config.packageName}";`,
