@@ -193,6 +193,16 @@ struct ParsedFragment {
     children: Range<usize>,
 }
 
+// A table entry can be larger than the length word that represents an
+// empty fragment. Its allocation can exceed isize::MAX on 32-bit hosts.
+pub(super) fn fragment_table<T>(count: usize) -> Result<Vec<T>> {
+    let mut table = Vec::new();
+    table
+        .try_reserve_exact(count)
+        .map_err(|_| DocumentBufferError::LimitExceeded)?;
+    Ok(table)
+}
+
 fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment> {
     let mut r = Reader { bytes, at: 0 };
     let ops_start = state.ops.len();
@@ -1024,7 +1034,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         references: Vec::new(),
         ops: Vec::new(),
     };
-    let mut fragments = Vec::with_capacity(count);
+    let mut fragments = fragment_table(count)?;
     for _ in 0..count {
         let len = reader.word()? as usize;
         fragments.push(parse_fragment(reader.take(len)?, &mut parser)?);
@@ -1037,7 +1047,8 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         return Err(DocumentBufferError::InvalidDocument);
     }
     let order = order(&fragments, &parser.references)?;
-    let mut built = vec![None; count];
+    let mut built = fragment_table(count)?;
+    built.resize(count, None);
     let strings = StringCache {
         texts: TextCache::new(parser.ops.len(), pool.len()),
         prefixes: HashMap::default(),

@@ -6057,6 +6057,26 @@ fn decode_text_instructions() {
 }
 
 #[test]
+fn decode_fragment_limits() {
+    let allocator = Allocator::new();
+
+    let mut bytes = document_buffer(&[&[]], &[]);
+    bytes[12..16].copy_from_slice(&1u32.to_le_bytes());
+    assert!(matches!(
+        Doc::decode(&allocator, &bytes),
+        Err(super::DocumentBufferError::InvalidDocument)
+    ));
+
+    // Exercise the first unrepresentable table without allocating its input.
+    let count = isize::MAX as usize / size_of::<[usize; 4]>() + 1;
+    let table = super::decode::fragment_table::<[usize; 4]>(count);
+    assert!(matches!(
+        table,
+        Err(super::DocumentBufferError::LimitExceeded)
+    ));
+}
+
+#[test]
 fn decode_invalid_wire_scopes() {
     let allocator = Allocator::new();
 
