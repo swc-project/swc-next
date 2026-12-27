@@ -257,7 +257,7 @@ impl FlatSummary {
 
 /// Combines a completed group's top-level instructions. Cached inner groups are
 /// skipped, so closing a chain of nested groups does not visit the same text again.
-#[inline]
+#[inline(always)]
 fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
     let mut summary = FlatSummary::default();
     let mut total_width = 0u64;
