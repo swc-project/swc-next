@@ -10,7 +10,7 @@ use swc_next_ecma_ast::{
     TemplateLiteral, TsTypeData, TsTypeNameData, Visit, VisitWith,
 };
 
-use crate::formatter::{Formatter, source::is_source_whitespace};
+use crate::formatter::{Formatter, expressions::unparenthesized, source::is_source_whitespace};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -246,13 +246,6 @@ impl super::EmbeddedTemplates<'_> {
             }
         }
     }
-}
-
-fn unparenthesized(ast: &Ast<'_>, mut expr: Expr) -> Expr {
-    while let ExprData::ParenthesizedExpression(pair) = ast.expr_data(expr) {
-        expr = pair.expression(ast);
-    }
-    expr
 }
 
 fn identifier<'a>(ast: &Ast<'a>, expr: Expr) -> Option<&'a str> {

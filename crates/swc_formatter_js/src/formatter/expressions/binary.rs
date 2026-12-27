@@ -831,7 +831,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 );
         if parent_indents && !jsx_tail {
             return writer.group(false, |writer| {
-                self.format_prepared_binary_enclosed(chain, context, logical_tail, writer)
+                self.format_prepared_binary_enclosed(&chain, context, logical_tail, writer)
             });
         }
         let mut owner = OperandOwner::new(chain.first.binary.left);
@@ -841,7 +841,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let inline = arrow_body || single && inline_right;
         let logical_tail = match logical_tail {
             Some(tail) if tail.operand.layout == LogicalOperandLayout::Jsx => {
-                return self.format_binary_jsx_chain(chain, context, &mut owner, tail, writer);
+                return self.format_binary_jsx_chain(&chain, context, &mut owner, tail, writer);
             }
             tail => tail,
         };
@@ -849,7 +849,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let write = |writer: &mut Writer<'ast>, layout| {
             let tail = self.format_binary_head(chain.first, head, &mut owner, writer)?;
             let continuation = |writer: &mut Writer<'ast>| {
-                self.format_binary_continuation(chain, context, tail, logical_tail, writer)
+                self.format_binary_continuation(&chain, context, tail, logical_tail, writer)
             };
             match layout {
                 BinaryLayout::Grouped if inline => continuation(writer),
@@ -869,7 +869,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_binary_jsx_chain(
         &mut self,
-        chain: BinaryChain,
+        chain: &BinaryChain,
         context: ExpressionContext<'ast>,
         owner: &mut OperandOwner,
         jsx_tail: PreparedLogicalTail,
@@ -909,7 +909,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 prepared = Some((|| {
                     let mut tail = self.format_binary_head(entry, head, owner, writer)?;
                     writer.indent(|writer| {
-                        for next in chain.ancestors.into_iter().rev() {
+                        for next in chain.ancestors.iter().rev().copied() {
                             tail = self
                                 .format_binary_right(
                                     entry,
@@ -986,12 +986,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let chain = self.binary_chain(binary, |_, _| {})?;
-        self.format_prepared_binary_enclosed(chain, context, None, writer)
+        self.format_prepared_binary_enclosed(&chain, context, None, writer)
     }
 
     fn format_prepared_binary_enclosed(
         &mut self,
-        chain: BinaryChain,
+        chain: &BinaryChain,
         context: ExpressionContext<'ast>,
         logical_tail: Option<PreparedLogicalTail>,
         writer: &mut Writer<'ast>,
@@ -1060,7 +1060,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_binary_continuation(
         &mut self,
-        chain: BinaryChain,
+        chain: &BinaryChain,
         context: ExpressionContext<'ast>,
         mut tail: Option<ExpressionTail<'ast>>,
         logical_tail: Option<PreparedLogicalTail>,
@@ -1075,7 +1075,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => BinaryContinuationLayout::Expression,
         };
         let mut entry = chain.first;
-        let mut ancestors = chain.ancestors.into_iter().rev();
+        let mut ancestors = chain.ancestors.iter().rev().copied();
 
         loop {
             let Some(next) = ancestors.next() else {
@@ -1265,7 +1265,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let context =
                     ExpressionContext::at(position).with_tail_owner(TailOwner::ParentOperation);
                 tail = self
-                    .format_binary_continuation(chain, context, tail, None, writer)?
+                    .format_binary_continuation(&chain, context, tail, None, writer)?
                     .pending;
             }
             parent = Some(entry.binary.operator);

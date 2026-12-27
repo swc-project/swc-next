@@ -28,6 +28,7 @@ use super::comments::{PunctuationDestination, PunctuationTail};
 use super::decorators::StatementDecorators;
 use super::expressions::{
     ExpressionContext, ExpressionPosition, ExpressionStart, StringStatement, TailBoundary,
+    unparenthesized,
 };
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
@@ -236,6 +237,25 @@ impl StatementItems {
             directives: directives.unwrap_or_else(SubRange::empty),
             body,
         }
+    }
+
+    /// A wrapper call can contain almost the entire program in a single
+    /// callback. Its block reserves its own instructions, often in a separate
+    /// recording. Keep the callee and all other arguments in the outer estimate.
+    fn sole_call_callback_body(self, ast: &Ast<'_>) -> Option<Span> {
+        if self.body.len() != 1 {
+            return None;
+        }
+        let expression = self.first_nonempty(ast)?.expression(ast)?;
+        let call = unparenthesized(ast, expression).as_call_expression(ast)?;
+        let argument = ast.get_node_in_sub_range(call.arguments(ast).last()?);
+        let callback = unparenthesized(ast, argument.as_expr(ast)?);
+        let body = match ast.expr_data(callback) {
+            ExprData::Function(function) => function.body(ast),
+            ExprData::ArrowFunctionExpression(arrow) => arrow.body(ast).as_function_body(ast)?,
+            _ => return None,
+        };
+        Some(body.span(ast))
     }
 
     fn first_nonempty(mut self, ast: &Ast<'_>) -> Option<StatementItem> {
@@ -451,22 +471,9 @@ impl StatementItem {
     }
 
     fn bare_identifier<'a>(self, ast: &Ast<'a>) -> Option<&'a str> {
-        let Self::Statement(statement) = self else {
-            return None;
-        };
-        let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) else {
-            return None;
-        };
-        let mut expression = statement.expression(ast);
-        loop {
-            match ast.expr_data(expression) {
-                ExprData::ParenthesizedExpression(node) => expression = node.expression(ast),
-                ExprData::IdentifierReference(node) => {
-                    return Some(ast.get_utf8(node.name(ast)));
-                }
-                _ => return None,
-            }
-        }
+        let expression = unparenthesized(ast, self.expression(ast)?);
+        let identifier = expression.as_identifier_reference(ast)?;
+        Some(ast.get_utf8(identifier.name(ast)))
     }
 
     fn has_open_type_tail(self, ast: &Ast<'_>) -> bool {
@@ -763,8 +770,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !RANGE {
             // Estimate the sequence's share of the program's nodes using its source span.
             // Each node can add instructions for text, delimiters, and layout.
-            let bytes = u64::from(span.end.saturating_sub(span.start));
-            let nodes = (ast.node_count() as u64 * bytes)
+            let mut bytes = span.end.saturating_sub(span.start);
+            if matches!(kind, StatementSequenceKind::Program { .. })
+                && let Some(body) = statements.sole_call_callback_body(ast)
+            {
+                bytes = bytes.saturating_sub(body.end.saturating_sub(body.start));
+            }
+            let nodes = (ast.node_count() as u64 * u64::from(bytes))
                 .checked_div(ast.source().len() as u64)
                 .unwrap_or_default() as usize;
             outer_writer.reserve_instructions(nodes.saturating_mul(4));

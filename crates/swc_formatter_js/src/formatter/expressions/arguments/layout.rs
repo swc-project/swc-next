@@ -161,7 +161,7 @@ impl<'a> GroupedClosing<'a> {
 }
 
 impl<'a> RecordedArgument<'a> {
-    fn try_group(&self, policy: GroupingPolicy) -> Option<GroupedArgument<'a>> {
+    fn try_group(self, policy: GroupingPolicy) -> Option<GroupedArgument<'a>> {
         let prefix = grouping_view(self.prefix, policy)?;
         let suffix = grouping_view(self.suffix, policy)?;
         let value = match self.value {
@@ -823,7 +823,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if source_opening.is_none()
             && let Some(grouped_items) = recorded
-                .iter()
+                .into_iter()
                 .map(|item| item.try_group(policy))
                 .collect::<Option<Vec<_>>>()
             && let Some(opening) = grouping_view(opening, policy)

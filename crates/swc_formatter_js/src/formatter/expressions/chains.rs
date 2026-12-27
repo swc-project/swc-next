@@ -1471,7 +1471,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ChainArgumentLayout::ByWidth
                 };
             }
-            let mut tail = Vec::new();
+            let mut tail = Vec::with_capacity(chain.groups - 1);
             while source.pending.is_some() || source.parts.peek().is_some() {
                 tail.push(self.record_chain_group(&mut source, writer)?);
             }
