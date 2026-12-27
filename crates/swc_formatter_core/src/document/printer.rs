@@ -19,12 +19,12 @@ pub struct PrintResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// More than two cursor markers were emitted.
+/// The document emitted more cursor markers than the output allows.
 pub struct CursorError;
 
 impl fmt::Display for CursorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("document printed more than two cursor markers")
+        f.write_str("document printed too many cursor markers")
     }
 }
 
@@ -705,17 +705,38 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CursorMode {
+    Ignore,
+    Collect,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    // The host retains everything before the replacement. Seed the first
+    // column without emitting, trimming or buffering any of that prefix.
+    pub(super) column: usize,
+    pub(super) cursors: CursorMode,
+}
+
+impl Target {
+    pub(super) const TEXT: Self = Self {
+        column: 0,
+        cursors: CursorMode::Ignore,
+    };
+}
+
 pub(super) fn print<'a>(
     doc: Doc<'a>,
     options: PrintOptions,
     line_width: usize,
-    track_cursor: bool,
+    target: Target,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
-    if doc.root.extended_print() || track_cursor {
-        print_for::<true, 1>(doc, options, line_width, track_cursor, capacity)
+    if doc.root.extended_print() || !matches!(target.cursors, CursorMode::Ignore) {
+        print_for::<true, 1>(doc, options, line_width, target, capacity)
     } else {
-        print_for::<false, 0>(doc, options, line_width, false, capacity)
+        print_for::<false, 0>(doc, options, line_width, target, capacity)
     }
 }
 
@@ -723,7 +744,7 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
     doc: Doc<'a>,
     options: PrintOptions,
     line_width: usize,
-    track_cursor: bool,
+    target: Target,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
     let mut text = String::new();
@@ -733,32 +754,16 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
         doc.root.rich_indent(options.indent_style),
     ) {
         (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
-            doc,
-            options,
-            line_width,
-            track_cursor,
-            text,
+            doc, options, line_width, target, text,
         ),
         (true, false) => print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(
-            doc,
-            options,
-            line_width,
-            track_cursor,
-            text,
+            doc, options, line_width, target, text,
         ),
         (false, true) => print_impl::<false, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
-            doc,
-            options,
-            line_width,
-            track_cursor,
-            text,
+            doc, options, line_width, target, text,
         ),
         (true, true) => print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
-            doc,
-            options,
-            line_width,
-            track_cursor,
-            text,
+            doc, options, line_width, target, text,
         ),
     }
 }
@@ -775,7 +780,7 @@ fn print_impl<
     doc: Doc<'a>,
     options: PrintOptions,
     line_width: usize,
-    track_cursor: bool,
+    target: Target,
     text: String,
 ) -> Result<PrintResult, CursorError> {
     let Doc {
@@ -790,7 +795,7 @@ fn print_impl<
         text,
         cursors: [None; 2],
         view: OutputView {
-            column: 0,
+            column: target.column,
             remeasure_group: false,
         },
         pending_indent: M::State::default(),
@@ -933,7 +938,10 @@ fn print_impl<
             }
             Instruction::BreakParent | Instruction::StartLabel(_) | Instruction::EndLabel => {}
             Instruction::Cursor => {
-                if EXTENDED && track_cursor {
+                if EXTENDED {
+                    if matches!(target.cursors, CursorMode::Ignore) {
+                        continue;
+                    }
                     output.write_indent(options);
                     let marker = output
                         .cursors

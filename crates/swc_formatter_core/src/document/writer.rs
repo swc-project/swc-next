@@ -1030,8 +1030,9 @@ impl<'a> Writer<'a> {
             line_ending: LineEnding::Lf,
             ..options
         };
-        let result = super::printer::print(doc, options, usize::MAX, false, 0)
-            .expect("cursor collection is disabled");
+        let result =
+            super::printer::print(doc, options, usize::MAX, super::printer::Target::TEXT, 0)
+                .expect("cursor collection is disabled");
         (!result.text.contains('\n'))
             .then(|| self.text_fragment(self.allocator.alloc_str(&result.text)))
     }

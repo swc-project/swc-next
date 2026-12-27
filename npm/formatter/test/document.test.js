@@ -30,7 +30,7 @@ test("range printing accepts an independent producer's Doc", () => {
   );
 });
 
-test("invalid range inputs and conflicting cursor markers report errors", () => {
+test("invalid range inputs report errors", () => {
   const docBuffer = encodeDoc("text").buffer;
   assert.throws(
     () => printRange("😀", { start: 1, end: 2, docBuffer }),
@@ -51,11 +51,23 @@ test("invalid range inputs and conflicting cursor markers report errors", () => 
   assert.throws(() =>
     printRange("x", { start: 0, end: 1, docBuffer: Uint8Array.of(0) }),
   );
-  const cursor = encodeDoc({ type: "cursor" }).buffer;
-  assert.throws(
-    () => printRange("x", { start: 0, end: 1, docBuffer: cursor }),
-    /cursor/i,
-  );
+});
+
+test("range printing ignores cursor markers", () => {
+  const cursor = { type: "cursor" };
+  const docBuffer = encodeDoc([cursor, "abc", cursor]).buffer;
+  assert.deepEqual(printRange("x", { start: 0, end: 1, docBuffer }), {
+    start: 0,
+    end: 1,
+    replacement: "abc",
+  });
+
+  const empty = encodeDoc(cursor).buffer;
+  assert.deepEqual(printRange("x", { start: 0, end: 1, docBuffer: empty }), {
+    start: 0,
+    end: 1,
+    replacement: "",
+  });
 });
 
 test("document printing forwards layout options and preserves input strings", () => {

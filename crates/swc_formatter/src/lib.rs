@@ -284,9 +284,7 @@ pub mod bridge {
         options: Option<PrintConfig>,
     ) -> Result<String, String> {
         with_decoded_doc(bytes, options, |document, layout| {
-            document
-                .print_with_line_prefix(line_prefix, indent, layout)
-                .map_err(|error| error.to_string())
+            Ok(document.print_with_line_prefix(line_prefix, indent, layout))
         })
     }
 

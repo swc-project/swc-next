@@ -14,7 +14,10 @@ mod document;
 mod number;
 mod options;
 
-use swc_next_simd::{cmp::SimdPartialOrd, u8x16};
+use swc_next_simd::{
+    cmp::{SimdPartialEq, SimdPartialOrd},
+    u8x16,
+};
 
 pub use document::{
     ConditionTarget, CursorError, Doc, DocumentBufferError, FillEntry, FillSeparatorPolicy,
@@ -29,8 +32,9 @@ pub use options::{
 /// Measures displayed columns using Unicode string width in a non-CJK context.
 ///
 /// Text instructions and layout probes use the complete supplied string,
-/// including control characters and Unicode sequences. Explicit document line
-/// instructions determine layout breaks independently of text width.
+/// including control characters and Unicode sequences. A literal tab occupies
+/// one column. Indentation instructions handle tab stops separately. Explicit
+/// document line instructions determine layout breaks independently of width.
 pub fn measure_text_width(source: &str) -> usize {
     if single_width_ascii(source) {
         source.len()
@@ -64,9 +68,23 @@ fn first_special(source: &str) -> Option<usize> {
         .map(|offset| start + offset)
 }
 
+// Mark bytes that need line handling or Unicode measurement. ASCII control
+// bytes other than CR and LF occupy one column in single-line text.
+const SPECIAL_BYTES: [u8; 256] = {
+    let mut table = [0; 256];
+    table[b'\r' as usize] = 0x80;
+    table[b'\n' as usize] = 0x80;
+    let mut i = 0x80;
+    while i < table.len() {
+        table[i] = 0x80;
+        i += 1;
+    }
+    table
+};
+
 #[inline]
 fn single_width_byte(byte: u8) -> bool {
-    (0x20..=0x7f).contains(&byte)
+    SPECIAL_BYTES[usize::from(byte)] == 0
 }
 
 // Keep the vector loop out of callers that emit short punctuation and identifiers.
@@ -74,7 +92,23 @@ fn single_width_byte(byte: u8) -> bool {
 fn first_mixed_block(bytes: &[u8]) -> Option<usize> {
     fn single_width(block: &[u8; 16]) -> bool {
         let bytes = u8x16::from_array(*block);
-        !(bytes.simd_lt(u8x16::splat(0x20)) | bytes.simd_gt(u8x16::splat(0x7f))).any()
+        if cfg!(any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon"
+            ),
+            all(target_arch = "wasm32", target_feature = "simd128"),
+        )) {
+            // Only CR and LF need their high bit set. A swizzle returns zero
+            // for indices past the first 16 entries, preserving all other bytes.
+            let breaks = u8x16::from_slice(&SPECIAL_BYTES).swizzle_dyn(bytes);
+            return !(bytes | breaks).simd_gt(u8x16::splat(0x7f)).any();
+        }
+        !(bytes.simd_gt(u8x16::splat(0x7f))
+            | bytes.simd_eq(u8x16::splat(b'\r'))
+            | bytes.simd_eq(u8x16::splat(b'\n')))
+        .any()
     }
 
     // For 8..16 bytes, load the first and last eight into one vector.

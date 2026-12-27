@@ -63,6 +63,15 @@ impl<'a> Text<'a> {
         Self { source, width }
     }
 
+    #[inline]
+    pub(super) fn ascii(source: &'a str) -> Self {
+        debug_assert!(single_width_ascii(source));
+        Self {
+            source,
+            width: Width::ASCII,
+        }
+    }
+
     /// Measures up to the first CR or LF, sharing the ASCII width scan.
     #[inline]
     pub(super) fn first_line(source: &'a str) -> Self {
@@ -71,10 +80,7 @@ impl<'a> Text<'a> {
             Some(index) if matches!(source.as_bytes()[index], b'\r' | b'\n') => &source[..index],
             Some(index) => return Self::unicode_line(source, index),
         };
-        Self {
-            source,
-            width: Width::ASCII,
-        }
+        Self::ascii(source)
     }
 
     #[cold]

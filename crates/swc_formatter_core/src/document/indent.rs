@@ -19,6 +19,21 @@ pub(super) fn prefix_width(prefix: &str, options: PrintOptions) -> usize {
     column
 }
 
+// A source range can start after Unicode horizontal whitespace. With zero
+// indentation width its leading tabs add no columns.
+pub(super) fn tabbed_width(indent: &str, options: PrintOptions) -> Option<usize> {
+    let (first, rest) = indent.split_once('\t')?;
+    let stop = usize::from(options.indent_width.value());
+    let mut width = crate::measure_text_width(first);
+    for part in rest.split('\t') {
+        if stop != 0 {
+            width += stop - width % stop;
+        }
+        width += crate::measure_text_width(part);
+    }
+    Some(width)
+}
+
 pub(super) fn remainder(used: u32, options: PrintOptions) -> usize {
     match options.indent_style {
         IndentStyle::Space => {
@@ -33,7 +48,7 @@ pub(super) fn padding(used: u32, options: PrintOptions) -> Text<'static> {
         Ok(spaces) => spaces,
         Err(_) => unreachable!(),
     };
-    Text::new(match options.indent_style {
+    Text::ascii(match options.indent_style {
         IndentStyle::Tab => "\t",
         IndentStyle::Space => &SPACES[..remainder(used, options).max(1)],
     })

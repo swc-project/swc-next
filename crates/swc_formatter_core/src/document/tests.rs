@@ -2744,6 +2744,17 @@ fn text_width_across_blocks() {
         for offset in 0..=len {
             let (head, tail) = ascii.split_at(offset);
 
+            let tab = format!("{head}\t{tail}");
+            assert_eq!(Text::new(&tab).clean_ascii_width(), Some(len + 1));
+
+            let control = format!("{head}\x0c{tail}");
+            assert_eq!(Text::new(&control).clean_ascii_width(), Some(len + 1));
+
+            let line = format!("{tab}\r\n{tail}");
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), tab);
+            assert_eq!(first.clean_ascii_width(), Some(len + 1));
+
             let line = format!("{head}\n{tail}");
             assert_eq!(Text::new(&line).clean_width(), None);
             let first = Text::first_line(&line);
@@ -6841,6 +6852,37 @@ fn trim_and_cursor_output() {
     })
     .print_with_cursor(options);
     assert_eq!(result, Err(crate::CursorError));
+}
+
+#[test]
+fn range_output() {
+    let allocator = Allocator::new();
+    let options = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: crate::IndentWidth::try_from(0).unwrap(),
+        line_width: 5,
+        ..PrintOptions::default()
+    };
+    let document = doc(&allocator, |w| {
+        w.trim();
+        w.group(false, |w| {
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+        w.line_suffix(|w| w.text(" // end"));
+    });
+    let output = Doc { ..document }.print_with_line_prefix("\tx\t", "\t", options);
+    assert_eq!(output, "a b // end");
+
+    let output = document.print_with_line_prefix("xy\t", "", options);
+    assert_eq!(output, "a\nb // end");
+
+    let document = doc(&allocator, |w| {
+        w.cursor();
+        w.text("ok");
+    });
+    assert_eq!(document.print_with_line_prefix("a", "", options), "ok");
 }
 
 #[test]
