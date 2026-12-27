@@ -27,15 +27,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: StringContext,
         writer: &mut Writer<'ast>,
     ) {
-        writer.literal_text(self.string_literal_text(literal, context));
+        let raw = self.ast.get_utf8(literal.raw(self.ast));
+        let spelling = self.string_literal_spelling(raw, context);
+        writer.literal_text(spelling.into_text(self.allocator));
     }
 
-    pub(in crate::formatter) fn string_literal_text(
+    pub(in crate::formatter) fn string_argument_is_short(
         &self,
         literal: StringLiteral,
-        context: StringContext,
-    ) -> Cow<'ast, str> {
+        max_utf16: usize,
+    ) -> bool {
         let raw = self.ast.get_utf8(literal.raw(self.ast));
+        // Even when removing a quote escape, a UTF-16 code unit in the
+        // output accounts for at most three source bytes.
+        raw.len() <= max_utf16.saturating_mul(3)
+            && self
+                .string_literal_spelling(raw, StringContext::Expression)
+                .utf16_len_at_most(max_utf16)
+    }
+
+    fn string_literal_spelling(
+        &self,
+        raw: &'ast str,
+        context: StringContext,
+    ) -> string::StringSpelling<'ast> {
         let context = if matches!(
             self.fragment_boundary,
             super::fragments::Boundary::Attribute { .. }
@@ -45,7 +60,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             context
         };
-        string::format_string(raw, self.options.quote_style, context)
+        string::spelling(raw, self.options.quote_style, context)
     }
 
     pub(super) fn string_literal_raw_content(&self, literal: StringLiteral) -> &'ast str {
