@@ -743,31 +743,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         statements: StatementItems,
         span: Span,
         kind: StatementSequenceKind<'ast>,
-        writer: &mut Writer<'ast>,
+        outer_writer: &mut Writer<'ast>,
     ) -> Result<StatementSequence, FormatError> {
         let code_fence = matches!(kind, StatementSequenceKind::Program { .. })
             && self.input_origin == InputOrigin::CodeFence;
-        if self.range.is_some() {
-            self.write_statement_sequence::<true, true>(statements, span, kind, code_fence, writer)
-        } else if code_fence || self.has_suppression {
-            self.write_statement_sequence::<false, true>(statements, span, kind, code_fence, writer)
-        } else {
-            self.write_statement_sequence::<false, false>(
-                statements, span, kind, code_fence, writer,
-            )
-        }
-    }
-
-    fn write_statement_sequence<const RANGE: bool, const SOURCE_BOUNDARIES: bool>(
-        &mut self,
-        statements: StatementItems,
-        span: Span,
-        kind: StatementSequenceKind<'ast>,
-        code_fence: bool,
-        outer_writer: &mut Writer<'ast>,
-    ) -> Result<StatementSequence, FormatError> {
         let ast = self.ast;
-        if !RANGE {
+        if self.range.is_none() {
             // Estimate the sequence's share of the program's nodes using its source span.
             // Each node can add instructions for text, delimiters, and layout.
             let mut bytes = span.end.saturating_sub(span.start);
@@ -781,13 +762,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .unwrap_or_default() as usize;
             outer_writer.reserve_instructions(nodes.saturating_mul(4));
         }
-        let mut range = if RANGE {
-            self.range
-                .as_mut()
-                .and_then(|range| range.in_sequence(span))
-        } else {
-            None
-        };
+        let mut range = self
+            .range
+            .as_mut()
+            .and_then(|range| range.in_sequence(span));
         let incoming = match kind {
             StatementSequenceKind::Block { incoming, .. }
             | StatementSequenceKind::Function { incoming, .. }
@@ -822,7 +800,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut first_statement = true;
         let mut previous_span_end = hashbang_end.unwrap_or(span.start);
-        let has_suppression = SOURCE_BOUNDARIES && self.has_suppression;
+        let has_suppression = self.has_suppression;
         let mut cursor = StatementCursor {
             remaining: statements,
             end: span.end,
@@ -884,7 +862,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 prepared.content_mode(statement_comments.as_ref())
             };
-            if RANGE && mode == ContentMode::Verbatim {
+            if mode == ContentMode::Verbatim {
                 self.preserve_range_in(statement_span);
             }
             if typescript_asi && previous.is_some_and(StatementBoundary::has_terminator) {
@@ -902,8 +880,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             // A fence delimits a lone JSX example at both ends. Count only
             // retained statements so a discarded ASI guard cannot change the next pass.
-            let fenced_jsx = SOURCE_BOUNDARIES
-                && code_fence
+            let fenced_jsx = code_fence
                 && first_statement
                 && pending.is_none()
                 && statement.expression(ast).is_some_and(|expression| {
@@ -912,7 +889,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ExprData::JsxElement(_) | ExprData::JsxFragment(_)
                     )
                 });
-            if (as_needed || RANGE && outside_range)
+            if (as_needed || outside_range)
                 && let Some(next) = pending.as_mut()
                 && let Some(comments) = &statement_comments
             {

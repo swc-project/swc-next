@@ -3727,6 +3727,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return print(self, writer);
         }
         let (content, output) = writer.record_with_value(|writer| print(self, writer))?;
+        self.format_recorded_type_at_continuation(continuation, content, output, writer)
+    }
+
+    fn format_recorded_type_at_continuation(
+        &mut self,
+        continuation: TypeContinuation,
+        content: Fragment<'ast>,
+        output: TypeOutput<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         let tail = output.pending.as_ref();
         let gap = self.type_tail_continuation_gap(tail, continuation == TypeContinuation::Body);
         // Raw line terminators in block comment text also need a syntax fence
