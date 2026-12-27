@@ -64,44 +64,63 @@ impl<'a> Formatter<'a> {
             let double = scalar.style == ScalarStyle::DoubleQuoted;
             if !scalar.multiline {
                 self.paragraph(w, content, double);
-                w.text(quote);
-                return;
-            }
-            let mut lines = split_lines(&content).peekable();
-            let mut first = true;
-            let mut join = false;
-            let mut paragraph = String::new();
-            while let Some(line) = lines.next() {
-                let line = if first {
-                    line
-                } else {
-                    line.trim_start_matches([' ', '\t'])
-                };
-                let line = if lines.peek().is_none() {
-                    line
-                } else {
-                    trim_flow_line(line, double)
-                };
-                if join && !line.is_empty() {
-                    paragraph.push(' ');
-                } else if !first {
-                    let preserve = paragraph.ends_with([' ', '\t']);
-                    self.paragraph(w, std::mem::take(&mut paragraph).into(), double);
-                    if preserve {
-                        w.literal_line_with_indent();
-                    } else {
-                        w.hard_line();
+            } else {
+                // Source lines can be borrowed. Rewritten escapes live in a temporary string.
+                match content {
+                    Cow::Borrowed(raw) => {
+                        self.write_flow_lines(w, raw, double, |w, line| w.text(line))
                     }
+                    Cow::Owned(raw) => self.write_flow_lines(w, &raw, double, Writer::text_copied),
                 }
-                paragraph.push_str(line);
-                first = false;
-                join = self.options.prose_wrap != ProseWrap::Preserve
-                    && !line.is_empty()
-                    && !(double && ends_with_escape(line));
             }
-            self.paragraph(w, paragraph.into(), double);
             w.text(quote);
         });
+    }
+
+    #[cold]
+    fn write_flow_lines<'s>(
+        &self,
+        w: &mut Writer<'a>,
+        text: &'s str,
+        double: bool,
+        write_line: impl Fn(&mut Writer<'a>, &'s str),
+    ) {
+        let preserve = self.options.prose_wrap == ProseWrap::Preserve;
+        let mut lines = split_lines(text).enumerate().peekable();
+        let mut paragraph = String::new();
+        let mut join = false;
+        while let Some((index, line)) = lines.next() {
+            let last = lines.peek().is_none();
+            let line = if index == 0 {
+                line
+            } else {
+                line.trim_start_matches([' ', '\t'])
+            };
+            let line = if last {
+                line
+            } else {
+                trim_flow_line(line, double)
+            };
+            if preserve {
+                write_line(w, line);
+                if !last {
+                    scalar_break(w, line.ends_with([' ', '\t']));
+                }
+                continue;
+            }
+            if join && !line.is_empty() {
+                paragraph.push(' ');
+            } else if index != 0 {
+                let keep_space = paragraph.ends_with([' ', '\t']);
+                self.paragraph(w, std::mem::take(&mut paragraph).into(), double);
+                scalar_break(w, keep_space);
+            }
+            paragraph.push_str(line);
+            join = !line.is_empty() && !(double && ends_with_escape(line));
+        }
+        if !preserve {
+            self.paragraph(w, paragraph.into(), double);
+        }
     }
 
     pub(super) fn block_header(&self, node: &Node) -> &'a str {
@@ -157,7 +176,7 @@ impl<'a> Formatter<'a> {
                 w.text(first);
                 let mut empty = first.is_empty();
                 for line in lines {
-                    block_break(w, empty);
+                    scalar_break(w, !empty);
                     w.text(line);
                     empty = line.is_empty();
                 }
@@ -181,7 +200,7 @@ impl<'a> Formatter<'a> {
                     w.text(line);
                 }
                 if lines.peek().is_some() {
-                    block_break(w, line.is_empty());
+                    scalar_break(w, !line.is_empty());
                 }
             }
         };
@@ -289,11 +308,12 @@ fn escaped_break(text: &str, wrap: ProseWrap) -> bool {
     false
 }
 
-fn block_break(w: &mut Writer<'_>, empty: bool) {
-    if empty {
-        w.hard_line();
-    } else {
+// Preserve trailing whitespace on nonempty block lines and escaped flow lines.
+fn scalar_break(w: &mut Writer<'_>, preserve_space: bool) {
+    if preserve_space {
         w.literal_line_with_indent();
+    } else {
+        w.hard_line();
     }
 }
 
