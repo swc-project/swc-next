@@ -4,7 +4,7 @@ use swc_next_formatter_host::{
     DocumentProducer, FormatContext, FormatEdit, FormatSession, RangeDocument,
     RangeDocumentProducer, selected_text,
 };
-use swc_next_json_parser::{Error, EventKind, ParseOptions, parse, span_text};
+use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, parse_with, span_text};
 
 use crate::{
     FormatOptions, Formatter, JsonDocumentProducer, SourceKind, SyntaxOptions, format,
@@ -173,52 +173,80 @@ fn trimmed(start: u32, text: &str) -> Range<u32> {
     (start..start + content.trim_ascii_end().len() as u32).into()
 }
 
-fn select_value(source: &str, requested: Range<u32>) -> Result<Option<Selection<'_>>, Error> {
-    use EventKind::*;
+enum Outcome {
+    Searching,
+    Ignored,
+    Selected(Range<u32>),
+}
 
-    // Values finish inside out. The first complete span covering both ends
-    // is their smallest common value. Keep parsing to validate the suffix.
-    let mut starts = Vec::new();
-    let mut selected = None;
-    let mut ignore = Ignore::default();
-    let mut ignored = false;
-    let result = parse(source, ParseOptions::JSONC, |event| {
-        if selected.is_some() || ignored {
+struct Selector<'a> {
+    source: &'a str,
+    requested: Range<u32>,
+    starts: Vec<u32>,
+    outcome: Outcome,
+    ignore: Ignore,
+}
+
+impl Sink for Selector<'_> {
+    #[inline(always)]
+    fn event(&mut self, event: Event) {
+        use EventKind::*;
+
+        // Values finish inside out. The first complete span covering both ends
+        // is their smallest common value. Keep parsing to validate the suffix.
+        if !matches!(self.outcome, Outcome::Searching) {
             return;
         }
-        match ignore.observe(source, event) {
+        match self.ignore.observe(self.source, event) {
             Action::Format => {}
             Action::Skip => return,
             Action::Verbatim(target) => {
-                ignored =
-                    target.first.span.start <= requested.start && requested.end <= event.span.end;
+                if target.first.span.start <= self.requested.start
+                    && self.requested.end <= event.span.end
+                {
+                    self.outcome = Outcome::Ignored;
+                }
                 return;
             }
         }
         let start = match event.kind {
             ObjectStart | ArrayStart => {
-                starts.push(event.span.start);
+                self.starts.push(event.span.start);
                 return;
             }
-            ObjectEnd | ArrayEnd => starts.pop().expect("matched closing delimiter"),
+            ObjectEnd | ArrayEnd => self.starts.pop().expect("matched closing delimiter"),
             Key | String | Integer | Number | True | False | Null => event.span.start,
             Comma | Colon | LineComment | BlockComment | Invalid => return,
         };
         let end = event.span.end;
-        if start <= requested.start && requested.end <= end {
-            selected = Some(Range { start, end });
+        if self.requested.end <= end && start <= self.requested.start {
+            self.outcome = Outcome::Selected(Range { start, end });
         }
-    });
-    if let Err(error) = result {
-        if starts.is_empty() && !ignore.in_value() && missing_value_at_eof(source, error) {
+    }
+}
+
+fn select_value(source: &str, requested: Range<u32>) -> Result<Option<Selection<'_>>, Error> {
+    let mut selector = Selector {
+        source,
+        requested,
+        starts: Vec::new(),
+        outcome: Outcome::Searching,
+        ignore: Ignore::default(),
+    };
+    if let Err(error) = parse_with(source, ParseOptions::JSONC, &mut selector) {
+        if selector.starts.is_empty()
+            && !selector.ignore.in_value()
+            && missing_value_at_eof(source, error)
+        {
             return Ok(Some(Selection::whole(source)));
         }
         return Err(error);
     }
-    if ignored {
-        return Ok(None);
-    }
-    // File-level comments belong to the document, outside its root value.
-    let range = selected.unwrap_or_else(|| trimmed(0, source));
+    let range = match selector.outcome {
+        Outcome::Ignored => return Ok(None),
+        Outcome::Selected(range) => range,
+        // File-level comments belong to the document, outside its root value.
+        Outcome::Searching => trimmed(0, source),
+    };
     Ok(Some(Selection::value(source, range)))
 }
