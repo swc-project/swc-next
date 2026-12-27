@@ -21,11 +21,13 @@ mod xml;
 
 pub use handlebars::handlebars_to_doc;
 use swc_next_formatter_core::{Doc, GroupId, Writer};
-use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext, InputKind};
+use swc_next_formatter_host::{
+    DocumentProducer, EmbeddedError, FormatContext, FrontMatter, FrontMatterSlot, InputKind,
+    write_front_matter,
+};
 pub use swc_next_markup_parser::Dialect;
 use swc_next_markup_parser::{Namespace, SyntaxKind as S, TokenKind as K};
 
-use embedded::HtmlHeader;
 use syntax::{
     Kind::{Region as R, Token as T},
     Node, siblings, split,
@@ -89,7 +91,18 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
-        self.write_input(context, source, options, false)
+        self.write_with_front_matter(context, source, options, None)
+    }
+
+    /// Optionally defer a complete HTML header to an external printer.
+    pub fn write_with_front_matter<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+        slot: Option<&mut FrontMatterSlot<'a>>,
+    ) -> Result<Writer<'a>, EmbeddedError> {
+        self.write_input(context, source, options, false, slot)
             .map(|(writer, _)| writer)
     }
 
@@ -103,7 +116,7 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<(Writer<'a>, bool), EmbeddedError> {
-        self.write_input(context, source.trim_ascii(), options, true)
+        self.write_input(context, source.trim_ascii(), options, true, None)
     }
 
     fn write_input<'a>(
@@ -112,6 +125,7 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
         template: bool,
+        slot: Option<&mut FrontMatterSlot<'a>>,
     ) -> Result<(Writer<'a>, bool), EmbeddedError> {
         u32::try_from(source.len()).map_err(EmbeddedError::new)?;
         let kind = if template {
@@ -125,7 +139,7 @@ impl MarkupDocumentProducer {
         f.template = template;
         let has_body = !f.source.trim_ascii().is_empty();
         if let Some(header) = header {
-            f.html_header(&header, &mut w)?;
+            write_front_matter(&mut w, context, header, slot)?;
             if has_body {
                 w.hard_line();
                 w.hard_line();
@@ -199,15 +213,15 @@ impl<'a, 'host> Formatter<'a, 'host> {
         source: &'a str,
         options: SyntaxOptions,
         kind: InputKind,
-    ) -> (Self, Option<HtmlHeader<'a>>) {
+    ) -> (Self, Option<FrontMatter<'a>>) {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let header = if kind == InputKind::Document && options.dialect == Dialect::Html {
-            HtmlHeader::parse(source)
+        let (header, source) = if kind == InputKind::Document && options.dialect == Dialect::Html {
+            FrontMatter::split(source)
         } else {
-            None
+            (None, source)
         };
         let formatter = Self {
-            source: header.as_ref().map_or(source, |header| header.rest),
+            source,
             context,
             options,
             typescript: options.dialect == Dialect::Astro,

@@ -7,18 +7,14 @@ pub use swc_next_formatter_css::{
     format_with_dispatcher,
 };
 
-use swc_next_formatter_host::{FormatSession, selected_text};
+use swc_next_formatter_host::{FormatSession, FrontMatter, selected_text};
 
 pub use crate::FormatEdit;
 use crate::{BuiltinFormatters, printed_edit};
 
 /// Format a CSS, SCSS or Less document with the built-in embedded formatters.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
-    if !source
-        .strip_prefix('\u{feff}')
-        .unwrap_or(source)
-        .starts_with("---")
-    {
+    if !FrontMatter::has_prefix(source.strip_prefix('\u{feff}').unwrap_or(source)) {
         return swc_next_formatter_css::format(source, options);
     }
     let mut host = BuiltinFormatters::default();

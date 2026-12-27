@@ -1,19 +1,12 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
-import { utils } from "prettier/doc";
+import { embedsEnabled, printWithEmbeds } from "../embedded.js";
 import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
-import {
-  applyRange,
-  getRangeNodes,
-  requestedRange,
-  sourceParser,
-} from "../range.js";
+import { getRangeNodes, requestedRange, sourceParser } from "../range.js";
 import { decodeDoc } from "../decode.js";
-import { decodeEmbeddedBlocks, formatMarkdownDocBuffer } from "./format.js";
-import { embedBlock } from "./fences.js";
+import { formatMarkdownDocBuffer } from "./format.js";
 
 const astFormat = "SWCFMT_MARKDOWN";
-const maxEmbedDepth = 8;
 
 function printMarkdown(node, options, textToDoc) {
   const binding = getBinding();
@@ -27,9 +20,7 @@ function printMarkdown(node, options, textToDoc) {
     indentWidth: options.tabWidth,
     indentStyle: options.useTabs ? "tab" : "space",
     lineEnding: requested ? "lf" : options.endOfLine,
-    includeEmbeds:
-      options.embeddedLanguageFormatting !== "off" &&
-      (options.__swcMarkdownEmbedDepth ?? 0) < maxEmbedDepth,
+    includeEmbeds: embedsEnabled(options),
   };
   const buffer = requested
     ? formatMarkdownDocBuffer(
@@ -49,20 +40,7 @@ function printMarkdown(node, options, textToDoc) {
   // Range buffers append the bounds after the embed labels.
   const range =
     requested && decodeRangeRecord(labelData.splice(-1), source.length);
-  const embeds = decodeEmbeddedBlocks(labelData, source);
-  if (!textToDoc || !embeds.length) return applyRange(doc, range, options);
-  return printWithEmbeds(doc, range, embeds, options, textToDoc);
-}
-
-async function printWithEmbeds(doc, range, embeds, options, textToDoc) {
-  const embedded = [];
-  for (const block of embeds) {
-    embedded.push(await embedBlock(block, options, textToDoc));
-  }
-  const withEmbeds = utils.mapDoc(doc, (part) =>
-    part.type === "label" ? (embedded[part.label] ?? part.contents) : part,
-  );
-  return applyRange(withEmbeds, range, options);
+  return printWithEmbeds(doc, labelData, source, options, textToDoc, range);
 }
 
 export const languages = [

@@ -7,7 +7,8 @@ use swc_next_formatter::{
     js::{FormatOptions, JsFormatterConfig},
     markup::{Dialect, HtmlWhitespaceSensitivity, MarkupDocumentProducer},
 };
-use swc_next_formatter_host::{EmbeddedOptions, FormatContext, FormatSession};
+use swc_next_formatter_core::LabelId;
+use swc_next_formatter_host::{EmbeddedOptions, FormatContext, FormatSession, FrontMatterSlot};
 
 #[bridge(
     ts_args_type = "source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, template: boolean",
@@ -33,12 +34,16 @@ pub fn format_markup_doc_buffer_sync(
             .map(FormatDocOutput::Document)
             .map_err(|error| error.to_string());
     }
+    let mut slot = FrontMatterSlot::new(LabelId(0));
     let writer = MarkupDocumentProducer
-        .write(input.context(), &source, input.host.markup)
+        .write_with_front_matter(
+            input.context(),
+            &source,
+            input.host.markup,
+            include_embeds.then_some(&mut slot),
+        )
         .map_err(|error| error.to_string())?;
-    Ok(FormatDocOutput::Document(
-        writer.with_doc(|doc| doc.encode()),
-    ))
+    crate::encode_with_front_matter(&input.session, &source, writer, slot)
 }
 
 #[bridge(

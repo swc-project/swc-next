@@ -2,6 +2,11 @@ import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as htmlOptions } from "prettier/plugins/html";
 import { decodeDoc } from "../decode.js";
 import {
+  embedsEnabled,
+  frontMatterPrinter,
+  printWithEmbeds,
+} from "../embedded.js";
+import {
   options as jsOptions,
   toFormatterConfig,
 } from "../javascript/options.js";
@@ -85,7 +90,7 @@ export const parsers = {
 };
 
 const printer = {
-  print({ node }, options) {
+  ...frontMatterPrinter((node, options, textToDoc) => {
     const range = options[requestedRange];
     const binding = getBinding();
     const source = range?.source ?? node.source;
@@ -98,7 +103,7 @@ const printer = {
         htmlWhitespaceSensitivity: options.htmlWhitespaceSensitivity,
         vueIndentScriptAndStyle: options.vueIndentScriptAndStyle,
         template: !!options.__swcMarkupTemplate,
-        includeEmbeds: options.embeddedLanguageFormatting !== "off",
+        includeEmbeds: embedsEnabled(options),
       },
       range,
     );
@@ -106,8 +111,10 @@ const printer = {
     options.__swcMarkupTemplate?.(labelData[0][0] === 1);
     const bounds =
       range && decodeRangeRecord(labelData, source.length, "ascii");
+    if (textToDoc)
+      return printWithEmbeds(doc, labelData, source, options, textToDoc);
     return applyRange(doc, bounds, options);
-  },
+  }),
   getRangeNodes,
   getVisitorKeys: () => [],
   massageAstNode: () => true,

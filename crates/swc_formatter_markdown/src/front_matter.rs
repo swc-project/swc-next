@@ -1,9 +1,11 @@
 use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::{LabelId, Writer};
-use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind, write_fenced_body};
-use swc_next_markdown_parser::{FrontMatter, front_matter_opener, is_front_matter_closing_line};
+use swc_next_formatter_host::{EmbeddedError, FrontMatter, FrontMatterSlot, write_front_matter};
+use swc_next_markdown_parser::{
+    FrontMatter as ParsedFrontMatter, front_matter_opener, is_front_matter_closing_line,
+};
 
-use crate::{EmbeddedBlock, Formatter, blocks::write_borrowed_lines};
+use crate::{Formatter, bridge::deferred_front_matter};
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn preserve_prose_start(
@@ -54,67 +56,28 @@ impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn front_matter(
         &mut self,
         block: &Block,
-        matter: &FrontMatter,
+        matter: &ParsedFrontMatter,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let delimiter = self.text(matter.opening);
-        let explicit = self
-            .text(matter.opening.end..block.lines[0].content.end)
-            .trim();
-        let language = match (explicit, delimiter) {
-            ("", "---") => "yaml",
-            ("", "+++") => "toml",
-            (name, _) => name,
+        let start = block.span().start;
+        let header = FrontMatter {
+            raw: self.text(start..matter.closing.end),
+            delimiter: self.text(matter.opening),
+            tag: self
+                .text(matter.opening.end..block.lines[0].content.end)
+                .trim(),
+            body: self.text(matter.body),
+            closing: self.text(matter.closing),
         };
-        let raw = self.text(block.span().start..matter.closing.end);
-        if !matches!(language, "yaml" | "toml") {
-            write_borrowed_lines(writer, raw);
-            return Ok(());
-        }
-        let body = || block.logical_text(self.document.source, matter.body);
-        let closing = self.text(matter.closing);
-        if let Some(slots) = &mut self.slots {
-            let label = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
-            slots.push(crate::DeferredBlock {
-                block: EmbeddedBlock::FrontMatter {
-                    start: block.span().start,
-                    end: matter.closing.end,
-                    language: language.to_owned(),
-                    opening: format!("{delimiter}{explicit}"),
-                    closing: closing.to_owned(),
-                    body: body(),
-                },
-                fence: None,
-            });
-            writer.label(label, |writer| write_borrowed_lines(writer, raw));
-            return Ok(());
-        }
-        let outcome = self
-            .context
-            .embed_text_with(language, InputKind::Document, |arena| {
-                arena.alloc_str(&body())
-            })?;
-        let DispatchOutcome::Formatted(doc) = outcome else {
-            write_borrowed_lines(writer, raw);
-            return Ok(());
+        let Some(slots) = &mut self.slots else {
+            return write_front_matter(writer, self.context, header, None);
         };
-        // A layout break could put a closing delimiter at the start of a
-        // line. Check every alternative without selecting a layout here.
-        if doc.any_text(|part| {
-            part.len() >= delimiter.len()
-                && part
-                    .split(['\r', '\n'])
-                    .any(|line| is_front_matter_closing_line(line, delimiter, explicit))
-        }) {
-            write_borrowed_lines(writer, raw);
-            return Ok(());
+        let label = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
+        let mut slot = FrontMatterSlot::new(label);
+        write_front_matter(writer, self.context, header, Some(&mut slot))?;
+        if let Some(block) = deferred_front_matter(slot, start)? {
+            slots.push(block);
         }
-        writer.mark_as_root(|writer| {
-            writer.text(delimiter);
-            writer.text(explicit);
-            write_fenced_body(writer, doc);
-            writer.text(closing);
-        });
         Ok(())
     }
 }

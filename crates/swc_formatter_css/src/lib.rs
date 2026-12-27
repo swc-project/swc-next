@@ -7,11 +7,9 @@
 #![deny(clippy::all)]
 #![deny(unused)]
 
-mod front_matter;
 mod layout;
 mod syntax;
 
-use front_matter::FrontMatter;
 use std::fmt;
 
 pub use swc_next_css_parser::Dialect;
@@ -19,7 +17,8 @@ use swc_next_css_parser::Span;
 use swc_next_formatter_core::{Doc, PrintOptions, Writer};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
-    EmbeddedOptions, FallbackReason, FormatContext, FormatSession,
+    EmbeddedOptions, FallbackReason, FormatContext, FormatSession, FrontMatter, FrontMatterSlot,
+    write_front_matter,
 };
 
 /// CSS-specific choices independent of the shared printer.
@@ -222,7 +221,18 @@ impl CssDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
-        write_stylesheet(context, source, source, options).map_err(Error::from)
+        self.write_with_front_matter(context, source, options, None)
+    }
+
+    /// Optionally defer a complete header to an external printer.
+    pub fn write_with_front_matter<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+        slot: Option<&mut FrontMatterSlot<'a>>,
+    ) -> Result<Writer<'a>, Error> {
+        write_stylesheet(context, source, source, options, slot).map_err(Error::from)
     }
 
     /// Format an embedded stylesheet. The parent can preserve invalid CSS,
@@ -233,7 +243,7 @@ impl CssDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> DispatchResult<Doc<'a>> {
-        match write_stylesheet(context, source, source, options) {
+        match write_stylesheet(context, source, source, options, None) {
             Ok(writer) => Ok(DispatchOutcome::Formatted(writer.finish())),
             Err(StylesheetError::Syntax(_)) => {
                 Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
@@ -267,7 +277,7 @@ fn write_file<'a>(
     options: SyntaxOptions,
 ) -> Result<Writer<'a>, Error> {
     let content = source.strip_prefix('\u{feff}').unwrap_or(source);
-    write_stylesheet(context, source, content, options).map_err(Error::from)
+    write_stylesheet(context, source, content, options, None).map_err(Error::from)
 }
 
 fn write_stylesheet<'a>(
@@ -275,18 +285,23 @@ fn write_stylesheet<'a>(
     source: &'a str,
     content: &'a str,
     options: SyntaxOptions,
+    slot: Option<&mut FrontMatterSlot<'a>>,
 ) -> Result<Writer<'a>, StylesheetError> {
     let mut writer = Writer::new(context.allocator());
     if content.len() != source.len() {
         writer.text("\u{feff}");
     }
-    let header = FrontMatter::parse(content);
-    let body = if let Some(header) = header {
-        header.write(&mut writer, context)?;
-        header.rest
-    } else {
-        content
-    };
+    let (header, body) = FrontMatter::split(content);
+    if let Some(header) = header {
+        write_front_matter(&mut writer, context, header, slot).map_err(|error| {
+            let start = source.len() - content.len();
+            let end = start + header.raw.len();
+            StylesheetError::FrontMatter {
+                span: (start as u32..end as u32).into(),
+                error,
+            }
+        })?;
+    }
     let document = Document::stylesheet(context, header.is_some());
     document
         .write(&mut writer, body, options)

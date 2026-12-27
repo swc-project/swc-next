@@ -15,7 +15,8 @@ formatter. Indented Sass is unsupported.
 The formatter normalizes CSS strings, numbers and selectors. It preserves
 opaque custom values, unknown at-rules and items marked with `/* prettier-ignore */`.
 SCSS and Less also recognize `// prettier-ignore`.
-Closed front matter stays verbatim unless a host handles its language.
+YAML (`---`) and TOML (`+++`) front matter stay verbatim unless a host
+handles the language.
 Use `swc_next_formatter::css::format` for built-in YAML support.
 Literal lines follow the configured line ending. Syntax errors return the
 first diagnostic with its UTF-8 byte span. A successful result does not imply

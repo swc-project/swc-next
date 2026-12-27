@@ -5,7 +5,7 @@
 
 use crate::document::Document;
 use swc_next_formatter_core::Doc;
-use swc_next_formatter_host::{EmbeddedError, FormatContext};
+use swc_next_formatter_host::{EmbeddedError, FormatContext, FrontMatterSlot};
 
 use crate::{EmbeddedBlock, Formatter, SyntaxOptions};
 pub use crate::{
@@ -18,6 +18,28 @@ pub use crate::{
 pub struct DeferredBlock<'a> {
     pub block: EmbeddedBlock,
     pub fence: Option<FenceLayout<'a>>,
+}
+
+/// Front matter uses the same block record in Markdown, HTML and CSS.
+pub fn deferred_front_matter(
+    slot: FrontMatterSlot<'_>,
+    start: u32,
+) -> Result<Option<DeferredBlock<'_>>, EmbeddedError> {
+    let Some(header) = slot.request else {
+        return Ok(None);
+    };
+    let end = u32::try_from(start as usize + header.raw.len()).map_err(EmbeddedError::new)?;
+    Ok(Some(DeferredBlock {
+        block: EmbeddedBlock::FrontMatter {
+            start,
+            end,
+            language: header.language().to_owned(),
+            opening: format!("{}{}", header.delimiter, header.tag),
+            closing: header.closing.to_owned(),
+            body: header.document().into_owned(),
+        },
+        fence: None,
+    }))
 }
 
 /// Collect the fallback document and requests in label order.

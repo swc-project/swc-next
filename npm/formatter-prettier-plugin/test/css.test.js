@@ -83,6 +83,11 @@ test("respects stylesheet pragmas and keeps charset first", async () => {
   assert.equal(await format(marked, { insertPragma: true }), marked);
   const charset = '@charset "UTF-8";\n';
   assert.equal(await format(charset, { insertPragma: true }), charset);
+  const toml = "+++\ntitle  = 'Hi'\n+++\n";
+  assert.equal(
+    await format(toml + charset, { insertPragma: true }),
+    toml + "\n" + charset,
+  );
 });
 
 test("reports stylesheet errors at UTF-16 offsets", async () => {

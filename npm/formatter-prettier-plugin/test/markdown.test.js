@@ -3,8 +3,10 @@ import test, { describe } from "node:test";
 import * as prettier from "prettier";
 import { printers as builtinPrinters } from "prettier/plugins/estree";
 import { builders, printer } from "prettier/doc";
+import * as css from "@swc-next/formatter-prettier-plugin/css";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
+import * as markup from "@swc-next/formatter-prettier-plugin/markup";
 import * as yaml from "@swc-next/formatter-prettier-plugin/yaml";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
 import { decodeDoc } from "../src-js/decode.js";
@@ -320,6 +322,10 @@ test("passes a complete front matter document to the guest", async () => {
   const options = { plugins: [markdown, yaml] };
   assert.equal(await formatWithPlugin(scalar, options), scalar);
 
+  const dots = '---\ntitle:    "Loading..."\n---\n';
+  assert.equal(await formatWithPrettierGuests(dots), dots);
+  assert.equal(await formatWithPlugin(dots, options), dots);
+
   const quoted =
     "> [^n]:\n>     ```yaml\n>     message: |+\n>       value  \n>     \n>     ```\n";
   assert.equal(await formatWithPlugin(quoted, options), quoted);
@@ -515,6 +521,41 @@ test("sizes both delimiters for every guest layout", async () => {
   assert.deepEqual(widths, [16, 10, 16]);
 });
 
+test("shares front matter routing and fallback across file plugins", async () => {
+  const documents = [];
+  const toml = probe(
+    (source) => documents.push(source),
+    () => "count = 1",
+  );
+  toml.languages[0].name = "TOML";
+  const unsafe = probe(undefined, () => ['title = """a\n+', '++\nb"""']);
+  unsafe.languages[0].name = "TOML";
+
+  const source = "+++\ncount=1\n+++\n";
+  const multiline = '+++\ntitle="a\\n+++\\nb"\n+++\n';
+  const plugins = [css, markup, markdown];
+  for (const parser of ["swc-css", "swc-html", "swc-markdown"]) {
+    const options = { parser, plugins: [...plugins, toml] };
+    assert.equal(
+      await prettier.format(source, options),
+      "+++\ncount = 1\n+++\n",
+    );
+    assert.equal(await prettier.format(source, { parser, plugins }), source);
+    assert.equal(
+      await prettier.format(source, {
+        ...options,
+        embeddedLanguageFormatting: "off",
+      }),
+      source,
+    );
+    const collision = { parser, plugins: [...plugins, unsafe] };
+    const output = await prettier.format(multiline, collision);
+    assert.equal(output, multiline);
+    assert.equal(await prettier.format(output, collision), output);
+  }
+  assert.deepEqual(documents, ["count=1\n", "count=1\n", "count=1\n"]);
+});
+
 test("retains responsive front matter and guards every closing delimiter", async () => {
   const child = probe(undefined, () =>
     builders.group(["first", builders.line, "second"]),
@@ -537,16 +578,20 @@ test("retains responsive front matter and guards every closing delimiter", async
   assert.equal(fallback(80), source);
   assert.equal(fallback(7), source);
 
-  const quoted = probe(undefined, () => [
-    "x = ",
-    "+",
-    "1",
-    builders.hardline,
-    "y = '+++'",
-  ]);
+  const quoted = probe(undefined, () => "title = '+++'");
   quoted.languages[0].name = "toml";
-  const safe = await renderProbe(quoted, 80, source);
-  assert.equal(safe(80), "+++\nx = +1\ny = '+++'\n+++\n");
+  const preserved = await renderProbe(quoted, 80, source);
+  assert.equal(preserved(80), source);
+
+  const trimmed = probe(undefined, () => ["title = '+ ", builders.trim, "++'"]);
+  trimmed.languages[0].name = "toml";
+  const joined = await renderProbe(trimmed, 80, source);
+  assert.equal(joined(80), source);
+
+  const other = probe(undefined, () => "title = '---...'");
+  other.languages[0].name = "toml";
+  const safe = await renderProbe(other, 80, source);
+  assert.equal(safe(80), "+++\ntitle = '---...'\n+++\n");
 });
 
 test("preserves blank footnote prefixes within nested guest indentation", async () => {

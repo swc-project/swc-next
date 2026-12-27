@@ -165,7 +165,7 @@ fn markdown_options(
     Ok((layout, options))
 }
 
-fn encode_block<'a>(
+pub(crate) fn encode_block<'a>(
     request: DeferredBlock<'a>,
     session: &'a FormatSession,
 ) -> Result<Vec<u8>, String> {

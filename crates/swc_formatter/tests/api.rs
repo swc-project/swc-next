@@ -4003,6 +4003,32 @@ fn css_front_matter() {
     );
     assert_eq!(format(&output, options).unwrap(), output);
 
+    let mut limited = options;
+    limited.embedded.max_depth = 0;
+    let error = format(source, limited).unwrap_err();
+    assert_eq!(error.span, text_range(source, "---\nlabel:    图\n---"));
+
+    let quoted = "---\n- name:    \"---\"\n---\n";
+    let output = format(quoted, options).unwrap();
+    assert_eq!(output, quoted);
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let dots = "---\ntitle:    \"Loading...\"\n---\na{color:red}";
+    let output = format(dots, options).unwrap();
+    assert_eq!(
+        output,
+        "---\ntitle:    \"Loading...\"\n---\n\na {\n  color: red;\n}\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let toml = "\u{feff}+++\ntitle  = '图'\n+++\na{color:red}";
+    let output = format(toml, options).unwrap();
+    assert_eq!(
+        output,
+        "\u{feff}+++\ntitle  = '图'\n+++\n\na {\n  color: red;\n}\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
     options.embedded.enabled = false;
     let output = format(source, options).unwrap();
     assert_eq!(
@@ -4102,6 +4128,16 @@ fn css_ranges() {
     let edit = format_range(&output, 0..output.len() as u32, options).unwrap();
     assert!(edit.is_none());
 
+    let source = "+++\ntitle  = '图'\n+++\na{color:red}";
+    let edit = format_range(source, text_range(source, "title"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "red"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "color:red");
+    assert_eq!(edit.replacement, "color: red;");
+
     let source = "\u{feff}---\nfoo: [1,2]\n---\na{x:y}";
     let edit = format_range(source, text_range(source, "x:y"), options)
         .unwrap()
@@ -4173,6 +4209,41 @@ fn markup_documents() {
     options.embedded.enabled = false;
     let output = format(source, options).unwrap();
     assert_eq!(output, "\u{feff}<script>let x=1</script>\r\n");
+}
+
+#[test]
+fn markup_front_matter() {
+    use swc_next_formatter::markup::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    let source = "\u{feff}---\rtitle:   Hi\r...\r<p>x</p>";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}---\ntitle: Hi\n...\n\n<p>x</p>\n");
+
+    let source = "+++\ndescription = '''\n---\n...\n'''\n+++\n<p   >x</p>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "+++\ndescription = '''\n---\n...\n'''\n+++\n\n<p>x</p>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.embedded.max_depth = 1;
+    let source = "<style>---\ra:  1\r---\ra{x:y}</style>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "<style>\n  ---\n  a:  1\n  ---\n  a{x:y}\n</style>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let source = "<style>+++\ntitle  = 'Hi'\n+++\na{x:y}</style>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "<style>\n  +++\n  title  = 'Hi'\n  +++\n  a{x:y}\n</style>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
 }
 
 #[test]
@@ -5478,6 +5549,62 @@ fn markdown_embedded_host() {
 }
 
 #[test]
+fn front_matter_guests() {
+    use swc_next_formatter::{css, markdown, markup};
+
+    struct Toml(&'static [&'static str]);
+
+    impl EmbeddedDispatcher for Toml {
+        fn dispatch_text<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
+            assert_eq!(context.input_kind(), InputKind::Document);
+            assert_eq!(request.language, "toml");
+            assert_eq!(request.source, "count=1\n");
+            let mut writer = Writer::new(context.allocator());
+            for part in self.0 {
+                writer.text(*part);
+            }
+            Ok(DispatchOutcome::Formatted(writer.finish()))
+        }
+    }
+
+    let source = "+++\r\ncount=1\r\n+++";
+    let guest = Toml(&["count = 1"]);
+    let expected = "+++\ncount = 1\n+++\n";
+    let css_options = css::FormatOptions::default();
+    let stylesheet = css::format_with_dispatcher(source, css_options, &guest).unwrap();
+    assert_eq!(stylesheet, expected);
+
+    let html =
+        markup::format_with_dispatcher(source, markup::FormatOptions::default(), &guest).unwrap();
+    assert_eq!(html, expected);
+
+    let markdown =
+        markdown::format_with_dispatcher(source, markdown::FormatOptions::default(), &guest)
+            .unwrap();
+    assert_eq!(markdown, expected);
+
+    let collision = Toml(&["+", "++"]);
+    let output = css::format_with_dispatcher(source, css_options, &collision).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let multiline = Toml(&["title = \"\"\"a\n+", "++\nb\"\"\""]);
+    let output = css::format_with_dispatcher(source, css_options, &multiline).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let quoted = Toml(&["title = '+++'"]);
+    let output = css::format_with_dispatcher(source, css_options, &quoted).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let other = Toml(&["title = '---...'"]);
+    let output = css::format_with_dispatcher(source, css_options, &other).unwrap();
+    assert_eq!(output, "+++\ntitle = '---...'\n+++\n");
+}
+
+#[test]
 fn markdown_front_matter_dispatch() {
     use swc_next_formatter::markdown;
     use swc_next_formatter_markdown::{BlockKind, parse_document};
@@ -5528,7 +5655,7 @@ fn markdown_front_matter_dispatch() {
     );
 
     let body = "key: |\n  ---\n  ...\n";
-    assert_eq!(body_after_formatting(source, body), body);
+    assert_eq!(body_after_formatting(source, body), original);
 
     let body = "message: |+\r  value\r\r";
     assert_eq!(

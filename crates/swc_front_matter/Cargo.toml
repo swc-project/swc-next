@@ -1,0 +1,11 @@
+[package]
+description          = "Front matter delimiters and language tags for source documents"
+edition              = "2024"
+homepage.workspace   = true
+license.workspace    = true
+name                 = "swc_next_front_matter"
+repository.workspace = true
+version              = "0.13.0"
+
+[dependencies]
+memchr = { workspace = true }
