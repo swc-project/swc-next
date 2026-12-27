@@ -14,7 +14,8 @@ pub mod yaml;
 use swc_next_formatter::bridge::{FormatDocOutput, utf8_range, utf16_range_record};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
-    FormatContext, FormatRangeError, FormatSession, FrontMatterSlot, RangeDocumentProducer,
+    FormatContext, FormatRangeError, FormatSession, FrontMatterSlot, RangeDocument,
+    RangeDocumentProducer,
 };
 
 /// Complete CSS and HTML inputs can have one deferred header at the root.
@@ -50,15 +51,22 @@ where
     P: RangeDocumentProducer<RangeError = FormatRangeError<E>>,
 {
     let requested = utf8_range(source, requested)?;
-    let selected = match context.produce_range(producer, source, requested, syntax) {
-        Ok(Some(selected)) => selected,
-        Ok(None) => {
-            return Ok(FormatDocOutput::Document(
-                Writer::new(context.allocator()).finish().encode(),
-            ));
-        }
-        Err(FormatRangeError::Format(error)) => return format_error(error),
-        Err(error) => return Err(error.to_string()),
+    match context.produce_range(producer, source, requested, syntax) {
+        Ok(selected) => encode_range(context, source, selected),
+        Err(FormatRangeError::Format(error)) => format_error(error),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn encode_range(
+    context: FormatContext<'_, '_>,
+    source: &str,
+    selected: Option<RangeDocument<'_>>,
+) -> Result<FormatDocOutput, String> {
+    let Some(selected) = selected else {
+        return Ok(FormatDocOutput::Document(
+            Writer::new(context.allocator()).finish().encode(),
+        ));
     };
     let bounds = utf16_range_record(source, selected.source_range());
     selected
