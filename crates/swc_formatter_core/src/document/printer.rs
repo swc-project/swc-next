@@ -733,7 +733,9 @@ pub(super) fn print<'a>(
     target: Target,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
-    if doc.root.extended_print() || !matches!(target.cursors, CursorMode::Ignore) {
+    // Cursor markers affect emitted byte offsets only. Fit probes can still
+    // use cached group widths unless the Doc needs extra whitespace tracking.
+    if doc.root.extended_print() {
         print_for::<true, 1>(doc, options, line_width, target, capacity)
     } else {
         print_for::<false, 0>(doc, options, line_width, target, capacity)
@@ -937,20 +939,7 @@ fn print_impl<
                 }
             }
             Instruction::BreakParent | Instruction::StartLabel(_) | Instruction::EndLabel => {}
-            Instruction::Cursor => {
-                if EXTENDED {
-                    if matches!(target.cursors, CursorMode::Ignore) {
-                        continue;
-                    }
-                    output.write_indent(options);
-                    let marker = output
-                        .cursors
-                        .iter_mut()
-                        .find(|marker| marker.is_none())
-                        .ok_or(CursorError)?;
-                    *marker = Some(output.text.len());
-                }
-            }
+            Instruction::Cursor => output.cursor(target.cursors, options)?,
             Instruction::Trim => {
                 if EXTENDED {
                     output.trim_for_layout(options);
@@ -1416,6 +1405,19 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
+    #[inline(always)]
+    fn write_fill_word(
+        &mut self,
+        prefix: &[Instruction<'_>],
+        word: Text<'_>,
+        options: PrintOptions,
+    ) {
+        if !prefix.is_empty() {
+            self.write_text_run(prefix, options);
+        }
+        self.write(word, options);
+    }
+
     // The first word may contain several text instructions. Subsequent
     // words need a single cached width to decide the preceding separator.
     // Leave the first incomplete pair to the regular fill probe.
@@ -1442,13 +1444,6 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         // Only consume the prefix when its whole entry can be emitted.
         // Otherwise the probe must still see the original entry.
         let mut prefix = prefix;
-        let mut write_word = |output: &mut Self, word| {
-            if !prefix.is_empty() {
-                output.write_text_run(prefix, options);
-                prefix = &[];
-            }
-            output.write(word, options);
-        };
         while let Some((line @ (Instruction::NormalLine | Instruction::SoftLine), tail)) =
             fill_leaf(rest)
             && let Some((Instruction::Text { source, width }, after)) = fill_leaf(tail)
@@ -1457,7 +1452,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             if next.source().is_empty() {
                 break;
             }
-            write_word(self, word);
+            self.write_fill_word(std::mem::take(&mut prefix), word, options);
             let space = flat_line_space(&line);
             if next.advance_column(self.view.column + usize::from(space.is_some())) > line_width {
                 self.line(indent, options, Mode::Break);
@@ -1469,7 +1464,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             rest = after;
         }
         if let [Instruction::EndFill, after @ ..] = rest {
-            write_word(self, word);
+            self.write_fill_word(prefix, word, options);
             frame.remaining = after;
             return true;
         }
@@ -1520,18 +1515,28 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
-    #[inline]
-    fn trim_text(&mut self) -> usize {
-        if !matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
-            return 0;
+    #[cold]
+    fn cursor(&mut self, mode: CursorMode, options: PrintOptions) -> Result<(), CursorError> {
+        if matches!(mode, CursorMode::Ignore) {
+            return Ok(());
         }
+        self.write_indent(options);
+        let marker = self
+            .cursors
+            .iter_mut()
+            .find(|marker| marker.is_none())
+            .ok_or(CursorError)?;
+        *marker = Some(self.text.len());
+        Ok(())
+    }
+
+    #[cold]
+    fn trim_text(&mut self) -> usize {
         let len = self.text.trim_end_matches([' ', '\t']).len();
         let trimmed = self.text.len() - len;
         self.text.truncate(len);
-        if INDENT_SLOTS != 0 && trimmed != 0 {
-            for position in self.cursors.iter_mut().flatten() {
-                *position = (*position).min(len);
-            }
+        for position in self.cursors.iter_mut().flatten() {
+            *position = (*position).min(len);
         }
         trimmed
     }
@@ -1557,7 +1562,11 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             self.write_indent(options);
         }
         self.pending_indent = M::State::default();
-        self.trim_text();
+        // Most lines end in content. Keep trimming and cursor adjustment
+        // off the ordinary line path.
+        if matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
+            self.trim_text();
+        }
         if INDENT_SLOTS != 0 {
             self.emitted_indent[0] = None;
         }
