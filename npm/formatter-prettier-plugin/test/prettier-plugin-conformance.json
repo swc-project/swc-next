@@ -45283,6 +45283,87 @@
         "prettierNative": "it(\"test\", function (done, // @ts-expect-error\nresult: Missing) {\n  return done(\n    result,\n  )\n})\n"
       }
     ],
+    "ts/call-frame-layout/test-generic-bound-comment.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"accepts constrained inputs\", <\n  Input extends // source\n    Model,\n  Output,\n>() => {\n  check();\n});\n",
+        "prettierNative": "test(\"accepts constrained inputs\", <Input extends // source\n  Model, Output>() => {\n  check();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"accepts constrained inputs\", <\n  Input extends // source\n    Model,\n  Output,\n>() => {\n  check();\n});\n",
+        "prettierNative": "test(\"accepts constrained inputs\", <Input extends // source\n  Model, Output>() => {\n  check();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 18,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "test(\"accepts constrained inputs\", <\n  Input extends // source\n    Model,\n  Output,\n>() => {\n  check()\n})\n",
+        "prettierNative": "test(\"accepts constrained inputs\", <Input extends // source\n  Model, Output>() => {\n  check()\n})\n"
+      }
+    ],
+    "ts/call-frame-layout/test-generic-constraint.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "describe(\"defineProps w/ type declaration + withDefaults\", <\n  T extends string,\n>() => {\n  test();\n});\n",
+        "prettierNative": "describe(\"defineProps w/ type declaration + withDefaults\", <T extends\n  string>() => {\n  test();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "describe(\"defineProps w/ type declaration + withDefaults\", <\n  T extends string,\n>() => {\n  test();\n});\n",
+        "prettierNative": "describe(\"defineProps w/ type declaration + withDefaults\", <T extends\n  string>() => {\n  test();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 18,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "describe(\"defineProps w/ type declaration + withDefaults\", <\n  T extends\n    string,\n>() => {\n  test()\n})\n",
+        "prettierNative": "describe(\"defineProps w/ type declaration + withDefaults\", <T extends\n  string>() => {\n  test()\n})\n"
+      }
+    ],
+    "ts/call-frame-layout/test-generic-default.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"returns the default value when the input is missing\", function <\n  T = string,\n>() {\n  check();\n});\n",
+        "prettierNative": "test(\"returns the default value when the input is missing\", function <T =\n  string>() {\n  check();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 36,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "test(\"returns the default value when the input is missing\", function <\n  T = string,\n>() {\n  check();\n});\n",
+        "prettierNative": "test(\"returns the default value when the input is missing\", function <T =\n  string>() {\n  check();\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 18,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "test(\"returns the default value when the input is missing\", function <\n  T = string,\n>() {\n  check()\n})\n",
+        "prettierNative": "test(\"returns the default value when the input is missing\", function <T =\n  string>() {\n  check()\n})\n"
+      }
+    ],
     "ts/call-type-arguments/call-first-last-callback.ts": [
       {
         "options": {

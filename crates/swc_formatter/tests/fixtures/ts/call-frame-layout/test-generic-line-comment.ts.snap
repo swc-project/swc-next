@@ -1,0 +1,37 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+test("maps an input to an output", <Input, // source
+  Output>() => {
+  check();
+});
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+test("maps an input to an output", <
+  Input, // source
+  Output,
+>() => {
+  check();
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":36}
+---------- Output ----------
+test("maps an input to an output", <
+  Input, // source
+  Output,
+>() => {
+  check();
+});
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":18,"semicolons":"as-needed"}
+---------- Output ----------
+test("maps an input to an output", <
+  Input, // source
+  Output,
+>() => {
+  check()
+})

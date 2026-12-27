@@ -16,7 +16,6 @@ use crate::formatter::comments::{
 };
 use crate::formatter::functions::{FunctionBodyAttachment, SignatureBoundaryRole};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lists::TrailingCommaPolicy;
 use crate::formatter::parameters::{
     ArrowParameterParentheses, ParameterFrame, SignatureParameterLayout, SourceParameters,
 };
@@ -26,10 +25,9 @@ use crate::formatter::types::TypeGap;
 use crate::formatter::types::callable::{
     SignatureReturn, SignatureReturnDelimiter, SignatureReturnEolTarget,
 };
-use crate::formatter::types::generics::TypeParameterContext;
 use crate::{
-    FormatError, TrailingCommas,
-    document::{ConditionTarget, Fragment, RecordedGroup, Writer},
+    FormatError,
+    document::{Fragment, RecordedGroup, Writer},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1322,27 +1320,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     FlatSeparator::Empty
                 };
                 self.format_type_gap(generic.prefix, prefix_separator, writer)?;
-                let tail = if generic.requires_comma {
-                    TrailingCommaPolicy::Required
-                } else if self.options.trailing_commas == TrailingCommas::None {
-                    TrailingCommaPolicy::Forbidden
-                } else {
-                    TrailingCommaPolicy::IfBreak(ConditionTarget::Current)
-                };
-                let mut write_generics = |writer: &mut Writer<'ast>| {
-                    self.format_type_parameters_with_tail(
-                        generic.node,
-                        TypeParameterContext::Callable,
-                        generic.mode,
-                        tail,
-                        writer,
-                    )
-                };
-                if parameters.frame() == ParameterFrame::Fixed {
-                    writer.flat(write_generics)?;
-                } else {
-                    write_generics(writer)?;
-                }
+                self.format_signature_type_parameters(
+                    generic.node,
+                    generic.mode,
+                    parameters.frame(),
+                    generic.requires_comma,
+                    writer,
+                )?;
                 self.format_type_gap(generic.following, FlatSeparator::Empty, writer)?;
             }
             self.format_source_parameters_with_layout(parameters, None, parameter_layout, writer)?;

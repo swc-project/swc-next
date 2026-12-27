@@ -584,6 +584,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             generics,
         })
     }
+
+    pub(super) fn format_signature_type_parameters(
+        &mut self,
+        node: TsTypeParameterDeclaration,
+        mode: ContentMode,
+        frame: ParameterFrame,
+        requires_comma: bool,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let mut write = |writer: &mut Writer<'ast>| {
+            self.format_type_parameters_with_shape(
+                node,
+                TypeParameterContext::Callable,
+                mode,
+                requires_comma,
+                writer,
+            )
+        };
+        if frame == ParameterFrame::Ordinary {
+            return write(writer).map(|_| ());
+        }
+
+        // Compact signatures keep simple type parameters together. With a constraint
+        // or default, keep the list's own breaks available before breaking the bound.
+        let (doc, shape) = writer.record_with_value(write)?;
+        if !shape.has_formatted_bounds
+            && let Some(flat) = doc.try_flat()
+        {
+            writer.write_flat_fragment(flat);
+        } else {
+            writer.write_fragment(doc);
+        }
+        Ok(())
+    }
+
     pub(super) fn format_function_signature(
         &mut self,
         signature: PreparedFunctionSignature<'ast>,
@@ -612,19 +647,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.format_type_gap(gap, FlatSeparator::Space, writer)?
                 }
             }
-            let mut write_generics = |writer: &mut Writer<'ast>| {
-                self.format_type_parameters(
-                    generic.node,
-                    TypeParameterContext::Callable,
-                    generic.mode,
-                    writer,
-                )
-            };
-            if signature.parameters.source.frame() == ParameterFrame::Fixed {
-                writer.flat(write_generics)?;
-            } else {
-                write_generics(writer)?;
-            }
+            self.format_signature_type_parameters(
+                generic.node,
+                generic.mode,
+                signature.parameters.source.frame(),
+                false,
+                writer,
+            )?;
             self.format_type_gap(generic.following, FlatSeparator::Empty, writer)?;
         }
         writer.group(false, |writer| {
