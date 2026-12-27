@@ -1,6 +1,5 @@
 use std::range::Range;
 
-use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     DocumentProducer, FormatContext, FormatEdit, FormatSession, RangeDocument,
     RangeDocumentProducer, selected_text,
@@ -116,14 +115,8 @@ impl RangeDocumentProducer for JsonDocumentProducer {
                 doc.finish(),
             )));
         }
-        let mut doc = self.produce(context, source, options)?;
-        if source.starts_with('\u{feff}') {
-            let mut writer = Writer::new(context.allocator());
-            writer.text("\u{feff}");
-            writer.write_doc(&doc);
-            doc = writer.finish();
-        }
-        Ok(Some(RangeDocument::new(range, "", "", doc)))
+        let doc = self.produce(context, source, options)?;
+        Ok(Some(RangeDocument::whole(context.allocator(), source, doc)))
     }
 }
 

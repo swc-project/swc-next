@@ -62,14 +62,8 @@ impl RangeDocumentProducer for YamlDocumentProducer {
             return Ok(None);
         }
         if text.len() == source.len() {
-            let mut doc = self.write(context, source, *options)?.finish();
-            if source.starts_with('\u{feff}') {
-                let mut writer = Writer::new(context.allocator());
-                writer.text("\u{feff}");
-                writer.write_doc(&doc);
-                doc = writer.finish();
-            }
-            return Ok(Some(RangeDocument::new(requested, "", "", doc)));
+            let doc = self.write(context, source, *options)?.finish();
+            return Ok(Some(RangeDocument::whole(context.allocator(), source, doc)));
         }
 
         let content = text.trim_ascii_start();

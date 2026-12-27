@@ -94,15 +94,10 @@ fn selection(source: &str, requested: Range<u32>) -> Result<Option<Range<u32>>, 
 impl<'a> Formatter<'a, '_, '_> {
     fn range(&mut self, requested: Range<u32>) -> Result<Option<RangeDocument<'a>>, EmbeddedError> {
         let source = self.document.source();
+        let allocator = self.context.allocator();
         if requested.start == 0 && requested.end == source.len() as u32 {
-            let mut doc = self.document()?;
-            if source.starts_with('\u{feff}') {
-                let mut writer = Writer::new(self.context.allocator());
-                writer.text("\u{feff}");
-                writer.write_doc(&doc);
-                doc = writer.finish();
-            }
-            return Ok(Some(RangeDocument::new(requested, "", "", doc)));
+            let doc = self.document()?;
+            return Ok(Some(RangeDocument::whole(allocator, source, doc)));
         }
         let blocks = &self.document.blocks;
         let Some(window) = selected_blocks(blocks, requested) else {
@@ -112,7 +107,7 @@ impl<'a> Formatter<'a, '_, '_> {
             start: blocks[window.start].span().start,
             end: blocks[window.end - 1].span().end,
         };
-        let mut writer = Writer::new(self.context.allocator());
+        let mut writer = Writer::new(allocator);
         self.block_window(blocks, window, &mut writer)?;
         // Both hosts splice the file's trailing whitespace back from the original source.
         let printable_end = source.trim_end_matches(MARKDOWN_WHITESPACE).len() as u32;

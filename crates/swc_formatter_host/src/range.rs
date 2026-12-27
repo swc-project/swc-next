@@ -1,6 +1,7 @@
 use std::{error::Error, fmt, range::Range};
 
-use swc_next_formatter_core::{Doc, PrintOptions};
+use swc_next_allocator::Allocator;
+use swc_next_formatter_core::{Doc, PrintOptions, Writer};
 
 use crate::{DocumentProducer, FormatContext};
 
@@ -118,6 +119,37 @@ impl<'a> RangeDocument<'a> {
             line_prefix,
             indent,
         }
+    }
+
+    /// Replace the entire validated source. The producer supplies a document
+    /// without the file BOM, which belongs to the replacement.
+    pub fn whole(allocator: &'a Allocator, source: &str, mut document: Doc<'a>) -> Self {
+        let end = u32::try_from(source.len()).expect("range source must fit in u32");
+        if source.starts_with('\u{feff}') {
+            let mut writer = Writer::new(allocator);
+            writer.text("\u{feff}");
+            writer.write_doc(&document);
+            document = writer.finish();
+        }
+        Self::new(0..end, "", "", document)
+    }
+
+    /// Position a validated range on a CR- or LF-delimited line. Keep the
+    /// prefix for width, using only leading spaces and tabs after any BOM
+    /// to indent continuation lines.
+    pub fn from_source_line(
+        source: &'a str,
+        range: impl Into<Range<u32>>,
+        document: Doc<'a>,
+    ) -> Self {
+        let range = range.into();
+        let prefix = source[..range.start as usize]
+            .rsplit(['\r', '\n'])
+            .next()
+            .unwrap();
+        let line = prefix.trim_start_matches('\u{feff}');
+        let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+        Self::new(range, prefix, indent, document)
     }
 
     pub fn source_range(&self) -> Range<u32> {
