@@ -13,7 +13,7 @@ use super::{
     GroupRequest, IndentRange, Instruction, LabelId, RichIndentKind,
     facts::{Facts, ScopeFacts},
     instruction::IndentPart,
-    text::Text,
+    text::{Text, Width},
     thin::ThinStr,
     wire,
 };
@@ -51,81 +51,74 @@ enum Op {
     Text(u32, u32),
     IndentPadding(u32),
     Line(u8),
-    Start(ScopeStart),
     End,
-    Ref(u32),
-    Choices(Range<u32>),
+    Ref,
+    Choices(u32),
     Group {
         expanded: bool,
         id: u32,
-        children: Range<u32>,
+        state_count: u32,
     },
-    IfBreak(u32, u32, u32),
-    IfIndentWidth(IndentRange, u32, u32),
-    Simple(u8),
+    IfBreak(u32),
+    IfIndentWidth(IndentRange),
+    LineSuffixBoundary,
+    Trim,
+    Cursor,
+    BreakParent,
+    StartGroup {
+        expanded: bool,
+        id: u32,
+    },
+    StartIndent,
+    StartAlign(u32),
+    StartIndentIfBreak {
+        id: u32,
+        negate: bool,
+    },
+    StartIfBreak {
+        broken: bool,
+        id: u32,
+    },
+    StartFill,
+    StartFillPart,
+    StartSuffix,
+    StartAbsoluteIndent(u32),
+    StartAbsoluteIndentPrefix(u32, u32),
+    StartIndentPart(IndentPart),
+    StartAlignText(u32, u32),
+    StartRichIndent(RichIndentKind),
+    StartLabel(LabelId),
 }
 
-#[derive(Debug)]
-enum ScopeStart {
-    Group { expanded: bool, id: u32 },
-    Indent,
-    Align(u32),
-    IndentIfBreak { id: u32, negate: bool },
-    IfBreak { broken: bool, id: u32 },
-    Fill,
-    FillPart,
-    Suffix,
-    AbsoluteIndent(u32),
-    AbsoluteIndentPrefix(u32, u32),
-    IndentPart(IndentPart),
-    AlignText(u32, u32),
-    RichIndent(RichIndentKind),
-    Label(LabelId),
-}
+// Keeping scope starts in Op leaves room for two operands and flags
+// without adding a second discriminant to every operation.
+const _: () = assert!(std::mem::size_of::<Op>() <= 12);
 
 struct Reader<'a> {
     bytes: &'a [u8],
-    at: usize,
 }
 
 impl<'a> Reader<'a> {
     fn byte(&mut self) -> Result<u8> {
-        let b = *self
-            .bytes
-            .get(self.at)
-            .ok_or(DocumentBufferError::InvalidDocument)?;
-        self.at += 1;
-        Ok(b)
+        self.bytes
+            .split_off_first()
+            .copied()
+            .ok_or(DocumentBufferError::InvalidDocument)
     }
 
     fn word(&mut self) -> Result<u32> {
-        let end = self
-            .at
-            .checked_add(4)
-            .ok_or(DocumentBufferError::InvalidDocument)?;
-        let bytes = self
+        let (word, rest) = self
             .bytes
-            .get(self.at..end)
+            .split_first_chunk::<4>()
             .ok_or(DocumentBufferError::InvalidDocument)?;
-        self.at = end;
-        Ok(u32::from_le_bytes(
-            bytes
-                .try_into()
-                .map_err(|_| DocumentBufferError::InvalidDocument)?,
-        ))
+        self.bytes = rest;
+        Ok(u32::from_le_bytes(*word))
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8]> {
-        let end = self
-            .at
-            .checked_add(len)
-            .ok_or(DocumentBufferError::InvalidDocument)?;
-        let slice = self
-            .bytes
-            .get(self.at..end)
-            .ok_or(DocumentBufferError::InvalidDocument)?;
-        self.at = end;
-        Ok(slice)
+        self.bytes
+            .split_off(..len)
+            .ok_or(DocumentBufferError::InvalidDocument)
     }
 }
 
@@ -133,19 +126,19 @@ fn label_count(data: &[u8]) -> Result<Option<u32>> {
     if data.is_empty() {
         return Ok(None);
     }
-    let mut reader = Reader { bytes: data, at: 0 };
-    if reader.word()? as usize != data.len() - reader.at {
+    let mut reader = Reader { bytes: data };
+    if reader.word()? as usize != reader.bytes.len() {
         return Err(DocumentBufferError::InvalidDocument);
     }
     let count = reader.word()?;
-    if count == 0 || count as usize > (data.len() - reader.at) / 4 {
+    if count == 0 || count as usize > reader.bytes.len() / 4 {
         return Err(DocumentBufferError::InvalidDocument);
     }
     for _ in 0..count {
         let len = reader.word()? as usize;
         reader.take(len)?;
     }
-    if reader.at != data.len() {
+    if !reader.bytes.is_empty() {
         return Err(DocumentBufferError::InvalidDocument);
     }
     Ok(Some(count))
@@ -155,36 +148,31 @@ struct ParseState {
     fragment_count: usize,
     scopes: Vec<u8>,
     max_label: Option<u32>,
-    // Keep all edges in wire order. Graph traversal and variable-length
-    // instructions can then share the same validated fragment IDs.
+    // Both dependency traversal and construction consume these edges in
+    // wire order within each fragment. Ops only need variable list lengths.
     references: Vec<u32>,
     ops: Vec<Op>,
 }
 
 impl ParseState {
-    fn reference(&mut self, r: &mut Reader<'_>) -> Result<u32> {
+    fn reference(&mut self, r: &mut Reader<'_>) -> Result<()> {
         let id = r.word()?;
         if id as usize >= self.fragment_count {
             return Err(DocumentBufferError::InvalidDocument);
         }
         self.references.push(id);
-        Ok(id)
+        Ok(())
     }
 
-    fn reference_list(&mut self, r: &mut Reader<'_>) -> Result<()> {
-        let n = r.word()? as usize;
-        if n == 0 || n > (r.bytes.len() - r.at) / 4 {
+    fn reference_list(&mut self, r: &mut Reader<'_>) -> Result<u32> {
+        let n = r.word()?;
+        if n == 0 || n as usize > r.bytes.len() / 4 {
             return Err(DocumentBufferError::InvalidDocument);
         }
         for _ in 0..n {
             self.reference(r)?;
         }
-        Ok(())
-    }
-
-    fn reference_offset(&self) -> u32 {
-        // Every reference consumes four bytes of a u32-sized input.
-        self.references.len() as u32
+        Ok(n)
     }
 }
 
@@ -204,12 +192,18 @@ pub(super) fn fragment_table<T>(count: usize) -> Result<Vec<T>> {
 }
 
 fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment> {
-    let mut r = Reader { bytes, at: 0 };
+    let mut r = Reader { bytes };
     let ops_start = state.ops.len();
     let children_start = state.references.len();
     debug_assert!(state.scopes.is_empty());
-    while r.at < bytes.len() {
-        let tag = r.byte()?;
+    // The bounds-checked fragment excludes the pool and labels. Estimate
+    // one op per eight bytes and preserve Vec's power-of-two growth.
+    // Cap the hint at 4096 ops even if the first tag is invalid.
+    if ops_start == 0 {
+        let hint = bytes.len().min(32 * 1024).next_power_of_two() / 8;
+        state.ops.reserve(hint);
+    }
+    while let Some(&tag) = r.bytes.split_off_first() {
         let op = match tag {
             0 => Op::Text(r.word()?, r.word()?),
             2 => {
@@ -226,27 +220,27 @@ fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment
                 }
                 let id = r.word()?;
                 state.scopes.push(tag);
-                Op::Start(if tag == 3 {
-                    ScopeStart::Group {
+                if tag == 3 {
+                    Op::StartGroup {
                         expanded: flag != 0,
                         id,
                     }
                 } else {
-                    ScopeStart::IfBreak {
+                    Op::StartIfBreak {
                         broken: flag != 0,
                         id,
                     }
-                })
+                }
             }
             4 | 11 | 12 | 14 => {
                 state.scopes.push(tag);
-                Op::Start(match tag {
-                    4 => ScopeStart::Indent,
-                    11 => ScopeStart::Fill,
-                    12 => ScopeStart::FillPart,
-                    14 => ScopeStart::Suffix,
+                match tag {
+                    4 => Op::StartIndent,
+                    11 => Op::StartFill,
+                    12 => Op::StartFillPart,
+                    14 => Op::StartSuffix,
                     _ => unreachable!(),
-                })
+                }
             }
             7 => {
                 let flags = r.byte()?;
@@ -255,74 +249,75 @@ fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment
                 }
                 let id = r.word()?;
                 state.scopes.push(tag);
-                Op::Start(ScopeStart::IndentIfBreak {
+                Op::StartIndentIfBreak {
                     id,
                     negate: flags != 0,
-                })
+                }
             }
             6 | 19 | 30 | 33 | 35 => {
                 let value = r.word()?;
                 state.scopes.push(tag);
-                Op::Start(match tag {
-                    6 => ScopeStart::Align(value),
-                    19 => ScopeStart::AbsoluteIndent(value),
-                    33 => ScopeStart::IndentPart(IndentPart::Remainder(value)),
-                    35 => ScopeStart::IndentPart(IndentPart::Prefix(value)),
+                match tag {
+                    6 => Op::StartAlign(value),
+                    19 => Op::StartAbsoluteIndent(value),
+                    33 => Op::StartIndentPart(IndentPart::Remainder(value)),
+                    35 => Op::StartIndentPart(IndentPart::Prefix(value)),
                     30 if value > wire::MAX_SPACE_INDENT => {
                         return Err(DocumentBufferError::LimitExceeded);
                     }
-                    30 => {
-                        ScopeStart::RichIndent(RichIndentKind::SpaceIndent(NonZeroU32::new(value)))
-                    }
+                    30 => Op::StartRichIndent(RichIndentKind::SpaceIndent(NonZeroU32::new(value))),
                     _ => unreachable!(),
-                })
+                }
             }
-            9 => Op::Ref(state.reference(&mut r)?),
-            10 => {
-                let start = state.reference_offset();
-                state.reference_list(&mut r)?;
-                Op::Choices(start..state.reference_offset())
+            9 => {
+                state.reference(&mut r)?;
+                Op::Ref
             }
+            10 => Op::Choices(state.reference_list(&mut r)?),
             22 => {
                 let flags = r.byte()?;
                 if flags & !3 != 0 {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 let id = r.word()?;
-                let start = state.reference_offset();
                 state.reference(&mut r)?;
-                if flags & 2 != 0 {
-                    state.reference_list(&mut r)?;
-                }
+                let state_count = if flags & 2 != 0 {
+                    state.reference_list(&mut r)?
+                } else {
+                    0
+                };
                 Op::Group {
                     expanded: flags & 1 != 0,
                     id,
-                    children: start..state.reference_offset(),
+                    state_count,
                 }
             }
             23 | 32 => {
                 let start = r.word()?;
                 let len = r.word()?;
                 state.scopes.push(tag);
-                Op::Start(if tag == 23 {
-                    ScopeStart::AlignText(start, len)
+                if tag == 23 {
+                    Op::StartAlignText(start, len)
                 } else {
-                    ScopeStart::AbsoluteIndentPrefix(start, len)
-                })
+                    Op::StartAbsoluteIndentPrefix(start, len)
+                }
             }
             24..=26 => {
                 state.scopes.push(tag);
-                Op::Start(ScopeStart::RichIndent(
+                Op::StartRichIndent(
                     wire::rich_indent_kind(tag).ok_or(DocumentBufferError::InvalidDocument)?,
-                ))
+                )
             }
             34 => Op::IndentPadding(r.word()?),
-            15 | 16 | 27 | 28 => Op::Simple(tag),
+            15 => Op::LineSuffixBoundary,
+            16 => Op::BreakParent,
+            27 => Op::Trim,
+            28 => Op::Cursor,
             29 => {
                 state.scopes.push(tag);
                 let id = r.word()?;
                 state.max_label = state.max_label.max(Some(id));
-                Op::Start(ScopeStart::Label(LabelId(id)))
+                Op::StartLabel(LabelId(id))
             }
             17 => {
                 let end = r.byte()?;
@@ -341,17 +336,16 @@ fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment
                 if min > max || max > IndentWidth::MAX {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
-                Op::IfIndentWidth(
-                    IndentRange { min, max },
-                    state.reference(&mut r)?,
-                    state.reference(&mut r)?,
-                )
+                state.reference(&mut r)?;
+                state.reference(&mut r)?;
+                Op::IfIndentWidth(IndentRange { min, max })
             }
-            21 => Op::IfBreak(
-                r.word()?,
-                state.reference(&mut r)?,
-                state.reference(&mut r)?,
-            ),
+            21 => {
+                let id = r.word()?;
+                state.reference(&mut r)?;
+                state.reference(&mut r)?;
+                Op::IfBreak(id)
+            }
             _ => return Err(DocumentBufferError::InvalidDocument),
         };
         state.ops.push(op);
@@ -494,7 +488,6 @@ enum ScopeFrame<'a> {
         outer_fill: FillPosition,
         outer_requires_fill: bool,
     },
-    AbsoluteIndent,
     RichIndent(RichIndentKind),
     Label,
 }
@@ -559,15 +552,19 @@ fn make_conditional<'a>(
     Ok(())
 }
 
+// Keep the same compact source and width as the emitted instruction.
+type CachedText<'a> = (ThinStr<'a>, Width);
+
 struct TextCache<'a> {
-    slots: Vec<Option<(u64, Text<'a>)>>,
-    overflow: HashMap<u64, Text<'a>>,
+    slots: Vec<Option<(u64, CachedText<'a>)>>,
+    overflow: HashMap<u64, CachedText<'a>>,
 }
 
 impl<'a> TextCache<'a> {
     fn new(ops: usize, pool_len: usize) -> Self {
-        // Bound storage even for a single long literal or a repetitive document.
-        let capacity = ops.min(pool_len).min(2048).next_power_of_two();
+        // Allow a direct slot per two operations, bounded by the pool and
+        // a fixed limit for repetitive or untrusted documents.
+        let capacity = ops.div_ceil(2).min(pool_len).min(8_192).next_power_of_two();
         Self {
             slots: vec![None; capacity],
             overflow: HashMap::new(),
@@ -580,14 +577,15 @@ impl<'a> TextCache<'a> {
         budget: &mut usize,
         start: u32,
         len: u32,
-    ) -> Result<Text<'a>> {
+    ) -> Result<CachedText<'a>> {
         let key = (u64::from(start) << 32) | u64::from(len);
         let mask = self.slots.len() - 1;
         let index = rustc_hash::FxBuildHasher.hash_one(key) as usize & mask;
         let slot = &mut self.slots[index];
         // Keep the first range in each slot. Collisions stay in the map so
         // every distinct range is charged against the budget exactly once.
-        let mut decode = || pool_string(pool, budget, start, len).map(Text::new);
+        let mut decode =
+            || pool_string(pool, budget, start, len).map(|source| Text::new(source).into_parts());
         match slot {
             Some((stored, text)) if *stored == key => Ok(*text),
             None => {
@@ -639,11 +637,16 @@ fn build<'a>(
     built: &[Option<(Fragment<'a>, bool)>],
     state: &mut BuildState<'a>,
 ) -> Result<(Fragment<'a>, bool)> {
-    let resolve = |id: u32| built[id as usize].ok_or(DocumentBufferError::InvalidDocument);
-    let children = |range: &Range<u32>| &references[range.start as usize..range.end as usize];
+    let mut children = references.iter();
+    let mut next_child = || {
+        let id = *children
+            .next()
+            .ok_or(DocumentBufferError::InvalidDocument)?;
+        built[id as usize].ok_or(DocumentBufferError::InvalidDocument)
+    };
     // A reference-only fragment shares its target, including any enclosing fill requirement.
-    if let [Op::Ref(id)] = ops {
-        return resolve(*id);
+    if let [Op::Ref] = ops {
+        return next_child();
     }
     let BuildState {
         ids,
@@ -662,12 +665,13 @@ fn build<'a>(
     debug_assert!(frames.is_empty());
     let empty = (Fragment::empty(), false);
     for op in ops {
-        match op {
+        let start = context.elements.len();
+        match *op {
             Op::Text(start, len) => {
-                let text = texts.get(pool, text_budget, *start, *len)?;
-                context.push(Instruction::text(text));
+                let (source, width) = texts.get(pool, text_budget, start, len)?;
+                context.push(Instruction::Text { source, width });
             }
-            Op::IndentPadding(used) => context.push(Instruction::IndentPadding(*used)),
+            Op::IndentPadding(used) => context.push(Instruction::IndentPadding(used)),
             Op::Line(kind) => {
                 let element = match kind {
                     0 => Instruction::NormalLine,
@@ -683,124 +687,115 @@ fn build<'a>(
                 };
                 context.push(element);
             }
-            Op::Start(scope) => {
-                let start = context.elements.len();
-                let frame = match *scope {
-                    ScopeStart::Label(id) => {
-                        context.push(Instruction::StartLabel(id));
-                        ScopeFrame::Label
-                    }
-                    ScopeStart::Group { expanded, id } => {
-                        let outer = context.facts.begin_group();
-                        context.push(Instruction::StartGroup {
-                            request: GroupRequest::from(expanded),
-                            effect: BreakEffect::default(),
-                            id: group(ids, id)?,
-                            end_offset: 0,
-                        });
-                        ScopeFrame::Group { start, outer }
-                    }
-                    ScopeStart::Indent => {
-                        context.push(Instruction::StartIndent);
-                        ScopeFrame::Indent
-                    }
-                    ScopeStart::Align(width) => {
-                        if width != 0 {
-                            context.push(Instruction::StartAlign { width });
-                        }
-                        ScopeFrame::Align { width }
-                    }
-                    ScopeStart::IndentIfBreak { id, negate } => {
-                        context.push(Instruction::StartIndentIfBreak {
-                            target: target(ids, id)?,
-                            negate,
-                            end_offset: 0,
-                        });
-                        ScopeFrame::IndentIfBreak { start }
-                    }
-                    ScopeStart::IfBreak { broken, id } => {
-                        let outer = std::mem::replace(&mut context, Context::new(allocator, 0));
-                        ScopeFrame::IfBreak { broken, id, outer }
-                    }
-                    ScopeStart::Fill => {
-                        let outer = std::mem::replace(&mut context.fill, FillPosition::Body);
-                        context.push(Instruction::StartFill);
-                        ScopeFrame::Fill { outer }
-                    }
-                    ScopeStart::FillPart => {
-                        context.require_fill_body(true)?;
-                        let outer = std::mem::replace(&mut context.fill, FillPosition::Part);
-                        context.push(Instruction::StartFillPart { end_offset: 0 });
-                        ScopeFrame::FillPart { start, outer }
-                    }
-                    ScopeStart::Suffix => {
-                        let outer_fill =
-                            std::mem::replace(&mut context.fill, FillPosition::Outside);
-                        let outer_requires_fill = context.requires_fill;
-                        context.requires_fill = false;
-                        context.push(Instruction::StartLineSuffix { end_offset: 0 });
-                        ScopeFrame::Suffix {
-                            start,
-                            outer_fill,
-                            outer_requires_fill,
-                        }
-                    }
-                    ScopeStart::AlignText(start, len) => {
-                        let key = (start, len);
-                        let text = if let Some(text) = prefixes.get(&key) {
-                            *text
-                        } else {
-                            let source = pool_string(pool, text_budget, start, len)?;
-                            let text = &*allocator.alloc(AlignText {
-                                source,
-                                width: crate::measure_text_width(source),
-                            });
-                            prefixes.insert(key, text);
-                            text
-                        };
-                        context.push(Instruction::StartAlignText(text));
-                        ScopeFrame::RichIndent(RichIndentKind::AlignText)
-                    }
-                    ScopeStart::RichIndent(kind) => {
-                        context.push(match kind {
-                            RichIndentKind::Dedent => Instruction::StartDedent,
-                            RichIndentKind::MarkRoot => Instruction::StartMarkRoot,
-                            RichIndentKind::DedentToRoot => Instruction::StartDedentToRoot,
-                            RichIndentKind::SpaceIndent(width) => {
-                                Instruction::StartSpaceIndent(width)
-                            }
-                            RichIndentKind::AlignText => {
-                                return Err(DocumentBufferError::InvalidDocument);
-                            }
-                        });
-                        ScopeFrame::RichIndent(kind)
-                    }
-                    ScopeStart::AbsoluteIndentPrefix(start, len) => {
-                        let key = (start, len);
-                        let prefix = if let Some(prefix) = indent_prefixes.get(&key) {
-                            *prefix
-                        } else {
-                            let source = pool_string(pool, text_budget, start, len)?;
-                            if !super::indent::valid_prefix(source) {
-                                return Err(DocumentBufferError::InvalidDocument);
-                            }
-                            let prefix = ThinStr::new(source);
-                            indent_prefixes.insert(key, prefix);
-                            prefix
-                        };
-                        context.push(Instruction::StartAbsoluteIndentPrefix(prefix));
-                        ScopeFrame::Indent
-                    }
-                    ScopeStart::IndentPart(part) => {
-                        context.push(Instruction::StartIndentPart(part));
-                        ScopeFrame::Indent
-                    }
-                    ScopeStart::AbsoluteIndent(width) => {
-                        context.push(Instruction::StartAbsoluteIndent { width });
-                        ScopeFrame::AbsoluteIndent
-                    }
+            Op::StartLabel(id) => {
+                context.push(Instruction::StartLabel(id));
+                frames.push(ScopeFrame::Label);
+            }
+            Op::StartGroup { expanded, id } => {
+                let outer = context.facts.begin_group();
+                context.push(Instruction::StartGroup {
+                    request: GroupRequest::from(expanded),
+                    effect: BreakEffect::default(),
+                    id: group(ids, id)?,
+                    end_offset: 0,
+                });
+                frames.push(ScopeFrame::Group { start, outer });
+            }
+            Op::StartIndent => {
+                context.push(Instruction::StartIndent);
+                frames.push(ScopeFrame::Indent);
+            }
+            Op::StartAlign(width) => {
+                if width != 0 {
+                    context.push(Instruction::StartAlign { width });
+                }
+                frames.push(ScopeFrame::Align { width });
+            }
+            Op::StartIndentIfBreak { id, negate } => {
+                context.push(Instruction::StartIndentIfBreak {
+                    target: target(ids, id)?,
+                    negate,
+                    end_offset: 0,
+                });
+                frames.push(ScopeFrame::IndentIfBreak { start });
+            }
+            Op::StartIfBreak { broken, id } => {
+                let outer = std::mem::replace(&mut context, Context::new(allocator, 0));
+                frames.push(ScopeFrame::IfBreak { broken, id, outer });
+            }
+            Op::StartFill => {
+                let outer = std::mem::replace(&mut context.fill, FillPosition::Body);
+                context.push(Instruction::StartFill);
+                frames.push(ScopeFrame::Fill { outer });
+            }
+            Op::StartFillPart => {
+                context.require_fill_body(true)?;
+                let outer = std::mem::replace(&mut context.fill, FillPosition::Part);
+                context.push(Instruction::StartFillPart { end_offset: 0 });
+                frames.push(ScopeFrame::FillPart { start, outer });
+            }
+            Op::StartSuffix => {
+                let outer_fill = std::mem::replace(&mut context.fill, FillPosition::Outside);
+                let outer_requires_fill = context.requires_fill;
+                context.requires_fill = false;
+                context.push(Instruction::StartLineSuffix { end_offset: 0 });
+                frames.push(ScopeFrame::Suffix {
+                    start,
+                    outer_fill,
+                    outer_requires_fill,
+                });
+            }
+            Op::StartAlignText(start, len) => {
+                let key = (start, len);
+                let text = if let Some(text) = prefixes.get(&key) {
+                    *text
+                } else {
+                    let source = pool_string(pool, text_budget, start, len)?;
+                    let text = &*allocator.alloc(AlignText {
+                        source,
+                        width: crate::measure_text_width(source),
+                    });
+                    prefixes.insert(key, text);
+                    text
                 };
-                frames.push(frame);
+                context.push(Instruction::StartAlignText(text));
+                frames.push(ScopeFrame::RichIndent(RichIndentKind::AlignText));
+            }
+            Op::StartRichIndent(kind) => {
+                context.push(match kind {
+                    RichIndentKind::Dedent => Instruction::StartDedent,
+                    RichIndentKind::MarkRoot => Instruction::StartMarkRoot,
+                    RichIndentKind::DedentToRoot => Instruction::StartDedentToRoot,
+                    RichIndentKind::SpaceIndent(width) => Instruction::StartSpaceIndent(width),
+                    RichIndentKind::AlignText => {
+                        return Err(DocumentBufferError::InvalidDocument);
+                    }
+                });
+                frames.push(ScopeFrame::RichIndent(kind));
+            }
+            Op::StartAbsoluteIndentPrefix(start, len) => {
+                let key = (start, len);
+                let prefix = if let Some(prefix) = indent_prefixes.get(&key) {
+                    *prefix
+                } else {
+                    let source = pool_string(pool, text_budget, start, len)?;
+                    if !super::indent::valid_prefix(source) {
+                        return Err(DocumentBufferError::InvalidDocument);
+                    }
+                    let prefix = ThinStr::new(source);
+                    indent_prefixes.insert(key, prefix);
+                    prefix
+                };
+                context.push(Instruction::StartAbsoluteIndentPrefix(prefix));
+                frames.push(ScopeFrame::Indent);
+            }
+            Op::StartIndentPart(part) => {
+                context.push(Instruction::StartIndentPart(part));
+                frames.push(ScopeFrame::Indent);
+            }
+            Op::StartAbsoluteIndent(width) => {
+                context.push(Instruction::StartAbsoluteIndent { width });
+                frames.push(ScopeFrame::Indent);
             }
             Op::End => {
                 // Parsing has already checked matching wire scope tags.
@@ -840,7 +835,7 @@ fn build<'a>(
                     ScopeFrame::RichIndent(kind) => {
                         context.push(Instruction::EndRichIndent(kind));
                     }
-                    ScopeFrame::Indent | ScopeFrame::AbsoluteIndent => {
+                    ScopeFrame::Indent => {
                         context.push(Instruction::EndIndent);
                     }
                     ScopeFrame::Align { width } => {
@@ -905,38 +900,35 @@ fn build<'a>(
                     }
                 }
             }
-            Op::Ref(id) => {
-                let (fragment, requires_fill) = resolve(*id)?;
+            Op::Ref => {
+                let (fragment, requires_fill) = next_child()?;
                 context.append_fragment(fragment, requires_fill)?;
             }
-            Op::IfIndentWidth(test, yes, no) => {
-                let yes = resolve(*yes)?;
-                let no = resolve(*no)?;
+            Op::IfIndentWidth(test) => {
+                let yes = next_child()?;
+                let no = next_child()?;
                 make_conditional(
                     allocator,
                     &mut context,
-                    Condition::IndentWidth(*test),
+                    Condition::IndentWidth(test),
                     yes,
                     no,
                 )?;
             }
-            Op::IfBreak(id, broken, flat) => {
-                let broken = resolve(*broken)?;
-                let flat = resolve(*flat)?;
-                let condition = Condition::Break(target(ids, *id)?);
+            Op::IfBreak(id) => {
+                let broken = next_child()?;
+                let flat = next_child()?;
+                let condition = Condition::Break(target(ids, id)?);
                 make_conditional(allocator, &mut context, condition, broken, flat)?;
             }
-            Op::Choices(range) => {
-                let (fallback, preferred_ids) = children(range)
-                    .split_last()
-                    .ok_or(DocumentBufferError::InvalidDocument)?;
-                let mut preferred = ArenaVec::with_capacity_in(preferred_ids.len(), allocator);
-                for id in preferred_ids {
-                    let (fragment, requires_fill) = resolve(*id)?;
+            Op::Choices(count) => {
+                let mut preferred = ArenaVec::with_capacity_in(count as usize - 1, allocator);
+                for _ in 1..count {
+                    let (fragment, requires_fill) = next_child()?;
                     context.require_fill_body(requires_fill)?;
                     preferred.push(fragment);
                 }
-                let (fallback, requires_fill) = resolve(*fallback)?;
+                let (fallback, requires_fill) = next_child()?;
                 context.require_fill_body(requires_fill)?;
                 let group = if preferred.is_empty() {
                     // A sole state is both contents and fallback in Prettier.
@@ -957,19 +949,16 @@ fn build<'a>(
             Op::Group {
                 expanded,
                 id,
-                children: range,
+                state_count,
             } => {
-                let (contents, states) = children(range)
-                    .split_first()
-                    .ok_or(DocumentBufferError::InvalidDocument)?;
-                let (contents, requires_fill) = resolve(*contents)?;
-                let request = GroupRequest::from(*expanded);
-                let id = group(ids, *id)?;
+                let (contents, requires_fill) = next_child()?;
+                let request = GroupRequest::from(expanded);
+                let id = group(ids, id)?;
                 context.require_fill_body(requires_fill)?;
-                if !states.is_empty() {
-                    let mut fragments = ArenaVec::with_capacity_in(states.len(), allocator);
-                    for state in states {
-                        let (fragment, requires_fill) = resolve(*state)?;
+                if state_count != 0 {
+                    let mut fragments = ArenaVec::with_capacity_in(state_count as usize, allocator);
+                    for _ in 0..state_count {
+                        let (fragment, requires_fill) = next_child()?;
                         context.require_fill_body(requires_fill)?;
                         fragments.push(fragment);
                     }
@@ -995,16 +984,13 @@ fn build<'a>(
                     context.push(Instruction::EndGroup(inner));
                 }
             }
-            Op::Simple(15) => context.push(Instruction::LineSuffixBoundary),
-            Op::Simple(27) => context.push(Instruction::Trim),
-            Op::Simple(28) => context.push(Instruction::Cursor),
-            Op::Simple(16) => {
-                context.push(Instruction::BreakParent);
-            }
-            _ => return Err(DocumentBufferError::InvalidDocument),
+            Op::LineSuffixBoundary => context.push(Instruction::LineSuffixBoundary),
+            Op::Trim => context.push(Instruction::Trim),
+            Op::Cursor => context.push(Instruction::Cursor),
+            Op::BreakParent => context.push(Instruction::BreakParent),
         }
     }
-    if !frames.is_empty() {
+    if !frames.is_empty() || !children.as_slice().is_empty() {
         return Err(DocumentBufferError::InvalidDocument);
     }
     Ok(context.finish())
@@ -1014,7 +1000,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
     if bytes.len() > u32::MAX as usize {
         return Err(DocumentBufferError::LimitExceeded);
     }
-    let mut reader = Reader { bytes, at: 0 };
+    let mut reader = Reader { bytes };
     if reader.take(4)? != b"SWCD" {
         return Err(DocumentBufferError::InvalidDocument);
     }
@@ -1024,7 +1010,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
     }
     let count = reader.word()? as usize;
     let pool_len = reader.word()? as usize;
-    if count == 0 || count > (bytes.len() - reader.at) / 4 {
+    if count == 0 || count > reader.bytes.len() / 4 {
         return Err(DocumentBufferError::InvalidDocument);
     }
     let mut parser = ParseState {
@@ -1040,7 +1026,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         fragments.push(parse_fragment(reader.take(len)?, &mut parser)?);
     }
     let pool = reader.take(pool_len)?;
-    let label_data = &bytes[reader.at..];
+    let label_data = reader.bytes;
     if let Some(count) = label_count(label_data)?
         && parser.max_label.is_some_and(|id| id >= count)
     {
@@ -1053,8 +1039,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         texts: TextCache::new(parser.ops.len(), pool.len()),
         prefixes: HashMap::default(),
         indent_prefixes: HashMap::default(),
-        budget: reader
-            .at
+        budget: (bytes.len() - label_data.len())
             .checked_mul(8)
             .ok_or(DocumentBufferError::LimitExceeded)?,
     };
@@ -1067,7 +1052,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         built[id] = Some(build(
             allocator,
             &parser.ops[fragments[id].ops.clone()],
-            &parser.references,
+            &parser.references[fragments[id].children.clone()],
             pool,
             &built,
             &mut state,
