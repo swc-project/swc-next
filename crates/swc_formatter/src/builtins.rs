@@ -182,8 +182,8 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             "mjs" => (Lang::Jsx, SourceType::Module),
             "cjs" => (Lang::Jsx, SourceType::CommonJs),
             "ts" | "typescript" | "angular-ts" => (Lang::Ts, SourceType::Unambiguous),
-            "mts" => (Lang::Ts, SourceType::Module),
-            "cts" => (Lang::Ts, SourceType::CommonJs),
+            "mts" => (Lang::Mts, SourceType::Module),
+            "cts" => (Lang::Cts, SourceType::CommonJs),
             "tsx" => (Lang::Tsx, SourceType::Unambiguous),
             _ => return Ok(unsupported),
         };

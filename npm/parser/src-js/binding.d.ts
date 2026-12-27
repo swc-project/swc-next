@@ -23,7 +23,7 @@ export interface DiagnosticLabel {
   end: number
 }
 
-export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts'
+export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts' | 'mts' | 'cts'
 
 /** JavaScript and TypeScript parser options. */
 export interface ParserConfig {

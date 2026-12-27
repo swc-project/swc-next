@@ -37,6 +37,14 @@ test("section transfers preserve source types, strings, and options", () => {
     program.body[0].declarations[0].init.elements[0].raw = null;
     assertTransfer(program, ascii, 'const values = ["a\\uD800\\u96EA\\uDC00", 1];\n');
   }
+
+  const source = "const n: number = 1;\n";
+  for (const lang of ["mts", "cts"]) {
+    const { program } = parseSync(source, { lang });
+    const id = program.body[0].declarations[0].id;
+    assert.equal(id.typeAnnotation.typeAnnotation.type, "TSNumberKeyword");
+    assertTransfer(program, undefined, source);
+  }
 });
 
 test("section transfers use current buffers after growth", () => {

@@ -24,6 +24,15 @@ test("buffer transfers preserve source types, strings, and options", () => {
     ast.program.body.get(0).declarators.get(0).init.elements.get(0).value = "a\uD800雪\uDC00";
     assertTransfer(ast, ascii, 'const values = ["a\\uD800\\u96EA\\uDC00", 1];\n');
   }
+
+  const source = "const n: number = 1;\n";
+  for (const lang of ["mts", "cts"]) {
+    const ast = parseSync(source, { lang });
+    const declaration = ast.program.body.get(0).declarators.get(0);
+    assert.equal(ast.meta.lang, lang);
+    assert.equal(declaration.typeAnnotation.typeAnnotation.type, "TsNumberKeyword");
+    assertTransfer(ast, undefined, source);
+  }
 });
 
 test("buffer transfers preserve edits after arena growth", () => {

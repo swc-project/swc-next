@@ -58,6 +58,8 @@ pub enum JsLang {
     Jsx,
     Tsx,
     Dts,
+    Mts,
+    Cts,
 }
 
 impl From<JsLang> for Lang {
@@ -68,6 +70,8 @@ impl From<JsLang> for Lang {
             JsLang::Jsx => Self::Jsx,
             JsLang::Tsx => Self::Tsx,
             JsLang::Dts => Self::Dts,
+            JsLang::Mts => Self::Mts,
+            JsLang::Cts => Self::Cts,
         }
     }
 }
@@ -80,6 +84,8 @@ impl From<Lang> for JsLang {
             Lang::Jsx => Self::Jsx,
             Lang::Tsx => Self::Tsx,
             Lang::Dts => Self::Dts,
+            Lang::Mts => Self::Mts,
+            Lang::Cts => Self::Cts,
         }
     }
 }
@@ -410,6 +416,8 @@ pub mod bridge {
                 3 => Some(JsLang::Jsx),
                 4 => Some(JsLang::Tsx),
                 5 => Some(JsLang::Dts),
+                6 => Some(JsLang::Mts),
+                7 => Some(JsLang::Cts),
                 _ => return None,
             };
             let preserve_parens = match field(value, PRESERVE_PARENS_MASK, PRESERVE_PARENS_SHIFT) {

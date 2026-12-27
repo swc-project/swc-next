@@ -312,7 +312,7 @@ export const initialFields: readonly (readonly number[])[] = [
   [Field.expression], // JsxSpreadChild
 ];
 // Public parser option values, in binary metadata order.
-export const languages = ["js", "ts", "jsx", "tsx", "dts"] as const;
+export const languages = ["js", "ts", "jsx", "tsx", "dts", "mts", "cts"] as const;
 export const sourceTypes = ["module", "script", "commonjs", "unambiguous"] as const;
 export const parserMeta: readonly AstMeta[] = languages.flatMap(lang =>
   sourceTypes.map(sourceType => Object.freeze({ lang, sourceType })));

@@ -11,26 +11,15 @@ import {
 } from "./templates.js";
 import { embedTemplate } from "./embed.js";
 import { formatDocument, formatJsDoc } from "./format.js";
-import { toFormatterConfig } from "./options.js";
+import { toFormatterConfig, toParserConfig } from "./options.js";
 export { options } from "./options.js";
-
-function sourceTypeForPath(path) {
-  if (/\.(?:mjs|mts)$/iu.test(path)) return "module";
-  if (/\.(?:cjs|cts)$/iu.test(path)) return "commonjs";
-  return "unambiguous";
-}
 
 async function preprocess(node, options) {
   const binding = await import("../binding.js");
   const { source: printableSource, lang } = node;
   const range = options[requestedRange];
   const source = range?.root.source ?? printableSource;
-  const path = options.filepath ?? "";
-  const declaration = lang === "ts" && /\.d\.(?:ts|mts|cts)$/iu.test(path);
-  const parserOptions = {
-    lang: declaration ? "dts" : lang,
-    sourceType: sourceTypeForPath(path),
-  };
+  const parserOptions = toParserConfig(lang, options.filepath);
   const config = toFormatterConfig(options);
   try {
     const includeEmbeds = options.embeddedLanguageFormatting !== "off";

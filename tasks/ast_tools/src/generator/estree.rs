@@ -106,7 +106,9 @@ pub(super) fn estree_field_name(node: &str, field: &str) -> String {
 pub(super) const ENUMS: &[(&str, &[&str])] = &[
     (
         "Lang",
-        &["\"js\"", "\"ts\"", "\"jsx\"", "\"tsx\"", "\"dts\""],
+        &[
+            "\"js\"", "\"ts\"", "\"jsx\"", "\"tsx\"", "\"dts\"", "\"mts\"", "\"cts\"",
+        ],
     ),
     (
         "SourceType",

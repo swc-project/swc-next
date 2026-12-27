@@ -133,13 +133,12 @@ pub struct StripResult<'source> {
 ///
 /// # Panics
 ///
-/// Panics unless the AST has a program root and its language is [`Lang::Ts`]
-/// or [`Lang::Tsx`].
+/// Panics unless the AST has a program root and represents a non-declaration TypeScript file.
 #[cfg_attr(feature = "benchmarking", inline(never))]
 pub fn strip_types<'a>(ast: &AstCtx<'a>) -> StripResult<'a> {
     let lang = ast.lang();
     assert!(
-        matches!(lang, Lang::Ts | Lang::Tsx),
+        lang.is_typescript() && lang != Lang::Dts,
         "strip_types requires a TypeScript or TSX AST, got {lang:?}"
     );
     let source = ast.source();
