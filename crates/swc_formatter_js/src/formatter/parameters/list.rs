@@ -8,9 +8,7 @@ use swc_next_ecma_ast::{
 use super::{CallableParameter, Formatter, SignatureParameterHug};
 use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lists::{
-    DelimitedClose, FollowingItem, ListLayout, ListPosition, TrailingCommaPolicy,
-};
+use crate::formatter::lists::{DelimitedClose, FollowingItem, ListPosition, TrailingCommaPolicy};
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression};
 use crate::{FormatError, TrailingCommas, document::Writer};
 
@@ -298,7 +296,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let member = member?;
                 let member_span = member.span(ast);
                 if let Some(separator) = position.separator {
-                    ListLayout::Lines.separator(separator, writer);
+                    separator.write_grouped(writer);
                 } else if hug.is_none() {
                     self.write_list_opening(Span::new(content.start, member_span.start), writer);
                 }

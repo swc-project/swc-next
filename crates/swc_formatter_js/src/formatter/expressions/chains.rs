@@ -1776,11 +1776,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         let (before, first_member) = before.unzip();
         let mut group = ChainGroup::new(doc, before, facts);
-        // A width-driven chain break can also expand an object. When the terminal
-        // member starts a continuation, measure its original compact candidate to
-        // keep that break stable. A joined member can fit up to the object's first line.
+        // Keep a terminal member's compact alternative only when a previous
+        // print could have produced both the chain break and the argument layout.
         group.source_continuation = source.pending.is_none()
-            && group.source_expanded()
+            && group.facts.arguments.can_retain_source_break()
+            && !group.doc.has_intrinsic_lines()
             && first_member.is_some_and(|start| self.layout_position_starts_line(start));
         Ok(group)
     }

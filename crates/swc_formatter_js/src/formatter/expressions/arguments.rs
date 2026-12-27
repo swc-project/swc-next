@@ -324,6 +324,7 @@ enum ArgumentBreaks {
     #[default]
     ByWidth,
     SourceObject,
+    SourceObjectInInlineList,
     Independent,
 }
 
@@ -346,6 +347,13 @@ impl ChainArgumentFacts {
     }
 
     pub(super) fn source_expanded_object(&self) -> bool {
+        matches!(
+            self.breaks,
+            ArgumentBreaks::SourceObject | ArgumentBreaks::SourceObjectInInlineList
+        )
+    }
+
+    pub(super) fn can_retain_source_break(&self) -> bool {
         self.breaks == ArgumentBreaks::SourceObject
     }
 
@@ -1339,10 +1347,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         // A fixed or structurally expanded argument frame already owns its
         // collection preferences; they must not expand the enclosing chain.
-        if (fixed_frame || expand)
-            && let Some(recording) = recording
-        {
-            recording.facts.breaks = ArgumentBreaks::Independent;
+        if let Some(recording) = recording {
+            if fixed_frame || expand {
+                recording.facts.breaks = ArgumentBreaks::Independent;
+            } else if !hugged
+                && recording.facts.source_expanded_object()
+                && self.line_breaks(delimiters.start + 1, first.node.span(ast).start) == 0
+            {
+                // An expanded list breaks after '(', before any leading comments.
+                recording.facts.breaks = ArgumentBreaks::SourceObjectInInlineList;
+            }
         }
         Ok(FormattedArguments {
             tail,

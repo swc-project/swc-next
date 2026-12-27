@@ -14970,8 +14970,8 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second,\n);\n",
-        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second,\n);\n"
+        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second,\n);\nf(\n  a,\n  /* two */ b,\n  c,\n);\nf(\n  a,\n  /* two */\n  b,\n  c,\n);\n",
+        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second,\n);\nf(\n  a,\n  /* two */ b,\n  c,\n);\nf(\n  a,\n  /* two */\n  b,\n  c,\n);\n"
       },
       {
         "options": {
@@ -14979,8 +14979,8 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second,\n)\n",
-        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second,\n)\n"
+        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second,\n)\nf(a, /* two */ b, c)\nf(\n  a,\n  /* two */\n  b,\n  c,\n)\n",
+        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second,\n)\nf(a, /* two */ b, c)\nf(\n  a,\n  /* two */\n  b,\n  c,\n)\n"
       },
       {
         "options": {
@@ -14988,8 +14988,8 @@
           "indentStyle": "space",
           "trailingCommas": "es5"
         },
-        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second\n);\n",
-        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second\n);\n"
+        "swcPlugin": "callee(\n  first, /* before */\n  /* after */ second\n);\nf(\n  a,\n  /* two */ b,\n  c\n);\nf(\n  a,\n  /* two */\n  b,\n  c\n);\n",
+        "prettierNative": "callee(\n  first /* before */,\n  /* after */ second\n);\nf(\n  a,\n  /* two */ b,\n  c\n);\nf(\n  a,\n  /* two */\n  b,\n  c\n);\n"
       }
     ],
     "js/expressions/call/argument-end-gap/fixed-module/input.js": [
@@ -58485,8 +58485,8 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "interface Logger {\n  log(\n    // Write a message\n    // Include optional context\n    ...args: string[]\n  ): void;\n  warn(\n    // Include optional context\n    ...args: string[]\n  ): void;\n}\n",
-        "prettierNative": "interface Logger {\n  log( // Write a message\n    // Include optional context\n    ...args: string[]\n  ): void;\n  warn(\n    // Include optional context\n    ...args: string[]\n  ): void;\n}\n"
+        "swcPlugin": "interface Logger {\n  log(\n    // Write a message\n    // Include optional context\n    ...args: string[]\n  ): void;\n  warn(\n    // Include optional context\n    ...args: string[]\n  ): void;\n  info(\n    a: A,\n    /* b */ b: B,\n\n    c: C,\n  ): void;\n  debug(\n    a: A,\n    b: B,\n\n    c: C,\n  ): void;\n  trace(a: A, /* b */ b: B, c: C): void;\n}\n",
+        "prettierNative": "interface Logger {\n  log( // Write a message\n    // Include optional context\n    ...args: string[]\n  ): void;\n  warn(\n    // Include optional context\n    ...args: string[]\n  ): void;\n  info(\n    a: A,\n    /* b */ b: B,\n\n    c: C,\n  ): void;\n  debug(\n    a: A,\n    b: B,\n\n    c: C,\n  ): void;\n  trace(a: A, /* b */ b: B, c: C): void;\n}\n"
       }
     ],
     "ts/signature-parameter-head/method-parameter-directive.ts": [
