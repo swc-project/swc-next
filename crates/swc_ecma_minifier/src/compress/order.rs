@@ -9,7 +9,7 @@ use swc_next_ecma_ast::NodeId;
 
 /// High bit marking an entry in `TreeOrder::data` as an offset into the
 /// container tail of `TreeOrder::data` rather than a direct leaf start.
-const CONTAINER_BIT: u32 = 1 << 31;
+pub(super) const CONTAINER_BIT: u32 = 1 << 31;
 
 /// Bit 30 on leaf entries marking an `IdentifierReference` in a non-escaping
 /// position for `collapse::Builder` and builtin global checks (an unwritten
@@ -19,7 +19,7 @@ const CONTAINER_BIT: u32 = 1 << 31;
 const SAFE_GLOBAL_BIT: u32 = 1 << 30;
 
 /// Mask extracting the 30-bit pre-order start number from a leaf entry.
-const LEAF_START_MASK: u32 = SAFE_GLOBAL_BIT - 1;
+pub(super) const LEAF_START_MASK: u32 = SAFE_GLOBAL_BIT - 1;
 
 /// Upper bound on `node_count` so every pre-order tick fits below
 /// `SAFE_GLOBAL_BIT` and every container offset fits below `CONTAINER_BIT`.
@@ -221,6 +221,14 @@ impl TreeOrder {
         } else {
             Extent::default()
         }
+    }
+
+    /// Contiguous slice of direct per-node entries (`0..node_count`).
+    /// Entries below [`CONTAINER_BIT`] store `start` in the bits selected by
+    /// [`LEAF_START_MASK`] (with [`SAFE_GLOBAL_BIT`] optionally set in bit 30).
+    #[inline(always)]
+    pub(super) fn leaf_starts(&self) -> &[u32] {
+        &self.data[..self.node_count as usize]
     }
 
     /// The pre-order start number of `node`, or `0` if unvisited.
