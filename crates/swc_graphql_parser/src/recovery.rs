@@ -62,7 +62,7 @@ pub(super) fn definition_header(bytes: &[u8], span: Span) -> bool {
 // we have found its closer, all nested candidates before it are safe.
 pub(super) enum Delimiters {
     BalancedUntil(u32),
-    Unclosed { from: u32, later: Vec<u32> },
+    Unclosed { from: u32, later: Option<Vec<u32>> },
 }
 
 impl Delimiters {
@@ -70,7 +70,11 @@ impl Delimiters {
     pub(super) fn unclosed(&mut self, bytes: &[u8], open: u32, at: u32) -> bool {
         match self {
             Self::Unclosed { from, later } => {
-                return open < *from || later.binary_search(&open).is_ok();
+                return open < *from
+                    || later
+                        .get_or_insert_with(|| unclosed_after(bytes, *from))
+                        .binary_search(&open)
+                        .is_ok();
             }
             Self::BalancedUntil(end) if at < *end => return false,
             _ => {}
@@ -93,21 +97,26 @@ impl Delimiters {
             }
         }
 
-        // EOF proves that every group enclosing this header is missing
-        // its closer. If more openers are unmatched in the suffix, index
-        // them once to avoid rescanning a chain of incomplete definitions.
-        let mut later = Vec::new();
-        if depth != 0 {
-            for delimiter in lexer::delimiters(bytes, at) {
-                match delimiter {
-                    Delimiter::Open(start) => later.push(start),
-                    Delimiter::Close(..) => {
-                        later.pop();
-                    }
-                }
-            }
-        }
-        *self = Self::Unclosed { from: at, later };
+        // EOF proves every group enclosing this header is unclosed. A
+        // balanced suffix has a known empty index. Otherwise build the
+        // index once, only if a later group needs to check its opener.
+        *self = Self::Unclosed {
+            from: at,
+            later: (depth == 0).then(Vec::new),
+        };
         true
     }
+}
+
+fn unclosed_after(bytes: &[u8], from: u32) -> Vec<u32> {
+    let mut opens = Vec::new();
+    for delimiter in lexer::delimiters(bytes, from) {
+        match delimiter {
+            Delimiter::Open(start) => opens.push(start),
+            Delimiter::Close(..) => {
+                opens.pop();
+            }
+        }
+    }
+    opens
 }

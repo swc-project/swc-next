@@ -306,6 +306,14 @@ fn definition_recovery() {
     assert_eq!(doc.names(K::OperationDefinition), ["A", "B"]);
     assert_eq!(doc.names(K::Field), ["id", "name"]);
 
+    let doc = record("query A { x\nquery B { y\nquery C { z\nquery D { id } }");
+    assert_eq!(
+        doc.errors,
+        [(11, Expected(K::RBrace)), (23, Expected(K::RBrace))]
+    );
+    assert_eq!(doc.names(K::OperationDefinition), ["A", "B", "C"]);
+    assert_eq!(doc.names(K::Field), ["x", "y", "z", "query", "D", "id"]);
+
     let doc = record("query A { f(a:\nquery B { id }");
     assert_eq!(doc.errors[0], (14, Expected(K::Value)));
     assert_eq!(doc.names(K::OperationDefinition), ["A", "B"]);
