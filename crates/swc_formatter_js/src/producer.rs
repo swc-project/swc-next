@@ -82,6 +82,15 @@ impl EcmaDocumentProducer {
         self
     }
 
+    fn parser<'a>(&self, allocator: &'a Allocator, source: &'a str) -> Parser<'a> {
+        let options = ParserOptions {
+            comments: CommentMode::Flat,
+            preserve_parens: true,
+            ..self.parser_options
+        };
+        Parser::init(allocator, source, options, NoTokenParserConfig)
+    }
+
     /// Format one embedded expression without program punctuation or a
     /// trailing newline. Decline fragments whose comments need a host boundary.
     pub fn expression<'a>(
@@ -112,12 +121,8 @@ impl EcmaDocumentProducer {
         syntax: SyntaxOptions,
         layout: ExpressionLayout,
     ) -> Option<Doc<'a>> {
-        let options = ParserOptions {
-            comments: CommentMode::Flat,
-            preserve_parens: true,
-            ..self.parser_options
-        };
-        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
+        let parser = self.parser(context.allocator(), source);
+        let parsed = parser
             .parse_expression_fragment(self.fragment_context)
             .ok()?;
         if !parsed.comments().is_empty()
@@ -161,14 +166,8 @@ impl EcmaDocumentProducer {
         source: &'a str,
         syntax: SyntaxOptions,
     ) -> Option<Doc<'a>> {
-        let options = ParserOptions {
-            comments: CommentMode::Flat,
-            preserve_parens: true,
-            ..self.parser_options
-        };
-        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
-            .parse_parameters()
-            .ok()?;
+        let parser = self.parser(context.allocator(), source);
+        let parsed = parser.parse_parameters().ok()?;
         if !parsed.comments().is_empty() {
             return None;
         }
@@ -186,14 +185,8 @@ impl EcmaDocumentProducer {
         source: &'a str,
         syntax: SyntaxOptions,
     ) -> Option<Doc<'a>> {
-        let options = ParserOptions {
-            comments: CommentMode::Flat,
-            preserve_parens: true,
-            ..self.parser_options
-        };
-        let parsed = Parser::init(context.allocator(), source, options, NoTokenParserConfig)
-            .parse_type_parameters()
-            .ok()?;
+        let parser = self.parser(context.allocator(), source);
+        let parsed = parser.parse_type_parameters().ok()?;
         let ast = context.allocator().alloc(parsed);
         let mut formatter = program_formatter(ast, context, syntax, None);
         let mut writer = Writer::new(context.allocator());
@@ -225,13 +218,8 @@ impl EcmaDocumentProducer {
         allocator: &'a Allocator,
         source: &'a str,
     ) -> Result<AstCtx<'a>, FormatError> {
-        let options = ParserOptions {
-            comments: CommentMode::Flat,
-            preserve_parens: true,
-            ..self.parser_options
-        };
-        let parsed = Parser::init(allocator, source, options, NoTokenParserConfig)
-            .parse_program_fragment(self.fragment_context);
+        let parser = self.parser(allocator, source);
+        let parsed = parser.parse_program_fragment(self.fragment_context);
         if parsed
             .diagnostics
             .iter()
