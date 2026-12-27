@@ -63,14 +63,10 @@ impl BuiltinFormatters {
                 if request.language.starts_with("vue-") {
                     syntax.quote_style = QuoteStyle::Single;
                 }
-                return match producer
+                return producer
                     .handler(context, source, syntax, QuoteStyle::Single)
-                    .map_err(FormatError::into_kind)
-                {
-                    Ok(w) => Ok(DispatchOutcome::Formatted(w.finish())),
-                    Err(FormatErrorKind::Embedded(e)) => Err(e),
-                    Err(_) => Ok(unsupported),
-                };
+                    .map(|writer| DispatchOutcome::Formatted(writer.finish()))
+                    .or_else(js_fallback);
             }
             "js-parameters" | "ts-parameters" | "ts-type-parameters" => {
                 let producer = EcmaDocumentProducer::new(ParserOptions {

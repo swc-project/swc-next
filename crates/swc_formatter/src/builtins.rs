@@ -50,6 +50,17 @@ pub struct BuiltinFormatters {
     pub yaml: YamlSyntaxOptions,
 }
 
+// The parent can preserve invalid JavaScript. Nested formatter failures
+// must reach the caller even when JavaScript is itself embedded.
+fn js_fallback<'a>(error: FormatError) -> DispatchResult<Doc<'a>> {
+    match error.into_kind() {
+        FormatErrorKind::Embedded(error) => Err(error),
+        FormatErrorKind::Parse(_) | FormatErrorKind::Unsupported { .. } => {
+            Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+        }
+    }
+}
+
 impl BuiltinFormatters {
     fn js_program<'a>(
         &self,
@@ -57,14 +68,10 @@ impl BuiltinFormatters {
         source: &'a str,
         producer: EcmaDocumentProducer,
     ) -> DispatchResult<Doc<'a>> {
-        match context
+        context
             .produce(&producer, source, &self.js)
-            .map_err(FormatError::into_kind)
-        {
-            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
-            Err(FormatErrorKind::Embedded(error)) => Err(error),
-            Err(_) => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
-        }
+            .map(DispatchOutcome::Formatted)
+            .or_else(js_fallback)
     }
 
     /// Share quote and prose options with embedded YAML documents.
@@ -117,10 +124,9 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 "mdx-esm" => MdxBlock::Esm,
                 _ => return self.markup_fragment(context, request),
             };
-            return Ok(
-                swc_next_formatter_js::mdx_to_doc(context, request.source, self.js, kind)
-                    .map_or(unsupported, DispatchOutcome::Formatted),
-            );
+            return swc_next_formatter_js::try_mdx_to_doc(context, request.source, self.js, kind)
+                .map(|doc| doc.map_or(unsupported, DispatchOutcome::Formatted))
+                .or_else(js_fallback);
         }
         // Like Prettier, match the language as written: `JS` is not `js`.
         let language = match request.language {

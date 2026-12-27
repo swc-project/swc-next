@@ -273,13 +273,30 @@ pub enum MdxBlock {
     Jsx,
 }
 
-/// Decline invalid fragments so the caller can preserve their source.
+/// Decline invalid fragments and failed embeds so the caller can preserve their source.
+/// Use [`try_mdx_to_doc`] to propagate failures from nested formatters.
 pub fn mdx_to_doc<'a>(
     context: FormatContext<'a, '_>,
     source: &'a str,
     syntax: SyntaxOptions,
     kind: MdxBlock,
 ) -> Option<Doc<'a>> {
+    try_mdx_to_doc(context, source, syntax, kind).ok().flatten()
+}
+
+/// Format an MDX module or JSX block. Return `Ok(None)` for a fragment
+/// that cannot be interpreted as the requested kind of block.
+///
+/// # Errors
+///
+/// Returns a JavaScript formatting error if document construction or an
+/// embedded template formatter fails.
+pub fn try_mdx_to_doc<'a>(
+    context: FormatContext<'a, '_>,
+    source: &'a str,
+    syntax: SyntaxOptions,
+    kind: MdxBlock,
+) -> Result<Option<Doc<'a>>, FormatError> {
     use swc_next_ecma_ast::{Lang, SourceType, StmtData};
     let producer = EcmaDocumentProducer::new(ParserOptions {
         lang: Lang::Jsx,
@@ -292,7 +309,9 @@ pub fn mdx_to_doc<'a>(
         MdxBlock::Esm => source,
         MdxBlock::Jsx => context.allocator().alloc_str(&format!("<>{source}</>")),
     };
-    let parsed = producer.parse_in(context, source).ok()?;
+    let Ok(parsed) = producer.parse_in(context, source) else {
+        return Ok(None);
+    };
     match kind {
         MdxBlock::Esm => {
             // SAFETY: All handles below come from this one parsed program.
@@ -309,17 +328,16 @@ pub fn mdx_to_doc<'a>(
                     )
                 })
             {
-                return None;
+                return Ok(None);
             }
-            ast_to_writer(parsed, context, syntax)
-                .ok()
-                .map(Writer::finish)
+            Ok(Some(ast_to_writer(parsed, context, syntax)?.finish()))
         }
         MdxBlock::Jsx => {
             let mut writer = Writer::new(context.allocator());
             let mut printer = program_formatter(parsed, context, syntax, None);
-            printer.format_mdx_jsx(&mut writer)?;
-            Some(writer.finish())
+            Ok(printer
+                .format_mdx_jsx(&mut writer)
+                .map(|()| writer.finish()))
         }
     }
 }

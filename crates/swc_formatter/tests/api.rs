@@ -4863,6 +4863,9 @@ fn mdx_expressions() {
 
 #[test]
 fn mdx_modules() {
+    use swc_next_formatter::markdown::format;
+    use swc_next_formatter_host::EmbeddedErrorKind;
+
     check_mdx(
         "export const s = `a\n\nb  c`\n\n#  title",
         "export const s = `a\n\nb  c`;\n\n# title\n",
@@ -4884,6 +4887,11 @@ fn mdx_modules() {
     );
 
     check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
+
+    let mut limited = mdx_options();
+    limited.embedded.max_depth = 1;
+    let error = format("export const theme = css`color:red;`", limited).unwrap_err();
+    assert_eq!(error.kind(), EmbeddedErrorKind::DepthLimit { max_depth: 1 });
 
     let body = "A paragraph.\n\n".repeat(30);
     let source = format!("export const copy = `{body}End.`\n\n#   Next\n");
