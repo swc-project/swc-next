@@ -8,9 +8,11 @@ b(x, (/* keep */ {veryLongVariableNameNumberTwo, k:1, kk:2}));
 ---------- Output ----------
 b(
   x,
-  /* keep */ {
-    veryLongVariableNameNumberTwo,
-    k: 1,
-    kk: 2,
-  },
+  (
+    /* keep */ {
+      veryLongVariableNameNumberTwo,
+      k: 1,
+      kk: 2,
+    }
+  ),
 );

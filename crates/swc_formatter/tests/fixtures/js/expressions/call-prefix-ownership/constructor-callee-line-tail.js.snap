@@ -8,15 +8,15 @@ const x = new (a.b
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = new a.b(
+const x = new (
+  a.b
   // c
-  y,
-)
+)(y)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-const x = new a.b(
+const x = new (
+  a.b
   // c
-  y,
-);
+)(y);

@@ -8,23 +8,20 @@ consume<string>
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-consume<string>(
-  // argument
-  { value: 1 },
-);
+consume<string>
+// argument
+({ value: 1 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-consume<string>(
-  // argument
-  { value: 1 },
-);
+consume<string>
+// argument
+({ value: 1 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-consume<string>(
-  // argument
-  { value: 1 },
-)
+consume<string>
+// argument
+({ value: 1 })

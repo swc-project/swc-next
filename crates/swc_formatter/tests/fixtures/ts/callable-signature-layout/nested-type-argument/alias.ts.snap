@@ -9,7 +9,9 @@ type T = (o: OwnerState) => B<
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-type T = (o: OwnerState) => B<
+type T = (
+  o: OwnerState,
+) => B<
   LongTypeArgumentOne,
   {
     component?:
@@ -20,7 +22,9 @@ type T = (o: OwnerState) => B<
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":60}
 ---------- Output ----------
-type T = (o: OwnerState) => B<
+type T = (
+  o: OwnerState,
+) => B<
   LongTypeArgumentOne,
   {
     component?: LongTypeArgumentTwo | undefined;

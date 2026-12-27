@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{Comment, GetSpan, Span, TsMappedType, TsMappedTypeModifi
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, SuppressedTypeHead,
     SuppressedTypeHeadRole, TypeAttachmentHead, TypeContext, TypeLayout, TypeOperatorSlot,
-    TypeOutput,
+    TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
@@ -14,10 +14,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::member_separator::{MemberBody, MemberSeparator};
 use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
-use crate::{
-    FormatError,
-    document::{BodyOpening, GroupRequest, Writer},
-};
+use crate::{FormatError, document::Writer};
 
 struct MappedToken<'ast> {
     span: Span,
@@ -121,7 +118,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_mapped_type_body(
         &mut self,
         node: TsMappedType,
-        body_opening: BodyOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let ast = self.ast;
@@ -151,7 +147,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .as_ref()
                 .map_or(modifier.keyword.span.start, |sign| sign.span.start)
         });
-        let head = self.prepare_mapped_head(prefix_span, readonly.as_ref(), opening.span);
+        let head =
+            self.prepare_mapped_head(Span::new(content.start, opening.span.start), first_token);
         let key_head_binding = self.comment_boundary_binding(&after_open, key_span);
         let expand = self.preserve_object_break(content.start, first_token);
         let mut constraint = self.prepare_type(node.constraint(ast), ContentMode::Formatted);
@@ -195,8 +192,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|(node, boundary)| boundary.map(|boundary| MappedBound { node, boundary }))
             .transpose()?;
         let (suffix, tail) = suffix?;
-        let request = GroupRequest::from(expand);
-        body_opening.group(writer, request, None, |writer| {
+        writer.group(expand, |writer| {
             writer.text("{");
             let closing_gap = writer.indent(|writer| {
                 if let Some(head) = head {
@@ -401,33 +397,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn prepare_mapped_head(
-        &self,
-        span: Span,
-        readonly: Option<&MappedModifier<'ast>>,
-        opening: Span,
-    ) -> Option<MappedHead<'ast>> {
-        let span = Span::new(span.start, opening.start);
+    fn prepare_mapped_head(&self, span: Span, first_token: u32) -> Option<MappedHead<'ast>> {
         let comments = self.source_comments_in_range(span);
-        if !matches!(
-            self.comment_binding(comments, span, None),
-            CommentBinding::Unbound
-        ) {
+        if comments
+            .last()
+            .is_some_and(|comment| comment.span.end > first_token)
+            || !matches!(
+                self.comment_binding(comments, None),
+                CommentBinding::Unbound
+            )
+        {
             return None;
         }
         let breaks_after_last = comments.last().is_some_and(|comment| {
-            let next = readonly.map_or(opening.start, |modifier| {
-                modifier
-                    .sign
-                    .as_ref()
-                    .map(|sign| sign.span.start)
-                    .into_iter()
-                    .chain([modifier.keyword.span.start, opening.start])
-                    .find(|&start| start >= comment.span.end)
-                    .unwrap_or(opening.start)
-            });
             comment.kind == swc_next_ecma_ast::CommentKind::Line
-                || self.line_breaks(comment.span.end, next) != 0
+                || self.line_breaks(comment.span.end, first_token) != 0
         });
         Some(MappedHead {
             comments,
@@ -505,7 +489,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     suppressed_head = self.prepare_suppressed_type_head(
                         *right,
                         &attachment,
-                        gap,
                         before,
                         after,
                         SuppressedTypeHeadRole::MappedBoundary,
@@ -614,10 +597,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Some(MappedPrecedingBoundary { packet, after }),
                 );
             }
-            if selected.preceding() {
+            if selected.contains(TypeSuppressionTarget::PRECEDING) {
                 left_mode = ContentMode::Verbatim;
             }
-            if !selected.following() {
+            if !selected.contains(TypeSuppressionTarget::FOLLOWING) {
                 continue;
             }
             self.select_type_head_with_attachment(right, attachment, position);
@@ -674,7 +657,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.finalize_type_head(value, &attachment, comments);
                 return Ok((
                     MappedSuffix {
-                        closing: self.prepare_mapped_source_closing(header_end, closing_span, span),
+                        closing: self.prepare_mapped_source_closing(header_end, closing_span),
                         remaining: MappedSuffixLayout::Source(Span::new(closing_span.end, end)),
                     },
                     Some(tail),
@@ -686,7 +669,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 header.source_owner = Some(header.node);
                 return Ok((
                     MappedSuffix {
-                        closing: self.prepare_mapped_source_closing(header_end, closing_span, span),
+                        closing: self.prepare_mapped_source_closing(header_end, closing_span),
                         remaining: MappedSuffixLayout::Source(Span::new(closing_span.end, end)),
                     },
                     None,
@@ -694,7 +677,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             None
         };
-        let mut closing = MappedToken {
+        let closing = MappedToken {
             span: closing_span,
             text: "]",
             leading: self.prepare_comment_boundary(
@@ -704,7 +687,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ),
         };
         let modifier_end = colon.as_ref().map_or(end, |colon| colon.start);
-        let mut optional = self.prepare_mapped_modifier(
+        let optional = self.prepare_mapped_modifier(
             Span::new(closing_span.end, modifier_end),
             node.optional(ast),
             "?",
@@ -712,44 +695,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let suffix_end = optional
             .as_ref()
             .map_or(closing_span.end, |optional| optional.keyword.span.end);
-        let key_tail_span = Span::new(header_end, modifier_end);
-        let key_tail_comments = self.source_comments_in_range(key_tail_span);
-        let relocate_key_tail = matches!(
-            self.comment_binding(key_tail_comments, key_tail_span, None),
-            CommentBinding::Unbound
-        );
-        if relocate_key_tail {
-            let next = key_tail_comments
-                .last()
-                .map_or(closing_span.start, |comment| {
-                    if comment.span.end <= closing_span.start {
-                        closing_span.start
-                    } else {
-                        modifier_end
-                    }
-                });
-            closing.leading = self.prepare_comment_boundary(key_tail_comments, header_end, next);
-            if let Some(optional) = &mut optional {
-                if let Some(sign) = &mut optional.sign {
-                    sign.leading =
-                        self.prepare_comment_boundary(&[], sign.span.start, sign.span.start);
-                }
-                optional.keyword.leading = self.prepare_comment_boundary(
-                    &[],
-                    optional.keyword.span.start,
-                    optional.keyword.span.start,
-                );
-            }
-        }
         let annotation = colon.map(|colon| {
-            let leading_start = if relocate_key_tail {
-                colon.start
-            } else {
-                suffix_end
-            };
             let leading = self.prepare_comment_boundary(
-                self.source_comments_in_range(Span::new(leading_start, colon.start)),
-                leading_start,
+                self.source_comments_in_range(Span::new(suffix_end, colon.start)),
+                suffix_end,
                 colon.start,
             );
             let after = self.prepare_comment_boundary(
@@ -769,14 +718,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let tail = if let Some(value) = value {
             self.prepare_mapped_tail(Span::new(value.node.span(ast).end, content_end), value)
         } else {
-            let owned_end = if relocate_key_tail {
-                key_tail_comments
-                    .last()
-                    .map_or(suffix_end, |comment| suffix_end.max(comment.span.end))
-            } else {
-                suffix_end
-            };
-            self.prepare_mapped_tail(Span::new(owned_end, content_end), header)
+            self.prepare_mapped_tail(Span::new(suffix_end, content_end), header)
         };
         Ok((
             MappedSuffix {
@@ -790,18 +732,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ))
     }
 
-    fn prepare_mapped_source_closing(
-        &self,
-        header_end: u32,
-        closing: Span,
-        suffix: Span,
-    ) -> MappedClosing<'ast> {
+    fn prepare_mapped_source_closing(&self, header_end: u32, closing: Span) -> MappedClosing<'ast> {
         let gap = Span::new(header_end, closing.start);
         let comments = self.source_comments_in_range(gap);
-        if !comments.is_empty()
-            || self.diagnostic_range_is_sensitive(suffix)
-            || self.line_breaks(header_end, closing.start) >= 2
-        {
+        if !comments.is_empty() || self.line_breaks(header_end, closing.start) >= 2 {
             return MappedClosing::Source(Span::new(header_end, closing.end));
         }
         // A later source packet does not own an unoccupied closing boundary.
@@ -998,8 +932,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentMode, GetSpan, MappedBoundaryLayout, MappedClosing, MappedSeparator, Span,
-        TsTypeData,
+        ContentMode, GetSpan, MappedBoundaryLayout, MappedClosing, MappedSeparator,
+        MappedSuffixLayout, Span, TsTypeData,
     };
     use crate::formatter::test_support::{
         assert_output_after_claims, check_each_claim, with_asserted_type, with_first_statement,
@@ -1047,7 +981,7 @@ mod tests {
 
         assert_output_after_claims(
             "type Map = { [K in Keys] /* @__PURE__ */ // note\n: Value };",
-            "\n  : Value",
+            ": Value",
         );
 
         assert_output_after_claims("type Map = { [K in Keys]: // note\n A | B };", "]:\n");
@@ -1081,7 +1015,7 @@ mod tests {
             let prefix = Span::new(start, opening + 1);
             check_each_claim(formatter, |formatter| {
                 formatter
-                    .prepare_mapped_head(prefix, None, Span::new(opening, opening + 1))
+                    .prepare_mapped_head(prefix, opening)
                     .map(|head| head.breaks_after_last)
             })
         })
@@ -1095,7 +1029,7 @@ mod tests {
         );
         assert_eq!(
             mapped_prefix_after_claims("value as { /* @__PURE__ */ [K in Keys]: Value };"),
-            None
+            Some(false)
         );
     }
 
@@ -1121,7 +1055,14 @@ mod tests {
                     let MappedClosing::Formatted(closing) = plan.closing else {
                         panic!("expected a formatted bracket");
                     };
-                    closing.leading.gap().requires_line()
+                    let MappedSuffixLayout::Formatted {
+                        optional: Some(optional),
+                        ..
+                    } = plan.remaining
+                    else {
+                        panic!("expected an optional modifier");
+                    };
+                    closing.leading.is_empty() && optional.keyword.leading.gap().requires_line()
                 }));
             },
         );

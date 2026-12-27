@@ -22,9 +22,11 @@ switch (x) {
     setup(1);
     /* c8 ignore next 6 */
 
-
-    work(first, second, third);
-
+    work(
+      first,
+      second,
+      third,
+    );
 
     finish();
     recover(2);
@@ -38,11 +40,13 @@ switch (x) {
     setup(1)
     /* c8 ignore next 6 */
 
+    work(
+      first,
+      second,
+      third,
+    )
 
-    work(first, second, third);
-
-
-    finish();
+    finish()
     recover(2)
 }
 
@@ -54,9 +58,7 @@ switch (x) {
     setup(1);
     /* c8 ignore next 6 */
 
-
     work(first, second, third);
-
 
     finish();
     recover(2);
@@ -70,10 +72,8 @@ switch (x) {
     setup(1)
     /* c8 ignore next 6 */
 
+    work(first, second, third)
 
-    work(first, second, third);
-
-
-    finish();
+    finish()
     recover(2)
 }

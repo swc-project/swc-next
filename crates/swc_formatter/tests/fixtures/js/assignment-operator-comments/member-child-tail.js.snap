@@ -8,16 +8,16 @@ value = // operator
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 value = // operator
-  receiver /* child */.member;
+  (receiver /* child */).member;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 value = // operator
-  receiver /* child */.member;
+  (receiver /* child */).member;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 value = // operator
-  receiver /* child */.member
+  (receiver /* child */).member

@@ -10,8 +10,8 @@ function f() { return (
 ---------- Output ----------
 function f() {
   return (
-    /* prettier-ignore */ /** @type {number} */ (first(  ))
-  );
+/* prettier-ignore */ /** @type {number} */ (first(  ))
+);
 }
 
 ---------- Options ----------
@@ -19,8 +19,8 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    /* prettier-ignore */ /** @type {number} */ (first(  ))
-  )
+/* prettier-ignore */ /** @type {number} */ (first(  ))
+)
 }
 
 ---------- Options ----------
@@ -28,6 +28,6 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    /* prettier-ignore */ /** @type {number} */ (first(  ))
-  );
+/* prettier-ignore */ /** @type {number} */ (first(  ))
+);
 }

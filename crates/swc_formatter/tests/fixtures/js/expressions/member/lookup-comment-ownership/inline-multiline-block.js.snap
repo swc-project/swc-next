@@ -9,26 +9,26 @@ p;
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 a /* one
- * two */ // after
-.p;
+ * two */. // after
+p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 a /* one
- * two */ // after
-.p;
+ * two */. // after
+p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 a /* one
- * two */ // after
-.p;
+ * two */. // after
+p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 a /* one
- * two */ // after
-.p
+ * two */. // after
+p

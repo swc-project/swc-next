@@ -11,9 +11,9 @@ first
 ---------- Output ----------
 [
   // @ts-ignore
-  first
+  first,
   // @ts-ignore
-  , second,
+  second,
 ];
 
 ---------- Options ----------
@@ -21,7 +21,7 @@ first
 ---------- Output ----------
 ;[
   // @ts-ignore
-  first
+  first,
   // @ts-ignore
-  , second,
+  second,
 ]

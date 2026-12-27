@@ -22,10 +22,10 @@ target = {
 ---------- Output ----------
 target = {
   longPropertyName:
-    (/* prettier-ignore */ object
-    ).method(
-      second(),
-    ),
+    (/* prettier-ignore */ object)
+      .method(
+        second(),
+      ),
 };
 
 ---------- Options ----------
@@ -38,8 +38,8 @@ target = { longPropertyName: (/* prettier-ignore */ object).method(second()) }
 ---------- Output ----------
 target = {
 	longPropertyName:
-		(/* prettier-ignore */ object
-		).method(
-			second(),
-		),
+		(/* prettier-ignore */ object)
+			.method(
+				second(),
+			),
 };

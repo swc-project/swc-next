@@ -9,8 +9,9 @@ class C { a // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  a = // note
-    0XfF; // prettier-ignore
+  a // note
+  = 0XfF // prettier-ignore
+;
   b = 2;
 }
 
@@ -18,7 +19,8 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  a = // note
-    0XfF // prettier-ignore
+  a // note
+  = 0XfF // prettier-ignore
+;
   b = 2
 }

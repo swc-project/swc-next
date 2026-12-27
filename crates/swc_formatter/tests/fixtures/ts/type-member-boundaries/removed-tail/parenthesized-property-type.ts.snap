@@ -8,12 +8,14 @@ type T = { a: // note
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = {
-  a: B; // note
+  a: // note
+  B;
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 type T = {
-  a: B // note
+  a: // note
+  B
 }

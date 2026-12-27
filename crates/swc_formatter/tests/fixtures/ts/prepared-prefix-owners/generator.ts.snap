@@ -6,14 +6,14 @@ declare /* prefix */ function /* star */ * /* name */ alpha(): void;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-declare function* /* prefix */ /* star */ /* name */ alpha(): void;
+declare /* prefix */ function /* star */* /* name */ alpha(): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-declare function* /* prefix */ /* star */ /* name */ alpha(): void;
+declare /* prefix */ function /* star */* /* name */ alpha(): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-declare function* /* prefix */ /* star */ /* name */ alpha(): void
+declare /* prefix */ function /* star */* /* name */ alpha(): void

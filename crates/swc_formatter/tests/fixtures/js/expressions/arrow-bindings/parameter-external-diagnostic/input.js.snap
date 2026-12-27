@@ -10,22 +10,18 @@ value
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-(
-  value,
-) => missing(value);
+value =>
+  missing(value);
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-;(
-  value,
-) => missing(value)
+value =>
+  missing(value)
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-(
-  value,
-) => missing(value);
+value => missing(value);

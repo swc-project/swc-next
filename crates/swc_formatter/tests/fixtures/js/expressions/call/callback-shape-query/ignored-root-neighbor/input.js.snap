@@ -7,4 +7,4 @@ schedule(function () { return run(); }, (/* prettier-ignore */ state[  key ]));-
 ---------- Output ----------
 schedule(function () {
   return run();
-}, /* prettier-ignore */ state[  key ]);
+}, (/* prettier-ignore */ state[  key ]));

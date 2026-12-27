@@ -12,8 +12,9 @@ b;
 ---------- Output ----------
 /** @type {string} */
 let value = 1;
-a; // tail
-/* next */
+(
+  a // tail
+); /* next */
 b;
 
 ---------- Options ----------
@@ -21,6 +22,7 @@ b;
 ---------- Output ----------
 /** @type {string} */
 let value = 1
-a // tail
-/* next */
+;(
+  a // tail
+) /* next */
 b

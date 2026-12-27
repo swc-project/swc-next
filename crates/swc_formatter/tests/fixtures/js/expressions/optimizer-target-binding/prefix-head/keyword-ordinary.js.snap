@@ -7,12 +7,12 @@ void (/* ordinary */ value).method();
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 void (
-  /* ordinary */ value.method()
-);
+  /* ordinary */ value
+).method();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 void (
-  /* ordinary */ value.method()
-)
+  /* ordinary */ value
+).method()

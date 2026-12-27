@@ -11,7 +11,10 @@ Missing) { return value; }
 function f(
   value:
   // @ts-expect-error
-  Missing) { return value; }
+  Missing,
+) {
+  return value;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -19,7 +22,10 @@ function f(
 function f(
   value:
   // @ts-expect-error
-  Missing) { return value; }
+  Missing,
+) {
+  return value;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
@@ -27,7 +33,10 @@ function f(
 function f(
   value:
   // @ts-expect-error
-  Missing) { return value }
+  Missing,
+) {
+  return value
+}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
@@ -35,4 +44,7 @@ function f(
 function f(
 	value:
 	// @ts-expect-error
-	Missing) { return value; }
+	Missing,
+) {
+	return value;
+}

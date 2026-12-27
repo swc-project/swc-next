@@ -8,17 +8,26 @@ b)(r());
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-a = b(r()); //
+a = (
+  //
+  b
+)(r());
 //@ts-expect-error
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-a = b(r()); //
+a = (
+  //
+  b
+)(r());
 //@ts-expect-error
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a = b(r()) //
+a = (
+  //
+  b
+)(r())
 //@ts-expect-error

@@ -12,7 +12,9 @@ function f() {
   return [
     first,
     // @ts-ignore
-    second,]; }
+    second,
+  ];
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -21,4 +23,6 @@ function f() {
   return [
     first,
     // @ts-ignore
-    second,] }
+    second,
+  ]
+}

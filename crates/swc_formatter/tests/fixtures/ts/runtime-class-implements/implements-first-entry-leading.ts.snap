@@ -14,9 +14,9 @@ namespace N {
     x: T;
   }
 }
-class C
+class C implements
   // prettier-ignore
-  implements N.I<number>
+  N.I<number>
 {
   x = 7;
 }
@@ -31,9 +31,9 @@ namespace N {
     x: T;
   }
 }
-class C
+class C implements
   // prettier-ignore
-  implements N.I<number>
+  N.I<number>
 {
   x = 7;
 }

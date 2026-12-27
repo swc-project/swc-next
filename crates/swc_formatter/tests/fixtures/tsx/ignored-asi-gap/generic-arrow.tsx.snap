@@ -8,9 +8,9 @@ a;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a;
+a
 // prettier-ignore
-<T,>( x: T ) => x
+;<T,>( x: T ) => x
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

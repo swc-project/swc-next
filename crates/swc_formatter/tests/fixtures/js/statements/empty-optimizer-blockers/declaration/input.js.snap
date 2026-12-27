@@ -6,8 +6,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ ;
-function f() {
+/* @__NO_SIDE_EFFECTS__ */ function f() {
   effect();
 }
 f();
@@ -15,8 +14,7 @@ f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ ;
-function f() {
+/* @__NO_SIDE_EFFECTS__ */ function f() {
   effect()
 }
 f()

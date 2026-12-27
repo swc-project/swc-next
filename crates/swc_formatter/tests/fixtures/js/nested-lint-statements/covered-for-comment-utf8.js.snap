@@ -9,7 +9,9 @@ for (let i = 0; i < limit; // 更新
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-for (let i = 0; i < limit; // 更新
+for (
+  let i = 0;
+  i < limit; // 更新
   i++
 ) {}
 
@@ -17,7 +19,9 @@ for (let i = 0; i < limit; // 更新
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-for (let i = 0; i < limit; // 更新
+for (
+  let i = 0;
+  i < limit; // 更新
   i++
 ) {}
 
@@ -25,7 +29,9 @@ for (let i = 0; i < limit; // 更新
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-for (let i = 0; i < limit; // 更新
+for (
+  let i = 0;
+  i < limit; // 更新
   i++
 ) {}
 
@@ -33,6 +39,8 @@ for (let i = 0; i < limit; // 更新
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-for (let i = 0; i < limit; // 更新
+for (
+  let i = 0;
+  i < limit; // 更新
   i++
 ) {}

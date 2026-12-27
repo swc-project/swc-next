@@ -8,18 +8,20 @@ type Choice<T> = T extends string ? /* branch
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type Choice<T> = T extends string /* branch
+type Choice<T> = T extends string
+  ? /* branch
  continuation */
-  ? One
+    One
   : Two;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type Choice<T> =
-  T extends string /* branch
+  T extends string
+    ? /* branch
  continuation */
-    ? One
+      One
     : Two;
 
 ---------- Options ----------
@@ -28,16 +30,18 @@ type Choice<T> =
 type Choice<
   T,
 > =
-  T extends string /* branch
+  T extends string
+    ? /* branch
  continuation */
-    ? One
+      One
     : Two
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 type Choice<T> =
-	T extends string /* branch
+	T extends string
+		? /* branch
  continuation */
-		? One
+			One
 		: Two;

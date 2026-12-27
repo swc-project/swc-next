@@ -10,30 +10,30 @@ const values = [
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 const values = [
-  -(config
-    [legacyKey] /* eslint-disable-line no-undef */),
+  -(
+    config[
+      legacyKey
+    ] /* eslint-disable-line no-undef */
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 const values = [
-  -(config
-    [legacyKey] /* eslint-disable-line no-undef */),
+  -(
+    config[
+      legacyKey
+    ] /* eslint-disable-line no-undef */
+  ),
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyKey] /* eslint-disable-line no-undef */),
-];
+const values = [-(config[legacyKey] /* eslint-disable-line no-undef */)];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyKey] /* eslint-disable-line no-undef */),
-]
+const values = [-(config[legacyKey] /* eslint-disable-line no-undef */)]

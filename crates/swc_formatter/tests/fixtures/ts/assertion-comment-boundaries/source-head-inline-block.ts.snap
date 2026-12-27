@@ -10,7 +10,7 @@ a + (val /* tt */)) as T;
 const f = () =>
   (
     // outer
-    a + val /* tt */
+    a + (val /* tt */)
   ) as T;
 
 ---------- Options ----------
@@ -19,5 +19,6 @@ const f = () =>
 const f = () =>
   (
     // outer
-    a + val /* tt */
+    a +
+    (val /* tt */)
   ) as T;

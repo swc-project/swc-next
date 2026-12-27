@@ -7,9 +7,10 @@ for (var value = (first, second /* tail */);;) consume(value);
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 for (
-  var value =
-    (first,
-    second /* tail */);
+  var value = (
+    first,
+    second /* tail */
+  );
   ;
 )
   consume(value);
@@ -23,9 +24,10 @@ for (var value = (first, second /* tail */); ;) consume(value);
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  var value =
-    (first,
-    second /* tail */);
+  var value = (
+    first,
+    second /* tail */
+  );
   ;
 )
   consume(value)

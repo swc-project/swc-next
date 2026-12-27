@@ -8,20 +8,17 @@ comment */ (/* ordinary */ object).method(second())};
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 target = {
-  longPropertyName:
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  longPropertyName: /* multiline
+comment */ (/* ordinary */ object).method(second()),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 target = {
-  longPropertyName:
-    /* multiline
-comment */ /* ordinary */ object.method(
-      second(),
-    ),
+  longPropertyName: /* multiline
+comment */ (/* ordinary */ object)
+    .method(second()),
 };
 
 ---------- Options ----------
@@ -30,7 +27,9 @@ comment */ /* ordinary */ object.method(
 target = {
   longPropertyName:
     /* multiline
-comment */ /* ordinary */ object.method(
+comment */ (
+      /* ordinary */ object
+    ).method(
       second(),
     ),
 };
@@ -39,9 +38,8 @@ comment */ /* ordinary */ object.method(
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 target = {
-  longPropertyName:
-    /* multiline
-comment */ /* ordinary */ object.method(second()),
+  longPropertyName: /* multiline
+comment */ (/* ordinary */ object).method(second()),
 }
 
 ---------- Options ----------
@@ -50,7 +48,9 @@ comment */ /* ordinary */ object.method(second()),
 target = {
 	longPropertyName:
 		/* multiline
-comment */ /* ordinary */ object.method(
+comment */ (
+			/* ordinary */ object
+		).method(
 			second(),
 		),
 };

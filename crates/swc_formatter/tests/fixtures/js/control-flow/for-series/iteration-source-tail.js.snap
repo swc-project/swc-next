@@ -7,31 +7,35 @@ for (value of ([1, 2] // tail
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-for (value of [1, 2] // tail
-) {
+for (value of (
+  [1, 2] // tail
+)) {
   break;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-for (value of [1, 2] // tail
-) {
+for (value of (
+  [1, 2] // tail
+)) {
   break;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-for (value of [1, 2] // tail
-) {
+for (value of (
+  [1, 2] // tail
+)) {
   break
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (value of [1, 2] // tail
-) {
+for (value of (
+  [1, 2] // tail
+)) {
   break
 }

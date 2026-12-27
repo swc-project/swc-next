@@ -10,7 +10,8 @@ first + second
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 // @ts-ignore
-test ? // @ts-ignore
+test
+  ? // @ts-ignore
     first +
     second
   : other;

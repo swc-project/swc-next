@@ -7,7 +7,7 @@ async function f() { await /* first */ using /* second */ resource = createResou
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function f() {
-  await using /* first */ /* second */ resource = createResource(
+  await /* first */ using /* second */ resource = createResource(
       firstArgument,
       secondArgument,
     );
@@ -17,7 +17,7 @@ async function f() {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function f() {
-  await using /* first */ /* second */ resource =
+  await /* first */ using /* second */ resource =
       createResource(
         firstArgument,
         secondArgument,
@@ -28,7 +28,7 @@ async function f() {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 async function f() {
-  await using /* first */ /* second */ resource =
+  await /* first */ using /* second */ resource =
       createResource(
         firstArgument,
         secondArgument,

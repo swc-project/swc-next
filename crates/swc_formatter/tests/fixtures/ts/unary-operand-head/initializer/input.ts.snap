@@ -6,7 +6,6 @@ const y = typeof (/*#__PURE__*/ a).b();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const y =
-  typeof (
-    /*#__PURE__*/ a.b()
-  );
+const y = typeof (
+  /*#__PURE__*/ a
+).b();

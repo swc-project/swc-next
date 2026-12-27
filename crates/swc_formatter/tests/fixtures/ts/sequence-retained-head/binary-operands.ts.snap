@@ -11,31 +11,32 @@ result = ((/* inner */ first), second) && third;
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 result =
-  /* inner */ (first, second) + third;
+  ((/* inner */ first), second) + third;
 
 result =
-  first + /* inner */ (second, third);
+  first + ((/* inner */ second), third);
 
 result =
-  /* inner */ (first, second) && third;
+  ((/* inner */ first), second) &&
+  third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = /* inner */ (first, second) + third;
+result = ((/* inner */ first), second) + third;
 
-result = first + /* inner */ (second, third);
+result = first + ((/* inner */ second), third);
 
-result = /* inner */ (first, second) && third;
+result = ((/* inner */ first), second) && third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 result =
-  /* inner */ (first, second) + third
+  ((/* inner */ first), second) + third
 
 result =
-  first + /* inner */ (second, third)
+  first + ((/* inner */ second), third)
 
 result =
-  /* inner */ (first, second) && third
+  ((/* inner */ first), second) && third

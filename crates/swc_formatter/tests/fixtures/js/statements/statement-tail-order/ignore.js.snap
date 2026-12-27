@@ -9,15 +9,17 @@ call(  );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-a; // tail
-/* ordinary */
+(
+  a // tail
+); /* ordinary */
 // prettier-ignore
 call(  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a // tail
-/* ordinary */
+;(
+  a // tail
+) /* ordinary */
 // prettier-ignore
 call(  )

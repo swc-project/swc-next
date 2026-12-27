@@ -7,26 +7,34 @@ target // left
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target += "long string content"; // left
+target // left
++=
+  "long string content";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-target += // left
+target // left
++=
   "long string content";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-target += "long string content"; // left
+target // left
++=
+  "long string content";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-target += "long string content" // left
+target // left
++=
+  "long string content"
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target += // left
+target // left
++=
 	"long string content";

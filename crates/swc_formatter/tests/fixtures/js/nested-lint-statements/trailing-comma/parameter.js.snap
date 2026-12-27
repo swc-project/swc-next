@@ -7,20 +7,20 @@ function read(value /* eslint-disable-next-line @stylistic/comma-dangle */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-function read(
-  value /* eslint-disable-next-line @stylistic/comma-dangle */
-  ,) { return value; }
+function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {
+  return value;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"es5"}
 ---------- Output ----------
-function read(
-  value /* eslint-disable-next-line @stylistic/comma-dangle */
-) { return value; }
+function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {
+  return value;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-function read(
-  value /* eslint-disable-next-line @stylistic/comma-dangle */
-) { return value }
+function read(value /* eslint-disable-next-line @stylistic/comma-dangle */) {
+  return value
+}

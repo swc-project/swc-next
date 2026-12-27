@@ -15,7 +15,7 @@ props}</Panel>;
 ---------- Output ----------
 <Panel
   {/* before marker */ ...props}
-  {/* before operand */ ...(first || second)}
+  {.../* before operand */ (first || second)}
   {...props /* after operand */}
 />;
 <Panel
@@ -26,8 +26,8 @@ props}</Panel>;
 />;
 <Panel>
   {
-    // before operand
-    ...props
+    ...// before operand
+    props
   }
 </Panel>;
 
@@ -39,7 +39,7 @@ props}</Panel>;
     /* before marker */ ...props
   }
   {
-    /* before operand */ ...(first ||
+    .../* before operand */ (first ||
       second)
   }
   {
@@ -54,7 +54,7 @@ props}</Panel>;
 />;
 <Panel>
   {
-    // before operand
-    ...props
+    ...// before operand
+    props
   }
 </Panel>;

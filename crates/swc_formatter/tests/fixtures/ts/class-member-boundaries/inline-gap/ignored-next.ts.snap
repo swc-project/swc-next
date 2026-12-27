@@ -9,4 +9,5 @@ a; /* prettier-ignore */ y =  1 }
 ---------- Output ----------
 class A {
   x = // @ts-expect-error
-    a; /* prettier-ignore */ y =  1 }
+    a; /* prettier-ignore */ y =  1
+}

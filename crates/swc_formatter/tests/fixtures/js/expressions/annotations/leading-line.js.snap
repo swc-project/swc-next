@@ -7,35 +7,47 @@ first);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @__PURE__
-first;
+(
+  // @__PURE__
+  first
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-// @__PURE__
-first
+;(
+  // @__PURE__
+  first
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-// @__PURE__
-first;
+(
+  // @__PURE__
+  first
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-// @__PURE__
-first;
+(
+  // @__PURE__
+  first
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-// @__PURE__
-first;
+(
+	// @__PURE__
+	first
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-// @__PURE__
-first;
+(
+  // @__PURE__
+  first
+);

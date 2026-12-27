@@ -11,7 +11,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );
 
 ---------- Options ----------
@@ -19,7 +19,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 ;(
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 )
 
 ---------- Options ----------
@@ -27,7 +27,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );
 
 ---------- Options ----------
@@ -35,7 +35,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );
 
 ---------- Options ----------
@@ -43,7 +43,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-	/* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );
 
 ---------- Options ----------
@@ -51,7 +51,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );
 
 ---------- Options ----------
@@ -59,5 +59,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 // @ts-expect-error
 (
-  /* prettier-ignore */ missing + second
+/* prettier-ignore */ missing + second
 );

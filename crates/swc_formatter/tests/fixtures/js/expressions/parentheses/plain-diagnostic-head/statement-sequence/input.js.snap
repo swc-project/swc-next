@@ -8,11 +8,15 @@ first, second
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-ignore
-(first, second);
+(
+  // @ts-ignore
+  first, second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-// @ts-ignore
-;(first, second)
+;(
+  // @ts-ignore
+  first, second
+)

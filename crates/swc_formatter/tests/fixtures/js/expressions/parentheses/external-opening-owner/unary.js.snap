@@ -8,13 +8,15 @@ first
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-! // @ts-ignore
-
-first;
+!(
+  // @ts-ignore
+  first
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-! // @ts-ignore
-
-first
+!(
+  // @ts-ignore
+  first
+)

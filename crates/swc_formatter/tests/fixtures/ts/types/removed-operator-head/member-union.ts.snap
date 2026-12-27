@@ -8,5 +8,6 @@ interface A { a: // c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 interface A {
-  a: B; // c
+  a: // c
+  B;
 }

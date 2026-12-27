@@ -10,8 +10,9 @@ value */ value, next: other });
 {"indentStyle":"space","lineWidth":14}
 ---------- Output ----------
 result = {
-  [name /* key end */]:
-    /* before */
+  [name /* key end */]
+  /* before */
+  :
     /* multiline
 value */ value,
   next: other,

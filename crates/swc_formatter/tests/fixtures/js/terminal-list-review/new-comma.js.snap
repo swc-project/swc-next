@@ -11,9 +11,8 @@ new F(a
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 new F(
-  a
+  a,
   // c
-  ,
   // @ts-ignore
 );
 
@@ -21,9 +20,8 @@ new F(
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 new F(
-  a
+  a,
   // c
-  ,
   // @ts-ignore
 );
 

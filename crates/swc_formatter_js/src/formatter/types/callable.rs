@@ -19,7 +19,7 @@ use crate::formatter::parameters::{CallableParameter, list::CallableParameters};
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
-    document::{Fragment, RecordedGroup, Writer},
+    document::{RecordedGroup, Writer},
 };
 
 #[derive(Clone, Copy)]
@@ -36,14 +36,6 @@ struct CallableParts {
 }
 
 impl CallableType {
-    pub(super) fn from_data(data: TsTypeData) -> Option<Self> {
-        match data {
-            TsTypeData::TsFunctionType(node) => Some(Self::Function(node)),
-            TsTypeData::TsConstructorType(node) => Some(Self::Constructor(node)),
-            _ => None,
-        }
-    }
-
     fn node(self) -> TsType {
         match self {
             Self::Function(node) => TsType::TsFunctionType(node),
@@ -114,37 +106,6 @@ impl FunctionReturn<'_> {
             FunctionReturnContent::Annotation(AnnotationContent::Type(node))
                 if matches!(node.data, TsTypeData::TsTypeLiteral(_) | TsTypeData::TsMappedType(_))
         )
-    }
-}
-
-pub(in crate::formatter) enum SignatureReturnBody<'ast> {
-    Off,
-    Observe,
-    Recorded(Fragment<'ast>),
-    /// Sibling bodies or a nested signature control their own groups.
-    SeparateGroups,
-}
-
-#[derive(Default)]
-pub(in crate::formatter) struct SignatureResultLayout {
-    pub(super) grouped: bool,
-    pub(super) continuation_width: usize,
-}
-
-pub(in crate::formatter) struct RecordedSignature<'ast> {
-    parameters: RecordedGroup<'ast>,
-    result: Fragment<'ast>,
-    independent_parameters: bool,
-}
-
-impl<'ast> RecordedSignature<'ast> {
-    pub(in crate::formatter) fn write(self, writer: &mut Writer<'ast>) {
-        writer.write_fragment(if self.independent_parameters {
-            self.parameters.grouped()
-        } else {
-            self.parameters.contents()
-        });
-        writer.write_fragment(self.result);
     }
 }
 
@@ -221,7 +182,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_callable_type(
         &mut self,
         node: CallableType,
-        continuation_width: usize,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         let owner = node.node();
@@ -283,18 +243,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.select_callable_incoming(&parameters, parts.return_type, &mut incoming)?;
             }
         }
-        let relocated = !head_source
-            && head_end == parameters_span.start
-            && matches!(head, CallableHead::Constructor { .. })
-            && self.prepare_incoming_parameter_head(&mut parameters, head_gap)?;
-        let prefix = self.prepare_type_gap(
-            if relocated {
-                Span::new(head_gap.end, head_gap.end)
-            } else {
-                head_gap
-            },
-            head_source,
-        );
+        let prefix = self.prepare_type_gap(head_gap, head_source);
         let generic_tail = parts
             .type_parameters
             .map(|generic| {
@@ -314,11 +263,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     }
                 }
-                let following = if matches!(head, CallableHead::Function) {
-                    self.prepare_bodyless_parameter_gap(&mut parameters, gap, source)?
-                } else {
-                    self.prepare_type_gap(gap, source)
-                };
+                let following = self.prepare_type_gap(gap, source);
                 Ok((generic, following))
             })
             .transpose()?;
@@ -363,10 +308,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 parameters,
                 Some(return_type),
                 generics,
-                SignatureResultLayout {
-                    grouped: false,
-                    continuation_width,
-                },
+                false,
                 writer,
             )
         })
@@ -445,7 +387,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             TypeBoundaryLayout::Formatted {
                 before: self.prepare_comment_boundary(before, preceding_end, delimiter_start),
-                after: self.prepare_comment_boundary(
+                after: self.prepare_child_boundary(
                     after,
                     delimiter_start + delimiter.token().len() as u32,
                     type_start,
@@ -460,10 +402,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(in crate::formatter) fn prepare_function_return(
-        &self,
-        result: SignatureReturn<'ast>,
-    ) -> FunctionReturn<'ast> {
+    fn prepare_function_return(&self, result: SignatureReturn<'ast>) -> FunctionReturn<'ast> {
         let content = match result.content {
             AnnotationContent::Wrapper(annotation) => {
                 FunctionReturnContent::Annotation(AnnotationContent::Wrapper(annotation))
@@ -635,7 +574,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         parameters: CallableParameters,
         result: Option<SignatureReturn<'ast>>,
         generics: Option<SignatureGenerics<'ast>>,
-        result_layout: SignatureResultLayout,
+        group_return: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
         if self.signature_parameters_can_group(
@@ -647,14 +586,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let (parameters, ()) = writer.record_group_with_value(|writer| {
                 self.format_callable_signature_parameters(parameters, generics, writer)
             })?;
-            let result = self.prepare_function_return(result);
-            let (signature, output) = self.record_signature(
+            return self.format_signature_with_return(
                 parameters,
                 result,
-                result_layout.continuation_width,
                 writer,
                 |formatter, result, writer| {
-                    if result_layout.grouped {
+                    if group_return {
                         writer.group(false, |writer| {
                             formatter.format_function_return_output(result, writer)
                         })
@@ -662,9 +599,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         formatter.format_function_return_output(result, writer)
                     }
                 },
-            )?;
-            signature.write(writer);
-            return Ok(output);
+            );
         }
         if result
             .as_ref()
@@ -677,7 +612,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_callable_signature_parameters(parameters, generics, writer)?;
         }
         match result {
-            Some(result) if result_layout.grouped => {
+            Some(result) if group_return => {
                 writer.group(false, |writer| self.format_signature_return(result, writer))
             }
             Some(result) => self.format_signature_return(result, writer),
@@ -685,93 +620,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
-    pub(in crate::formatter) fn record_signature<T>(
+    pub(in crate::formatter) fn format_signature_with_return<T>(
         &mut self,
         parameters: RecordedGroup<'ast>,
-        result: FunctionReturn<'ast>,
-        continuation_width: usize,
+        result: SignatureReturn<'ast>,
         writer: &mut Writer<'ast>,
         write: impl FnOnce(&mut Self, FunctionReturn<'ast>, &mut Writer<'ast>) -> Result<T, FormatError>,
-    ) -> Result<(RecordedSignature<'ast>, T), FormatError> {
-        let object_return = result.has_object_type();
-        let observation = if object_return {
-            SignatureReturnBody::Off
-        } else {
-            SignatureReturnBody::Observe
-        };
-        let outer = std::mem::replace(&mut self.signature_return_body, observation);
-        let recorded = writer.record_with_value(|writer| write(self, result, writer));
-        let observed = std::mem::replace(&mut self.signature_return_body, outer);
-        let (doc, output) = recorded?;
-        if matches!(
-            self.signature_return_body,
-            SignatureReturnBody::Observe | SignatureReturnBody::Recorded(_)
-        ) && (object_return
-            || matches!(
-                observed,
-                SignatureReturnBody::Recorded(_) | SignatureReturnBody::SeparateGroups
-            ))
-        {
-            self.signature_return_body = SignatureReturnBody::SeparateGroups;
+    ) -> Result<T, FormatError> {
+        let result = self.prepare_function_return(result);
+        if result.has_object_type() {
+            writer.write_fragment(parameters.grouped());
+            return write(self, result, writer);
         }
-        // A type body preserves a break after its opening brace on the next pass.
-        // Only a single local body can tell us whether breaking the parameters
-        // would let it fit. Keep the signature group when other bodies choose
-        // their own breaks, including when those breaks are already in the source.
-        let independent_parameters = match observed {
-            SignatureReturnBody::SeparateGroups => false,
-            _ if object_return || doc.preferred_breaks() => true,
-            SignatureReturnBody::Recorded(body) => {
-                if let Some(layout) = self.standalone_layout()
-                    && let Some(flat) = body.try_flat()
-                {
-                    writer.flat_child_line_exceeds_width(
-                        parameters,
-                        doc,
-                        flat,
-                        ")".len(),
-                        continuation_width,
-                        layout,
-                    )
-                } else {
-                    false
-                }
-            }
-            SignatureReturnBody::Off | SignatureReturnBody::Observe => false,
-        };
-        Ok((
-            RecordedSignature {
-                parameters,
-                result: doc,
-                independent_parameters,
-            },
-            output,
-        ))
-    }
 
-    pub(super) fn format_observed_return_body(
-        &mut self,
-        node: impl GetSpan,
-        writer: &mut Writer<'ast>,
-        write: impl FnOnce(&mut Self, &mut Writer<'ast>) -> Result<TypeOutput<'ast>, FormatError>,
-    ) -> Result<TypeOutput<'ast>, FormatError> {
-        match self.signature_return_body {
-            SignatureReturnBody::Off | SignatureReturnBody::SeparateGroups => {
-                return write(self, writer);
-            }
-            _ if self.diagnostic_range_is_sensitive(node.span(self.ast)) => {
-                return write(self, writer);
-            }
-            SignatureReturnBody::Recorded(_) => {
-                self.signature_return_body = SignatureReturnBody::SeparateGroups;
-                return write(self, writer);
-            }
-            SignatureReturnBody::Observe => {}
-        }
-        self.signature_return_body = SignatureReturnBody::Off;
-        let (body, output) = writer.record_with_value(|writer| write(self, writer))?;
-        self.signature_return_body = SignatureReturnBody::Recorded(body);
-        writer.write_fragment(body);
+        // A nested type body can acquire a source-preferred break on reparse.
+        // Only an intrinsic line in the return separates the parameter group.
+        let (doc, output) = writer.record_with_value(|writer| write(self, result, writer))?;
+        writer.write_fragment(if doc.has_intrinsic_lines() {
+            parameters.grouped()
+        } else {
+            parameters.contents()
+        });
+        writer.write_fragment(doc);
         Ok(output)
     }
 
@@ -803,7 +673,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // token after the delimiter. The required line still opens the union.
         let gap = after.first_comment_start().map_or_else(
             || after.gap(),
-            |first| CommentGap::Source(self.line_constraint(after.source_end(), first)),
+            |_first| CommentGap::Source(LineConstraint::Unconstrained),
         );
         let CommentGap::Source(line @ LineConstraint::NewLine(_)) = gap else {
             return None;
@@ -815,22 +685,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self
             .source_comments_in_range(leading)
             .iter()
-            .any(|&comment| !self.comment_roles(comment).is_empty())
+            .any(|&comment| self.has_suppression_in(comment.span))
         {
             return None;
         }
         let comments = after.comments();
         let span = node.node.span(self.ast);
-        if let Some(first) = comments.first()
-            && !matches!(
-                self.comment_binding(
-                    comments,
-                    Span::new(first.span.start, span.start),
-                    Some(span),
-                ),
-                CommentBinding::Unbound
-            )
-        {
+        if !matches!(
+            self.comment_binding(comments, Some(span),),
+            CommentBinding::Unbound
+        ) {
             return None;
         }
         Some(UnionOpening { line, comments })
@@ -902,16 +766,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .is_some_and(|comment| comment.kind == CommentKind::Line)
                             && after.comments().iter().all(|&comment| {
                                 comment.kind == CommentKind::Line
-                                    && self.comment_roles(comment).is_empty()
+                                    && !self.has_suppression_in(comment.span)
                             })
                             && matches!(
                                 self.comment_boundary_binding(&after, span),
                                 CommentBinding::Unbound
                             )
-                            && !self.diagnostic_range_is_sensitive(Span::new(
-                                after.source_end(),
-                                span.end,
-                            ))
                             && !self.type_uses_comment_head(*node);
                     if inline_line_comment
                         && continuation_layout != Some(TypeLayout::ContinuationRoot)

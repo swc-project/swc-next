@@ -3,8 +3,7 @@
 use std::{fmt, range::Range};
 
 use super::{
-    AlignText, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupRequest, Instruction,
-    indent,
+    AlignText, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction, indent,
     layout::Mode,
     text::{Text, Width},
 };
@@ -86,60 +85,6 @@ impl ProbeKind for ContinuationProbe {
     fn continuation(&self) -> Option<ContinuationProbe> {
         Some(*self)
     }
-}
-
-struct StandaloneFlatProbe;
-
-impl ProbeKind for StandaloneFlatProbe {
-    const BOUNDED: bool = false;
-
-    fn continuation(&self) -> Option<ContinuationProbe> {
-        None
-    }
-
-    fn layout_dependency(&mut self) -> bool {
-        true
-    }
-}
-
-pub(super) fn standalone_flat_fits(fragment: Fragment<'_>, line_width: u16) -> bool {
-    flat_fits_at_column(
-        fragment,
-        0,
-        PrintOptions {
-            line_width,
-            ..PrintOptions::default()
-        },
-    )
-}
-
-pub(super) fn flat_fits_at_column(
-    fragment: Fragment<'_>,
-    column: usize,
-    options: PrintOptions,
-) -> bool {
-    Probe::<false, true>::default().fits(
-        ProbeRequest {
-            current: Frame {
-                flat: true,
-                ..Frame::new(fragment.elements())
-            },
-            pending: &[],
-            continuation: None,
-            kind: StandaloneFlatProbe,
-            has_line_suffix: false,
-            fills: &[],
-            entries: &[],
-        },
-        &[],
-        &OutputView {
-            column,
-            remeasure_group: false,
-        },
-        usize::from(options.line_width),
-        Mode::Flat,
-        &[],
-    )
 }
 
 #[derive(Default)]

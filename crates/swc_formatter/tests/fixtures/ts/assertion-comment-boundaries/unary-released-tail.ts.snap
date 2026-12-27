@@ -13,20 +13,20 @@ async function g() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function g() {
-  x = !(
-    (await // head
-    value)
+  x = !(await (
+    // head
+    value
     // tail
-  ) as T;
+  )) as T;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function g() {
-  x = !(
-    (await // head
-    value)
+  x = !(await (
+    // head
+    value
     // tail
-  ) as T;
+  )) as T;
 }

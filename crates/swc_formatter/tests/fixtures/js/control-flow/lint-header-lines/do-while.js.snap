@@ -14,7 +14,13 @@ do {
   work();
 }
 // eslint-disable-next-line no-prototype-builtins
-while (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument));
+while (
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
@@ -23,4 +29,10 @@ do {
   work()
 }
 // eslint-disable-next-line no-prototype-builtins
-while (target.hasOwnProperty(firstArgument, secondArgument, thirdArgument))
+while (
+  target.hasOwnProperty(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+  )
+)

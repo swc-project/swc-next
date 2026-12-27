@@ -9,7 +9,9 @@ a ? b : (// test
 ---------- Output ----------
 a
   ? b
-  : // test
-    c
+  : (
+        // test
+        c
+      )
     ? d
     : e;

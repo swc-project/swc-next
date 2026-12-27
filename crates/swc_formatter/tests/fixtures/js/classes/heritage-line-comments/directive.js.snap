@@ -7,5 +7,9 @@ Missing(aaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbb) {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-class C extends // eslint-disable-next-line no-undef
-Missing(aaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbb) {}
+class C
+  extends // eslint-disable-next-line no-undef
+  Missing(
+    aaaaaaaaaaaaaaaaaaaa,
+    bbbbbbbbbbbbbbbbbbbb,
+  ) {}

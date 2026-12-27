@@ -8,8 +8,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  first /* before */,
-  /* after */ // line
+  first /* before */, /* after */ // line
   ,
   last,
 ];
@@ -18,8 +17,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 [
-  first /* before */,
-  /* after */ // line
+  first /* before */, /* after */ // line
   ,
   last
 ];

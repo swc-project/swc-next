@@ -1,7 +1,9 @@
 //! Shared layout of experimental JavaScript ternaries and TypeScript conditional types.
 
 use super::line_layout::{FlatSeparator, LineConstraint};
-use crate::document::{ConditionTarget, GroupId, GroupRequest, GroupScope, Writer, record};
+use crate::document::{
+    ConditionTarget, GroupId, GroupRequest, GroupScope, Writer, parentheses_on_break, record,
+};
 use crate::{FormatError, FormatOptions, IndentStyle};
 
 pub(super) struct TernaryLayout {
@@ -57,20 +59,6 @@ impl TernaryLayout {
             },
         )
     }
-}
-
-pub(super) fn parentheses_on_break<'a, T>(
-    writer: &mut Writer<'a>,
-    print: impl FnOnce(&mut Writer<'a>) -> T,
-) -> T {
-    writer.if_break("(");
-    let result = writer.indent(|writer| {
-        writer.soft_line();
-        print(writer)
-    });
-    writer.soft_line();
-    writer.if_break(")");
-    result
 }
 
 impl TernaryBranch {

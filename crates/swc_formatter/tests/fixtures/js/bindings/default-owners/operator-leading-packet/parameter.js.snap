@@ -8,6 +8,6 @@ function f({ a // c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f({
-  a = // c
-    0 /* d */,
+  a // c
+  = 0 /* d */,
 }) {}

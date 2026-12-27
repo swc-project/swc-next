@@ -7,5 +7,5 @@ function f() { return /* outer */ (/** @type {number} */ (first), second); }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return (/* outer */ /** @type {number} */ (first), second);
+  return /* outer */ (/** @type {number} */ (first), second);
 }

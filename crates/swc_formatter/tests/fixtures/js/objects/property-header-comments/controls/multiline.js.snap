@@ -9,7 +9,7 @@ second */ // third
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 result = {
-  /* first
+  key: /* first
 second */ // third
-  key: value,
+    value,
 };

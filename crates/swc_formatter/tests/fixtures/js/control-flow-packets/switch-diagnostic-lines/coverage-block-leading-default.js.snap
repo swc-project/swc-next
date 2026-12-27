@@ -19,11 +19,11 @@ switch (x) {
   case -1:
     break;
   default: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work();
+      finish();
+    }
 }
 
 ---------- Options ----------
@@ -33,11 +33,11 @@ switch (x) {
   case -1:
     break
   default: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work()
+      finish()
+    }
 }
 
 ---------- Options ----------
@@ -47,11 +47,11 @@ switch (x) {
   case -1:
     break;
   default: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work();
+      finish();
+    }
 }
 
 ---------- Options ----------
@@ -61,9 +61,9 @@ switch (x) {
   case -1:
     break
   default: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work()
+      finish()
+    }
 }

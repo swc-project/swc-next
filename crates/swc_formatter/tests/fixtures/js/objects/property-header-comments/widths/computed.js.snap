@@ -8,8 +8,8 @@ result = { [first + second] /* first */ // second
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 result = {
-  /* first */ // second
-  [first + second]:
+  [first +
+  second]: /* first */ // second
     veryLongValue,
 };
 
@@ -17,6 +17,6 @@ result = {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 result = {
-  /* first */ // second
-  [first + second]: veryLongValue,
+  [first + second]: /* first */ // second
+    veryLongValue,
 };

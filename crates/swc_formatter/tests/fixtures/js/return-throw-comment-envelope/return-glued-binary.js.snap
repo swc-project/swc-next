@@ -12,7 +12,8 @@ function f(value) {
 ---------- Output ----------
 function f(value) {
   return (
-    /* explanation */ value || fallback
+    (/* explanation */ value) ||
+    fallback
   );
 }
 
@@ -20,7 +21,7 @@ function f(value) {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f(value) {
-  return /* explanation */ value || fallback;
+  return (/* explanation */ value) || fallback;
 }
 
 ---------- Options ----------
@@ -28,6 +29,7 @@ function f(value) {
 ---------- Output ----------
 function f(value) {
   return (
-    /* explanation */ value || fallback
+    (/* explanation */ value) ||
+    fallback
   )
 }

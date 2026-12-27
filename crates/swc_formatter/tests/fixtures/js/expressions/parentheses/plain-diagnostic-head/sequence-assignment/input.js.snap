@@ -6,5 +6,7 @@ third, ( // @ts-expect-error first = second );---------- Options ---------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (third,
-  // @ts-expect-error
-  (first = second));
+  (
+    // @ts-expect-error
+    first = second
+  ));

@@ -1,6 +1,4 @@
 use std::path::Path;
-
-use convert_case::{Case, Casing};
 use swc_next_ecma_ast::*;
 
 use crate::common::build;
@@ -159,14 +157,45 @@ fn determine_export_name(filename: &str) -> String {
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/umd/config.rs#L65>.
 fn global_name(source: &str) -> String {
-    // Module names can contain separators such as dots that convert_case keeps.
-    source
-        .rsplit('/')
-        .next()
-        .unwrap()
-        .replace(|c: char| !c.is_alphanumeric(), " ")
-        .remove_empty()
-        .to_case(Case::Camel)
+    let segment = source.rsplit('/').next().unwrap();
+    let chars: Vec<char> = segment.chars().collect();
+    let mut out = String::with_capacity(segment.len());
+    let mut first_word = true;
+    let mut word_start = true;
+    let mut prev: Option<char> = None;
+
+    for (i, &ch) in chars.iter().enumerate() {
+        if !ch.is_alphanumeric() {
+            if prev.is_some() {
+                word_start = true;
+            }
+            prev = None;
+            continue;
+        }
+        if let Some(p) = prev {
+            let next = chars.get(i + 1).copied();
+            let boundary = (p.is_lowercase() && ch.is_uppercase())
+                || (p.is_alphabetic() && ch.is_numeric())
+                || (p.is_numeric() && ch.is_alphabetic())
+                || (p.is_uppercase() && ch.is_uppercase() && next.is_some_and(char::is_lowercase));
+            if boundary {
+                word_start = true;
+            }
+        }
+        if word_start {
+            if first_word {
+                out.extend(ch.to_lowercase());
+                first_word = false;
+            } else {
+                out.extend(ch.to_uppercase());
+            }
+            word_start = false;
+        } else {
+            out.extend(ch.to_lowercase());
+        }
+        prev = Some(ch);
+    }
+    out
 }
 
 #[cfg(test)]

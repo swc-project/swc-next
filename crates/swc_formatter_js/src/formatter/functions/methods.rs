@@ -12,7 +12,6 @@ use crate::formatter::classes::member_prefix::{ClassMemberPrefix, ClassMemberPre
 use crate::formatter::comments::{CommentBinding, CommentBoundary};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use crate::formatter::suppression::DelimitedFollowing;
 use crate::formatter::{
     Formatter,
     suppression::{ContentMode, SuppressionPosition},
@@ -21,10 +20,7 @@ use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
 pub(in crate::formatter) enum MethodOwner {
-    Object {
-        property: ObjectProperty,
-        has_coverage: bool,
-    },
+    Object { property: ObjectProperty },
     Class(MethodDefinition),
 }
 
@@ -32,13 +28,11 @@ pub(in crate::formatter) struct SourceMethodHeader<'ast> {
     prefix: SourceMethodPrefix,
     parameter_gap: Option<Span>,
     source: Option<Span>,
-    covered_signature: Option<Span>,
     signature: MethodSignature<'ast>,
 }
 
 pub(in crate::formatter) struct SourceMethodPrefix {
     member: ClassMemberPrefix,
-    source_to_key: Option<Span>,
     keyword: Option<(&'static str, Span)>,
     star: Option<u32>,
     pub(in crate::formatter) key: PropertyKey,
@@ -116,7 +110,7 @@ impl SourceMethodPrefix {
         &self,
         formatter: &Formatter<'_, '_>,
     ) -> bool {
-        if let Some(span) = self.source_to_key.or(self.member.source_span()) {
+        if let Some(span) = self.member.source_span() {
             return formatter.source_class_member_needs_field_separator(span, self.key);
         }
         if self.member.has_modifiers() || self.keyword.is_some() {
@@ -252,7 +246,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })?;
         let computed = prefix.computed;
         let key_span = key.span(ast);
-        let mut parameter_gap = self.source_parameter_prefix_gap(&signature, prefix.end(ast));
+        let mut parameter_gap = self.source_parameter_prefix_gap(&signature);
         let modes = match kind {
             _ if has_generics || prefix.question.is_some() => FunctionNameModes {
                 name: ContentMode::Formatted,
@@ -337,7 +331,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 // The real method value owns the complete Function, including
                 // its parameters and body, rather than a first formal.
-                let binding = self.comment_binding(comments, gap, Some(function_span));
+                let binding = self.comment_binding(comments, Some(function_span));
                 let boundary =
                     self.prepare_comment_boundary(comments, key_end, function_span.start);
                 let following = self.source_line_constraint(boundary.end(), function_span.start);
@@ -359,16 +353,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 modes.following
             };
             signature.set_leading_mode(following_mode);
-            if matches!(owner, MethodOwner::Class(_)) && self.has_lint_line_directives() {
-                let body = &mut signature.body;
-                let end = body
-                    .comments
-                    .last()
-                    .map_or(body.signature_end, |comment| comment.span.end);
-                body.constraint = self
-                    .lint_gap_constraint(end.saturating_sub(1), body.body.span(ast).start)
-                    .unwrap_or(body.constraint);
-            }
         }
         let (signature, signature_key_mode) = match function_prefix {
             Some(prefix) => {
@@ -405,34 +389,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         prefix.key_context = key_context;
         prefix.key_mode = self.method_key_mode(&prefix, key_mode);
-        let covered_signature = if source.is_none()
-            && let MethodSignature::Formatted(signature) = &signature
-        {
-            let head = Span::new(start, signature.body.signature_end);
-            match owner {
-                MethodOwner::Class(_) => {
-                    self.has_lint_line_directives()
-                        && self
-                            .lint_line_at(head.start)
-                            .is_some_and(|line| head.end <= line.end)
-                }
-                MethodOwner::Object { has_coverage, .. } => {
-                    has_coverage
-                        && self.coverage_lines.covers_single_line(
-                            ast.source(),
-                            Span::new(head.start, signature.body.body.span(ast).start + 1),
-                        )
-                }
-            }
-            .then_some(head)
-        } else {
-            None
-        };
         Ok(SourceMethodHeader {
             prefix,
             parameter_gap,
             source,
-            covered_signature,
             signature,
         })
     }
@@ -554,14 +514,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let key_start = computed.map_or(key_span.start, |span| span.start);
-        let source_to_key = (matches!(key_context, PropertyKeyContext::ClassMethod { .. })
-            && self.lint_gap_is_covered(start, key_start)
-            && self.source_line_breaks(start, key_start) != 0)
-            .then_some(Span::new(start, key_start));
+
         Ok(SourceMethodPrefix {
             member,
-            source_to_key,
             keyword,
             star,
             key,
@@ -634,7 +589,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             parameter_gap,
             source,
-            covered_signature,
             signature,
         } = header;
         if let Some(span) = source {
@@ -653,11 +607,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     )?;
                     formatter.format_function_signature(signature, writer)
                 };
-                let body = if let Some(span) = covered_signature {
-                    self.format_covered_signature(span, writer, write)?
-                } else {
-                    write(self, writer)?
-                };
+                let body = write(self, writer)?;
                 self.format_function_body_boundary(body, writer)
             }
             MethodSignature::FunctionValue {
@@ -734,15 +684,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         key_start: u32,
         writer: &mut Writer<'ast>,
     ) -> Result<&'ast [Comment], FormatError> {
-        if let Some(span) = prefix.source_to_key {
-            let gap = self.format_delimited_source_gap(span, DelimitedFollowing::Node, writer)?;
-            self.source_line_constraint(gap.end, span.end).write(
-                writer,
-                FlatSeparator::Space,
-                Writer::space,
-            );
-            return Ok(&[]);
-        }
         let member = &prefix.member;
         let keyword = prefix.keyword;
         let star = prefix.star;

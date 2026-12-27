@@ -6,13 +6,12 @@ type T<\u004b extends /* prettier-ignore */ /* c */ /* prettier-ignore */ & \u00
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-type T<\u004b /* prettier-ignore */ /* c */ /* prettier-ignore */ extends A> =
+type T<\u004b extends /* prettier-ignore */ /* c */ /* prettier-ignore */ & A> =
   K;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 type T<
-  \u004b /* prettier-ignore */ /* c */ /* prettier-ignore */ extends
-    A,
+  \u004b extends /* prettier-ignore */ /* c */ /* prettier-ignore */ & A,
 > = K;

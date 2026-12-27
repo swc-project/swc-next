@@ -10,7 +10,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ;
 // prettier-ignore
-/** @type {number} */("text")
+/** @type {number} */ ("text")
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}

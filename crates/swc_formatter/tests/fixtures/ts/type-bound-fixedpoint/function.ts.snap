@@ -8,7 +8,10 @@ B>(): void;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-declare function f<T extends /* a */ B>(): void;
+declare function f<
+  T extends /* a */
+  B,
+>(): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}

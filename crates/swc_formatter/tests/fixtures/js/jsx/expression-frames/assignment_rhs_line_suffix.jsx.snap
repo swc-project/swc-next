@@ -13,50 +13,50 @@ const fragment // marker
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const comment = // marker
-  <Foo>{/* existing */}</Foo>;
+const comment // marker
+= <Foo>{/* existing */}</Foo>;
 
-const element = // marker
-  (
-    <Foo bar={baz} {...props}>
-      word
-      <span />
-    </Foo>
-  );
+const element // marker
+= (
+  <Foo bar={baz} {...props}>
+    word
+    <span />
+  </Foo>
+);
 
-const fragment = // marker
-  (
-    <>
-      word
-      <Foo />
-    </>
-  );
+const fragment // marker
+= (
+  <>
+    word
+    <Foo />
+  </>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const comment = // marker
-  (
-    <Foo>
-      {/* existing */}
-    </Foo>
-  );
+const comment // marker
+= (
+  <Foo>
+    {/* existing */}
+  </Foo>
+);
 
-const element = // marker
-  (
-    <Foo
-      bar={baz}
-      {...props}
-    >
-      word
-      <span />
-    </Foo>
-  );
+const element // marker
+= (
+  <Foo
+    bar={baz}
+    {...props}
+  >
+    word
+    <span />
+  </Foo>
+);
 
-const fragment = // marker
-  (
-    <>
-      word
-      <Foo />
-    </>
-  );
+const fragment // marker
+= (
+  <>
+    word
+    <Foo />
+  </>
+);

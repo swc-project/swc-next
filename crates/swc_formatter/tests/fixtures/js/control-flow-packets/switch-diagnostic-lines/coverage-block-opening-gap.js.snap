@@ -20,8 +20,6 @@ switch (x) {
     {
       /* c8 ignore next 4 */
 
-
-
       work();
     }
     finish();
@@ -35,9 +33,7 @@ switch (x) {
     {
       /* c8 ignore next 4 */
 
-
-
-      work();
+      work()
     }
     finish()
 }
@@ -49,8 +45,6 @@ switch (x) {
   case 0:
     {
       /* c8 ignore next 4 */
-
-
 
       work();
     }
@@ -65,9 +59,7 @@ switch (x) {
     {
       /* c8 ignore next 4 */
 
-
-
-      work();
+      work()
     }
     finish()
 }

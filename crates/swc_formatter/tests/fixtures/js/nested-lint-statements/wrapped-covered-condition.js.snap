@@ -17,7 +17,9 @@ function f(
 ) {
   if (
     someCondition &&
-    otherCondition) { // eslint-disable-line no-undef
+    otherCondition
+  ) {
+    // eslint-disable-line no-undef
     run();
   }
 }
@@ -31,7 +33,9 @@ function f(
 ) {
   if (
     someCondition &&
-    otherCondition) { // eslint-disable-line no-undef
+    otherCondition
+  ) {
+    // eslint-disable-line no-undef
     run()
   }
 }
@@ -40,9 +44,8 @@ function f(
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function f(someCondition, run) {
-  if (
-    someCondition &&
-    otherCondition) { // eslint-disable-line no-undef
+  if (someCondition && otherCondition) {
+    // eslint-disable-line no-undef
     run();
   }
 }
@@ -51,9 +54,8 @@ function f(someCondition, run) {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(someCondition, run) {
-  if (
-    someCondition &&
-    otherCondition) { // eslint-disable-line no-undef
+  if (someCondition && otherCondition) {
+    // eslint-disable-line no-undef
     run()
   }
 }

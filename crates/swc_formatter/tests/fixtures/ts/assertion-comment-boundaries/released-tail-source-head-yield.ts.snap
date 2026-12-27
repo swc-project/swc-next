@@ -16,8 +16,10 @@ function* g() {
 function* g() {
   x = (
     // head
-    yield a
-    // tail
+    yield (
+      a
+      // tail
+    )
   ) as T;
 }
 
@@ -27,7 +29,9 @@ function* g() {
 function* g() {
   x = (
     // head
-    yield a
-    // tail
+    yield (
+      a
+      // tail
+    )
   ) as T;
 }

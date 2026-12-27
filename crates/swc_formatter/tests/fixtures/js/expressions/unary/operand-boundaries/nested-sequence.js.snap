@@ -10,8 +10,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 !(
   (
-    a, b
-    // inner
+    a,
+    (
+      b
+      // inner
+    )
   ) /* outer */
 );
 
@@ -20,8 +23,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 !(
   (
-    a, b
-    // inner
+    a,
+    (
+      b
+      // inner
+    )
   ) /* outer */
 )
 
@@ -30,8 +36,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 !(
   (
-    a, b
-    // inner
+    a,
+    (
+      b
+      // inner
+    )
   ) /* outer */
 );
 
@@ -40,7 +49,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 !(
   (
-    a, b
-    // inner
+    a,
+    (
+      b
+      // inner
+    )
   ) /* outer */
 )

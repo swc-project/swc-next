@@ -7,7 +7,7 @@ async function f() { for await (await /* first */ using /* second */ resource of
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function f() {
-  for await (await using /* first */ /* second */ resource of acquire())
+  for await (await /* first */ using /* second */ resource of acquire())
     use(resource);
 }
 
@@ -15,7 +15,7 @@ async function f() {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function f() {
-  for await (await using /* first */ /* second */ resource of acquire())
+  for await (await /* first */ using /* second */ resource of acquire())
     use(resource);
 }
 
@@ -23,6 +23,6 @@ async function f() {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 async function f() {
-  for await (await using /* first */ /* second */ resource of acquire())
+  for await (await /* first */ using /* second */ resource of acquire())
     use(resource)
 }

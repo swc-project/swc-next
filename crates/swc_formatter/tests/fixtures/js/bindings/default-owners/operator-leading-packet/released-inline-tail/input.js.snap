@@ -9,6 +9,8 @@ foo() // tail
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f(
-  value = // note
-    foo(), // tail
+  value = (
+    // note
+    foo() // tail
+  ),
 ) {}

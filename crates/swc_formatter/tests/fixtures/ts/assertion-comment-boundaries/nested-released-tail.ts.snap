@@ -13,10 +13,10 @@ async function g() {
 async function g() {
   x = (
     /* outer */ a +
-    (
-      await value
+    (await (
+      value
       // tail
-    )
+    ))
   ) as T;
 }
 
@@ -26,9 +26,9 @@ async function g() {
 async function g() {
   x = (
     /* outer */ a +
-    (
-      await value
+    (await (
+      value
       // tail
-    )
+    ))
   ) as T;
 }

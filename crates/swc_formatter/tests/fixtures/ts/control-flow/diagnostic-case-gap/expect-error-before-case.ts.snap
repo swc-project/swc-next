@@ -10,7 +10,8 @@ switch (0 as number) { case 1 : 0 ; /* @ts-expect-error */ case 2 :
 ---------- Output ----------
 switch (0 as number) {
   case 1:
-    0; /* @ts-expect-error */ case 2:
+    0
+  /* @ts-expect-error */ case 2:
     missing()
 }
 
@@ -19,6 +20,7 @@ switch (0 as number) {
 ---------- Output ----------
 switch (0 as number) {
   case 1:
-    0; /* @ts-expect-error */ case 2:
+    0;
+  /* @ts-expect-error */ case 2:
     missing();
 }

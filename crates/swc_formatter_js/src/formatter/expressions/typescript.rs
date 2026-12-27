@@ -18,7 +18,7 @@ use super::{
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead,
 };
 use crate::formatter::es5_identifier::is_es5_identifier_name;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
@@ -517,14 +517,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        let span = arguments.node.span(self.ast);
-        // A call's type arguments belong to its covered callee. A heritage
-        // clause can wrap independently of the declaration's type parameters.
-        let covered = arguments.owner == TypeArgumentOwner::Ordinary
-            && self.has_lint_line_directives()
-            && self
-                .lint_line_at(span.start)
-                .is_some_and(|line| span.end <= line.end);
+
         let mut write = |writer: &mut Writer<'ast>| {
             self.format_type_arguments_with_owner(
                 arguments.node,
@@ -533,11 +526,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        if covered {
-            writer.flat(write)
-        } else {
-            write(writer)
-        }
+        write(writer)
     }
 
     pub(super) fn instantiation_operand_context(
@@ -589,12 +578,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let receiver = (context.is_call_or_member_receiver()
                 || matches!(context.position, ExpressionPosition::NewCallee))
                 && context.parentheses_owner == ParenthesesOwner::Expression;
-            let lines = receiver.then(|| {
-                self.receiver_parentheses_constraints(Span::new(
-                    expression.span(self.ast).start,
-                    annotation.span(self.ast).end,
-                ))
-            });
             let write = |writer: &mut Writer<'ast>| {
                 let tail = self.format_expression(
                     expression,
@@ -603,12 +586,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )?;
                 self.format_binary_type_expression_suffix(source, tail, writer)
             };
-            if let Some((opening, closing)) = lines {
+            if receiver {
                 let tail = writer.indent(|writer| {
-                    opening.write_breakable(writer, FlatSeparator::Empty);
+                    writer.soft_line();
                     write(writer)
                 })?;
-                closing.write_breakable(writer, FlatSeparator::Empty);
+                writer.soft_line();
                 Ok(tail)
             } else {
                 write(writer)
@@ -695,7 +678,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && self.is_const_marker_type(right);
                 if self
                     .type_operator_runs(&packet, &attachment, const_marker)
-                    .any(|run| run.target.preceding())
+                    .any(|run| run.target.contains(TypeSuppressionTarget::PRECEDING))
                 {
                     mode = ContentMode::Verbatim;
                 }
@@ -730,17 +713,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     );
                     let target = match side {
                         OperandSide::Left if matches!(position, SuppressionPosition::OwnLine) => {
-                            TypeSuppressionTarget::Following
+                            TypeSuppressionTarget::FOLLOWING
                         }
-                        OperandSide::Left => TypeSuppressionTarget::Preceding,
+                        OperandSide::Left => TypeSuppressionTarget::PRECEDING,
                         OperandSide::Right => resolved.selection.target(),
                     };
                     // The const assertion marker has no attachable type node.
-                    let target = if const_marker && target.following() {
-                        TypeSuppressionTarget::Preceding
-                    } else {
-                        target
-                    };
+                    let target =
+                        if const_marker && target.contains(TypeSuppressionTarget::FOLLOWING) {
+                            TypeSuppressionTarget::PRECEDING
+                        } else {
+                            target
+                        };
                     TypeOperatorRun {
                         comments: run,
                         position,
@@ -783,7 +767,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             for run in self.type_operator_runs(&packet, &attachment, const_marker) {
                 let selection = &run.resolved.selection;
                 selection.retain_source_head(right, self.ast);
-                if run.target.preceding() {
+                if run.target.contains(TypeSuppressionTarget::PRECEDING) {
                     left_mode = ContentMode::Verbatim;
                     if let Some(owner) = packet_owner {
                         let preceding = self
@@ -812,7 +796,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
                 source = true;
-                if run.target.following() {
+                if run.target.contains(TypeSuppressionTarget::FOLLOWING) {
                     self.select_type_head_with_attachment(right, &attachment, run.position);
                 }
             }
@@ -821,7 +805,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 suppressed_head = self.prepare_suppressed_type_head(
                     *right,
                     &attachment,
-                    gap,
                     before,
                     after,
                     SuppressedTypeHeadRole::ExpressionBoundary,
@@ -914,9 +897,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let BinaryTypeLayout::ConstMarker { tail, .. } = boundary.layout else {
             return None;
         };
-        if tail.as_ref().is_some_and(|tail| {
-            !self.inline_unbound_const_tail(tail, right.node.span(self.ast).start)
-        }) {
+        if tail
+            .as_ref()
+            .is_some_and(|tail| !self.inline_unbound_const_tail(tail))
+        {
             return None;
         }
         let end = assertion.span(self.ast).end;
@@ -938,11 +922,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_end: end,
             comments,
         };
-        self.inline_unbound_const_tail(&suffix, next_start)
-            .then_some(suffix)
+        self.inline_unbound_const_tail(&suffix).then_some(suffix)
     }
 
-    fn inline_unbound_const_tail(&self, tail: &ExpressionTail<'ast>, next_start: u32) -> bool {
+    fn inline_unbound_const_tail(&self, tail: &ExpressionTail<'ast>) -> bool {
         tail.comments
             .first()
             .is_none_or(|first| self.line_breaks(tail.source_end, first.span.start) == 0)
@@ -951,7 +934,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .iter()
                 .all(|comment| comment.kind == CommentKind::Block)
             && matches!(
-                self.comment_binding(tail.comments, Span::new(tail.source_end, next_start), None,),
+                self.comment_binding(tail.comments, None,),
                 CommentBinding::Unbound
             )
     }
@@ -966,10 +949,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         operator_end: u32,
     ) -> Option<(CommentBoundary<'ast>, Option<ExpressionTail<'ast>>)> {
-        if !matches!(operator, BinaryTypeExpression::As(_))
-            || !self.is_const_marker_type(right)
-            || self.diagnostic_range_is_sensitive(gap)
-        {
+        if !matches!(operator, BinaryTypeExpression::As(_)) || !self.is_const_marker_type(right) {
             return None;
         }
         let split = comments
@@ -979,14 +959,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && self.line_breaks(comment.span.start, comment.span.end) == 0
             })
             .count();
-        for (index, &comment) in comments.iter().enumerate() {
-            let roles = self.comment_roles(comment);
+        for &comment in comments.iter() {
+            let suppressed = self.has_suppression_in(comment.span);
             // A bound annotation needs its explicit source placement even
             // when the const assertion is the end of the statement.
-            if roles.intersects(
-                CommentRoles::SUPPRESSION | CommentRoles::DIAGNOSTIC | CommentRoles::FILE_DIRECTIVE,
-            ) || index >= split && roles.intersects(CommentRoles::TARGET_ANNOTATION)
-            {
+            if suppressed {
                 return None;
             }
         }
@@ -1347,7 +1324,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .parentheses
                     .map_or(binding, |removed| binding.combine(removed.head.binding));
                 if matches!(binding, CommentBinding::SourceBound)
-                    || self.diagnostic_range_is_sensitive(span)
                     || self.expression_is_parenthesized(content.data, operand_context)
                 {
                     TypeAssertionOperandHead::Boundary {
@@ -1406,8 +1382,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 || !self.can_enclose_comparison_assertion_call(annotation_span, &head));
         let layout = if ambiguous_angle
             || mode == ContentMode::Verbatim
+            || type_tail
+                .last()
+                .is_some_and(|&comment| self.comment_ends_line(comment))
             || direct_body
-            || self.diagnostic_range_is_sensitive(span)
             || matches!(head, TypeAssertionOperandHead::Boundary { .. })
         {
             AssertionOperandLayout::Direct
@@ -1510,10 +1488,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if comment.kind == CommentKind::Line
                     || self.line_breaks(comment.span.start, comment.span.end) != 0
                     || source_end.is_some_and(|end| self.line_breaks(end, comment.span.start) != 0)
-                    || matches!(
-                        self.line_constraint(comment.span.end, next),
-                        LineConstraint::NewLine(_)
-                    )
                 {
                     return true;
                 }
@@ -1726,9 +1700,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if boundary.is_empty() && body.starts_with_type_parameters(self.ast) {
                         writer.space();
                     }
-                    if let Some(first) = boundary.comments().first() {
-                        self.line_constraint(boundary.source_end(), first.span.start)
-                            .write_breakable(writer, FlatSeparator::Empty);
+                    if let Some(_first) = boundary.comments().first() {
+                        FlatSeparator::Empty.write_breakable(writer);
                         self.format_comment_boundary_with_layout(
                             &boundary,
                             CommentRunLayout::FlatLeading(body.source_start()),

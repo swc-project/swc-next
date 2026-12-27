@@ -9,19 +9,22 @@ Base {}
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class Subject
+  extends
   // head
-  extends Base {}
+  Base {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class Subject
+  extends
   // head
-  extends Base {}
+  Base {}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":100}
 ---------- Output ----------
 class Subject
+	extends
 	// head
-	extends Base {}
+	Base {}

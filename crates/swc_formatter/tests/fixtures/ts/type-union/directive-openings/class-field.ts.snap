@@ -12,8 +12,7 @@ class Component {
 ---------- Output ----------
 class Component {
   // @ts-expect-error unresolved props
-  field:
-    A | B | C = value;
+  field: A | B | C = value;
 }
 
 ---------- Options ----------
@@ -21,8 +20,7 @@ class Component {
 ---------- Output ----------
 class Component {
   // @ts-expect-error unresolved props
-  field:
-    A | B | C = value
+  field: A | B | C = value
 }
 
 ---------- Options ----------
@@ -30,8 +28,7 @@ class Component {
 ---------- Output ----------
 class Component {
 	// @ts-expect-error unresolved props
-	field:
-		A | B | C = value;
+	field: A | B | C = value;
 }
 
 ---------- Options ----------
@@ -39,6 +36,5 @@ class Component {
 ---------- Output ----------
 class Component {
 	// @ts-expect-error unresolved props
-	field:
-		A | B | C = value
+	field: A | B | C = value
 }

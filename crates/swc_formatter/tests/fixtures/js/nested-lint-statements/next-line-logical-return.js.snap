@@ -12,8 +12,11 @@ function f() {
 ---------- Output ----------
 function f() {
   // eslint-disable-next-line no-undef
-  return value !== undefined &&
-    value !== null;
+  return (
+    value !==
+      undefined &&
+    value !== null
+  );
 }
 
 ---------- Options ----------
@@ -21,8 +24,11 @@ function f() {
 ---------- Output ----------
 function f() {
   // eslint-disable-next-line no-undef
-  return value !== undefined &&
+  return (
+    value !==
+      undefined &&
     value !== null
+  )
 }
 
 ---------- Options ----------
@@ -30,8 +36,7 @@ function f() {
 ---------- Output ----------
 function f() {
   // eslint-disable-next-line no-undef
-  return value !== undefined &&
-    value !== null;
+  return value !== undefined && value !== null;
 }
 
 ---------- Options ----------
@@ -39,6 +44,5 @@ function f() {
 ---------- Output ----------
 function f() {
   // eslint-disable-next-line no-undef
-  return value !== undefined &&
-    value !== null
+  return value !== undefined && value !== null
 }

@@ -7,20 +7,23 @@ const object = { key: /* a */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const object = { /* a */ key: /* b */ value };
+const object = {
+  key: /* a */
+    /* b */ value,
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":25}
 ---------- Output ----------
 const object = {
-  /* a */
-  key: /* b */ value,
+  key: /* a */
+    /* b */ value,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":25,"semicolons":"as-needed"}
 ---------- Output ----------
 const object = {
-  /* a */
-  key: /* b */ value,
+  key: /* a */
+    /* b */ value,
 }

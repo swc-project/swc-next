@@ -6,13 +6,12 @@ type T = import('mod') // note .A;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = import(
-  "mod" // note
-).A;
+type T = import("mod") // note
+.A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type T = import(
-  "mod" // note
-).A;
+type T =
+  import("mod") // note
+  .A;

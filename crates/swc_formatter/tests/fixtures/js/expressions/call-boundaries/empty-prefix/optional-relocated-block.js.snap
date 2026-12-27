@@ -8,26 +8,22 @@ a// c
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 a // c
-/* c */
-?.()
+?. /* c */()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 a // c
-/* c */
-?.();
+?. /* c */();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 a // c
-/* c */
-?.()
+?. /* c */()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 a // c
-/* c */
-?.();
+?. /* c */();

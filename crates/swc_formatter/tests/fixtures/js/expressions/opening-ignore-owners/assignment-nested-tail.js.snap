@@ -9,11 +9,15 @@ left + (right /* tail */));
 ---------- Output ----------
 target = (// prettier-ignore
 left +
-  right /* tail */)
+  (
+    right /* tail */
+  ))
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 target = (// prettier-ignore
 left +
-  right /* tail */);
+  (
+    right /* tail */
+  ));

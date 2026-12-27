@@ -8,12 +8,16 @@ first ? second : third);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 value ??
-  // @ts-expect-error
-  (first ? second : third);
+  (
+    // @ts-expect-error
+    first ? second : third
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 value ??
-  // @ts-expect-error
-  (first ? second : third)
+  (
+    // @ts-expect-error
+    first ? second : third
+  )

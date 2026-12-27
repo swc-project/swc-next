@@ -8,8 +8,7 @@ const result = void
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result =
-  void (
-    /* note */
-    /*#__PURE__*/ value.b()
-  );
+const result = void (
+  /* note */
+  (/*#__PURE__*/ value).b()
+);

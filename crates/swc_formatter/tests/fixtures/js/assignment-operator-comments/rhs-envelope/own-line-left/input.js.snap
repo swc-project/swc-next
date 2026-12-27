@@ -8,13 +8,15 @@ target
 value;---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target = // right
-  /* own left */
+target
+/* own left */
+= // right
   value;
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":20}
 ---------- Output ----------
-target = // right
-	/* own left */
+target
+/* own left */
+= // right
 	value;

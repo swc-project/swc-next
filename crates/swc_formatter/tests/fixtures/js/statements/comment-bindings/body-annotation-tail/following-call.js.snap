@@ -8,12 +8,10 @@ if (ready) display(1); // branch detail
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 if (ready) display(1); // branch detail
-/*#__PURE__*/
-square(3);
+/*#__PURE__*/ square(3);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-if (ready) display(1); // branch detail
-/*#__PURE__*/
-square(3)
+if (ready) display(1) // branch detail
+/*#__PURE__*/ square(3)

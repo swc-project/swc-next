@@ -11,5 +11,5 @@ function f(
 ---------- Output ----------
 function f(
   // @ts-expect-error
-  a: A<| B<C> | null> = d,
+  a: A<B<C> | null> = d,
 ) {}

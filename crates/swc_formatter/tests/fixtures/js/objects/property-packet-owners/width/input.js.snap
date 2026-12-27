@@ -8,12 +8,12 @@ result = ({ key: // after
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 result = {
-  // after
-  key: [
-    first,
-    second,
-    third,
-  ],
+  key: // after
+    [
+      first,
+      second,
+      third,
+    ],
   other: value,
 };
 
@@ -21,7 +21,7 @@ result = {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 result = {
-  // after
-  key: [first, second, third],
+  key: // after
+    [first, second, third],
   other: value,
 };

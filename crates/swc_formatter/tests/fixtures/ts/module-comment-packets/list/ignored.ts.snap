@@ -6,11 +6,9 @@ export { a   as   b } /* prettier-ignore */ from "module";
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-export {
-  a   as   b /* prettier-ignore */,
-} from "module";
+export { a   as   b } /* prettier-ignore */ from "module";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export { a   as   b /* prettier-ignore */ } from "module";
+export { a   as   b } /* prettier-ignore */ from "module";

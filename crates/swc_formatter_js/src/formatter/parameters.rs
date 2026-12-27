@@ -10,15 +10,11 @@ use super::Formatter;
 use super::comments::CommentRunLayout;
 use super::decorators::DecoratorPrefix;
 use super::line_layout::{FlatSeparator, LineConstraint};
-use super::lists::{
-    DelimitedClose, FollowingItem, ListLayout, ListPosition, RuntimeItemProtection, Separator,
-    TrailingCommaPolicy,
-};
+use super::lists::{DelimitedClose, FollowingItem, ListPosition, TrailingCommaPolicy};
 use super::suppression::{ContentMode, DelimitedSuppression, SuppressionPosition};
 mod items;
 pub(super) mod list;
 
-use self::items::PreparedParameterItem;
 use crate::{ArrowParentheses, FormatError, TrailingCommas, document::Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,8 +39,6 @@ pub(super) enum SignatureParameterLayout {
     Shared,
     Independent,
     Forced,
-    /// An exterior lint suffix covers the end of a multiline signature.
-    CoveredLine(u32),
 }
 
 #[derive(Clone, Copy)]
@@ -279,28 +273,6 @@ impl SourceParameters {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
-    pub(super) fn terminal_parameter_lint_owner(
-        &self,
-        parameters: &SourceParameters,
-    ) -> Option<Span> {
-        if !self.has_lint_line_directives() {
-            return None;
-        }
-        let ast = self.ast;
-        let span = parameters.span(ast);
-        self.parameter_lint_owner(span, || {
-            if let Some(rest) = parameters.rest {
-                return Some(rest.span(ast));
-            }
-            parameters
-                .node
-                .items(ast)
-                .last()
-                .map(|last| ast.get_node_in_sub_range(last).span(ast))
-                .or_else(|| parameters.first.is_none().then_some(span))
-        })
-    }
-
     /// A host binding is one bare parameter or a parenthesized tuple.
     /// The inner group may fit even if the parentheses have to expand.
     pub(crate) fn format_parameter_fragment(&mut self, w: &mut Writer<'ast>) -> Option<()> {
@@ -472,9 +444,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     && !parameter.optional(ast)
                     && first_head.is_none_or(|head| head.decorators.is_empty())
             })
-            && self.source_comments_in_range(span).is_empty()
-            && (!self.diagnostic_range_is_sensitive(span)
-                || self.source_line_breaks(span.start, span.end) == 0);
+            && self.source_comments_in_range(span).is_empty();
         let hug = if has_single_parameter {
             match first {
                 Some(RuntimeParameter::Callable(parameter)) => {
@@ -577,7 +547,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        let terminal_lint_owner = self.terminal_parameter_lint_owner(&parameters);
         let SourceParameters {
             frame,
             node,
@@ -585,7 +554,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             first,
             rest,
             omit_parentheses,
-            hug,
+            hug: hugged_parameter,
             leading_mode,
             enclosing_mode: _,
             suppressed_tail,
@@ -593,35 +562,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             key_mode: _,
             body_target: _,
         } = parameters;
-        let covered_line_start = match layout {
-            SignatureParameterLayout::CoveredLine(start) => Some(start),
-            _ => None,
-        };
         if let ParameterSource::PrivateEmpty = source {
             return self.format_remaining_verbatim(node.span(ast), writer);
         }
         let first = first.map(|head| RuntimeParameterEntry::from_head(ast, head));
-        let mut first_parameter = if hug.is_some()
-            && let Some(RuntimeParameterEntry {
-                node: RuntimeParameter::Callable(CallableParameter::Formal(parameter)),
-                ..
-            }) = first
-            && parameter.initializer(ast).is_some()
-        {
-            Some(self.prepare_typed_formal_parameter(
-                parameter,
-                ContentMode::Formatted,
-                parameter.type_annotation(ast),
-                parameter.optional(ast),
-            )?)
-        } else {
-            None
-        };
-        let hugged_parameter = hug.filter(|_| {
-            !first_parameter
-                .as_ref()
-                .is_some_and(PreparedParameterItem::has_binding_head)
-        });
         let hug = hugged_parameter.is_some();
         let has_parameters = first.is_some() || rest.is_some();
         let constructor = match source {
@@ -645,58 +589,25 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             )
         {
             let tail =
-                self.format_runtime_parameter(entry, ContentMode::Formatted, None, None, writer)?;
+                self.format_runtime_parameter(entry, ContentMode::Formatted, None, writer)?;
             self.format_expression_tail(tail, writer)?;
             return Ok(());
         }
-        let lint = if has_parameters {
-            self.runtime_list_lint(node.span(ast), content)
-        } else {
-            Default::default()
-        };
-        let protect_runtime_items = covered_line_start.is_some() || lint.protect_items;
-        let opening = first
-            .map(|entry| entry.span.start)
-            .or_else(|| {
-                rest.map(|rest| {
-                    RuntimeParameterEntry::new(
-                        ast,
-                        RuntimeParameter::Callable(CallableParameter::Rest(rest)),
-                    )
-                    .span
-                    .start
-                })
-            })
-            .filter(|_| protect_runtime_items)
-            .and_then(|first| {
-                if covered_line_start.is_some() {
-                    let first = self
-                        .source_comments_in_range(Span::new(content.start, first))
-                        .first()
-                        .map_or(first, |comment| comment.span.start);
-                    self.lint_gap_constraint(content.start, first)
-                } else if lint.owns_marker {
-                    self.lint_list_opening_constraint(Span::new(content.start, first))
-                } else {
-                    self.lint_opening_constraint(content.start, first)
-                }
-            })
-            .unwrap_or_else(|| self.opening_line_constraint(content));
-        let mut closing = private_boundary
+
+        let closing = private_boundary
             .as_ref()
             .map_or(DelimitedClose::Source, |source| {
                 DelimitedClose::Fixed(source.closing)
             });
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("(");
+            if !has_parameters && frame == ParameterFrame::Ordinary {
+                let comments = self.comments.claim_between(content)?;
+                self.format_empty_list_comments(content, comments, writer)?;
+                writer.text(")");
+                return Ok(());
+            }
             let mut write_items = |writer: &mut Writer<'ast>| {
-                if !hug && (has_parameters || !self.comments.in_range(content).is_empty()) {
-                    opening.write(writer, FlatSeparator::Empty, |writer| {
-                        if frame == ParameterFrame::Ordinary {
-                            writer.soft_line();
-                        }
-                    });
-                }
                 let mut formal_ids = node.items(ast).iter();
                 if matches!(
                     first.map(|entry| entry.node),
@@ -723,6 +634,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(Ok),
                 );
                 let mut next = parameters.next().transpose()?;
+                if !hug
+                    && frame == ParameterFrame::Ordinary
+                    && let Some(first) = next
+                {
+                    self.write_list_opening(Span::new(content.start, first.span.start), writer);
+                }
                 let mut position = ListPosition::new(content.start, leading_mode);
                 while let Some(parameter) = next {
                     if let Some(shape) = callback_shape.as_deref_mut() {
@@ -731,25 +648,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     next = parameters.next().transpose()?;
                     let span = parameter.span;
                     if let Some(separator) = position.separator {
-                        if frame == ParameterFrame::Ordinary
-                            && matches!(separator, Separator::EmptyLine)
-                        {
-                            writer.break_parent();
-                        }
-                        let (gap, mut constraint) =
-                            position.separator_constraint(self, span.start)?;
-                        if covered_line_start.is_some()
-                            && constraint == LineConstraint::Unconstrained
-                        {
-                            constraint = self
-                                .lint_gap_constraint(gap.start, gap.end)
-                                .unwrap_or(constraint);
-                        }
-                        match (frame, separator) {
-                            (ParameterFrame::Fixed, Separator::Line | Separator::EmptyLine) => {
-                                constraint.write(writer, FlatSeparator::Space, Writer::space);
-                            }
-                            _ => ListLayout::Lines.separator(separator, constraint, writer),
+                        match frame {
+                            ParameterFrame::Ordinary => separator.write_grouped(writer),
+                            ParameterFrame::Fixed => separator.write_fixed(writer),
                         }
                     }
                     let following = next
@@ -763,7 +664,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .map_or(following, |source| {
                             FollowingItem::ResolvedTerminal(source.relation)
                         });
-                    let mut item = self.prepare_delimited_item(
+                    let mut item = self.prepare_delimited_item_with_comments(
                         span,
                         following,
                         Span::new(position.end, content.end),
@@ -775,7 +676,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 && frame == ParameterFrame::Ordinary
                                 && self.options.trailing_commas == TrailingCommas::All,
                         ),
-                        position.transition,
+                        position.item_opening(),
                         writer,
                     )?;
                     if self.options.trailing_commas != TrailingCommas::All {
@@ -785,71 +686,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if suppressed_tail == Some(parameter.node) {
                         item.set_leading_mode(ContentMode::Verbatim);
                     }
-                    let terminal_line = if protect_runtime_items {
-                        self.protect_runtime_item(
-                            &mut item,
-                            RuntimeItemProtection::AdjacentOperands,
-                        )
+                    let signature_hug = if position.separator.is_none() {
+                        hugged_parameter
                     } else {
                         None
                     };
-                    let tail = if (position.separator.is_some() || !hug)
-                        && let Some(start) = covered_line_start
-                        && span.start < start
-                        && start < span.end
-                    {
-                        self.format_covered_parameter(parameter, start, item.mode, writer)?;
-                        item.set_leading_mode(ContentMode::Verbatim);
-                        None
-                    } else {
-                        let (hug, prepared) = if position.separator.is_none() {
-                            (hugged_parameter, first_parameter.take())
-                        } else {
-                            (None, None)
-                        };
-                        self.with_covered_item_end(span.end, terminal_line, |formatter| {
-                            formatter.format_runtime_parameter(
-                                parameter, item.mode, hug, prepared, writer,
-                            )
-                        })?
-                    };
-                    if next.is_none() && private_boundary.is_none() {
-                        let source_closing = DelimitedClose::Terminal(
-                            self.terminal_close_boundary(content, || Some((span, position.end))),
-                        );
-                        let gap = Span::new(span.end, content.end);
-                        closing = if protect_runtime_items
-                            && self.lint_gap_owns_next_line(gap)
-                            && let Some(last) = self.source_comments_in_range(gap).last()
-                        {
-                            // The marker after the parameter targets the closer's line.
-                            DelimitedClose::Fixed(
-                                self.source_line_constraint(last.span.end, content.end),
-                            )
-                        } else if covered_line_start.is_some() {
-                            let end = tail.as_ref().map_or(span.end, |tail| tail.source_end);
-                            let end = self
-                                .source_comments_in_range(Span::new(end, content.end))
-                                .last()
-                                .map_or(end, |comment| comment.span.end);
-                            DelimitedClose::Fixed(self.source_line_constraint(end, content.end))
-                        } else if protect_runtime_items
-                            && source_closing.constraint(self, span.end, content.end)
-                                == LineConstraint::Unconstrained
-                        {
-                            // The function body can share the final parameter's source line.
-                            // A released operand pair leaves its comment as the printed end.
-                            let printed_end = tail.as_ref().map_or(span.end, |tail| {
-                                tail.comments
-                                    .last()
-                                    .map_or(tail.source_end, |last| last.span.end)
-                            });
-                            self.lint_closing_constraint(printed_end, content.end)
-                                .map_or(source_closing, DelimitedClose::Fixed)
-                        } else {
-                            source_closing
-                        };
-                    }
+                    let tail =
+                        self.format_runtime_parameter(parameter, item.mode, signature_hug, writer)?;
                     let boundary =
                         self.finish_delimited_item_with_closing(item, tail, closing, writer)?;
                     position.advance(boundary);
@@ -857,34 +700,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let end = position.end;
                 let dangling = self.comments.claim_between(Span::new(end, content.end))?;
                 self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-                if dangling
-                    .iter()
-                    .any(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
-                {
+                if dangling.iter().any(|&c| self.comment_ends_line(c)) {
                     writer.break_parent();
                 }
-                if !has_parameters
-                    && terminal_lint_owner.is_some()
-                    && let Some(marker) = dangling.last()
-                {
-                    // The closer can share the target line with the body.
-                    closing = DelimitedClose::Fixed(
-                        self.source_line_constraint(marker.span.end, content.end),
-                    );
-                }
-                Ok::<_, FormatError>((
-                    dangling.last().map_or(end, |comment| comment.span.end),
-                    position.terminal_close,
-                ))
+                Ok::<_, FormatError>(dangling.last().map_or(end, |comment| comment.span.end))
             };
-            let (end, terminal_close) = if hug || frame == ParameterFrame::Fixed {
+            let end = if hug || frame == ParameterFrame::Fixed {
                 write_items(writer)?
             } else {
                 writer.indent(write_items)?
             };
             if !hug && (has_parameters || end != content.start) {
-                terminal_close
-                    .unwrap_or_else(|| closing.constraint(self, end, content.end))
+                closing
+                    .constraint()
                     .write(writer, FlatSeparator::Empty, |writer| {
                         if frame == ParameterFrame::Ordinary {
                             writer.soft_line();
@@ -896,9 +724,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         match layout {
             SignatureParameterLayout::Shared => write(writer),
-            SignatureParameterLayout::Independent | SignatureParameterLayout::CoveredLine(_) => {
-                writer.group(false, write)
-            }
+            SignatureParameterLayout::Independent => writer.group(false, write),
             SignatureParameterLayout::Forced => writer.group(true, write),
         }
     }

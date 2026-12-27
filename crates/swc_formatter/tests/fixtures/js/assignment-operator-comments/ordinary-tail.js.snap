@@ -7,14 +7,17 @@ value = // explanation
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-value = "left" + "right"; // explanation
+value = // explanation
+  "left" + "right";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-value = "left" + "right"; // explanation
+value = // explanation
+  "left" + "right";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-value = "left" + "right" // explanation
+value = // explanation
+  "left" + "right"

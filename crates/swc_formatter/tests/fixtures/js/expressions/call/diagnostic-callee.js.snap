@@ -9,26 +9,22 @@ callee
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-callee
-(unknown);
+callee(unknown);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-callee
-(unknown);
+callee(unknown);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-callee
-(unknown)
+callee(unknown)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"es5"}
 ---------- Output ----------
 // @ts-expect-error
-callee
-(unknown);
+callee(unknown);

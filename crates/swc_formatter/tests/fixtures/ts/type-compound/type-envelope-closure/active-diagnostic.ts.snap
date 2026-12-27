@@ -10,7 +10,8 @@ type T = (Known & (Known
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type Known = {};
-type T = (Known &
-  (Known
-// @ts-ignore
-))[]; const bad: number = "x";
+type T = (
+  Known & Known
+  // @ts-ignore
+)[];
+const bad: number = "x";

@@ -90,38 +90,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TsModuleReferenceData::TsExternalModuleReference(node) => {
                 let span = node.span(ast);
                 let source = node.expression(ast);
-                let source_span = source.span(ast);
-                let keyword_end = span.start + "require".len() as u32;
-                let opening_gap = Span::new(keyword_end, source_span.start);
-                let comments = self.comments.in_range(opening_gap);
-                let opening_start = self
-                    .find_token(opening_gap, comments, "(")
-                    .ok_or_else(|| self.unsupported("external module opening boundary", node))?;
-                let opening = Span::new(opening_start, opening_start + 1);
-                let prefix_count =
-                    comments.partition_point(|comment| comment.span.end <= opening.start);
-                let prefix = &comments[..prefix_count];
-                let target = self.has_suppression.then_some(source_span);
-                let binding =
-                    self.comment_binding(prefix, Span::new(keyword_end, opening.end), target);
-                let move_prefix = binding.allows_relocation(target);
-                let content = Span::new(
-                    if move_prefix && !prefix.is_empty() {
-                        keyword_end
-                    } else {
-                        opening.end
-                    },
-                    span.end - 1,
-                );
                 writer.text("require");
-                if !move_prefix {
-                    self.format_module_gap(keyword_end, opening.start, false, writer)?;
-                }
                 self.format_import_arguments(
                     ImportArguments {
                         source: Expr::StringLiteral(source),
                         options: None,
-                        content,
+                        keyword_end: span.start + "require".len() as u32,
+                        modifier: None,
+                        closing: span.end - 1,
                         last_mode: ContentMode::Formatted,
                     },
                     writer,
@@ -286,9 +262,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || comments
                 .iter()
                 .any(|comment| comment.kind != CommentKind::Block)
-            || !self
-                .comment_binding(comments, Span::new(start, terminator), None)
-                .allows_relocation(None)
+            || !self.comment_binding(comments, None).allows_relocation(None)
         {
             return punctuation;
         }

@@ -9,22 +9,25 @@ function use(value: number =
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function use(
-  // default
-  value: number = 1,
+  value: number =
+    // default
+    1,
 ) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function use(
-  // default
-  value: number = 1,
+  value: number =
+    // default
+    1,
 ) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function use(
-  // default
-  value: number = 1,
+  value: number =
+    // default
+    1,
 ) {}

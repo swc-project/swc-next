@@ -9,48 +9,55 @@ missing
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+  // @ts-ignore
+  missing
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-! // @ts-ignore
-
-missing
+!(
+  // @ts-ignore
+  missing
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+  // @ts-ignore
+  missing
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+  // @ts-ignore
+  missing
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+	// @ts-ignore
+	missing
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+  // @ts-ignore
+  missing
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
-! // @ts-ignore
-
-missing;
+!(
+  // @ts-ignore
+  missing
+);

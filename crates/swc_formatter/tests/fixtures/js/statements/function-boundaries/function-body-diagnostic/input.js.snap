@@ -6,14 +6,20 @@ function f() /* @ts-expect-error */ { return missing(); }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-function f() /* @ts-expect-error */ { return missing(); }
+function f() /* @ts-expect-error */ {
+  return missing();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-function f() /* @ts-expect-error */ { return missing() }
+function f() /* @ts-expect-error */ {
+  return missing()
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-function f() /* @ts-expect-error */ { return missing(); }
+function f() /* @ts-expect-error */ {
+  return missing();
+}

@@ -13,7 +13,11 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ];
 
 ---------- Options ----------
@@ -22,7 +26,11 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ]
 
 ---------- Options ----------
@@ -31,7 +39,11 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ];
 
 ---------- Options ----------
@@ -40,7 +52,11 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ]
 
 ---------- Options ----------
@@ -49,7 +65,11 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ];
 
 ---------- Options ----------
@@ -58,5 +78,9 @@ const failures = [
 const failures = [
   !(
     // eslint-disable-next-line no-undef
-    items.filter((x) => x.enabled).map((x) => x.id).includes(missing)),
+    items
+      .filter((x) => x.enabled)
+      .map((x) => x.id)
+      .includes(missing)
+  ),
 ]

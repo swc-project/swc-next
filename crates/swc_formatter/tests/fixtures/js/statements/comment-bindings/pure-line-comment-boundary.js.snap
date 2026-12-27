@@ -8,27 +8,27 @@ call() // ordinary
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-call() // ordinary
-; // #__PURE__
+call(); // ordinary
+// #__PURE__
 (() => call())();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 call() // ordinary
-; // #__PURE__
-(() => call())()
+// #__PURE__
+;(() => call())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-call() // ordinary
-; // #__PURE__
+call(); // ordinary
+// #__PURE__
 (() => call())();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 call() // ordinary
-; // #__PURE__
-(() => call())()
+// #__PURE__
+;(() => call())()

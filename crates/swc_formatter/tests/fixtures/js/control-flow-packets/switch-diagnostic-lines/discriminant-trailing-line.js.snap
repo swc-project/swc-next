@@ -9,8 +9,10 @@ switch (readMode(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-switch (readMode(
-  platformMode)) { // eslint-disable-line no-undef
+switch (
+  readMode(platformMode)
+) {
+  // eslint-disable-line no-undef
   default:
     break;
 }
@@ -18,8 +20,10 @@ switch (readMode(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (readMode(
-  platformMode)) { // eslint-disable-line no-undef
+switch (
+  readMode(platformMode)
+) {
+  // eslint-disable-line no-undef
   default:
     break
 }
@@ -27,8 +31,8 @@ switch (readMode(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-switch (readMode(
-  platformMode)) { // eslint-disable-line no-undef
+switch (readMode(platformMode)) {
+  // eslint-disable-line no-undef
   default:
     break;
 }
@@ -36,8 +40,8 @@ switch (readMode(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (readMode(
-  platformMode)) { // eslint-disable-line no-undef
+switch (readMode(platformMode)) {
+  // eslint-disable-line no-undef
   default:
     break
 }

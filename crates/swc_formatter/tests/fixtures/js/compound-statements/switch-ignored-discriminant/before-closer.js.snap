@@ -8,7 +8,7 @@ switch ((value /* Tail */) // prettier-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (
-value /* Tail */ // prettier-ignore
+(value /* Tail */) // prettier-ignore
 ) {
 }
 
@@ -16,7 +16,7 @@ value /* Tail */ // prettier-ignore
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (
-value /* Tail */ // prettier-ignore
+(value /* Tail */) // prettier-ignore
 ) {
 }
 
@@ -24,7 +24,7 @@ value /* Tail */ // prettier-ignore
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 switch (
-value /* Tail */ // prettier-ignore
+(value /* Tail */) // prettier-ignore
 ) {
 }
 
@@ -32,6 +32,6 @@ value /* Tail */ // prettier-ignore
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (
-value /* Tail */ // prettier-ignore
+(value /* Tail */) // prettier-ignore
 ) {
 }

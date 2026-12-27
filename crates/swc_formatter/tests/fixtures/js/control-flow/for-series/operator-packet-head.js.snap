@@ -9,7 +9,9 @@ iterable) { consume(); }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-for (value of /* note */ // header
+for (value
+/* note */
+  of // header
 iterable) {
   consume();
 }
@@ -17,7 +19,9 @@ iterable) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-for (value of /* note */ // header
+for (value
+/* note */
+  of // header
 iterable) {
   consume();
 }
@@ -25,7 +29,9 @@ iterable) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-for (value of /* note */ // header
+for (value
+/* note */
+  of // header
 iterable) {
   consume()
 }
@@ -33,7 +39,9 @@ iterable) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (value of /* note */ // header
+for (value
+/* note */
+  of // header
 iterable) {
   consume()
 }

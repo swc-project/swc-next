@@ -19,13 +19,21 @@ type Broken = {
 {"indentStyle":"space","lineWidth":32,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-type Inline = { value: MissingType; otherValue: number };
+type Inline = {
+  value: MissingType;
+  otherValue: number;
+};
 
 // @ts-expect-error
-interface InlineInterface { value: MissingType; otherValue: number }
+interface InlineInterface {
+  value: MissingType;
+  otherValue: number;
+}
 
 // @ts-expect-error
-type InlineMapped = { [K in "event"]: MissingType };
+type InlineMapped = {
+  [K in "event"]: MissingType;
+};
 
 type Broken = {
   // @ts-expect-error
@@ -36,13 +44,21 @@ type Broken = {
 {"indentStyle":"space","lineWidth":32,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type Inline = { value: MissingType; otherValue: number }
+type Inline = {
+  value: MissingType
+  otherValue: number
+}
 
 // @ts-expect-error
-interface InlineInterface { value: MissingType; otherValue: number }
+interface InlineInterface {
+  value: MissingType
+  otherValue: number
+}
 
 // @ts-expect-error
-type InlineMapped = { [K in "event"]: MissingType }
+type InlineMapped = {
+  [K in "event"]: MissingType
+}
 
 type Broken = {
   // @ts-expect-error

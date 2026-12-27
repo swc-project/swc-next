@@ -10,19 +10,31 @@ function f() {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function f() {
-  return object./* marker */ property;
+  return (
+    object
+      /* marker */
+      .property
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return object./* marker */ property;
+  return (
+    object
+      /* marker */
+      .property
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return object./* marker */ property
+  return (
+    object
+      /* marker */
+      .property
+  )
 }

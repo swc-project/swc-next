@@ -26,10 +26,7 @@ use crate::formatter::expressions::{
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
-use crate::{
-    FormatError, Semicolons,
-    document::{ConditionTarget, Writer},
-};
+use crate::{FormatError, Semicolons, document::Writer};
 
 #[derive(Clone, Copy)]
 enum ControlledBodyRole {
@@ -105,7 +102,6 @@ struct ControlledBody<'ast> {
     end: ControlledBodyEnd,
     keyword: Option<BodyKeyword>,
     annotation_tail: Option<ControlledBodyTail<'ast>>,
-    punctuation_tail: Option<&'ast super::PunctuationTail<'ast>>,
 }
 
 /// The statement may consume a prefix while preserving an ignored source terminator.
@@ -115,11 +111,6 @@ struct ControlledBodyTail<'ast> {
 }
 
 impl<'ast> ControlledBody<'ast> {
-    fn with_operator_tail(mut self, tail: Option<&'ast super::PunctuationTail<'ast>>) -> Self {
-        self.punctuation_tail = tail;
-        self
-    }
-
     fn with_empty_block(mut self, empty: EmptyBlock) -> Self {
         self.empty_block = empty;
         self
@@ -178,7 +169,6 @@ impl<'ast> ConditionLineSuffix<'ast> {
 enum ConditionLayout {
     Breakable,
     Inline,
-    SourceLines,
 }
 
 struct Condition<'ast> {
@@ -186,12 +176,9 @@ struct Condition<'ast> {
     expression: Expr,
     position: ExpressionPosition,
     closing: u32,
-    covered_close: Option<LineConstraint>,
-    covered_continuation: Option<u32>,
     leading: &'ast [Comment],
     mode: ContentMode,
     layout: ConditionLayout,
-    lint_line_end: Option<std::num::NonZeroU32>,
 }
 
 /// The keyword retains its source separator after its body has consumed a tail prefix.
@@ -350,7 +337,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail,
             ));
         };
-        let lint_line_end = self.lint_control_header_line_end(keyword_end, closing + 1, body_start);
         let (header, leading, leading_mode, inline) = match prefix {
             ConditionPrefix::Canonical => {
                 let split = leading.partition_point(|comment| comment.span.end <= opening);
@@ -359,7 +345,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     ContentMode::Formatted
                 } else if self.content_mode(before_opening) == ContentMode::Verbatim
                     && self
-                        .comment_binding(before_opening, head, Some(span))
+                        .comment_binding(before_opening, Some(span))
                         .allows_relocation(Some(span))
                 {
                     // The ignore's content owner is independent of the opener's comments.
@@ -370,8 +356,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let inline = before_opening.is_empty()
                     && leading.is_empty()
                     && trailing.is_empty()
-                    && self.condition_is_inline(expression)
-                    && lint_line_end.is_none();
+                    && self.condition_is_inline(expression);
                 let header = ConditionHeader::Canonical {
                     keyword_end,
                     opening,
@@ -388,37 +373,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             self.trailing_content_mode(Span::new(span.end, closing), true)
         };
-        let covered_close = self
-            .lint_line_at(closing)
-            .filter(|line| line.start < span.end && body_start < line.end);
-        let wrapped = covered_close.filter(|line| opening < line.start);
-        let covered_continuation = wrapped
-            .filter(|_| {
-                mode == ContentMode::Formatted
-                    && leading.is_empty()
-                    && !self.has_suppression_in(span)
-            })
-            .map(|line| line.start);
         Ok(Condition {
             header,
             expression,
             position: ExpressionPosition::ControlCondition(ControlCondition::Test),
             closing,
-            covered_close: covered_close.map(|_| LineConstraint::SameLine),
-            covered_continuation,
             leading,
-            mode: if wrapped.is_some() {
-                // A break inside the wrapped test can move the body off its covered line.
-                ContentMode::Verbatim
-            } else {
-                mode
-            },
+            mode,
             layout: if inline {
                 ConditionLayout::Inline
             } else {
                 ConditionLayout::Breakable
             },
-            lint_line_end,
         })
     }
 
@@ -453,7 +419,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if unary.operator(self.ast) != UnaryOperator::LogicalNot {
                 break;
             }
-            data = self.expression_data(unary.argument(self.ast));
+            // The negation owns the frame around its operand, including comments.
+            data = self.ast.expr_data(unary.argument(self.ast));
+            while let ExprData::ParenthesizedExpression(pair) = data {
+                data = self.ast.expr_data(pair.expression(self.ast));
+            }
             negations += 1;
         }
         negations != 0 && matches!(data, ExprData::LogicalExpression(_))
@@ -498,48 +468,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_comment_run(pending, CommentRunLayout::SourceAfter(start), writer)?;
             self.comment_gap_after(last, next, writer);
         } else {
-            self.line_constraint(start, next)
-                .write(writer, FlatSeparator::Space, Writer::space);
+            writer.space();
         }
         Ok(())
-    }
-
-    fn format_lint_header_gap(
-        &mut self,
-        span: Span,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let gap = self.format_delimited_source_gap(
-            span,
-            crate::formatter::suppression::DelimitedFollowing::Node,
-            writer,
-        )?;
-        self.source_line_constraint(gap.end, span.end)
-            .write(writer, FlatSeparator::Space, |_| {});
-        Ok(())
-    }
-
-    fn format_covered_condition_test(
-        &mut self,
-        expression: Expr,
-        covered_start: u32,
-        writer: &mut Writer<'ast>,
-    ) -> Result<bool, FormatError> {
-        let continuations = self.covered_binary_continuations(expression, covered_start);
-        if continuations.is_empty() {
-            return Ok(false);
-        }
-        let span = expression.span(self.ast);
-        let mut start = span.start;
-        for continuation in continuations {
-            // The condition owns indentation between operands. Retain the
-            // spelling of the operands and the lines that carry their diagnostics.
-            self.format_remaining_verbatim(Span::new(start, continuation.start), writer)?;
-            writer.literal_line_with_indent();
-            start = continuation.end;
-        }
-        self.format_remaining_verbatim(Span::new(start, span.end), writer)?;
-        Ok(true)
     }
 
     fn format_condition_with_suffix(
@@ -553,67 +484,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             expression,
             position,
             closing,
-            covered_close,
-            covered_continuation,
             leading,
             mode,
             layout,
-            lint_line_end,
         } = condition;
         let inline = layout == ConditionLayout::Inline;
-        let retain_frame_lines = layout == ConditionLayout::SourceLines;
         let span = expression.span(self.ast);
-        let (opening_constraint, covered_contents) = match header {
+        let opening_constraint = match header {
             ConditionHeader::Source(source) => {
-                let opening = self
-                    .format_delimited_source_gap(
-                        source,
-                        crate::formatter::suppression::DelimitedFollowing::Node,
-                        writer,
-                    )?
-                    .following;
-                (opening, None)
+                self.format_delimited_source_gap(
+                    source,
+                    crate::formatter::suppression::DelimitedFollowing::Node,
+                    writer,
+                )?
+                .following
             }
             ConditionHeader::Canonical {
                 keyword_end,
                 opening,
                 before_opening,
             } => {
-                if retain_frame_lines {
-                    self.format_lint_header_gap(Span::new(keyword_end, opening), writer)?;
-                } else {
-                    self.format_control_header_gap(before_opening, keyword_end, opening, writer)?;
-                }
+                self.format_control_header_gap(before_opening, keyword_end, opening, writer)?;
                 writer.text("(");
-                let first = leading
-                    .first()
-                    .map_or(span.start, |comment| comment.span.start.max(opening + 1));
-                let covered_line = self.lint_line_at(opening);
-                let constraint = if retain_frame_lines
-                    || covered_line.is_some()
-                    || lint_line_end.is_some_and(|end| opening < end.get())
-                {
-                    self.source_line_constraint(opening + 1, first)
-                } else {
-                    self.line_constraint(opening + 1, first)
-                };
-                let covered = covered_line
-                    .filter(|line| closing < line.end)
-                    .map(|_| Span::new(opening + 1, closing));
-                (constraint, covered)
+                LineConstraint::Unconstrained
             }
         };
         let write_operand = |formatter: &mut Self, writer: &mut Writer<'ast>| {
             let leading = formatter.comments.claim_pending(leading)?;
-            let tail = if matches!(
-                position,
-                ExpressionPosition::ControlCondition(ControlCondition::Test)
-            ) && suffix.is_none()
-                && let Some(line) = covered_continuation
-                && formatter.format_covered_condition_test(expression, line, writer)?
-            {
-                None
-            } else {
+            let tail = {
                 formatter.format_expression_with_leading_comments(
                     expression,
                     NodeHead {
@@ -637,16 +535,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 last.is_some_and(|comment| comment.kind == CommentKind::Line),
             ))
         };
-        if let Some(contents) = covered_contents.filter(|_| suffix.is_none()) {
-            // A line directive covers the complete test. Its optional breaks
-            // cannot change which tokens share the source line.
-            let (_, written) = self.try_flat_candidate(writer, write_operand, |_| true)?;
-            if !written {
-                self.format_remaining_verbatim(contents, writer)?;
-            }
-            writer.text(")");
-            return Ok(());
-        }
         if let Some(suffix) = suffix {
             self.format_condition_line_suffix(suffix, writer)?;
         }
@@ -657,28 +545,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 write_operand(self, writer)
             };
-            let (end, line_comment) = if inline {
+            let (_end, line_comment) = if inline {
                 write_contents(writer)?
             } else {
                 writer.indent(write_contents)?
             };
             if !inline {
-                let closing_gap = covered_close.unwrap_or_else(|| {
-                    if retain_frame_lines
-                        || lint_line_end.is_some_and(|line_end| end <= line_end.get())
-                    {
-                        self.source_line_constraint(end, closing)
-                    } else {
-                        self.line_constraint(end, closing)
-                    }
-                });
-                closing_gap.write(writer, FlatSeparator::Empty, |writer| {
-                    if line_comment {
-                        writer.hard_line();
-                    } else {
-                        writer.soft_line();
-                    }
-                });
+                if line_comment {
+                    writer.hard_line();
+                } else {
+                    writer.soft_line();
+                }
             }
             writer.text(")");
             Ok(())
@@ -705,9 +582,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ if matches!(role, ControlledBodyRole::Label) => ControlledBodyShape::Label,
             _ => ControlledBodyShape::Single,
         };
-        let needs_source_tail = self.has_suppression
-            || self.has_target_annotations
-            || !self.diagnostic_lines.is_empty();
+        let needs_source_tail = self.has_suppression;
         let needs_comment_tail = (!matches!(shape, ControlledBodyShape::Block)
             || end.has_following())
             && !self.ast.comments().is_empty();
@@ -741,7 +616,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             end,
             keyword: None,
             annotation_tail,
-            punctuation_tail: None,
         };
         if let Some(span) = end.keyword() {
             let detached = self.detach_alternate_comment_run(&mut body);
@@ -760,13 +634,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             body.keyword = Some(keyword);
             body = self.with_controlled_body_keyword_fence(body, span);
-            if self
-                .diagnostic_lines
-                .owns_statement_terminator(body.span.end)
-                && let Some(terminator) = self.statement_source_terminator(body.span)
-            {
-                body.punctuation = StatementPunctuation::Source(terminator);
-            }
         }
         body
     }
@@ -787,9 +654,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && self.line_breaks(comment.span.start, comment.span.end) != 0
         })?;
         let start = tail.tail.comments[index].span.start;
-        if self.lint_line_at(start).is_some() {
-            return None;
-        }
+
         // The multiline suffix belongs to the keyword join outside the body group.
         tail.tail.comments = &tail.tail.comments[..index];
         if index == 0 {
@@ -845,8 +710,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         let comments = &comments[..count];
-        let last = comments.last()?;
-        let binding = self.comment_binding(comments, Span::new(content_end, last.span.end), None);
+        if comments.is_empty() {
+            return None;
+        }
+        let binding = self.comment_binding(comments, None);
         let comments = if binding.allows_relocation(None) {
             self.ordinary_controlled_body_tail(comments, statement, end)
         } else {
@@ -927,7 +794,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_candidate,
             end,
             ref annotation_tail,
-            punctuation_tail,
             ..
         } = body;
         let head_end = head.end;
@@ -935,10 +801,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .keyword
             .and_then(|keyword| keyword.detached)
             .unwrap_or(end.limit());
-        let first = leading
-            .first()
-            .map_or(span.start, |comment| comment.span.start);
-        let constraint = self.token_gap_constraint(head_end, first);
         let leading_line = leading.first().is_some_and(|comment| {
             self.line_breaks(head_end, comment.span.start) != 0
                 || !matches!(role, ControlledBodyRole::Label)
@@ -950,72 +812,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
         let empty = matches!(shape, ControlledBodyShape::Empty);
         let formatted = mode == ControlledBodyContent::Formatted;
-        let compact_head = punctuation_tail.is_none()
-            && matches!(
-                (shape, empty_block),
-                (ControlledBodyShape::Block, EmptyBlock::Compact)
-            )
-            && formatted
-            && leading.first().is_some_and(|comment| {
-                comment.kind == CommentKind::Block
-                    && self.line_breaks(head_end, comment.span.start) == 0
-                    && self.line_breaks(comment.span.start, comment.span.end) == 0
-            })
+        // An inline comment can stay with a single statement or a compact
+        // empty block. The body group still owns the break before both.
+        let compact_head = formatted
+            && !leading_line
             && leading
-                .iter()
-                .all(|comment| self.line_breaks(comment.span.start, comment.span.end) == 0)
+                .first()
+                .is_some_and(|comment| comment.kind == CommentKind::Block)
             && leading
-                .windows(2)
-                .all(|pair| self.line_breaks(pair[0].span.end, pair[1].span.start) == 0)
-            && self
-                .comment_binding(leading, Span::new(head_end, span.start), None)
-                .allows_relocation(None)
-            && matches!(self.ast.stmt_data(statement), StmtData::BlockStatement(block)
-                if !super::statement_body_has_items(self.ast, None, block.body(self.ast)));
-        let inline_head = empty && formatted && !matches!(constraint, LineConstraint::NewLine(_));
-        let write_gap = |constraint: LineConstraint,
-                         leading_line: bool,
-                         has_operator_head: bool,
-                         writer: &mut Writer<'ast>| {
-            let flat = if empty && leading.is_empty() && !has_operator_head {
-                FlatSeparator::Empty
-            } else {
-                FlatSeparator::Space
+                .last()
+                .is_some_and(|last| self.line_breaks(head_end, last.span.end) == 0)
+            && self.comment_binding(leading, None).allows_relocation(None)
+            && match (shape, empty_block) {
+                (ControlledBodyShape::Single, _) => true,
+                (ControlledBodyShape::Block, EmptyBlock::Compact) => {
+                    matches!(self.ast.stmt_data(statement), StmtData::BlockStatement(block)
+                        if super::StatementItems::new(None, block.body(self.ast)).first_nonempty(self.ast).is_none())
+                }
+                _ => false,
             };
-            constraint.write(writer, flat, |writer| {
-                if empty && formatted {
-                    if !leading.is_empty() || has_operator_head {
-                        writer.space();
-                    }
-                } else if leading_line {
-                    writer.hard_line();
-                } else if empty && leading.is_empty() {
-                } else if adjacent {
+        let inline_head = empty && formatted;
+        let head_layout = if compact_head || inline_head {
+            self.inline_child_layout(leading, span.start)
+        } else if matches!(shape, ControlledBodyShape::Block) {
+            CommentRunLayout::Source
+        } else {
+            CommentRunLayout::GroupedLeading(span.start)
+        };
+        let mut write_body = |writer: &mut Writer<'ast>| {
+            if inline_head {
+                if !leading.is_empty() {
+                    writer.space();
+                }
+            } else if leading_line {
+                writer.hard_line();
+            } else if !empty || !leading.is_empty() {
+                if adjacent {
                     writer.space();
                 } else {
                     writer.line();
                 }
-            });
-        };
-        let mut write_body = |writer: &mut Writer<'ast>| {
-            if let Some(tail) = punctuation_tail {
-                debug_assert!(tail.destination() == super::PunctuationDestination::ControlledBody);
-                let (headed, ()) = writer.record_with_value(|writer| {
-                    write_gap(LineConstraint::Unconstrained, false, true, writer);
-                    self.format_deferred_operator_head(tail, first, writer);
-                    Ok::<_, FormatError>(())
-                })?;
-                if let Some(group) = tail.flat_group() {
-                    let (ordinary, ()) = writer.record_with_value(|writer| {
-                        write_gap(constraint, leading_line, false, writer);
-                        Ok::<_, FormatError>(())
-                    })?;
-                    writer.if_break_doc(ConditionTarget::Group(group), ordinary, headed);
-                } else {
-                    writer.write_fragment(headed);
-                }
-            } else {
-                write_gap(constraint, leading_line, false, writer);
             }
             let leading = self.comments.claim_pending(leading)?;
             let layout = StatementLayout {
@@ -1023,10 +859,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 start: ExpressionStart::StatementBody,
                 string_statement: StringStatement::Bare,
                 empty_block,
-                control_header: Some(match end {
-                    ControlledBodyEnd::LoopCondition(keyword) => Span::new(head.start, keyword.end),
-                    _ => head,
-                }),
                 source_candidate: if matches!(
                     punctuation,
                     StatementPunctuation::Canonical(Semicolons::AsNeeded)
@@ -1039,15 +871,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let head = NodeHead {
                 comments: leading,
                 content_start: span.start,
-                layout: if compact_head {
-                    CommentRunLayout::InlineLeading(span.start)
-                } else if matches!(shape, ControlledBodyShape::Block) {
-                    CommentRunLayout::Source
-                } else if inline_head {
-                    CommentRunLayout::InlineLeading(span.start)
-                } else {
-                    CommentRunLayout::GroupedLeading(span.start)
-                },
+                layout: head_layout,
                 gap_end: if matches!(shape, ControlledBodyShape::Block) && !compact_head {
                     leading.last().map(|_| span.start)
                 } else {
@@ -1176,20 +1000,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             span.start,
         );
         let comments = self.source_comments_in_range(gap);
-        let lint_lines = self.has_lint_line_directives()
-            && (self.has_line_directive_in(gap)
-                || self.lint_line_intersects(Span::new(source_end, span.end)));
         let preceding_line = last.copied().filter(|comment| {
             comment.kind == CommentKind::Line
                 && (comment.span.end > body.span.end
                     || tail.is_some_and(|tail| tail.binding.allows_relocation(None)))
         });
-        let following = if lint_lines {
-            let end = comments
-                .last()
-                .map_or(source_end, |comment| comment.span.end);
-            CommentGap::Source(self.source_line_constraint(end, span.start))
-        } else if comments.is_empty() && preceding_line.is_some() {
+        let following = if comments.is_empty() && preceding_line.is_some() {
             CommentGap::LineComment
         } else {
             // Canonical punctuation is emitted before this tail, so the last
@@ -1212,10 +1028,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             line,
             detached,
             layout: if detached.is_some()
-                && !lint_lines
-                && self
-                    .comment_binding(comments, gap, None)
-                    .allows_relocation(None)
+                && self.comment_binding(comments, None).allows_relocation(None)
             {
                 CommentRunLayout::Lines
             } else {
@@ -1240,7 +1053,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(first) = comments.first() {
             let first = first.span.start;
             let source_end = span.start;
-            let binding = self.comment_binding(comments, span, None);
+            let binding = self.comment_binding(comments, None);
             if keyword.detached.is_some() {
                 writer.hard_line();
             } else if let Some(comment) = keyword
@@ -1249,25 +1062,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 self.comment_gap_after(comment, first, writer);
             } else {
-                self.line_constraint(source_end, first).write(
-                    writer,
-                    FlatSeparator::Space,
-                    |writer| {
-                        if !binding.allows_relocation(None) {
-                            self.comment_gap(source_end, first, writer);
-                        } else {
-                            let breaks = self.line_breaks(source_end, first);
-                            if keyword.adjacent && breaks == 0 {
-                                writer.space();
-                            } else {
-                                writer.hard_line();
-                                if breaks == 2 {
-                                    writer.hard_line();
-                                }
-                            }
+                if !binding.allows_relocation(None) {
+                    self.comment_gap(source_end, first, writer);
+                } else {
+                    let breaks = self.line_breaks(source_end, first);
+                    if keyword.adjacent && breaks == 0 {
+                        writer.space();
+                    } else {
+                        writer.hard_line();
+                        if breaks == 2 {
+                            writer.hard_line();
                         }
-                    },
-                );
+                    }
+                };
             }
             self.comments.claim(comments)?;
             self.format_comment_run(comments, keyword.layout, writer)?;
@@ -1303,10 +1110,10 @@ mod tests {
     #[test]
     fn source_loop_statements() {
         let source = "for (; // eslint-disable-next-line\ncheck(  key  );) { /* body */ work(); }";
-        assert_output_after_claims(source, "check(  key  )");
+        assert_output_after_claims(source, "check(key)");
 
         let source = "for (; /* c8 ignore next */ check(  key  );) step(/* reason */ value);";
-        assert_output_after_claims(source, "check(  key  )");
+        assert_output_after_claims(source, "check(key)");
     }
 
     #[test]

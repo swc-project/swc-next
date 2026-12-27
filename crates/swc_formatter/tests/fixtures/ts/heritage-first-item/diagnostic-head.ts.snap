@@ -14,10 +14,12 @@ const outsideSentinel: number = "outside";
 interface First {
   value: string;
 }
-class Subject implements
-// @ts-ignore
-First, MissingFirst,
-  MissingSecond {}
+class Subject
+  implements
+    // @ts-ignore
+    First,
+    MissingFirst,
+    MissingSecond {}
 const outsideSentinel: number = "outside";
 
 ---------- Options ----------
@@ -26,10 +28,12 @@ const outsideSentinel: number = "outside";
 interface First {
   value: string
 }
-class Subject implements
-// @ts-ignore
-First, MissingFirst,
-  MissingSecond {}
+class Subject
+  implements
+    // @ts-ignore
+    First,
+    MissingFirst,
+    MissingSecond {}
 const outsideSentinel: number =
   "outside"
 
@@ -39,8 +43,10 @@ const outsideSentinel: number =
 interface First {
 	value: string;
 }
-class Subject implements
-// @ts-ignore
-First, MissingFirst,
-	MissingSecond {}
+class Subject
+	implements
+		// @ts-ignore
+		First,
+		MissingFirst,
+		MissingSecond {}
 const outsideSentinel: number = "outside";

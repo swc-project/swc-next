@@ -13,23 +13,23 @@ path.isAbsolute = function isAbsolute(path) {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-var isAbsolute =
+var isAbsolute = (
   /**
    * Tests.
    * @param {string} path Path to test
-   */
-  (path.isAbsolute = function isAbsolute(path) {
+   */ path.isAbsolute = function isAbsolute(path) {
     return 1;
-  });
+  }
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-var isAbsolute =
+var isAbsolute = (
   /**
    * Tests.
    * @param {string} path Path to test
-   */
-  (path.isAbsolute = function isAbsolute(path) {
+   */ path.isAbsolute = function isAbsolute(path) {
     return 1
-  })
+  }
+)

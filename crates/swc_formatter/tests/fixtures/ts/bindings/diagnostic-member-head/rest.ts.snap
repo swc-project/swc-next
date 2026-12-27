@@ -9,6 +9,4 @@ const { alpha, beta: renamed,/* note */
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const { alpha, beta: renamed, /* note */
-  ...remaining
-} = f();
+const { alpha, beta: renamed /* note */, ...remaining } = f();

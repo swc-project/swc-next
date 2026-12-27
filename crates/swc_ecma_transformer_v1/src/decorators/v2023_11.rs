@@ -80,107 +80,6 @@ struct DecoratorPass<'a, 'ast, 'r> {
 
 // ======================= Analysis Visitors =======================
 
-struct PrivateNameFinder<'a, 'ast> {
-    ast: &'a Ast<'ast>,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for PrivateNameFinder<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_private_identifier(&mut self, _: PrivateIdentifier) {
-        self.found = true;
-    }
-}
-
-struct YieldAwaitFinder<'a, 'ast> {
-    ast: &'a Ast<'ast>,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for YieldAwaitFinder<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_yield_expression(&mut self, _: YieldExpression) {
-        self.found = true;
-    }
-
-    fn visit_await_expression(&mut self, _: AwaitExpression) {
-        self.found = true;
-    }
-}
-
-struct InstancePrivateNameFinder<'a, 'ast> {
-    ast: &'a Ast<'ast>,
-    names: &'a FxHashSet<String>,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for InstancePrivateNameFinder<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_private_identifier(&mut self, ident: PrivateIdentifier) {
-        if self.names.contains(self.ast.get_utf8(ident.name(self.ast))) {
-            self.found = true;
-        }
-    }
-}
-
-struct CurrentClassNameFinder<'a, 'ast> {
-    ast: &'a Ast<'ast>,
-    resolver: &'a Resolver,
-    target: SymbolId,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for CurrentClassNameFinder<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_identifier_reference(&mut self, ident: IdentifierReference) {
-        if self.resolver.symbol(ident.node_id()) == Some(self.target) {
-            self.found = true;
-        }
-    }
-
-    fn visit_binding_identifier(&mut self, ident: BindingIdentifier) {
-        if self.resolver.symbol(ident.node_id()) == Some(self.target) {
-            self.found = true;
-        }
-    }
-}
-
-struct MovedStaticSuperFinder<'a, 'ast> {
-    ast: &'a Ast<'ast>,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for MovedStaticSuperFinder<'_, 'ast> {
-    const VISIT_TS_TYPES: bool = false;
-    fn ast(&self) -> &Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_class(&mut self, _: Class) {}
-
-    fn visit_function(&mut self, _: Function) {}
-
-    fn visit_super(&mut self, _: Super) {
-        self.found = true;
-    }
-}
-
 struct SymbolReplacer<'a, 'ast> {
     ast: &'a mut Ast<'ast>,
     resolver: &'a mut Resolver,
@@ -564,21 +463,15 @@ impl DecoratorPass<'_, '_, '_> {
     }
 
     fn expr_uses_private_name(&self, expr: Expr) -> bool {
-        let mut finder = PrivateNameFinder {
-            ast: self.ast,
-            found: false,
-        };
+        let mut finder = build::AstFinder::new(self.ast, build::FindQuery::AnyPrivateName);
         expr.visit_with(&mut finder);
-        finder.found
+        finder.found()
     }
 
     fn expr_uses_yield_or_await(&self, expr: Expr) -> bool {
-        let mut finder = YieldAwaitFinder {
-            ast: self.ast,
-            found: false,
-        };
+        let mut finder = build::AstFinder::new(self.ast, build::FindQuery::YieldOrAwait);
         expr.visit_with(&mut finder);
-        finder.found
+        finder.found()
     }
 
     fn expr_uses_current_class_name(&self, expr: Expr) -> bool {
@@ -588,14 +481,16 @@ impl DecoratorPass<'_, '_, '_> {
         let Some(target) = self.ctx.resolver.symbol(class_name.node_id()) else {
             return false;
         };
-        let mut finder = CurrentClassNameFinder {
-            ast: self.ast,
-            resolver: self.ctx.resolver,
-            target,
-            found: false,
-        };
+        let mut finder = build::AstFinder::new(
+            self.ast,
+            build::FindQuery::Symbol {
+                resolver: self.ctx.resolver,
+                target,
+                include_bindings: true,
+            },
+        );
         expr.visit_with(&mut finder);
-        finder.found
+        finder.found()
     }
 
     fn should_queue_class_key_init(&self, expr: Expr, allow_class_name_queue: bool) -> bool {
@@ -681,22 +576,19 @@ impl DecoratorPass<'_, '_, '_> {
         instance_private_names: &FxHashSet<String>,
     ) -> bool {
         if !instance_private_names.is_empty() {
-            let mut finder = InstancePrivateNameFinder {
-                ast: self.ast,
-                names: instance_private_names,
-                found: false,
-            };
+            let mut finder = build::AstFinder::new(
+                self.ast,
+                build::FindQuery::PrivateNameIn(instance_private_names),
+            );
             expr.visit_with(&mut finder);
-            if finder.found {
+            if finder.found() {
                 return true;
             }
         }
-        let mut super_finder = MovedStaticSuperFinder {
-            ast: self.ast,
-            found: false,
-        };
+        let mut super_finder =
+            build::AstFinder::new(self.ast, build::FindQuery::Super { skip_nested: true });
         expr.visit_with(&mut super_finder);
-        super_finder.found
+        super_finder.found()
     }
 
     fn stmts_need_moved_static_rewrite(
@@ -705,25 +597,22 @@ impl DecoratorPass<'_, '_, '_> {
         instance_private_names: &FxHashSet<String>,
     ) -> bool {
         if !instance_private_names.is_empty() {
-            let mut finder = InstancePrivateNameFinder {
-                ast: self.ast,
-                names: instance_private_names,
-                found: false,
-            };
+            let mut finder = build::AstFinder::new(
+                self.ast,
+                build::FindQuery::PrivateNameIn(instance_private_names),
+            );
             for &stmt in stmts {
                 stmt.visit_with(&mut finder);
-                if finder.found {
+                if finder.found() {
                     return true;
                 }
             }
         }
-        let mut super_finder = MovedStaticSuperFinder {
-            ast: self.ast,
-            found: false,
-        };
+        let mut super_finder =
+            build::AstFinder::new(self.ast, build::FindQuery::Super { skip_nested: true });
         for &stmt in stmts {
             stmt.visit_with(&mut super_finder);
-            if super_finder.found {
+            if super_finder.found() {
                 return true;
             }
         }
@@ -736,23 +625,20 @@ impl DecoratorPass<'_, '_, '_> {
         instance_private_names: &FxHashSet<String>,
     ) -> bool {
         if !instance_private_names.is_empty() {
-            let mut finder = InstancePrivateNameFinder {
-                ast: self.ast,
-                names: instance_private_names,
-                found: false,
-            };
+            let mut finder = build::AstFinder::new(
+                self.ast,
+                build::FindQuery::PrivateNameIn(instance_private_names),
+            );
             function.visit_with(&mut finder);
-            if finder.found {
+            if finder.found() {
                 return true;
             }
         }
-        let mut super_finder = MovedStaticSuperFinder {
-            ast: self.ast,
-            found: false,
-        };
+        let mut super_finder =
+            build::AstFinder::new(self.ast, build::FindQuery::Super { skip_nested: true });
         function.params(self.ast).visit_with(&mut super_finder);
         function.body(self.ast).visit_with(&mut super_finder);
-        super_finder.found
+        super_finder.found()
     }
 
     fn current_class_ref_for_super(&mut self) -> Option<BindingIdentifier> {

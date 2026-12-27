@@ -9,6 +9,7 @@ Record } from "m";
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-import type { Model as // comment
+import type {
+  Model as // comment
   Record,
 } from "m";

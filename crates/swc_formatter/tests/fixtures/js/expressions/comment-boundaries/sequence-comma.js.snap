@@ -10,7 +10,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-(1
-// c
-,
+(1,
+  // c
   b);

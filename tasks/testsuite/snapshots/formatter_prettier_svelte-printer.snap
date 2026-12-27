@@ -7,6 +7,7 @@ Snapshot matched: 201/201
 Mismatched: 0/201
 Parse errors: 0/201
 Not idempotent: 0/201
+Migration from Prettier: 0/201 changed (0.00%)
 Excluded: 31
 
 # Excluded

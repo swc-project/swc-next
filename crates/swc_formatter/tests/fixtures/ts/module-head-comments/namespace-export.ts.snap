@@ -6,4 +6,4 @@ export * /* note */ as name from "module";
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export * as /* note */ name from "module";
+export * /* note */ as name from "module";

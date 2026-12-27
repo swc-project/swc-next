@@ -7,13 +7,15 @@ a, b);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value =
+const value = (
   // @ts-expect-error
-  (a, b);
+  a, b
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const value =
+const value = (
   // @ts-expect-error
-  (a, b)
+  a, b
+)

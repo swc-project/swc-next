@@ -6,9 +6,9 @@ x = cond ? (/* outer head */ (a /** @type {X} */) /* outer tail */) : <B>{a}<C /
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = cond ? /* outer head */ (
-  a /** @type {X} */
-) /* outer tail */ : (
+x = cond ? (
+  /* outer head */ a /** @type {X} */ /* outer tail */
+) : (
   <B>
     {a}
     <C />

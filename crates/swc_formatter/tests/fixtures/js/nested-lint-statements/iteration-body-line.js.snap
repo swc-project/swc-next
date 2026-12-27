@@ -9,22 +9,30 @@ for (const item of
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 for (const item of // eslint-disable-next-line no-undef
-records) { update(item); }
+records) {
+  update(item);
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 for (const item of // eslint-disable-next-line no-undef
-records) { update(item) }
+records) {
+  update(item)
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 for (const item of // eslint-disable-next-line no-undef
-records) { update(item); }
+records) {
+  update(item);
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 for (const item of // eslint-disable-next-line no-undef
-records) { update(item) }
+records) {
+  update(item)
+}

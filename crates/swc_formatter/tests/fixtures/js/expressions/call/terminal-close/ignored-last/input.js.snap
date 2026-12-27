@@ -15,4 +15,5 @@ schedule(
   },
   // @ts-expect-error
   // prettier-ignore
-  missing.value);
+  missing.value,
+);

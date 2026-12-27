@@ -11,30 +11,33 @@ switch (a) {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (a) {
-  case 1: /* first */ // second
-  {
-    c();
-  }
+  case 1: /* first */
+    // second
+    {
+      c();
+    }
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (a) {
-  case 1: /* first */ // second
-  {
-    c()
-  }
+  case 1: /* first */
+    // second
+    {
+      c()
+    }
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 switch (a) {
-	case 1: /* first */ // second
-	{
-		c();
-	}
+	case 1: /* first */
+		// second
+		{
+			c();
+		}
 }
 
 ---------- Options ----------
@@ -43,8 +46,9 @@ switch (a) {
 switch (
   a
 ) {
-  case 1: /* first */ // second
-  {
-    c()
-  }
+  case 1: /* first */
+    // second
+    {
+      c()
+    }
 }

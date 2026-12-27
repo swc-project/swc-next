@@ -11,8 +11,11 @@ read("one"))) {}
 declare function read(
   size: number,
 ): number;
-for (const item of (// @ts-expect-error
-  read("one"))) {}
+for (const item of (
+  // @ts-expect-error
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -20,19 +23,28 @@ for (const item of (// @ts-expect-error
 declare function read(
   size: number,
 ): number
-for (const item of (// @ts-expect-error
-  read("one"))) {}
+for (const item of (
+  // @ts-expect-error
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 declare function read(size: number): number;
-for (const item of (// @ts-expect-error
-  read("one"))) {}
+for (const item of (
+  // @ts-expect-error
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 declare function read(size: number): number
-for (const item of (// @ts-expect-error
-  read("one"))) {}
+for (const item of (
+  // @ts-expect-error
+  read("one")
+)) {
+}

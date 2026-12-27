@@ -11,11 +11,13 @@ use super::{
     KNOWN_DIVERGENCES, OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION,
     SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME, collect_test_dirs_recursive, print_text_diff,
     range::{bound_literal, extract_markers, strip_snapshot_gutter},
+    replay::{Migration, Replay, Replays},
     validate_fixture_version,
 };
 use crate::util::crate_root;
 
 mod css;
+pub(super) mod stable;
 
 pub(super) fn snapshot_dirs(language: &str) -> Result<Vec<(String, PathBuf)>, String> {
     let suite = crate_root().join("fixtures/prettier");
@@ -42,6 +44,7 @@ pub(super) fn snapshot_dirs(language: &str) -> Result<Vec<(String, PathBuf)>, St
 pub(super) struct Snapshot<'a> {
     pub name: &'a str,
     pub parser: &'a str,
+    number: &'a str,
     pub options: OptionSet,
     input: &'a str,
     output: &'a str,
@@ -91,6 +94,7 @@ impl<'a> Snapshot<'a> {
         Some(Self {
             name,
             parser: parser?,
+            number,
             options,
             input,
             output,
@@ -99,7 +103,10 @@ impl<'a> Snapshot<'a> {
 
     pub fn source(&self, dir: &Path, snippet: &str) -> Result<(String, PathBuf), String> {
         if self.name.starts_with("snippet: ") {
-            return Ok((unescape_template(self.input), dir.join(snippet)));
+            return Ok((
+                decode_text(self.input, self.options.contains_key("endOfLine")),
+                dir.join(snippet),
+            ));
         }
         let (name, _) = snapshot_key(self.name);
         let filepath = dir.join(name);
@@ -110,8 +117,9 @@ impl<'a> Snapshot<'a> {
         Ok((source, filepath))
     }
 
-    pub fn expected(&self) -> String {
-        unescape_template(self.output)
+    pub fn expected(&self, id: &str) -> Option<String> {
+        let first = decode_text(self.output, self.options.contains_key("endOfLine"));
+        stable::output(&format!("{id} format {}", self.number), first)
     }
 }
 
@@ -123,7 +131,8 @@ pub(super) fn snapshot_key(name: &str) -> (&str, &str) {
 }
 
 // Jest escapes backticks, backslashes and template interpolation in the snapshot file.
-fn unescape_template(raw: &str) -> String {
+// With an explicit endOfLine option Prettier also labels each line ending.
+pub(super) fn decode_text(raw: &str, line_endings: bool) -> String {
     let mut source = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -135,17 +144,24 @@ fn unescape_template(raw: &str) -> String {
             source.push(ch);
         }
     }
+    if line_endings {
+        source = source
+            .replace("<CR>\n", "\r")
+            .replace("<CRLF>\n", "\r\n")
+            .replace("<LF>\n", "\n");
+    }
     source
 }
 
 #[derive(Default)]
 pub(super) struct Results {
-    pub tested: usize,
-    pub passed: usize,
-    pub idempotence_checks: usize,
-    pub rejected: Vec<String>,
-    pub mismatched: Vec<String>,
-    pub unstable: Vec<String>,
+    migration: Migration,
+    tested: usize,
+    passed: usize,
+    idempotence_checks: usize,
+    rejected: Vec<String>,
+    mismatched: Vec<String>,
+    unstable: Vec<String>,
     excluded: Vec<String>,
     known: BTreeMap<&'static str, Vec<String>>,
 }
@@ -159,65 +175,81 @@ impl Results {
         self.excluded.push(message);
     }
 
-    /// Compare exact output and run a second pass whenever the same request
-    /// can be applied to the new text without remapping source offsets.
     pub fn check_output<E: std::fmt::Display>(
         &mut self,
         id: String,
-        source: &str,
+        first: Result<String, E>,
         expected: &str,
         format: impl Fn(&str) -> Result<String, E>,
         range: bool,
         debug: bool,
-    ) {
+    ) -> Result<(), String> {
         self.tested += 1;
-        let actual = match format(source) {
+        let actual = first.as_deref().ok();
+        let matched = actual == Some(expected);
+        let mut unstable = false;
+        if !range {
+            let replays = Replays::check(actual, Some(expected), |input| {
+                let output = format(input);
+                let replay = match &output {
+                    Ok(text) => Replay::compare(input, text),
+                    Err(_) => Replay::Rejected,
+                };
+                if debug && replay != Replay::Unchanged {
+                    let pass = if Some(input) == actual {
+                        "Second pass"
+                    } else {
+                        "Prettier output"
+                    };
+                    println!(
+                        "{id} --- {pass}\n{}",
+                        output.unwrap_or_else(|e| e.to_string())
+                    );
+                }
+                Ok(replay)
+            })?;
+            self.migration.record(&replays);
+            if debug && let Some(prettier) = replays.prettier {
+                println!("{id} --- Prettier output: {prettier:?}");
+            }
+            self.idempotence_checks += usize::from(replays.swc.is_some());
+            unstable = replays.idempotent() == Some(false);
+        }
+        let actual = match first {
             Ok(text) => text,
             Err(error) => {
                 if debug {
-                    println!("{id}: {error}\n{source}");
+                    println!("{id}: {error}");
                 }
                 self.rejected.push(id);
-                return;
+                return Ok(());
             }
         };
-        let unstable = if range {
-            None
-        } else {
-            self.idempotence_checks += 1;
-            match format(&actual) {
-                Ok(second) if second == actual => None,
-                Ok(second) => Some(second),
-                Err(error) => Some(error.to_string()),
-            }
-        };
-        if actual == expected && unstable.is_none() {
+        if matched && !unstable {
             self.passed += 1;
-            return;
+            return Ok(());
         }
         if debug {
             println!("{id}");
             print_text_diff(expected, &actual);
-            if let Some(second) = &unstable {
-                println!("--- Second pass\n{second}");
-            }
         }
-        if actual != expected {
+        if !matched {
             // A divergence only describes stable output. Never classify
             // a rejected or non-idempotent result as intentional.
             let (path, options) = snapshot_key(&id);
-            if unstable.is_none()
+            if !unstable
                 && let Some(reason) =
                     KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
             {
                 self.known.entry(reason).or_default().push(id);
-                return;
+                return Ok(());
             }
             self.mismatched.push(id.clone());
         }
-        if unstable.is_some() {
+        if unstable {
             self.unstable.push(id);
         }
+        Ok(())
     }
 
     pub fn report(&self, language: &str, scope: &str) -> Result<String, String> {
@@ -275,6 +307,7 @@ impl Results {
             self.idempotence_checks
         )
         .unwrap();
+        self.migration.write_report(&mut report);
         if !self.excluded.is_empty() {
             writeln!(report, "Excluded: {}", self.excluded.len()).unwrap();
         }
@@ -374,16 +407,20 @@ where
                 results.exclude(&id, option, filter.is_some());
                 continue;
             }
+            let Some(expected) = case.expected(&id) else {
+                results.exclude(&id, "unstable Prettier output", filter.is_some());
+                continue;
+            };
             let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;
             let format = configure(&source, &mut case.options).map_err(|e| format!("{id}: {e}"))?;
             results.check_output(
                 id,
-                &source,
-                &case.expected(),
+                format(&source),
+                &expected,
                 format,
                 range,
                 filter.is_some(),
-            );
+            )?;
         }
     }
     if filter.is_some() {

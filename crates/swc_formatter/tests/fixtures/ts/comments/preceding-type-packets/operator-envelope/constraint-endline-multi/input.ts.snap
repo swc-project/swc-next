@@ -7,6 +7,6 @@ type T<A extends /* prettier-ignore */ // c
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 type T<
-  A /* prettier-ignore */ extends // c
-    B | C,
+  A extends /* prettier-ignore */ // c
+    | B | C,
 > = A;

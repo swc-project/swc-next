@@ -7,8 +7,8 @@ a;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a;
-/* prettier-ignore */ <any>b  +  c
+a
+/* prettier-ignore */;<any>b  +  c
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

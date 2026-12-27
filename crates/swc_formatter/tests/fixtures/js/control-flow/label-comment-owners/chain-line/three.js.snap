@@ -9,14 +9,14 @@ while (ready) step();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// x
-a: b: c: while (ready) step();
+a: b: c: // x
+while (ready) step();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-// x
-a: b: c: while (
+a: b: c: // x
+while (
   ready
 )
   step();

@@ -10,46 +10,36 @@ const values = [
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
+  -(
+    config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
+  -(
+    config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */
+  ),
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"semicolons":"always"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
-];
+const values = [-(config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */)];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
-]
+const values = [-(config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */)]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"always"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
-];
+const values = [-(config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */)];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"as-needed"}
 ---------- Output ----------
-const values = [
-  -(config
-    [legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */),
-]
+const values = [-(config[legacyFeatureKeyFromCustomRuntime] /* eslint-disable-line no-undef */)]

@@ -8,7 +8,6 @@ new Thing()];
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 void [
-  first,
-  /* lead */ /*#__PURE__*/ // @ts-ignore
+  first /* lead */ /*#__PURE__*/, // @ts-ignore
   new Thing(),
 ];

@@ -114,9 +114,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 context = context
                     .with_decorated_function_call(self.decorated_function_call_content(&content));
             }
-            let rhs = self
-                .assignment_rhs(right, &content)
-                .in_list_item(prepared.item);
+            let rhs = self.assignment_rhs(right, &content);
             let boundary = self.prepare_initializer_boundary(
                 owner,
                 &rhs,
@@ -237,10 +235,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|marker| Span::new(marker, marker + 1));
         let prefix = Span::new(gap.start, source.map_or(gap.start, |span| span.start));
         let comments = self.source_comments_in_range(prefix);
-        let movable = !comments.is_empty()
-            && self
-                .comment_binding(comments, prefix, None)
-                .allows_relocation(None);
+        let movable =
+            !comments.is_empty() && self.comment_binding(comments, None).allows_relocation(None);
         DefiniteMarker { source, movable }
     }
 }

@@ -27,9 +27,10 @@ register(
 );
 
 test("reads settings", () =>
-  -
-  // eslint-disable-next-line comma-dangle
-  readSettings());
+  -(
+    // eslint-disable-next-line comma-dangle
+    readSettings()
+  ));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -45,9 +46,10 @@ register(
 )
 
 test("reads settings", () =>
-  -
-  // eslint-disable-next-line comma-dangle
-  readSettings())
+  -(
+    // eslint-disable-next-line comma-dangle
+    readSettings()
+  ))
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -61,9 +63,10 @@ register(defaults, (request) =>
 );
 
 test("reads settings", () =>
-  -
-  // eslint-disable-next-line comma-dangle
-  readSettings());
+  -(
+    // eslint-disable-next-line comma-dangle
+    readSettings()
+  ));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -77,6 +80,7 @@ register(defaults, (request) =>
 )
 
 test("reads settings", () =>
-  -
-  // eslint-disable-next-line comma-dangle
-  readSettings())
+  -(
+    // eslint-disable-next-line comma-dangle
+    readSettings()
+  ))

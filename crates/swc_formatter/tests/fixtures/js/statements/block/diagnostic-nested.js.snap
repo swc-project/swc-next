@@ -10,7 +10,10 @@ next; }
 ---------- Output ----------
 {
   // @ts-expect-error
-  { first; second; }
+  {
+    first;
+    second;
+  }
   next;
 }
 
@@ -19,7 +22,10 @@ next; }
 ---------- Output ----------
 {
   // @ts-expect-error
-  { first; second }
+  {
+    first
+    second
+  }
   next
 }
 
@@ -28,7 +34,10 @@ next; }
 ---------- Output ----------
 {
   // @ts-expect-error
-  { first; second; }
+  {
+    first;
+    second;
+  }
   next;
 }
 
@@ -37,6 +46,9 @@ next; }
 ---------- Output ----------
 {
 	// @ts-expect-error
-	{ first; second; }
+	{
+		first;
+		second;
+	}
 	next;
 }

@@ -8,35 +8,19 @@ foo(a, bar(
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-foo(
-  a,
-  bar(
-    c,
-    d)); // eslint-disable-line no-undef
+foo(a, bar(c, d)); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-foo(
-  a,
-  bar(
-    c,
-    d)) // eslint-disable-line no-undef
+foo(a, bar(c, d)) // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-foo(
-  a,
-  bar(
-    c,
-    d)); // eslint-disable-line no-undef
+foo(a, bar(c, d)); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-foo(
-  a,
-  bar(
-    c,
-    d)) // eslint-disable-line no-undef
+foo(a, bar(c, d)) // eslint-disable-line no-undef

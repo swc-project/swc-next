@@ -6,13 +6,9 @@ mod sequence;
 pub(super) use sequence::{DelimitedSequence, ListPosition, SequenceHead};
 
 use super::Formatter;
-use super::comments::{
-    CommentBinding, CommentRunLayout, SourceSeparatorPacket, SourceSeparatorTransition,
-};
-use super::diagnostics::TerminalCloseBoundary;
+use super::comments::{CommentRunLayout, SourceSeparatorPacket, SourceSeparatorTransition};
 use super::line_layout::{FlatSeparator, LineConstraint};
-use super::lint_lines::{CommentDirective, LintLineDirective};
-use super::source::is_source_horizontal_whitespace;
+
 use super::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
 use crate::{
     FormatError,
@@ -84,60 +80,36 @@ impl TrailingCommaPolicy {
 #[derive(Clone, Copy)]
 pub(super) enum DelimitedClose {
     Source,
-    Terminal(TerminalCloseBoundary),
-    SourceComma(TerminalCloseBoundary),
     Fixed(LineConstraint),
 }
 
 impl DelimitedClose {
-    fn terminal(self) -> Option<TerminalCloseBoundary> {
+    pub(super) fn constraint(self) -> LineConstraint {
         match self {
-            Self::Terminal(boundary) | Self::SourceComma(boundary) => Some(boundary),
-            Self::Source | Self::Fixed(_) => None,
-        }
-    }
-
-    pub(super) fn constraint(
-        self,
-        formatter: &Formatter<'_, '_>,
-        end: u32,
-        close: u32,
-    ) -> LineConstraint {
-        match self {
-            Self::Source => formatter.line_constraint(end, close),
-            Self::Terminal(boundary) | Self::SourceComma(boundary) => {
-                formatter.terminal_close_constraint(boundary, end)
-            }
+            Self::Source => LineConstraint::Unconstrained,
             Self::Fixed(constraint) => constraint,
         }
     }
 }
 
-/// How far a runtime list's source-line constraint reaches into its operands.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RuntimeItemProtection {
-    /// Preserve source operands on either side of a protected separator.
-    AdjacentOperands,
-    /// Preserve an operand that fits wholly on the source line.
-    ContainedOperand,
-    /// The operand can format independently from its covered separator.
-    Separator,
+pub(super) enum ItemHead {
+    First,
+    Source,
+    Grouped,
 }
 
 pub(super) struct ItemOpening {
-    pub(super) head: CommentRunLayout,
+    pub(super) head: ItemHead,
     /// The preceding boundary's certificate for borrowing the leading comment packet.
     pub(super) separator_transition: Option<SourceSeparatorTransition>,
-    pub(super) protect_lint_lines: bool,
     pub(super) layout: ListLayout,
 }
 
 impl ItemOpening {
     fn source(transition: Option<SourceSeparatorTransition>) -> Self {
         Self {
-            head: CommentRunLayout::Source,
+            head: ItemHead::Source,
             separator_transition: transition,
-            protect_lint_lines: false,
             layout: ListLayout::Lines,
         }
     }
@@ -185,17 +157,6 @@ pub(super) struct PreparedItem {
 }
 
 impl PreparedItem {
-    pub(super) fn item_end(&self) -> u32 {
-        self.item_span.end
-    }
-
-    pub(super) fn retain_coverage_gap(&mut self) {
-        self.source_following_mode.get_or_insert_with(|| {
-            self.suppression
-                .map_or(ContentMode::Formatted, |source| source.following)
-        });
-    }
-
     pub(super) fn leading_gap(&self) -> Span {
         Span::new(self.span.start, self.item_span.start)
     }
@@ -226,18 +187,13 @@ impl PreparedItem {
             .map_or(self.span.end, |next| next.start)
     }
 
-    /// The comma list keeps its inline line comment when an initializer considers moving another.
-    pub(super) fn owns_trailing_line(&self, formatter: &Formatter<'_, '_>) -> bool {
+    pub(super) fn has_trailing_comments(&self, formatter: &Formatter<'_, '_>) -> bool {
         let gap = self.trailing_gap();
         let comments = formatter.source_comments_in_range(gap);
-        if comments.is_empty() {
-            return false;
-        }
-        let following = self.following.node().map(|next| next.start);
-        formatter
-            .trailing_list_comments(gap, comments, following)
-            .last()
-            .is_some_and(|comment| comment.kind == CommentKind::Line)
+        !comments.is_empty()
+            && !formatter
+                .trailing_list_comments(gap, comments, self.following.node().map(|next| next.start))
+                .is_empty()
     }
 
     pub(super) fn set_canonical_separator_spacing(&mut self) {
@@ -275,18 +231,23 @@ pub(super) enum ListLayout {
 pub(super) enum Separator {
     Line,
     EmptyLine,
-    OwnLineComment,
-    TrailingLine,
+    HardLine,
     Source(LineConstraint),
 }
 
 impl Separator {
-    fn line_constraint(self, fallback: LineConstraint) -> LineConstraint {
+    /// An empty line between items expands the enclosing group.
+    pub(super) fn write_grouped(self, writer: &mut Writer<'_>) {
+        if matches!(self, Self::EmptyLine) {
+            writer.break_parent();
+        }
+        ListLayout::Lines.separator(self, writer);
+    }
+
+    pub(super) fn write_fixed(self, writer: &mut Writer<'_>) {
         match self {
-            Self::Source(constraint) => constraint,
-            // An owned line suffix must flush before the next item, even in a fill.
-            Self::TrailingLine => LineConstraint::NewLine(1),
-            _ => fallback,
+            Self::Line | Self::EmptyLine => writer.space(),
+            _ => ListLayout::Lines.separator(self, writer),
         }
     }
 }
@@ -310,8 +271,6 @@ pub(super) struct ItemBoundary {
     pub(super) following_mode: ContentMode,
     pub(super) elisions: ElisionLayout,
     pub(super) transition: Option<SourceSeparatorTransition>,
-    /// The closing layout is independent of the consumed source frontier in `end`.
-    pub(super) terminal_close: Option<LineConstraint>,
 }
 
 impl ListLayout {
@@ -326,29 +285,21 @@ impl ListLayout {
         }
     }
 
-    pub(super) fn separator(
-        self,
-        separator: Separator,
-        constraint: LineConstraint,
-        writer: &mut Writer<'_>,
-    ) {
-        self.entry(writer, |writer| {
-            separator
-                .line_constraint(constraint)
-                .write(writer, FlatSeparator::Space, |writer| {
-                    match (self, separator) {
-                        (Self::Fill, Separator::EmptyLine) => {
-                            writer.hard_line();
-                            writer.hard_line();
-                        }
-                        (Self::Fill, Separator::OwnLineComment) => writer.hard_line(),
-                        (_, Separator::EmptyLine) => {
-                            writer.line();
-                            writer.soft_line();
-                        }
-                        _ => writer.line(),
-                    }
-                })
+    pub(super) fn separator(self, separator: Separator, writer: &mut Writer<'_>) {
+        self.entry(writer, |writer| match separator {
+            Separator::Line => writer.line(),
+            Separator::EmptyLine => match self {
+                Self::Fill => {
+                    writer.hard_line();
+                    writer.hard_line();
+                }
+                Self::Lines => {
+                    writer.line();
+                    writer.soft_line();
+                }
+            },
+            Separator::HardLine => writer.hard_line(),
+            Separator::Source(line) => line.write_breakable(writer, FlatSeparator::Space),
         });
     }
 }
@@ -361,83 +312,69 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return true;
         }
         !self.source_has_comment_in_range(Span::new(start, end))
-            && self.line_constraint(start, end).allows_inline()
     }
 
-    /// A plain list has a soft opening. If a lint line keeps its first
-    /// comment beside the opener, separate the two tokens on that line.
-    pub(super) fn write_list_opening(
-        &self,
-        content: Span,
-        covered: Option<LineConstraint>,
-        writer: &mut Writer<'ast>,
-    ) {
-        let opening = match covered {
-            Some(LineConstraint::SameLine) => {
-                return self.write_inline_list_comment_space(content, writer);
-            }
-            Some(line) => line,
-            None => self.opening_line_constraint(content),
-        };
-        opening.write_breakable(writer, FlatSeparator::Empty);
+    pub(super) fn write_list_opening(&self, gap: Span, writer: &mut Writer<'ast>) {
+        self.child_opening_constraint(gap)
+            .write(writer, FlatSeparator::Space, Writer::soft_line);
     }
 
-    #[cold]
-    fn write_inline_list_comment_space(&self, content: Span, writer: &mut Writer<'ast>) {
-        let Some(comment) = self.source_comments_in_range(content).first() else {
-            return;
-        };
-        let gap = self.source(Span::new(content.start, comment.span.start));
-        // A directly adjacent block can hug the opener.
-        if (comment.kind == CommentKind::Line || !gap.is_empty())
-            && gap.chars().all(is_source_horizontal_whitespace)
-        {
-            writer.space();
-        }
-    }
-
-    /// With no list items, the delimiters themselves own both sides of the
-    /// directive packet. A block marker can govern the line of either delimiter.
     pub(super) fn format_empty_list_comments(
         &self,
         content: Span,
         comments: &'ast [Comment],
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let Some((first, last)) = comments.first().zip(comments.last()) else {
-            self.opening_line_constraint(content)
-                .write(writer, FlatSeparator::Empty, |_| {});
+        if comments.is_empty() {
             return Ok(());
-        };
-        let lint = self.has_line_directive_in(content);
-        let gap = |start, end, spacing, writer: &mut Writer<'ast>| {
-            if lint && self.lint_gap_is_covered(start - 1, end) {
-                self.write_coverage_gap(Span::new(start, end), spacing, writer);
-            } else {
-                self.line_constraint(start, end)
-                    .write_breakable(writer, FlatSeparator::Empty);
-            }
-        };
+        }
+        // With no item, the only required break is the one terminating a
+        // line comment. A protected run keeps its source constraints.
+        let bound = !self.comment_binding(comments, None).allows_relocation(None);
         writer.indent(|writer| {
-            let spacing = FlatSeparator::space_if(
-                first.kind == CommentKind::Line || first.span.start != content.start,
-            );
-            gap(content.start, first.span.start, spacing, writer);
-            let layout = if lint || self.diagnostic_range_is_sensitive(content) {
-                CommentRunLayout::Source
+            if bound {
+                self.opening_comment_constraint(content).write(
+                    writer,
+                    FlatSeparator::Space,
+                    Writer::soft_line,
+                );
             } else {
-                CommentRunLayout::Lines
-            };
-            self.format_comment_run(comments, layout, writer)
+                writer.soft_line();
+            }
+            self.format_comment_run(comments, CommentRunLayout::Lines, writer)
         })?;
-        gap(last.span.end, content.end, FlatSeparator::Empty, writer);
+        writer.soft_line();
         if comments
             .iter()
-            .any(|comment| comment.kind == CommentKind::Line)
+            .any(|&c| c.kind == CommentKind::Line || bound && self.comment_ends_line(c))
         {
             writer.break_parent();
         }
         Ok(())
+    }
+
+    pub(super) fn format_list_dangling(
+        &self,
+        previous_end: Option<u32>,
+        comments: &[Comment],
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let Some(first) = comments.first() else {
+            return Ok(());
+        };
+        let gap = previous_end.map(|end| self.comment_gap_constraint(end, first.span.start));
+        if let Some(gap) = gap {
+            gap.write_breakable(writer, FlatSeparator::Space);
+        }
+        // A hard line before the run already expands the closing delimiter.
+        if !matches!(gap, Some(LineConstraint::NewLine(_)))
+            && comments
+                .iter()
+                .any(|comment| comment.kind == CommentKind::Line)
+        {
+            writer.break_parent();
+        }
+        self.format_comment_run(comments, CommentRunLayout::Lines, writer)
     }
 
     pub(super) fn trailing_list_comments(
@@ -545,7 +482,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !leading.is_empty() {
             let packet = self.delimited_item_comment_packet(item, leading, &opening);
             self.format_list_item_opening(
-                gap,
                 item.item_span,
                 leading,
                 packet.as_ref(),
@@ -558,43 +494,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn format_list_item_opening(
         &self,
-        spacing: Span,
         item: Span,
         leading: &'ast [Comment],
         packet: Option<&SourceSeparatorPacket<'ast>>,
         opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let source_marker = opening.protect_lint_lines
-            && leading.last().is_some_and(|&comment| {
-                matches!(
-                    self.comment_directive(comment),
-                    Some(CommentDirective::LintLine(LintLineDirective::SameLine))
-                ) && self.source_line_breaks(comment.span.start, comment.span.end) == 0
-            });
-        let source_head = source_marker
-            || opening.head.is_source()
-            || !matches!(
-                self.comment_binding(leading, spacing, Some(item)),
-                CommentBinding::Unbound
-            );
-        let layout = if source_head {
-            CommentRunLayout::Source
-        } else {
-            opening.head
+        let layout = match opening.head {
+            ItemHead::Source => CommentRunLayout::Source,
+            _ if !self.comment_binding(leading, None).allows_relocation(None) => {
+                CommentRunLayout::Source
+            }
+            ItemHead::First => self.source_leading_layout(leading, item.start),
+            ItemHead::Grouped => CommentRunLayout::GroupedLeading(item.start),
         };
         self.format_comment_run_with_source_packet(leading, layout, packet, writer)?;
-        if source_head && let Some(last) = leading.last() {
+        if layout.is_source()
+            && let Some(last) = leading.last()
+        {
             let end = item.start;
-            if source_marker {
-                self.source_line_constraint(last.span.end, end).write(
-                    writer,
-                    FlatSeparator::Space,
-                    |_| {},
-                );
-            } else {
-                self.comment_gap_after_with_packet(*last, end, packet, writer);
-            }
+            self.comment_gap_after_with_packet(*last, end, packet, writer);
         }
         Ok(())
     }
@@ -620,9 +539,9 @@ mod tests {
                     &mut Writer::new(formatter.allocator),
                 )
                 .unwrap();
-            let before = item.owns_trailing_line(formatter);
+            let before = item.has_trailing_comments(formatter);
             formatter.comments.claim(formatter.ast.comments()).unwrap();
-            (before, item.owns_trailing_line(formatter))
+            (before, item.has_trailing_comments(formatter))
         })
     }
 

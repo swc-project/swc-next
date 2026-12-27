@@ -39,7 +39,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 [
   /** @type {number} */ (
     first +
-      second
+    second
   ),
   third,
 ];
@@ -50,7 +50,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 [
 	/** @type {number} */ (
 		first +
-			second
+		second
 	),
 	third,
 ];

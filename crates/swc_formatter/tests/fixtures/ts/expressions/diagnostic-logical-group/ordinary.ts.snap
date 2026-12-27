@@ -6,12 +6,11 @@ x = a || (/* c */ b || c);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = a || /* c */ b || c;
+x = a || (/* c */ b || c);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x =
   a ||
-  /* c */ b ||
-  c;
+  (/* c */ b || c);

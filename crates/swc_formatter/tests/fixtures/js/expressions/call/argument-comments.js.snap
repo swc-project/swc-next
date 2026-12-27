@@ -7,7 +7,7 @@ callee(first /* before */, /* after */ second);
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 callee(
-  first /* before */,
+  first, /* before */
   /* after */ second,
 );
 
@@ -20,7 +20,7 @@ callee(first /* before */, /* after */ second);
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 callee(
-  first /* before */,
+  first, /* before */
   /* after */ second,
 )
 
@@ -28,6 +28,6 @@ callee(
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"es5"}
 ---------- Output ----------
 callee(
-  first /* before */,
+  first, /* before */
   /* after */ second
 );

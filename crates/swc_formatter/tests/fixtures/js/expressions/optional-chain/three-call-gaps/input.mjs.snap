@@ -6,6 +6,6 @@ object.method /* receiver */ ?. /* operator */ ( /* argument */ argument());
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-object.method /* receiver */?.(
-  /* operator */ /* argument */ argument(),
+object.method /* receiver */?. /* operator */(
+  /* argument */ argument(),
 );

@@ -7,20 +7,17 @@ let value = // result
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let value =
-  // result
+let value = // result
   tag`text`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-let value =
-  // result
+let value = // result
   tag`text`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-let value =
-  // result
+let value = // result
   tag`text`

@@ -18,9 +18,15 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next 3 */
-    buildFallback(first, second, third) {
+    buildFallback(
+      first,
+      second,
+      third,
+    ) {
       return read(first);
-    }, fallback: readFallback(),
+    },
+    fallback:
+      readFallback(),
     enabled: true,
   };
   return config;
@@ -32,9 +38,15 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next 3 */
-    buildFallback(first, second, third) {
-      return read(first);
-    }, fallback: readFallback(),
+    buildFallback(
+      first,
+      second,
+      third,
+    ) {
+      return read(first)
+    },
+    fallback:
+      readFallback(),
     enabled: true,
   }
   return config
@@ -46,9 +58,14 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next 3 */
-    buildFallback(first, second, third) {
+    buildFallback(
+      first,
+      second,
+      third,
+    ) {
       return read(first);
-    }, fallback: readFallback(),
+    },
+    fallback: readFallback(),
     enabled: true,
   };
   return config;
@@ -60,9 +77,14 @@ function fallback() {
 function fallback() {
   const config = {
     /* c8 ignore next 3 */
-    buildFallback(first, second, third) {
-      return read(first);
-    }, fallback: readFallback(),
+    buildFallback(
+      first,
+      second,
+      third,
+    ) {
+      return read(first)
+    },
+    fallback: readFallback(),
     enabled: true,
   }
   return config

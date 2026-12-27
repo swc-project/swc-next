@@ -8,12 +8,12 @@ third;
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 first
-  ? 1.0e+00 /* prettier-ignore */
-  : third
+  ? 1.0e+00 : /* prettier-ignore */
+    third
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 first
-  ? 1.0e+00 /* prettier-ignore */
-  : third;
+  ? 1.0e+00 : /* prettier-ignore */
+    third;

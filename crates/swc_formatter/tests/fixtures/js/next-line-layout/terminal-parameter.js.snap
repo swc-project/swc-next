@@ -9,25 +9,29 @@ function f(a = 1 /* eslint-disable-next-line no-undef */
 ---------- Output ----------
 function f(
   a = 1 /* eslint-disable-next-line no-undef */,
-) { body; }
+) {
+  body;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(
   a = 1 /* eslint-disable-next-line no-undef */,
-) { body }
+) {
+  body
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-function f(
-  a = 1 /* eslint-disable-next-line no-undef */,
-) { body; }
+function f(a = 1 /* eslint-disable-next-line no-undef */) {
+  body;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-function f(
-  a = 1 /* eslint-disable-next-line no-undef */,
-) { body }
+function f(a = 1 /* eslint-disable-next-line no-undef */) {
+  body
+}

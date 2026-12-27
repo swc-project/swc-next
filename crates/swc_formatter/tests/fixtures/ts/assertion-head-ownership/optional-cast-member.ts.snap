@@ -6,16 +6,16 @@ left << <T>(/** @type {Function} */ (receiver))?.method();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-left << ((<T>/** @type {Function} */ (receiver)?.method()));
+left << ((<T>(/** @type {Function} */ (receiver))?.method()));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 left <<
-  ((<
-    T
-  >/** @type {Function} */ (
-    receiver
+  ((<T>(
+    /** @type {Function} */ (
+      receiver
+    )
   )?.method()));
 
 ---------- Options ----------
@@ -24,17 +24,18 @@ left <<
 left <<
   ((<
     T
-  >/** @type {Function} */ (
-    receiver
-  )
-    ?.method()))
+  >(
+    /** @type {Function} */ (
+      receiver
+    )
+  )?.method()))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 left <<
-	((<
-		T
-	>/** @type {Function} */ (
-		receiver
+	((<T>(
+		/** @type {Function} */ (
+			receiver
+		)
 	)?.method()));

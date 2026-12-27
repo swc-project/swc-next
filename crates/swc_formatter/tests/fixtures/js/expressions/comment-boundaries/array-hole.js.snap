@@ -7,6 +7,4 @@ x = /* @ts-ignore */ [
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = /* @ts-ignore */ [
-  , null, g1,
-];
+x = /* @ts-ignore */ [, null, g1];

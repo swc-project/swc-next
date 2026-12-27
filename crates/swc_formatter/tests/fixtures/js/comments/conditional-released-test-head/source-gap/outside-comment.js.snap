@@ -10,53 +10,59 @@ const settings = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration();
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration()
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration();
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration()
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration();
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const settings =
+const settings = (
   // eslint-disable-next-line no-undef
-  NATIVE_BUILD /* set by the bundler */
-    ? loadNativeConfiguration()
-    : loadBrowserConfiguration()
+  NATIVE_BUILD
+) /* set by the bundler */
+  ? loadNativeConfiguration()
+  : loadBrowserConfiguration()

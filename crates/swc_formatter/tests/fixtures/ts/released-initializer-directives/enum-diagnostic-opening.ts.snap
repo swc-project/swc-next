@@ -19,9 +19,7 @@ declare function read(
 const bad = "bad";
 enum Entry {
   Item = // @ts-expect-error
-    (
-      read(bad)
-    ),
+    read(bad),
 }
 
 ---------- Options ----------
@@ -33,9 +31,7 @@ declare function read(
 const bad = "bad"
 enum Entry {
   Item = // @ts-expect-error
-    (
-      read(bad)
-    ),
+    read(bad),
 }
 
 ---------- Options ----------
@@ -45,9 +41,7 @@ declare function read(key: number): string;
 const bad = "bad";
 enum Entry {
   Item = // @ts-expect-error
-    (
-      read(bad)
-    ),
+    read(bad),
 }
 
 ---------- Options ----------
@@ -57,7 +51,5 @@ declare function read(key: number): string
 const bad = "bad"
 enum Entry {
   Item = // @ts-expect-error
-    (
-      read(bad)
-    ),
+    read(bad),
 }

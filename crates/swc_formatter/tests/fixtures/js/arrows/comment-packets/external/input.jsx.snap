@@ -8,9 +8,17 @@ const f = () => /* a */ (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const f = () => /* a */ /* b */ <Panel />;
+const f = () => (
+  /* a */
+  /* b */
+  <Panel />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const f = () => /* a */ /* b */ <Panel />
+const f = () => (
+  /* a */
+  /* b */
+  <Panel />
+)

@@ -9,15 +9,17 @@ x = a + (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = (
-  a + b
-  /* c */
-) as T;
+x = (a +
+  (
+    b
+    /* c */
+  )) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x = (
-  a + b
-  /* c */
-) as T;
+x = (a +
+  (
+    b
+    /* c */
+  )) as T;

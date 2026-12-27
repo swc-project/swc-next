@@ -11,22 +11,28 @@ const o = {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const o = {
-  a: // eslint-disable-next-line no-undef
-    foo,
+  a: (
+    // eslint-disable-next-line no-undef
+    foo
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const o = {
-  a: // eslint-disable-next-line no-undef
-    foo,
+  a: (
+    // eslint-disable-next-line no-undef
+    foo
+  ),
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 const o = {
-  a: // eslint-disable-next-line no-undef
-    foo,
+  a: (
+    // eslint-disable-next-line no-undef
+    foo
+  ),
 };

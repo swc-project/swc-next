@@ -7,4 +7,5 @@ foo  .  bar?. /* prettier-ignore */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-foo  .  bar?. /* prettier-ignore */();
+foo  .  bar?. /* prettier-ignore */
+();

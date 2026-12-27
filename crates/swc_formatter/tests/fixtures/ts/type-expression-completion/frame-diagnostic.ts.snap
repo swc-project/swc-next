@@ -10,8 +10,7 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-x as (
-// @ts-ignore
-?
-)
+x as
+  // @ts-ignore
+  (?)
 b

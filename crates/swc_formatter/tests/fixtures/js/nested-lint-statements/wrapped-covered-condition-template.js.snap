@@ -16,7 +16,9 @@ function f(tag, run) {
   if (
     tag`a
         raw` &&
-    missingTail) { // eslint-disable-line no-undef
+    missingTail
+  ) {
+    // eslint-disable-line no-undef
     run();
   }
 }
@@ -28,7 +30,9 @@ function f(tag, run) {
   if (
     tag`a
         raw` &&
-    missingTail) { // eslint-disable-line no-undef
+    missingTail
+  ) {
+    // eslint-disable-line no-undef
     run()
   }
 }
@@ -40,7 +44,9 @@ function f(tag, run) {
   if (
     tag`a
         raw` &&
-    missingTail) { // eslint-disable-line no-undef
+    missingTail
+  ) {
+    // eslint-disable-line no-undef
     run();
   }
 }
@@ -52,7 +58,9 @@ function f(tag, run) {
   if (
     tag`a
         raw` &&
-    missingTail) { // eslint-disable-line no-undef
+    missingTail
+  ) {
+    // eslint-disable-line no-undef
     run()
   }
 }

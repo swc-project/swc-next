@@ -11,8 +11,7 @@ second];---------- Options ----------
 ---------- Output ----------
 [
   // @ts-ignore
-  first /* ordinary */
-  ,
+  first, /* ordinary */
   second,
 ];
 
@@ -21,7 +20,6 @@ second];---------- Options ----------
 ---------- Output ----------
 ;[
   // @ts-ignore
-  first /* ordinary */
-  ,
+  first, /* ordinary */
   second,
 ]

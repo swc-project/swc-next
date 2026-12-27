@@ -7,27 +7,31 @@ const obj = { a: missing, // eslint-disable-line no-undef -- 未定义
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-const obj = { a: missing, // eslint-disable-line no-undef -- 未定义
+const obj = {
+  a: missing, // eslint-disable-line no-undef -- 未定义
   b: 1,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const obj = { a: missing, // eslint-disable-line no-undef -- 未定义
+const obj = {
+  a: missing, // eslint-disable-line no-undef -- 未定义
   b: 1,
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const obj = { a: missing, // eslint-disable-line no-undef -- 未定义
+const obj = {
+  a: missing, // eslint-disable-line no-undef -- 未定义
   b: 1,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const obj = { a: missing, // eslint-disable-line no-undef -- 未定义
+const obj = {
+  a: missing, // eslint-disable-line no-undef -- 未定义
   b: 1,
 }

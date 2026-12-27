@@ -17,7 +17,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 /* #__PURE__ */
 // @ts-nocheck
-(() => missing())()
+;(() => missing())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -31,4 +31,4 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 /* #__PURE__ */
 // @ts-nocheck
-(() => missing())()
+;(() => missing())()

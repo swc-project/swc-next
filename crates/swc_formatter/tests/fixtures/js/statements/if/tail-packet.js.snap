@@ -8,30 +8,35 @@ if (test) (first, second // inside
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 if (test)
-  (first, second); // inside
-/* outside */
+  (
+    first, second // inside
+  ); /* outside */
 else next();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 if (test)
-  (first, second) // inside
-/* outside */
+  (
+    first, second // inside
+  ) /* outside */
 else next()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 if (test)
-  (first, second) // inside
-/* outside */
+  (
+    first, second // inside
+  ) /* outside */
 else next()
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 if (test)
-	(first, second); // inside
-/* outside */
+	(
+		first,
+		second // inside
+	); /* outside */
 else next();

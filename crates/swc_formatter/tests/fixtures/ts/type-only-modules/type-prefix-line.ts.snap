@@ -8,8 +8,8 @@ Model as Record, Other} from "m";
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 export {
-  // name
-  type Model as Record,
+  type // name
+  Model as Record,
   Other,
 } from "m";
 
@@ -17,8 +17,8 @@ export {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 export {
-  // name
-  type Model as Record,
+  type // name
+  Model as Record,
   Other,
 } from "m";
 
@@ -26,7 +26,7 @@ export {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 export {
-  // name
-  type Model as Record,
+  type // name
+  Model as Record,
   Other,
 } from "m"

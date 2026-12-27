@@ -9,12 +9,16 @@ value) + 1;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const value = {};
-(// @ts-ignore
-  value) + 1;
+(
+  // @ts-ignore
+  value
+) + 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = {}
-;(// @ts-ignore
-  value) + 1
+;(
+  // @ts-ignore
+  value
+) + 1

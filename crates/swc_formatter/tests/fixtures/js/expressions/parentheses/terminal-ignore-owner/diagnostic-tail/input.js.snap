@@ -8,17 +8,17 @@ target = (first  +second
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target = (
-  first  +second
-  // @ts-ignore
-  // prettier-ignore
+target =
+  (first  +second
+// @ts-ignore
+// prettier-ignore
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-target = (
-  first  +second
-  // @ts-ignore
-  // prettier-ignore
+target =
+  (first  +second
+// @ts-ignore
+// prettier-ignore
 )

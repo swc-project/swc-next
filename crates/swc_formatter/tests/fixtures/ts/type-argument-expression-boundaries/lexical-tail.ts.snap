@@ -25,8 +25,8 @@ const leftShift = (!callee<Type>) << suffix;
 const nonNull = (callee<Type>)! + suffix;
 const asserted = (callee<Type> as Function) + suffix;
 const called = (callee<Type>)() + suffix;
-const ignoredTail = (factor * /* prettier-ignore */ callee  < Type >) + suffix;
-const enclosedTail = (!(/* prettier-ignore */ callee  < Type >)) + suffix;
+const ignoredTail = factor * (/* prettier-ignore */callee  < Type >) + suffix;
+const enclosedTail = (!(/* prettier-ignore */callee  < Type >)) + suffix;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -40,8 +40,8 @@ const leftShift = (!callee<Type>) << suffix
 const nonNull = (callee<Type>)! + suffix
 const asserted = (callee<Type> as Function) + suffix
 const called = (callee<Type>)() + suffix
-const ignoredTail = (factor * /* prettier-ignore */ callee  < Type >) + suffix
-const enclosedTail = (!(/* prettier-ignore */ callee  < Type >)) + suffix
+const ignoredTail = factor * (/* prettier-ignore */callee  < Type >) + suffix
+const enclosedTail = (!(/* prettier-ignore */callee  < Type >)) + suffix
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -74,12 +74,12 @@ const called =
   (callee<Type>)() +
   suffix;
 const ignoredTail =
-  (factor *
-    /* prettier-ignore */ callee  < Type >) +
+  factor *
+    (/* prettier-ignore */callee  < Type >) +
   suffix;
 const enclosedTail =
-  (!(/* prettier-ignore */ callee  < Type >
-  )) + suffix;
+  (!(/* prettier-ignore */callee  < Type >)) +
+  suffix;
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80}
@@ -93,5 +93,5 @@ const leftShift = (!callee<Type>) << suffix;
 const nonNull = (callee<Type>)! + suffix;
 const asserted = (callee<Type> as Function) + suffix;
 const called = (callee<Type>)() + suffix;
-const ignoredTail = (factor * /* prettier-ignore */ callee  < Type >) + suffix;
-const enclosedTail = (!(/* prettier-ignore */ callee  < Type >)) + suffix;
+const ignoredTail = factor * (/* prettier-ignore */callee  < Type >) + suffix;
+const enclosedTail = (!(/* prettier-ignore */callee  < Type >)) + suffix;

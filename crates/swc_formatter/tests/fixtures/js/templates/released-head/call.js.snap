@@ -11,8 +11,10 @@ build(  value, last  ))}end   `;
 ---------- Output ----------
 const text = `raw  twice
   ${
-    /* note */
-    build(value, last)
+    (
+      /* note */
+      build(value, last)
+    )
   }end   `;
 
 ---------- Options ----------
@@ -20,8 +22,10 @@ const text = `raw  twice
 ---------- Output ----------
 const text = `raw  twice
   ${
-    /* note */
-    build(value, last)
+    (
+      /* note */
+      build(value, last)
+    )
   }end   `
 
 ---------- Options ----------
@@ -29,8 +33,10 @@ const text = `raw  twice
 ---------- Output ----------
 const text = `raw  twice
   ${
-    /* note */
-    build(value, last)
+    (
+      /* note */
+      build(value, last)
+    )
   }end   `;
 
 ---------- Options ----------
@@ -38,6 +44,8 @@ const text = `raw  twice
 ---------- Output ----------
 const text = `raw  twice
   ${
-    /* note */
-    build(value, last)
+    (
+      /* note */
+      build(value, last)
+    )
   }end   `

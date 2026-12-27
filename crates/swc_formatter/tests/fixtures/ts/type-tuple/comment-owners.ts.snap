@@ -61,7 +61,8 @@ type Protected = [
   // @ts-expect-error
 
   // directive covers the closing line
-] & MissingEmptyTupleType;
+] &
+  MissingEmptyTupleType;
 type InlineFirst = [/* prettier-ignore */ 12.00|13.00, number];
 type InlineLater = [number, /* prettier-ignore */ 12.00|13.00, string];
 type Adjacent = [
@@ -102,7 +103,8 @@ type Protected = [
   // @ts-expect-error
 
   // directive covers the closing line
-] & MissingEmptyTupleType;
+] &
+  MissingEmptyTupleType;
 type InlineFirst =
   [/* prettier-ignore */ 12.00|13.00,
     number,
@@ -154,7 +156,8 @@ type Protected =
     // @ts-expect-error
 
     // directive covers the closing line
-  ] & MissingEmptyTupleType
+  ] &
+    MissingEmptyTupleType
 type InlineFirst =
   [/* prettier-ignore */ 12.00|13.00,
     number,
@@ -203,7 +206,8 @@ type Protected = [
 	// @ts-expect-error
 
 	// directive covers the closing line
-] & MissingEmptyTupleType;
+] &
+	MissingEmptyTupleType;
 type InlineFirst =
 	[/* prettier-ignore */ 12.00|13.00,
 		number

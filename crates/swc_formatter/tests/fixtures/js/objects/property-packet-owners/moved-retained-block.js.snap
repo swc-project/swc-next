@@ -9,6 +9,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // h
-  k: /* a */ /* b */ value,
+  k
+  /* a */: // h
+    /* b */ value,
 });

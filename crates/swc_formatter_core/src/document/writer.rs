@@ -5,10 +5,9 @@ use std::{borrow::Cow, mem};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, FlatLineBounds, Fragment,
-    FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IfBreak,
-    IndentIfBreakOptions, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup,
-    RichIndentKind,
+    AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, Fragment, FragmentCapabilities,
+    FragmentSummary, Group, GroupId, GroupRequest, IfBreak, IndentIfBreakOptions, Instruction,
+    LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
     facts::{Facts, ScopeFacts},
     query,
     text::Text,
@@ -23,7 +22,6 @@ pub struct Writer<'a> {
     facts: Facts,
     flattening: bool,
     group_count: u32,
-    indent_levels: u32,
     last_unmeasured_group_end: usize,
 }
 
@@ -73,7 +71,6 @@ impl<'a> Writer<'a> {
             facts: Facts::default(),
             flattening: false,
             group_count: 0,
-            indent_levels: 0,
             last_unmeasured_group_end: 0,
         }
     }
@@ -98,14 +95,12 @@ impl<'a> Writer<'a> {
         let start = self.elements.len();
         let facts = self.facts;
         let group_count = self.group_count;
-        let indent_levels = self.indent_levels;
         let last_unmeasured_group_end = self.last_unmeasured_group_end;
         let result = write(self);
         if result.is_err() {
             self.elements.truncate(start);
             self.facts = facts;
             self.group_count = group_count;
-            self.indent_levels = indent_levels;
             self.last_unmeasured_group_end = last_unmeasured_group_end;
         }
         result
@@ -534,7 +529,6 @@ impl<'a> Writer<'a> {
     /// scopes before passing its handle to this writer's [`Self::end_indent`].
     #[inline]
     pub fn begin_indent(&mut self) -> IndentScope {
-        self.indent_levels += 1;
         self.elements.push(Instruction::StartIndent);
         IndentScope(())
     }
@@ -542,7 +536,6 @@ impl<'a> Writer<'a> {
     /// Closes the innermost open indentation scope.
     #[inline]
     pub fn end_indent(&mut self, _scope: IndentScope) {
-        self.indent_levels -= 1;
         self.elements.push(Instruction::EndIndent);
     }
 
@@ -551,9 +544,7 @@ impl<'a> Writer<'a> {
         let width = indentation_width(width);
         self.elements
             .push(Instruction::StartAbsoluteIndent { width });
-        let previous = std::mem::take(&mut self.indent_levels);
         let result = write(self);
-        self.indent_levels = previous;
         self.elements.push(Instruction::EndIndent);
         result
     }
@@ -622,10 +613,7 @@ impl<'a> Writer<'a> {
     pub fn dedent<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.facts.require_rich_indent();
         self.elements.push(Instruction::StartDedent);
-        let previous = self.indent_levels;
-        self.indent_levels = previous.saturating_sub(1);
         let result = write(self);
-        self.indent_levels = previous;
         self.elements
             .push(Instruction::EndRichIndent(RichIndentKind::Dedent));
         result
@@ -644,9 +632,7 @@ impl<'a> Writer<'a> {
         // Reading the default root needs no indentation history. A marked root
         // requests that history at its own declaration.
         self.elements.push(Instruction::StartDedentToRoot);
-        let previous = std::mem::take(&mut self.indent_levels);
         let result = write(self);
-        self.indent_levels = previous;
         self.elements
             .push(Instruction::EndRichIndent(RichIndentKind::DedentToRoot));
         result
@@ -807,57 +793,6 @@ impl<'a> Writer<'a> {
             unreachable!("recorded group retains its complete anonymous outer scope");
         };
         Ok((RecordedGroup { grouped }, value))
-    }
-
-    /// Tests a flat fragment at the start of a continuation indented one level
-    /// beyond the current writing scope.
-    pub fn flat_fits_on_continuation(
-        &self,
-        fragment: FlatFragment<'_>,
-        options: PrintOptions,
-    ) -> bool {
-        let column = (self.indent_levels as usize + 1) * usize::from(options.indent_width.value());
-        super::printer::flat_fits_at_column(fragment.0, column, options)
-    }
-
-    /// Whether the line containing `child` must exceed the width after `preceding`.
-    ///
-    /// `following` immediately follows `preceding` in the current writer scope,
-    /// and must directly contain the recorded `child`. `prefix_width` is a known
-    /// ASCII width lower bound for the preceding final line, excluding indentation.
-    /// `suffix_width` counts known ASCII text after `following` if the measured line
-    /// reaches its end.
-    ///
-    /// This uses a conservative lower bound, not the final printed position.
-    /// `false` also covers unknown widths; it does not prove that the line fits.
-    #[doc(hidden)]
-    pub fn flat_child_line_exceeds_width(
-        &self,
-        preceding: RecordedGroup<'_>,
-        following: Fragment<'_>,
-        child: FlatFragment<'_>,
-        prefix_width: usize,
-        suffix_width: usize,
-        options: PrintOptions,
-    ) -> bool {
-        let indent_width = usize::from(options.indent_width.value());
-        let indent = self.indent_levels as usize * indent_width;
-        let preceding_indent = if preceding.breaks_before_final_text() {
-            indent
-        } else {
-            0
-        };
-        query::minimum_flat_line_width(
-            following,
-            child.0,
-            FlatLineBounds {
-                prefix: preceding_indent.saturating_add(prefix_width),
-                suffix: suffix_width,
-                indent,
-                indent_width,
-            },
-        )
-        .is_some_and(|width| width > usize::from(options.line_width))
     }
 
     /// Wraps a completed scope without recording its syntax or allocating a named group.

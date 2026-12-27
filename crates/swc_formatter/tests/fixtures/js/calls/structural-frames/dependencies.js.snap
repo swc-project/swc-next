@@ -45,7 +45,7 @@ subscribe(
 subscribe(
   () => {
     work();
-  } /* callback tail */,
+  }, /* callback tail */
   [firstDependency, secondDependency],
 );
 
@@ -90,6 +90,6 @@ subscribe(
 subscribe(
   () => {
     work();
-  } /* callback tail */,
+  }, /* callback tail */
   [firstDependency, secondDependency]
 );

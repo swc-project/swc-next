@@ -10,7 +10,8 @@ type T = F<A, /* prettier-ignore */ B // @ts-ignore
 type T = F<
   A,
   /* prettier-ignore */ B // @ts-ignore
-  , /* d */>;
+  /* d */
+>;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -18,7 +19,8 @@ type T = F<
 type T = F<
 	A,
 	/* prettier-ignore */ B // @ts-ignore
-	, /* d */>;
+	/* d */
+>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -26,7 +28,8 @@ type T = F<
 type T = F<
   A,
   /* prettier-ignore */ B // @ts-ignore
-  , /* d */>;
+  /* d */
+>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -34,4 +37,5 @@ type T = F<
 type T = F<
   A,
   /* prettier-ignore */ B // @ts-ignore
-  , /* d */>
+  /* d */
+>

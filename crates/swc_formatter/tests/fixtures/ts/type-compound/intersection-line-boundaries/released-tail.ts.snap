@@ -8,6 +8,8 @@ type X = (A
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type X = A &
+type X = (
+  A
   // c
+) &
   B;

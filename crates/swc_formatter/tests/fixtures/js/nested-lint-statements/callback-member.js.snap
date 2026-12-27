@@ -9,25 +9,33 @@ promise.then(() => {
 ---------- Output ----------
 promise
   .then(() => {
-    missing(); }).finally(done); // eslint-disable-line no-undef
+    missing();
+  })
+  .finally(done); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 promise
   .then(() => {
-    missing() }).finally(done) // eslint-disable-line no-undef
+    missing()
+  })
+  .finally(done) // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 promise
   .then(() => {
-    missing(); }).finally(done); // eslint-disable-line no-undef
+    missing();
+  })
+  .finally(done); // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 promise
   .then(() => {
-    missing() }).finally(done) // eslint-disable-line no-undef
+    missing()
+  })
+  .finally(done) // eslint-disable-line no-undef

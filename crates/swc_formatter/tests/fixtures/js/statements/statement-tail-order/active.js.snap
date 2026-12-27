@@ -10,16 +10,16 @@ b;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-(missing // tail
-);
-/** @type {x} */
+(
+  missing // tail
+); /** @type {x} */
 b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-;(missing // tail
-)
-/** @type {x} */
+;(
+  missing // tail
+) /** @type {x} */
 b

@@ -10,46 +10,58 @@ const values = [
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"semicolons":"always"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"semicolons":"as-needed"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"always"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"as-needed"}
 ---------- Output ----------
 const values = [
-  -(/* eslint-disable-next-line no-extra-parens */
-    (--counter)),
+  -(
+    /* eslint-disable-next-line no-extra-parens */
+    (--counter)
+  ),
 ]

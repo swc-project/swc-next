@@ -10,8 +10,10 @@ First<T>, Second<T> { value: T; }
 ---------- Output ----------
 class Subject<T>
   extends Base<T>
-  // head
-  implements First<T>, Second<T>
+  implements
+    // head
+    First<T>,
+    Second<T>
 {
   value: T;
 }
@@ -21,8 +23,8 @@ class Subject<T>
 ---------- Output ----------
 class Subject<T>
   extends Base<T>
-  // head
   implements
+    // head
     First<T>,
     Second<T>
 {
@@ -34,8 +36,10 @@ class Subject<T>
 ---------- Output ----------
 class Subject<T>
 	extends Base<T>
-	// head
-	implements First<T>, Second<T>
+	implements
+		// head
+		First<T>,
+		Second<T>
 {
 	value: T;
 }

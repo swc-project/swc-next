@@ -9,8 +9,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ({
   [key()]:
-    /* prettier-ignore */ value  +  other,
-  /* tail */
+    (/* prettier-ignore */ value  +  other
+/* tail */),
   next: 3,
 });
 
@@ -19,7 +19,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ;({
   [key()]:
-    /* prettier-ignore */ value  +  other,
-  /* tail */
+    (/* prettier-ignore */ value  +  other
+/* tail */),
   next: 3,
 })

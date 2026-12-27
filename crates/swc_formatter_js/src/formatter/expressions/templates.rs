@@ -138,19 +138,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let after = self.prepare_comment_boundary(trailing, span.end, slot.interior.end);
         let content = (mode == ContentMode::Formatted && leading.is_empty() && trailing.is_empty())
             .then(|| self.expression_content(expression));
-        let mut layout = match &content {
+        let layout = match &content {
             Some(content) => self.template_expression_slot_layout(content.data),
             None => TemplateSlotLayout::Boundaries(mode),
         };
         let context = ExpressionContext::at(ExpressionPosition::TemplateInterpolation)
             .with_content_mode(mode)
             .with_tail_owner(TailOwner::ParentOperation);
-        if matches!(layout, TemplateSlotLayout::Child)
-            && let Some(content) = &content
-            && self.released_diagnostic_head_requires_line(content, context)
-        {
-            layout = TemplateSlotLayout::Boundaries(mode);
-        }
         let released = if matches!(layout, TemplateSlotLayout::Child)
             && let Some(content) = &content
             && content
@@ -195,7 +189,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let opening = if leading_mode == ContentMode::Verbatim {
             self.source_line_constraint(slot.interior.start, opening_start)
         } else {
-            self.line_constraint(slot.interior.start, opening_start)
+            LineConstraint::Unconstrained
         };
         let head_layout = self.template_slot_head_layout(leading, head_start);
         self.format_template_slot(
@@ -358,7 +352,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         !comments.is_empty()
             && comments
                 .iter()
-                .all(|&comment| self.comment_roles(comment).is_empty())
+                .all(|&comment| !self.has_suppression_in(comment.span))
     }
 
     fn template_tag_gap_is_trivia(&self, gap: Span, comments: &[Comment]) -> bool {
@@ -469,19 +463,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let start = claimed.last().map_or(span.start, |last| last.span.end);
                     // An emitted tag-tail line already separates a comment that
                     // followed the removed closer on the same source line.
-                    let flat = if starts_line {
-                        FlatSeparator::Empty
-                    } else {
-                        FlatSeparator::Space
+
+                    if self.line_breaks(start, first.span.start) != 0 {
+                        writer.line();
+                    } else if !starts_line {
+                        writer.space();
                     };
-                    self.line_constraint(start, first.span.start)
-                        .write(writer, flat, |writer| {
-                            if self.line_breaks(start, first.span.start) != 0 {
-                                writer.line();
-                            } else if !starts_line {
-                                writer.space();
-                            }
-                        });
                 }
                 self.comments.claim(pending)?;
                 self.format_comment_run(

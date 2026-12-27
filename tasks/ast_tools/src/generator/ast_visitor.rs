@@ -39,6 +39,11 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
     visit_functions.extend(quote! {
         /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        ///
+        /// Set this to `false` when the visitor does not inspect pure TypeScript
+        /// type nodes (instead of overriding `visit_ts_type` with a no-op). This
+        /// skips type subtrees at runtime and lets the compiler eliminate dead
+        /// TypeScript traversal code for this visitor.
         const VISIT_TS_TYPES: bool = true;
 
         fn ast(&self) -> &Ast<'a, B>;
@@ -51,6 +56,11 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
     visit_mut_functions.extend(quote! {
         /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        ///
+        /// Set this to `false` when the visitor does not inspect pure TypeScript
+        /// type nodes (instead of overriding `visit_mut_ts_type` with a no-op). This
+        /// skips type subtrees at runtime and lets the compiler eliminate dead
+        /// TypeScript traversal code for this visitor.
         const VISIT_TS_TYPES: bool = true;
 
         fn ast(&mut self) -> &mut Ast<'a, B>;
@@ -550,6 +560,11 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
             use swc_next_allocator::Idx;
             use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
 
+            /// Immutably visits AST nodes.
+            ///
+            /// Set [`Self::VISIT_TS_TYPES`] to `false` for visitors that do not
+            /// inspect pure TypeScript type subtrees to avoid unnecessary
+            /// traversal and dead codegen.
             pub trait Visit<'a, B = Brand<'static>> {
                 #visit_functions
             }
@@ -566,6 +581,10 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
             /// A visit method returns `Some(node)` to replace the node in its parent, or `None`
             /// to keep the existing node. Child replacements are applied directly to their
             /// containing node while walking it.
+            ///
+            /// Set [`Self::VISIT_TS_TYPES`] to `false` for visitors that do not
+            /// inspect pure TypeScript type subtrees to avoid unnecessary
+            /// traversal and dead codegen.
             pub trait VisitMut<'a, B = Brand<'static>> {
                 #visit_mut_functions
             }
@@ -800,8 +819,16 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
         /// Each node's enter/exit hooks enclose its enum and concrete hooks, even
         /// when nested enums describe the same node. Direct traversal uses the
         /// same ordering for the root node.
+        ///
+        /// Set [`Self::VISIT_TS_TYPES`] to `false` when the traverser does not
+        /// inspect pure TypeScript type subtrees to avoid unnecessary traversal
+        /// and dead codegen.
         pub trait #trait_name<'a, State = (), B = Brand<'static>> {
             /// Whether traversal enters pure TypeScript type subtrees.
+            ///
+            /// Set this to `false` when the traverser does not inspect pure
+            /// TypeScript type nodes. This skips type subtrees at runtime and
+            /// lets the compiler eliminate dead TypeScript traversal code.
             const VISIT_TS_TYPES: bool = true;
 
             #[inline]
@@ -1067,8 +1094,16 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
         /// Untyped node hooks always enclose the visit and return no action.
         /// Use a union hook such as exit_expr for changes between node kinds.
         /// Prepare semantic information before returning newly generated nodes.
+        ///
+        /// Set [`Self::VISIT_TS_TYPES`] to `false` when the traverser does not
+        /// inspect pure TypeScript type subtrees to avoid unnecessary traversal
+        /// and dead codegen.
         pub trait TraverseMut<'a, State = (), B = Brand<'static>> {
             /// Whether traversal enters pure TypeScript type subtrees.
+            ///
+            /// Set this to `false` when the traverser does not inspect pure
+            /// TypeScript type nodes. This skips type subtrees at runtime and
+            /// lets the compiler eliminate dead TypeScript traversal code.
             const VISIT_TS_TYPES: bool = true;
 
             #[inline]

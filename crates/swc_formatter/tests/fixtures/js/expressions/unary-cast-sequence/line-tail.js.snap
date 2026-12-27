@@ -8,5 +8,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 !(
-  (/** @type {number} */ (first), second) // tail
+  /** @type {number} */ (first), second // tail
 );

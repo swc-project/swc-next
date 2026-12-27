@@ -8,7 +8,7 @@ target
 value;---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target =
-  /* own left */
-  /* middle */ // right
+target
+/* own left */
+= /* middle */ // right
   value;

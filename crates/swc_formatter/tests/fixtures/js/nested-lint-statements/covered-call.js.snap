@@ -10,8 +10,12 @@ sentinelReceiver(sentinelArg)));
 do {
   work();
 } while (
-  // eslint-disable-next-line no-undef
-  sentinelReceiver(sentinelArg)
+  (
+    // eslint-disable-next-line no-undef
+    sentinelReceiver(
+      sentinelArg,
+    )
+  )
 );
 
 ---------- Options ----------
@@ -20,8 +24,12 @@ do {
 do {
   work()
 } while (
-  // eslint-disable-next-line no-undef
-  sentinelReceiver(sentinelArg)
+  (
+    // eslint-disable-next-line no-undef
+    sentinelReceiver(
+      sentinelArg,
+    )
+  )
 )
 
 ---------- Options ----------
@@ -30,8 +38,10 @@ do {
 do {
   work();
 } while (
-  // eslint-disable-next-line no-undef
-  sentinelReceiver(sentinelArg)
+  (
+    // eslint-disable-next-line no-undef
+    sentinelReceiver(sentinelArg)
+  )
 );
 
 ---------- Options ----------
@@ -40,6 +50,8 @@ do {
 do {
   work()
 } while (
-  // eslint-disable-next-line no-undef
-  sentinelReceiver(sentinelArg)
+  (
+    // eslint-disable-next-line no-undef
+    sentinelReceiver(sentinelArg)
+  )
 )

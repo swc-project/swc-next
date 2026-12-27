@@ -10,14 +10,18 @@ preceding();
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 preceding();
-/*#__PURE__*/
-// note
-/** @type {number} */ (first);
+(
+  /*#__PURE__*/
+  // note
+  /** @type {number} */ (first)
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 preceding()
-; /*#__PURE__*/
-// note
-/** @type {number} */ (first)
+;(
+  /*#__PURE__*/
+  // note
+  /** @type {number} */ (first)
+)

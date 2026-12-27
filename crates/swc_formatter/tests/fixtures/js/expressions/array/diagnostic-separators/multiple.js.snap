@@ -16,7 +16,8 @@ third + fourth];
   // @ts-ignore
   second,
   // @ts-ignore
-  third + fourth,
+  third +
+    fourth,
 ]
 
 ---------- Options ----------
@@ -27,5 +28,6 @@ third + fourth];
   // @ts-ignore
   second,
   // @ts-ignore
-  third + fourth,
+  third +
+    fourth,
 ];

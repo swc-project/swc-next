@@ -28,6 +28,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 )
   /** lookup */
   .call(
-  null,
-  "wrong",
-);
+    null,
+    "wrong",
+  );

@@ -29,12 +29,12 @@ function* settings() {
 {"indentStyle":"space","lineWidth":120}
 ---------- Output ----------
 function* settings() {
-  yield cachedSettings || readCurrentSettings(); /* fallback */ /* result */
+  yield (cachedSettings || readCurrentSettings() /* fallback */); /* result */
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":120,"semicolons":"as-needed"}
 ---------- Output ----------
 function* settings() {
-  yield cachedSettings || readCurrentSettings() /* fallback */ /* result */
+  yield (cachedSettings || readCurrentSettings() /* fallback */) /* result */
 }

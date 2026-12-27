@@ -9,7 +9,8 @@ foo(value !== undefined &&
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-foo(value !== undefined &&
+foo(
+  value !== undefined &&
     value !== null,
 );
 
@@ -17,7 +18,8 @@ foo(value !== undefined &&
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-foo(value !== undefined &&
+foo(
+  value !== undefined &&
     value !== null,
 )
 
@@ -25,12 +27,10 @@ foo(value !== undefined &&
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-foo(value !== undefined &&
-    value !== null);
+foo(value !== undefined && value !== null);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-foo(value !== undefined &&
-    value !== null)
+foo(value !== undefined && value !== null)

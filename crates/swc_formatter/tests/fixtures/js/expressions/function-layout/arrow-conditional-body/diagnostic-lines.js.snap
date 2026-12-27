@@ -10,16 +10,16 @@ missingSecond;
 ---------- Output ----------
 const pick = (value) =>
   // @ts-expect-error
-  value ? missingFirst :
-      missingSecond;
+  value ? missingFirst : missingSecond;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28}
 ---------- Output ----------
 const pick = (value) =>
   // @ts-expect-error
-  value ? missingFirst :
-      missingSecond;
+  value
+    ? missingFirst
+    : missingSecond;
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -27,13 +27,15 @@ const pick = (value) =>
 const pick =
   value =>
     // @ts-expect-error
-    value ? missingFirst :
-        missingSecond
+    value
+      ? missingFirst
+      : missingSecond
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"tab","indentWidth":4,"lineWidth":40}
 ---------- Output ----------
 const pick = value =>
 	// @ts-expect-error
-	value ? missingFirst :
-			missingSecond;
+	value
+		? missingFirst
+		: missingSecond;

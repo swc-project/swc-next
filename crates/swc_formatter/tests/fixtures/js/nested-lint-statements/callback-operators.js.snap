@@ -12,41 +12,53 @@ const ready = invoke(() => {
 ---------- Output ----------
 const value = enabled
   ? () => {
-      missing(); } : fallback; // eslint-disable-line no-undef
+      missing();
+    }
+  : fallback; // eslint-disable-line no-undef
 
 const ready =
   invoke(() => {
-    missing(); }) && available; // eslint-disable-line no-undef
+    missing();
+  }) && available; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = enabled
   ? () => {
-      missing() } : fallback // eslint-disable-line no-undef
+      missing()
+    }
+  : fallback // eslint-disable-line no-undef
 
 const ready =
   invoke(() => {
-    missing() }) && available // eslint-disable-line no-undef
+    missing()
+  }) && available // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const value = enabled
   ? () => {
-      missing(); } : fallback; // eslint-disable-line no-undef
+      missing();
+    }
+  : fallback; // eslint-disable-line no-undef
 
 const ready =
   invoke(() => {
-    missing(); }) && available; // eslint-disable-line no-undef
+    missing();
+  }) && available; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = enabled
   ? () => {
-      missing() } : fallback // eslint-disable-line no-undef
+      missing()
+    }
+  : fallback // eslint-disable-line no-undef
 
 const ready =
   invoke(() => {
-    missing() }) && available // eslint-disable-line no-undef
+    missing()
+  }) && available // eslint-disable-line no-undef

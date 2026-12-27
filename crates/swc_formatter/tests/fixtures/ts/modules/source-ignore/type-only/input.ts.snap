@@ -9,5 +9,6 @@ import type {First,
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 import type {
-  First, // tail
-} from /* prettier-ignore */ 'module';
+  First,
+  /* prettier-ignore */ // tail
+} from 'module';

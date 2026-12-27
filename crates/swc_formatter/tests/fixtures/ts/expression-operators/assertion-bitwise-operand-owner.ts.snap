@@ -9,8 +9,9 @@ receiver . method( firstArgument , secondArgument )
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 left <<
-  ((<T>// prettier-ignore
-  receiver . method( firstArgument , secondArgument )));
+  ((<T>(// prettier-ignore
+receiver . method( firstArgument , secondArgument )
+)));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -18,8 +19,9 @@ left <<
 left <<
   ((<
     T
-  >// prettier-ignore
-  receiver . method( firstArgument , secondArgument )));
+  >(// prettier-ignore
+receiver . method( firstArgument , secondArgument )
+)));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
@@ -27,8 +29,9 @@ left <<
 left <<
   ((<
     T
-  >// prettier-ignore
-  receiver . method( firstArgument , secondArgument )))
+  >(// prettier-ignore
+receiver . method( firstArgument , secondArgument )
+)))
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
@@ -36,5 +39,6 @@ left <<
 left <<
 	((<
 		T
-	>// prettier-ignore
-	receiver . method( firstArgument , secondArgument )));
+	>(// prettier-ignore
+receiver . method( firstArgument , secondArgument )
+)));

@@ -6,6 +6,5 @@ object?. /* prettier-ignore */ (first  +  second);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-object?.(
-  /* prettier-ignore */ first  +  second,
+object?. /* prettier-ignore */(first  +  second,
 );

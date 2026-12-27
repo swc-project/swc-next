@@ -10,8 +10,11 @@ class C { #read
 ---------- Output ----------
 class C {
   #read
-  /* eslint-disable-next-line no-undef */
-  (value = missingValue) { missingBody; }
+  /* eslint-disable-next-line no-undef */(
+    value = missingValue,
+  ) {
+    missingBody;
+  }
 }
 
 ---------- Options ----------
@@ -19,8 +22,11 @@ class C {
 ---------- Output ----------
 class C {
   #read
-  /* eslint-disable-next-line no-undef */
-  (value = missingValue) { missingBody }
+  /* eslint-disable-next-line no-undef */(
+    value = missingValue,
+  ) {
+    missingBody
+  }
 }
 
 ---------- Options ----------
@@ -28,8 +34,9 @@ class C {
 ---------- Output ----------
 class C {
   #read
-  /* eslint-disable-next-line no-undef */
-  (value = missingValue) { missingBody; }
+  /* eslint-disable-next-line no-undef */(value = missingValue) {
+    missingBody;
+  }
 }
 
 ---------- Options ----------
@@ -37,6 +44,7 @@ class C {
 ---------- Output ----------
 class C {
   #read
-  /* eslint-disable-next-line no-undef */
-  (value = missingValue) { missingBody }
+  /* eslint-disable-next-line no-undef */(value = missingValue) {
+    missingBody
+  }
 }

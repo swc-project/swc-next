@@ -7,14 +7,14 @@ inner: /* body */ while (ready) step();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// outer
-outer: inner: /* body */ while (ready) step();
+outer: // outer
+inner: /* body */ while (ready) step();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-// outer
-outer: inner: /* body */ while (
+outer: // outer
+inner: /* body */ while (
   ready
 )
   step();
@@ -22,8 +22,8 @@ outer: inner: /* body */ while (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-// outer
-outer: inner: /* body */ while (
+outer: // outer
+inner: /* body */ while (
   ready
 )
   step()

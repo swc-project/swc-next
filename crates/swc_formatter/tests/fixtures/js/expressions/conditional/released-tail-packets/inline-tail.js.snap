@@ -8,5 +8,7 @@ v = a ? (b // c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 v = a
-  ? b // c
-    /* @ts-ignore */ : /* prettier-ignore */ c;
+  ? (
+      b // c
+    ) /* @ts-ignore */
+  : /* prettier-ignore */ c;

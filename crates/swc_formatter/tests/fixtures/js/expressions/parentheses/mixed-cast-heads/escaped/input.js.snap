@@ -6,6 +6,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/*#__PURE__*/ /** @ty\u0070e {number} */ (
-  first
+(
+  /*#__PURE__*/ /** @ty\u0070e {number} */ (
+    first
+  )
 );

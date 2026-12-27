@@ -8,8 +8,7 @@ first();
 {"arrowParentheses":"always","indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first()
-;
-/*#__NO_SIDE_EFFECTS__*/ (value) => first(value)
+;/*#__NO_SIDE_EFFECTS__*/ (value) => first(value)
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}

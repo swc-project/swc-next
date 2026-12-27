@@ -6,9 +6,7 @@ use swc_next_ecma_ast::{
     UpdateExpression, UpdateOperator,
 };
 
-use super::parentheses::{
-    ExternalOpeningOwner, ParenthesisInner, PreparedPairHead, SourceParentheses,
-};
+use super::parentheses::{ParenthesisInner, PreparedPairHead, SourceParentheses};
 use super::{
     ExpressionContext, ExpressionPosition, ExpressionStart, Formatter, MemberChainLayout,
     MemberLayout, TailOwner,
@@ -324,7 +322,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Span::new(assignment.span(self.ast).start, span.start),
             Span::new(span.end, assignment.right(self.ast).span(self.ast).start),
             None,
-            Some(assignment.span(self.ast)),
         )?;
         if let Some(outer) = source.envelope.layers.first_mut()
             && outer.mode == TargetLayerMode::Remove
@@ -435,7 +432,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             suffix,
             Some(operator_span),
-            Some(span),
         )
     }
 
@@ -452,7 +448,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             Span::new(target.span(self.ast).end, operator.start),
             Some(operator),
-            None,
         )
     }
 
@@ -463,7 +458,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prefix: Span,
         suffix: Span,
         known_operator: Option<Span>,
-        owner: Option<Span>,
     ) -> Result<SourceTarget, FormatError> {
         let mut trailing = self.target_gap(suffix);
         let use_context = match operator {
@@ -472,7 +466,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             TargetOperator::Iteration { .. } => TargetUse::IterationLeft,
         };
         let envelope =
-            self.prepare_target_envelope(target, use_context, prefix, &mut trailing, None, owner)?;
+            self.prepare_target_envelope(target, use_context, prefix, &mut trailing, None)?;
         let invalid = || self.unsupported_target_boundary(Span::new(prefix.start, suffix.end));
         let operator_span = match known_operator {
             Some(span) if self.source(span) == operator.as_str() => span,
@@ -494,7 +488,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         target: SimpleTarget,
         prefix: Span,
         suffix: Span,
-        owner: Span,
     ) -> Result<(PreparedTarget, bool), FormatError> {
         let mut trailing = self.target_gap(suffix);
         let mut whole = false;
@@ -504,7 +497,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             &mut trailing,
             Some(&mut whole),
-            Some(owner),
         )?;
         if !trailing.finished() {
             return Err(self.unsupported_target_boundary(Span::new(prefix.start, suffix.end)));
@@ -517,7 +509,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         target: SimpleTarget,
         prefix: Span,
         suffix: Span,
-        owner: Span,
     ) -> Result<PreparedTarget, FormatError> {
         let mut trailing = self.target_gap(suffix);
         let envelope = self.prepare_target_envelope(
@@ -526,7 +517,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prefix,
             &mut trailing,
             None,
-            Some(owner),
         )?;
         if !trailing.finished() {
             return Err(self.unsupported_target_boundary(Span::new(prefix.start, suffix.end)));
@@ -555,7 +545,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             Span::new(opening, span.start),
             &mut trailing,
             None,
-            None,
         )
         .map(Some)
     }
@@ -583,7 +572,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         prefix: Span,
         trailing: &mut TargetGap<'_>,
         mut whole_default: Option<&mut bool>,
-        owner: Option<Span>,
     ) -> Result<PreparedTarget, FormatError> {
         let source_range = Span::new(prefix.start, trailing.end);
         let invalid = || self.unsupported_target_boundary(source_range);
@@ -615,30 +603,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             inner = layer.parentheses.outer;
             inner_target = ParenthesisInner::SourcePair;
         }
-        let external = match target {
-            TargetNode::Simple(simple) if simple.kind == SimpleTargetKind::Value => {
-                layers.first().and_then(|outer| {
-                    self.external_opening_owner(SourceParentheses {
-                        outer: outer.parentheses.outer,
-                        inner: target.span(self.ast),
-                        inner_target: ParenthesisInner::Expression(simple.expression),
-                    })
-                })
-            }
-            _ => None,
-        };
-        let mut emitted_inner = match target {
-            TargetNode::Simple(target) => Some(target.expression),
-            TargetNode::Pattern { .. } => None,
-        };
+
         for layer in layers.iter_mut().rev() {
-            layer.mode = self.target_layer_mode(
-                layer.parentheses,
-                emitted_inner,
-                whole_default.as_deref_mut(),
-                owner,
-                external,
-            );
+            layer.mode = self.target_layer_mode(layer.parentheses, whole_default.as_deref_mut());
             if layer.mode == TargetLayerMode::Remove
                 && matches!(use_context, TargetUse::UpdateOperand { postfix: true })
             {
@@ -651,9 +618,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     layer.mode = TargetLayerMode::Retain;
                 }
             }
-            if layer.mode != TargetLayerMode::Remove {
-                emitted_inner = None;
-            }
+            if layer.mode != TargetLayerMode::Remove {}
         }
         if let Some(outer) = layers.first_mut()
             && outer.mode == TargetLayerMode::Remove
@@ -676,10 +641,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn target_layer_mode(
         &self,
         boundary: SourceParentheses,
-        emitted_inner: Option<Expr>,
         whole_default: Option<&mut bool>,
-        owner: Option<Span>,
-        external: Option<ExternalOpeningOwner>,
     ) -> TargetLayerMode {
         if self.has_suppression {
             let leading = self
@@ -709,7 +671,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return TargetLayerMode::Verbatim;
             }
         }
-        if self.parentheses_are_removable_for_owner(boundary, emitted_inner, owner, external) {
+        if self.parentheses_are_removable(boundary) {
             TargetLayerMode::Remove
         } else {
             TargetLayerMode::Retain
@@ -900,7 +862,10 @@ mod tests {
 
     #[test]
     fn target_delimiters() {
-        assert_output_after_claims("for ((/* owner */ item) of items) work();", "item of items");
+        assert_output_after_claims(
+            "for ((/* owner */ item) of items) work();",
+            "item) of items",
+        );
 
         assert_output_after_claims("for ((item /* ) */) in record) work();", "in record");
 

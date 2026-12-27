@@ -6,7 +6,12 @@ abc.b(c, d) /* between */ (e).f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-abc.b(c, d)(/* between */ e).f();
+abc
+  .b(
+    c,
+    d,
+  ) /* between */(e)
+  .f();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":12}
@@ -15,7 +20,7 @@ abc
   .b(
     c,
     d,
-  )(
-    /* between */ e,
+  ) /* between */(
+    e,
   )
   .f();

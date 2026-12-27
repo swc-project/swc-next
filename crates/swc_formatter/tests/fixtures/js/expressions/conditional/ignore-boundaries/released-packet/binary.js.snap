@@ -9,6 +9,8 @@ a ? (b + c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 a
-  ? b + c
-  : // tail
-    /* note */ /* prettier-ignore */ d  +e;
+  ? (
+      b + c
+      // tail
+    ) /* note */
+  : /* prettier-ignore */ d  +e;

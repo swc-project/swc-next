@@ -11,7 +11,9 @@ switch (state) // @ts-expect-error
 ---------- Output ----------
 declare const state: number;
 switch (state) // @ts-expect-error
-{ case missing: break;
+{
+  case missing:
+    break;
 }
 
 ---------- Options ----------
@@ -19,7 +21,9 @@ switch (state) // @ts-expect-error
 ---------- Output ----------
 declare const state: number
 switch (state) // @ts-expect-error
-{ case missing: break
+{
+  case missing:
+    break
 }
 
 ---------- Options ----------
@@ -27,7 +31,9 @@ switch (state) // @ts-expect-error
 ---------- Output ----------
 declare const state: number;
 switch (state) // @ts-expect-error
-{ case missing: break;
+{
+	case missing:
+		break;
 }
 
 ---------- Options ----------
@@ -37,5 +43,7 @@ declare const state: number
 switch (
   state
 ) // @ts-expect-error
-{ case missing: break
+{
+  case missing:
+    break
 }

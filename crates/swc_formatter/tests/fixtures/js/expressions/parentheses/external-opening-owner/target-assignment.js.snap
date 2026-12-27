@@ -9,14 +9,12 @@ object.property
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-(
-  object.property
-) = value;
+(object.property) =
+  value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-;(
-  object.property
-) = value
+;(object.property) =
+  value

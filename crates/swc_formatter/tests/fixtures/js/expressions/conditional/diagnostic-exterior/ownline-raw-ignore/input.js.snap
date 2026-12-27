@@ -9,6 +9,7 @@ test ?
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 test
-  ? // prettier-ignore
+  ?
+    // prettier-ignore
     \u0066oo  +  bar
   : other;

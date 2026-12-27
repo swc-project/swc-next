@@ -8,20 +8,14 @@ type { a } from 'm';
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export /* @ts-ignore */
-/* note */
-type { a } from "m";
+export /* @ts-ignore */ /* note */ type { a } from "m";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-export /* @ts-ignore */
-/* note */
-type { a } from "m";
+export /* @ts-ignore */ /* note */ type { a } from "m";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-export /* @ts-ignore */
-/* note */
-type { a } from "m"
+export /* @ts-ignore */ /* note */ type { a } from "m"

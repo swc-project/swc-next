@@ -9,12 +9,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-!(missing
-);
+!missing;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-!(missing
-)
+!missing

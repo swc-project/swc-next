@@ -8,46 +8,52 @@ do (first, second // inside
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 do
-  (first, second); // inside
-/* outside */
+  (
+    first, second // inside
+  ); /* outside */
 while (test);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 do
-  (first, second); // inside
-/* outside */
+  (
+    first, second // inside
+  ); /* outside */
 while (test);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 do
-  (first, second) // inside
-/* outside */
+  (
+    first, second // inside
+  ) /* outside */
 while (test)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 do
-  (first, second) // inside
-/* outside */
+  (
+    first, second // inside
+  ) /* outside */
 while (test)
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":20}
 ---------- Output ----------
 do
-	(first, second); // inside
-/* outside */
+	(
+		first, second // inside
+	); /* outside */
 while (test);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 do
-  (first, second); // inside
-/* outside */
+  (
+    first, second // inside
+  ); /* outside */
 while (test);

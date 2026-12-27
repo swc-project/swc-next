@@ -10,25 +10,34 @@ try {
 ---------- Output ----------
 try {
   if (enabled)
-    refresh(); } catch { report(window); } // eslint-disable-line no-undef
+    refresh();
+} catch {
+  report(window);
+} // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 try {
-  if (enabled)
-    refresh() } catch { report(window) } // eslint-disable-line no-undef
+  if (enabled) refresh()
+} catch {
+  report(window)
+} // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 try {
-  if (enabled)
-    refresh(); } catch { report(window); } // eslint-disable-line no-undef
+  if (enabled) refresh();
+} catch {
+  report(window);
+} // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 try {
-  if (enabled)
-    refresh() } catch { report(window) } // eslint-disable-line no-undef
+  if (enabled) refresh()
+} catch {
+  report(window)
+} // eslint-disable-line no-undef

@@ -7,9 +7,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
   first,
-  /* @ts-expect-error */
-
-  second,
+  /* @ts-expect-error */ second,
 ];
 
 ---------- Options ----------
@@ -17,7 +15,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 [
 	first,
-	/* @ts-expect-error */
-
-	second,
+	/* @ts-expect-error */ second,
 ];

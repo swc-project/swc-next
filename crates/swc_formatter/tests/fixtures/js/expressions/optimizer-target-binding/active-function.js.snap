@@ -6,17 +6,17 @@ const f = (/*#__NO_SIDE_EFFECTS__*/ () => sideEffect()); f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-const f =
-  (/*#__NO_SIDE_EFFECTS__*/ () =>
-      sideEffect()
-  );
+const f = (
+  /*#__NO_SIDE_EFFECTS__*/ () =>
+    sideEffect()
+);
 f();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-const f =
-  (/*#__NO_SIDE_EFFECTS__*/ () =>
-      sideEffect()
-  )
+const f = (
+  /*#__NO_SIDE_EFFECTS__*/ () =>
+    sideEffect()
+)
 f()

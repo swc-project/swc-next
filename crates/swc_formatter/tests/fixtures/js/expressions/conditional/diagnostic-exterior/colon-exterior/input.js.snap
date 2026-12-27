@@ -10,5 +10,6 @@ second + third
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 test
-  ? first // @ts-ignore
-  : second + third;
+  ? first
+  : // @ts-ignore
+    second + third;

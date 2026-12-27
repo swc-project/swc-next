@@ -10,19 +10,22 @@ type T = {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = {
-  a: A<B>; // member
+  a: // member
+  A<B>;
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type T = {
-  a: A<B>; // member
+  a: // member
+  A<B>;
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 type T = {
-  a: A<B> // member
+  a: // member
+  A<B>
 }

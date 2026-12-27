@@ -7,23 +7,27 @@ switch ( x ) { // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-switch (x) { // eslint-disable-line no-undef
+switch (x) {
+  // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (x) { // eslint-disable-line no-undef
+switch (x) {
+  // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-switch (x) { // eslint-disable-line no-undef
+switch (x) {
+  // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (x) { // eslint-disable-line no-undef
+switch (x) {
+  // eslint-disable-line no-undef
 }

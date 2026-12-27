@@ -11,7 +11,10 @@ a + (val // tt
 returnValue(
   (
     // outer
-    a + val // tt
+    a +
+    (
+      val // tt
+    )
   ) as T,
 );
 
@@ -21,6 +24,9 @@ returnValue(
 returnValue(
   (
     // outer
-    a + val // tt
+    a +
+    (
+      val // tt
+    )
   ) as T,
 );

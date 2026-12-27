@@ -7,9 +7,11 @@ Math.max((/** @type {number} */ (Math.random()).valueOf()), 2);
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 Math.max(
-  /** @type {number} */ (
-    Math.random()
-  ).valueOf(),
+  (
+    /** @type {number} */ (
+      Math.random()
+    ).valueOf()
+  ),
   2,
 );
 
@@ -17,18 +19,20 @@ Math.max(
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 Math.max(
-  /** @type {number} */ (
-    Math.random()
-  ).valueOf(),
+  (
+    /** @type {number} */ (
+      Math.random()
+    ).valueOf()
+  ),
   2,
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-Math.max(/** @type {number} */ (Math.random()).valueOf(), 2);
+Math.max((/** @type {number} */ (Math.random()).valueOf()), 2);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-Math.max(/** @type {number} */ (Math.random()).valueOf(), 2)
+Math.max((/** @type {number} */ (Math.random()).valueOf()), 2)

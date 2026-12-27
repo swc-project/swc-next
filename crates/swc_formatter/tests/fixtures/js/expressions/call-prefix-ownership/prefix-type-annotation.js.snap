@@ -6,13 +6,11 @@ other /* prettier-ignore */ /** @type {number} */ ( first(  ) );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-other(
-  /* prettier-ignore */ /** @type {number} */ first(  ),
+other /* prettier-ignore */ /** @type {number} */(first(  ),
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-other(
-  /* prettier-ignore */ /** @type {number} */ first(  ),
+other /* prettier-ignore */ /** @type {number} */(first(  ),
 );

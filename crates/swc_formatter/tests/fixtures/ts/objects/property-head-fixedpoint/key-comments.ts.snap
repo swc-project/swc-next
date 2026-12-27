@@ -11,6 +11,8 @@ first = second) });
 let first: number;
 let second: string;
 ({
-  [key /* key */]:
+  [key /* key */]: (
     // @ts-ignore
-    (first = second), });
+    first = second
+  ),
+});

@@ -10,8 +10,10 @@ const text = `outer  raw
 ---------- Output ----------
 const text = `outer  raw
   ${
-    tag`inner  raw
+    (
+      tag`inner  raw
    ${key}` /* tail */
+    )
   }end   `;
 
 ---------- Options ----------
@@ -19,8 +21,10 @@ const text = `outer  raw
 ---------- Output ----------
 const text = `outer  raw
   ${
-    tag`inner  raw
+    (
+      tag`inner  raw
    ${key}` /* tail */
+    )
   }end   `
 
 ---------- Options ----------
@@ -28,8 +32,10 @@ const text = `outer  raw
 ---------- Output ----------
 const text = `outer  raw
   ${
-    tag`inner  raw
+    (
+      tag`inner  raw
    ${key}` /* tail */
+    )
   }end   `;
 
 ---------- Options ----------
@@ -37,6 +43,8 @@ const text = `outer  raw
 ---------- Output ----------
 const text = `outer  raw
   ${
-    tag`inner  raw
+    (
+      tag`inner  raw
    ${key}` /* tail */
+    )
   }end   `

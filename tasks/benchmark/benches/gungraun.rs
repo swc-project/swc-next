@@ -28,6 +28,7 @@ use swc_next_ecma_transformer_v1::{
     Transformer as TransformerV1, TransformerOptions as TransformerV1Options,
     TransformerReturn as TransformerV1Return,
     decorators::DecoratorOptions as V1DecoratorOptions,
+    define::DefineOptions as V1DefineOptions,
     env::{
         Engine as V1Engine, EnvConfig as V1EnvConfig, EsVersion as V1EsVersion, Target as V1Target,
         Version as V1Version,
@@ -605,6 +606,13 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
     }
     .to_polyfill_options(None)
     .unwrap();
+    let define = V1DefineOptions::new([
+        ("__DEV__", "false"),
+        ("process.env.NODE_ENV", "\"production\""),
+        ("import.meta.url", "\"file:///index.js\""),
+        ("typeof window", "\"object\""),
+    ])
+    .unwrap();
     let options = TransformerV1Options {
         filename: Some(filename.to_owned()),
         decorators: Some(V1DecoratorOptions::default()),
@@ -621,6 +629,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
             ..Default::default()
         },
         polyfill: Some(polyfill),
+        define: Some(define),
     };
     (ast, options)
 }

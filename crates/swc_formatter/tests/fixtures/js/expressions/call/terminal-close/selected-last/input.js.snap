@@ -11,5 +11,7 @@ function () { return run(); });
 schedule(
   first,
   // @ts-expect-error
-  function () { return run(); },
+  function () {
+    return run();
+  },
 );

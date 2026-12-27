@@ -6,15 +6,17 @@ x = !(a + (b // tail )) as T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = !(
-  a + b
-  // tail
-) as T;
+x = !(a +
+  (
+    b
+    // tail
+  )) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x = !(
-  a + b
-  // tail
-) as T;
+x = !(a +
+  (
+    b
+    // tail
+  )) as T;

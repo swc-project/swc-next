@@ -8,8 +8,7 @@ const create = () => /** @type {"specific"} */ (`
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const create = () =>
-  /** @type {"specific"} */ (
+const create = () => /** @type {"specific"} */ (
     `
   text
 `
@@ -18,18 +17,17 @@ const create = () =>
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const create = () =>
-  /** @type {"specific"} */ (
-    `
+const create =
+  () => /** @type {"specific"} */ (
+      `
   text
 `
-  );
+    );
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const create = () =>
-  /** @type {"specific"} */ (
+const create = () => /** @type {"specific"} */ (
     `
   text
 `

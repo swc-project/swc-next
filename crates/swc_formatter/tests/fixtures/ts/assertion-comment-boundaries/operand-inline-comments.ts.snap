@@ -6,12 +6,12 @@ x = (/* head */ a + (b /* tail */)) as T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = (/* head */ a + b /* tail */) as T;
+x = (/* head */ a + (b /* tail */)) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = (
   /* head */ a +
-  b /* tail */
+  (b /* tail */)
 ) as T;

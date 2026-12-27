@@ -15,6 +15,7 @@ use super::{
     options::{format_options, unsupported_option_names},
     print_text_diff,
     range::{FixtureRange, format_selection, strip_snapshot_gutter},
+    replay::{Migration, Replay, Replays},
     snapshot::{Snapshot, snapshot_dirs, snapshot_key},
 };
 use crate::util::crate_root;
@@ -92,6 +93,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
     let mut collector = Collector::start(&crate_root())?;
     let filter = env::var("PRETTIER_FILTER").ok().filter(|s| !s.is_empty());
     let mut total = Counts::default();
+    let mut migration = Migration::default();
     let mut rows = String::new();
     let mut failures = String::new();
     let mut mismatches = Vec::new();
@@ -130,6 +132,11 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     counts.unsupported += 1;
                     continue;
                 }
+            };
+            let Some(expected) = case.expected(&id) else {
+                unsupported.push(format!("- {id}: unstable Prettier output"));
+                counts.unsupported += 1;
+                continue;
             };
             let actual = collector
                 .format(
@@ -177,24 +184,31 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             if actual.text != from_ast.text || actual.alignment != from_ast.alignment {
                 return Err(format!("{id}: source and AST entry points differ"));
             }
-            let expected = case.expected();
-            let replay = if range.is_none() {
-                Some(
-                    collector
+            let mut replay = None;
+            let replays = if range.is_none() {
+                Replays::check(Some(&actual.text), Some(&expected), |input| {
+                    let output = collector
                         .format(
-                            &actual.text,
+                            input,
                             &case.options,
                             &filepath,
                             layout.syntax,
                             false,
                             |dispatcher| {
-                                markdown::format_with_dispatcher(&actual.text, layout, dispatcher)
+                                markdown::format_with_dispatcher(input, layout, dispatcher)
                             },
                         )
-                        .map_err(|e| format!("{id}, second pass: {e}"))?,
-                )
+                        .map_err(|e| format!("{id}, replay: {e}"))?;
+                    let outcome = Replay::compare(input, &output.text);
+                    if input == actual.text {
+                        replay = Some(output);
+                    } else if let Some(difference) = output.alignment {
+                        return Err(format!("{id}, Prettier output: {difference}"));
+                    }
+                    Ok(outcome)
+                })?
             } else {
-                None
+                Replays::default()
             };
             counts.tested += 1;
             let replay_alignment = replay.as_ref().and_then(|result| result.alignment.as_ref());
@@ -215,7 +229,8 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                 continue;
             }
             let actual = actual.text;
-            let unstable = replay.as_ref().is_some_and(|replay| replay.text != actual);
+            migration.record(&replays);
+            let unstable = replays.idempotent() == Some(false);
             counts.idempotence_checks += usize::from(replay.is_some());
             counts.passed += usize::from(actual == expected && !unstable);
             counts.matched += usize::from(actual == expected);
@@ -237,6 +252,9 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                 }
                 if filter.is_some() {
                     println!("{id}");
+                    if let Some(prettier) = replays.prettier {
+                        println!("Prettier output: {prettier:?}");
+                    }
                     if let Some(reason) = reason {
                         println!("Known divergence: {reason}");
                     }
@@ -326,6 +344,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
     )
     .unwrap();
     writeln!(report, "Not idempotent: {unstable}/{idempotence_checks}").unwrap();
+    migration.write_report(&mut report);
     writeln!(
         report,
         "Cases compared after fence alignment: {compared}/{tested}"

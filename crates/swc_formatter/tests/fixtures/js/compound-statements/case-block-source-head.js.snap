@@ -11,8 +11,10 @@ switch (state) { case 1: // Head
 ---------- Output ----------
 switch (state) {
   case 1: // Head
-  // Another
-  { /* Inside */ run(); } // eslint-disable-line no-undef
+    // Another
+    {
+      /* Inside */ run();
+    } // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
@@ -20,8 +22,10 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
   case 1: // Head
-  // Another
-  { /* Inside */ run() } // eslint-disable-line no-undef
+    // Another
+    {
+      /* Inside */ run()
+    } // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
@@ -29,8 +33,10 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
 	case 1: // Head
-	// Another
-	{ /* Inside */ run(); } // eslint-disable-line no-undef
+		// Another
+		{
+			/* Inside */ run();
+		} // eslint-disable-line no-undef
 }
 
 ---------- Options ----------
@@ -40,6 +46,8 @@ switch (
   state
 ) {
   case 1: // Head
-  // Another
-  { /* Inside */ run() } // eslint-disable-line no-undef
+    // Another
+    {
+      /* Inside */ run()
+    } // eslint-disable-line no-undef
 }

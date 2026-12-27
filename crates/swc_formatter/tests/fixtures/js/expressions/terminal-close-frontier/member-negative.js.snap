@@ -14,7 +14,8 @@ function f(a, b) {
 f(
   1,
   // @ts-ignore
-  missing).property;
+  missing,
+).property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -25,4 +26,5 @@ function f(a, b) {
 f(
   1,
   // @ts-ignore
-  missing).property
+  missing,
+).property

@@ -10,16 +10,18 @@ const [x = (
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const [
-  x =
-    /* prettier-ignore */
-    read(  key  ),
+  x = (
+  /* prettier-ignore */
+  read(  key  )
+),
 ] = source;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const [
-  x =
-    /* prettier-ignore */
-    read(  key  ),
+  x = (
+  /* prettier-ignore */
+  read(  key  )
+),
 ] = source

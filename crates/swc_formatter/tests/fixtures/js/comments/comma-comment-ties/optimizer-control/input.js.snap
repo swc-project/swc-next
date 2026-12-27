@@ -8,7 +8,7 @@ factory()];
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  effect(), /* ordinary */ /* @__PURE__ */ // line
+  effect() /* ordinary */ /* @__PURE__ */, // line
   factory(),
 ];
 
@@ -16,6 +16,6 @@ factory()];
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 [
-  effect(), /* ordinary */ /* @__PURE__ */ // line
+  effect() /* ordinary */ /* @__PURE__ */, // line
   factory()
 ];

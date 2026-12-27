@@ -9,38 +9,38 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 !(
-  (
-    x = y
+  (x = (
+    y
     // inner
-  ) /* outer */
+  )) /* outer */
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 !(
-  (
-    x = y
+  (x = (
+    y
     // inner
-  ) /* outer */
+  )) /* outer */
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 !(
-  (
-    x = y
+  (x = (
+    y
     // inner
-  ) /* outer */
+  )) /* outer */
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 !(
-  (
-    x = y
+  (x = (
+    y
     // inner
-  ) /* outer */
+  )) /* outer */
 )

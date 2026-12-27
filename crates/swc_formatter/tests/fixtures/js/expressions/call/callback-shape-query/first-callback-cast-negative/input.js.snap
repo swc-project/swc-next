@@ -6,10 +6,8 @@ schedule(/** @type {Function} */ (function () { return run(); }), /** @type {num
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 schedule(
-  /** @type {Function} */ (
-    function () {
-      return run();
-    }
-  ),
+  /** @type {Function} */ (function () {
+    return run();
+  }),
   /** @type {number} */ (state[key]),
 );

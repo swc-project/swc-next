@@ -12,38 +12,38 @@ const outsideSentinel: number = "outside";
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
 let Implementation: unknown;
-Implementation = class extends
-// @ts-expect-error
-MissingBaseFactory(unknownValue)
-{};
+Implementation = class
+  extends
+  // @ts-expect-error
+  MissingBaseFactory(unknownValue) {};
 const outsideSentinel: number = "outside";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":90}
 ---------- Output ----------
 let Implementation: unknown;
-Implementation = class extends
-// @ts-expect-error
-MissingBaseFactory(unknownValue)
-{};
+Implementation = class
+  extends
+  // @ts-expect-error
+  MissingBaseFactory(unknownValue) {};
 const outsideSentinel: number = "outside";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
 let Implementation: unknown
-Implementation = class extends
-// @ts-expect-error
-MissingBaseFactory(unknownValue)
-{}
+Implementation = class
+  extends
+  // @ts-expect-error
+  MissingBaseFactory(unknownValue) {}
 const outsideSentinel: number = "outside"
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":50}
 ---------- Output ----------
 let Implementation: unknown;
-Implementation = class extends
-// @ts-expect-error
-MissingBaseFactory(unknownValue)
-{};
+Implementation = class
+	extends
+	// @ts-expect-error
+	MissingBaseFactory(unknownValue) {};
 const outsideSentinel: number = "outside";

@@ -11,34 +11,42 @@ x = cond ? a : (codePoint) => {
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? a : (codePoint) => {
-  let output = "";
-  return output;
-};
+x = cond
+  ? a
+  : (codePoint) => {
+      let output = "";
+      return output;
+    };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? a : (codePoint) => {
-  let output = ""
-  return output
-}
+x = cond
+  ? a
+  : (codePoint) => {
+      let output = ""
+      return output
+    }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? a : (codePoint) => {
-  let output = "";
-  return output;
-};
+x = cond
+  ? a
+  : (codePoint) => {
+      let output = "";
+      return output;
+    };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-x = cond ? a : (codePoint) => {
-  let output = ""
-  return output
-}
+x = cond
+  ? a
+  : (codePoint) => {
+      let output = ""
+      return output
+    }

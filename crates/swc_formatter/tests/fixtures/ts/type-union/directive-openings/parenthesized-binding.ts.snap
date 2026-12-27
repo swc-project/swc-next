@@ -9,26 +9,22 @@ let w5:
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-let w5:
-  A | B = v;
+let w5: A | B = v;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-let w5:
-  A | B = v
+let w5: A | B = v
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-let w5:
-	A | B = v;
+let w5: A | B = v;
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-let w5:
-	A | B = v
+let w5: A | B = v

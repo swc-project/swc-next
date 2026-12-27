@@ -7,11 +7,15 @@ missing));
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-expect-error
-missing;
+(
+  // @ts-expect-error
+  missing
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-// @ts-expect-error
-missing
+;(
+  // @ts-expect-error
+  missing
+)

@@ -39,8 +39,7 @@ class A {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 let x // prettier-ignore
-=
-  ( /* sequence */ a, b);
+= ( /* sequence */ a, b);
 let y = /* prettier-ignore */ ( // callee
  a.b)();
 class A {
@@ -51,8 +50,7 @@ class A {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 let x // prettier-ignore
-=
-  ( /* sequence */ a, b)
+= ( /* sequence */ a, b)
 let y = /* prettier-ignore */ ( // callee
  a.b)()
 class A {

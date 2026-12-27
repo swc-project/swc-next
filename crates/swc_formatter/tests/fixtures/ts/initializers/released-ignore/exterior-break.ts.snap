@@ -19,12 +19,16 @@ const value: Map<string, Array<number>> = /* fallback */
 enum Flags {
   Read =
     /* legacy wire value */
-    /* prettier-ignore */ 1<<2,
+    (
+    /* prettier-ignore */ 1<<2
+  ),
 }
 
 const value: Map<string, Array<number>> =
   /* fallback */
-  /* prettier-ignore */ read(  key  );
+  (
+  /* prettier-ignore */ read(  key  )
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -32,9 +36,13 @@ const value: Map<string, Array<number>> =
 enum Flags {
   Read =
     /* legacy wire value */
-    /* prettier-ignore */ 1<<2,
+    (
+    /* prettier-ignore */ 1<<2
+  ),
 }
 
 const value: Map<string, Array<number>> =
   /* fallback */
+  (
   /* prettier-ignore */ read(  key  )
+)

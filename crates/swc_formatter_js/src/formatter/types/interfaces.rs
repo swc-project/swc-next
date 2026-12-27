@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::generics::TypeParameterContext;
-use super::members::{IncomingTypeMember, TypeMemberBodyIncoming, TypeMemberBodyKind};
+use super::members::{IncomingTypeMember, TypeMemberBodyKind};
 use super::{Formatter, TypeGap};
 use crate::formatter::comments::{CommentBinding, CommentBoundary, CommentGap};
 use crate::formatter::heritage::{HeritageItem, HeritageLayout, HeritageOwners, HeritagePrefix};
@@ -54,7 +54,6 @@ enum InterfaceHeritageFrame<'ast> {
         first_mode: ContentMode,
         layout: HeritageLayout,
     },
-    Source(Span),
 }
 
 #[derive(Clone, Copy)]
@@ -140,10 +139,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 body_span,
                 body.body(self.ast),
                 TypeMemberBodyKind::Interface,
-                TypeMemberBodyIncoming {
-                    member: incoming,
-                    ..TypeMemberBodyIncoming::default()
-                },
+                incoming,
                 writer,
             )
         }
@@ -207,7 +203,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = node.body(ast);
         let mut heritage_nodes = node.extends(ast);
         let mut end = head_end;
-        let mut covered_heritage_line_end = None;
         let heritage = if let Some(first) = heritage_nodes.first() {
             let first = ast.get_node_in_sub_range(first);
             let remaining = heritage_nodes.split_off(1);
@@ -253,47 +248,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 HeritageLayout::Inline
             };
-            let mut list = InterfaceHeritageList {
+            let list = InterfaceHeritageList {
                 first,
                 remaining,
                 end,
                 frame: InterfaceHeritageFrame::Formatted {
-                    prefix: prepared.prefix.with_comments_after_keyword(),
+                    prefix: prepared.prefix,
                     first_mode: prepared.first_mode,
                     layout,
                 },
             };
-            let after_keyword = Span::new(keyword.end, gap.end);
-            if self.has_line_directive_in(after_keyword)
-                && let Some(line) = self.lint_line_at(first.span(ast).start)
-            {
-                // Keep the packet after `extends` with the items starting on
-                // its covered line. The final such item still owns its comma.
-                let mut covered = remaining;
-                let count = covered
-                    .iter()
-                    .take_while(|&id| ast.get_node_in_sub_range(id).span(ast).start < line.end)
-                    .count();
-                list.remaining = covered.split_off(count);
-                list.first = covered
-                    .last()
-                    .map_or(first, |id| ast.get_node_in_sub_range(id));
-                list.frame =
-                    InterfaceHeritageFrame::Source(Span::new(head_end, list.first.span(ast).start));
-                covered_heritage_line_end = Some(line.end);
-            }
+
             Some(list)
         } else {
             None
         };
         let body_gap = Span::new(end, body.span(ast).start);
         let comments = self.source_comments_in_range(body_gap);
-        // The body opener must stay outside the covered line when the heritage
-        // list ends on it.
-        let body_starts_after_covered_heritage = covered_heritage_line_end
-            .is_some_and(|line_end| body_gap.start <= line_end && line_end < body_gap.end);
-        let body_gap_is_bound = body_starts_after_covered_heritage
-            || self.has_line_directive_in(body_gap) && self.lint_line_at(end - 1).is_some();
         let source = self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
         let mut body_mode = ContentMode::Formatted;
         let mut incoming = None;
@@ -324,7 +295,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         // The interface header owns comments before the opener, including
         // an own-line block comment immediately before the body.
-        let body_prefix = if source || body_gap_is_bound {
+        let body_prefix = if source {
             InterfaceBodyPrefix::Source(body_gap)
         } else {
             let boundary = self.prepare_comment_boundary(comments, body_gap.start, body_gap.end);
@@ -332,7 +303,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && last.kind == CommentKind::Block
                 && self.layout_position_starts_line(last.span.start)
             {
-                self.prepare_leading_comment_gap(last.span, last.kind, body_gap.end, false)
+                self.prepare_leading_comment_gap(last.span, last.kind, body_gap.end)
                     .gap
             } else {
                 boundary.gap()
@@ -386,14 +357,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     formatter.format_heritage_items(items, first_mode, list.end, writer)
                 },
             ),
-            InterfaceHeritageFrame::Source(span) => {
-                self.format_remaining_verbatim(span, writer)?;
-                writer.indent(|writer| {
-                    writer.group(!list.remaining.is_empty(), |writer| {
-                        self.format_heritage_items(items, ContentMode::Verbatim, list.end, writer)
-                    })
-                })
-            }
         }
     }
 }

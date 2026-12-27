@@ -9,26 +9,34 @@ function read
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 function read
-/* eslint-disable-next-line no-undef */
-(value = missingValue) { missingBody; }
+/* eslint-disable-next-line no-undef */(
+  value = missingValue,
+) {
+  missingBody;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 function read
-/* eslint-disable-next-line no-undef */
-(value = missingValue) { missingBody }
+/* eslint-disable-next-line no-undef */(
+  value = missingValue,
+) {
+  missingBody
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function read
-/* eslint-disable-next-line no-undef */
-(value = missingValue) { missingBody; }
+/* eslint-disable-next-line no-undef */(value = missingValue) {
+  missingBody;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function read
-/* eslint-disable-next-line no-undef */
-(value = missingValue) { missingBody }
+/* eslint-disable-next-line no-undef */(value = missingValue) {
+  missingBody
+}

@@ -10,7 +10,8 @@ class Example // @ts-expect-error
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class Example // @ts-expect-error
-{ value: string = 1;
+{
+  value: string = 1;
   read() {
     return this.value;
   }

@@ -11,6 +11,8 @@ condition ? /*#__PURE__*/ effect() : <Item />;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-condition ? /*#__PURE__*/ effect() : (
+condition ? (
+  /*#__PURE__*/ effect()
+) : (
   <Item />
 );

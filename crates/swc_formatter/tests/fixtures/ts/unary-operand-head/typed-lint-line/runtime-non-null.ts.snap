@@ -9,7 +9,8 @@ const values = [
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 const values = [
-  -(read(input) // eslint-disable-next-line array-bracket-newline
+  -(
+    read(input) // eslint-disable-next-line array-bracket-newline
   )!
 ]
 
@@ -17,6 +18,7 @@ const values = [
 {"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
-  -(read(input) // eslint-disable-next-line array-bracket-newline
+  -(
+    read(input) // eslint-disable-next-line array-bracket-newline
   )!,
 ];

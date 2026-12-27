@@ -9,25 +9,35 @@ export { /* @ts-ignore */ // prettier-ignore
 ---------- Output ----------
 export {
   /* @ts-ignore */ // prettier-ignore
-  missing, }; const incompatible: number = "value";
+  missing,
+};
+const incompatible: number =
+  "value";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 export {
   /* @ts-ignore */ // prettier-ignore
-  missing, }; const incompatible: number = "value";
+  missing,
+};
+const incompatible: number = "value";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 export {
   /* @ts-ignore */ // prettier-ignore
-  missing, }; const incompatible: number = "value"
+  missing,
+}
+const incompatible: number =
+  "value"
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 export {
   /* @ts-ignore */ // prettier-ignore
-  missing, }; const incompatible: number = "value"
+  missing,
+}
+const incompatible: number = "value"

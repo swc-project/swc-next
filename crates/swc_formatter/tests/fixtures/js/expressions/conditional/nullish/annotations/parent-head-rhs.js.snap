@@ -6,5 +6,4 @@ value = /*#__PURE__*/ removed() ?? 0 ? yes : no;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-value = /*#__PURE__*/ removed() ?? 0 ? yes : no;
-
+value = /*#__PURE__*/ (removed() ?? 0) ? yes : no;

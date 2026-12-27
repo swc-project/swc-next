@@ -8,13 +8,15 @@ settings = { // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-settings = { // eslint-disable-line no-undef
+settings = {
+  // eslint-disable-line no-undef
   mode: 1,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-settings = { // eslint-disable-line no-undef
+settings = {
+  // eslint-disable-line no-undef
   mode: 1,
 }

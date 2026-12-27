@@ -8,5 +8,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-expect-error
-[missing];
+(
+  // @ts-expect-error
+  [missing]
+);

@@ -1,5 +1,5 @@
 use crate::{
-    derive::ast_clone_in::ast_clone_in,
+    derive::{ast_clone_in::ast_clone_in, ast_clone_into::ast_clone_into},
     generator::{
         ast_builder::ast_builder, ast_compare::ast_compare, ast_node::ast_node,
         ast_payload::ast_payload, ast_property::ast_property, ast_visitor::ast_visitor,
@@ -44,6 +44,7 @@ fn main() -> std::io::Result<()> {
     ast_node(&schema).write_to_file()?;
 
     ast_clone_in(&schema).write_to_file()?;
+    ast_clone_into(&schema).write_to_file()?;
 
     ast_visitor(&schema).write_to_file()?;
 

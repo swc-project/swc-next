@@ -7,16 +7,20 @@ class Derived extends (Base // superclass ) implements Contract {}
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class Derived
-  extends Base
-  // superclass
+  extends (
+    Base
+    // superclass
+  )
   implements Contract {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class Derived
-  extends Base
-  // superclass
+  extends (
+    Base
+    // superclass
+  )
   implements
     Contract {}
 
@@ -24,6 +28,8 @@ class Derived
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":100}
 ---------- Output ----------
 class Derived
-	extends Base
-	// superclass
+	extends (
+		Base
+		// superclass
+	)
 	implements Contract {}

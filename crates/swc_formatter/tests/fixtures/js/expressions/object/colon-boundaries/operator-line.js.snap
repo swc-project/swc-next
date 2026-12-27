@@ -8,36 +8,30 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  // value comment
-  key: [first, second],
+  key: // value comment
+    [first, second],
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  // value comment
-  key: [
-    first,
-    second,
-  ],
+  key: // value comment
+    [first, second],
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // value comment
-  key: [first, second],
+  key: // value comment
+    [first, second],
 });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;({
-  // value comment
-  key: [
-    first,
-    second,
-  ],
+  key: // value comment
+    [first, second],
 })

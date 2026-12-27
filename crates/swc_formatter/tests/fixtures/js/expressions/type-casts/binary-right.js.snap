@@ -16,35 +16,31 @@ first + /** @type {number} */ (second + third)
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-first +
-  /** @type {number} */ (
+first + /** @type {number} */ (
     second + third
   );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-first +
-  /** @type {number} */ (
+first + /** @type {number} */ (
     second + third
   );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-first +
-  /** @type {number} */ (
+first + /** @type {number} */ (
     second +
-      third
+    third
   );
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-first +
-	/** @type {number} */ (
+first + /** @type {number} */ (
 		second +
-			third
+		third
 	);
 
 ---------- Options ----------

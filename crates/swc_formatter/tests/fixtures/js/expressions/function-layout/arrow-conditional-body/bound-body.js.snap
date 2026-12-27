@@ -11,8 +11,9 @@ const pick = (value) => /** @type {number} */ (value ? 11 : 23);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28}
 ---------- Output ----------
-const pick = (value) =>
-  /** @type {number} */ (
+const pick = (
+  value,
+) => /** @type {number} */ (
     value ? 11 : 23
   );
 
@@ -20,8 +21,7 @@ const pick = (value) =>
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const pick =
-  value =>
-    /** @type {number} */ (
+  value => /** @type {number} */ (
       value
         ? 11
         : 23
@@ -30,7 +30,7 @@ const pick =
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"tab","indentWidth":4,"lineWidth":40}
 ---------- Output ----------
-const pick = value =>
-	/** @type {number} */ (
-		value ? 11 : 23
-	);
+const pick =
+	value => /** @type {number} */ (
+			value ? 11 : 23
+		);

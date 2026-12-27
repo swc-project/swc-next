@@ -7,5 +7,5 @@ class C { public /* prefix */ static /* key */ [value]() {} }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  public static [/* prefix */ /* key */ value]() {}
+  public /* prefix */ static /* key */ [value]() {}
 }

@@ -12,7 +12,9 @@ result =
 result =
   fallback ||
   // eslint-disable-next-line no-undef
-  valid() ? request("success")() : request("error")();
+  valid()
+    ? request("success")()
+    : request("error")();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -20,7 +22,9 @@ result =
 result =
   fallback ||
   // eslint-disable-next-line no-undef
-  valid() ? request("success")() : request("error")()
+  valid()
+    ? request("success")()
+    : request("error")()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -28,7 +32,13 @@ result =
 result =
   fallback ||
   // eslint-disable-next-line no-undef
-  valid() ? request("success")() : request("error")();
+  valid()
+    ? request(
+        "success",
+      )()
+    : request(
+        "error",
+      )();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
@@ -36,7 +46,13 @@ result =
 result =
   fallback ||
   // eslint-disable-next-line no-undef
-  valid() ? request("success")() : request("error")();
+  valid()
+    ? request(
+        "success",
+      )()
+    : request(
+        "error",
+      )();
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
@@ -44,7 +60,13 @@ result =
 result =
     fallback ||
     // eslint-disable-next-line no-undef
-    valid() ? request("success")() : request("error")();
+    valid()
+        ? request(
+                "success",
+            )()
+        : request(
+                "error",
+            )();
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -52,7 +74,13 @@ result =
 result =
 	fallback ||
 	// eslint-disable-next-line no-undef
-	valid() ? request("success")() : request("error")();
+	valid()
+		? request(
+				"success",
+			)()
+		: request(
+				"error",
+			)();
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
@@ -60,7 +88,13 @@ result =
 result =
  fallback ||
  // eslint-disable-next-line no-undef
- valid() ? request("success")() : request("error")();
+ valid()
+  ? request(
+    "success",
+   )()
+  : request(
+    "error",
+   )();
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
@@ -68,4 +102,6 @@ result =
 result =
   fallback ||
   // eslint-disable-next-line no-undef
-  valid() ? request("success")() : request("error")();
+  valid()
+    ? request("success")()
+    : request("error")();

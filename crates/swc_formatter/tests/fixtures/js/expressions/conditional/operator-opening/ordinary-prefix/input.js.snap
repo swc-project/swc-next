@@ -8,4 +8,5 @@ test ? condition
 ---------- Output ----------
 test
   ? condition
-  : /* inner */ /* before */ /* prettier-ignore */ /* after */ next  +value;
+    /* inner */ /* before */
+  : /* prettier-ignore */ /* after */ next  +value;

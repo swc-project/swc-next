@@ -10,7 +10,7 @@ Last>;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = Pair<
-  First /* a */,
+  First, /* a */
   /* b */ // line
   Last
 >;
@@ -20,7 +20,7 @@ type T = Pair<
 ---------- Output ----------
 type T =
   Pair<
-    First /* a */,
+    First, /* a */
     /* b */ // line
     Last
   >;

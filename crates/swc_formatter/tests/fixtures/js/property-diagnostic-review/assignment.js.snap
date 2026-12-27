@@ -8,22 +8,28 @@ first = second) };
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     // @ts-ignore
-    (first = second), };
+    first = second
+  ),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     // @ts-ignore
-    (first = second), };
+    first = second
+  ),
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
 x = {
-  k:
+  k: (
     // @ts-ignore
-    (first = second), };
+    first = second
+  ),
+};

@@ -18,8 +18,10 @@ declare function read(
 ): string;
 const bad = "bad";
 enum Entry {
-  Inner = (// @ts-ignore
-    read(bad)),
+  Inner = (
+    // @ts-ignore
+    read(bad)
+  ),
   Outer = // @ts-expect-error
     read(bad),
 }
@@ -32,8 +34,10 @@ declare function read(
 ): string
 const bad = "bad"
 enum Entry {
-  Inner = (// @ts-ignore
-    read(bad)),
+  Inner = (
+    // @ts-ignore
+    read(bad)
+  ),
   Outer = // @ts-expect-error
     read(bad),
 }
@@ -44,8 +48,10 @@ enum Entry {
 declare function read(key: number): string;
 const bad = "bad";
 enum Entry {
-  Inner = (// @ts-ignore
-    read(bad)),
+  Inner = (
+    // @ts-ignore
+    read(bad)
+  ),
   Outer = // @ts-expect-error
     read(bad),
 }
@@ -56,8 +62,10 @@ enum Entry {
 declare function read(key: number): string
 const bad = "bad"
 enum Entry {
-  Inner = (// @ts-ignore
-    read(bad)),
+  Inner = (
+    // @ts-ignore
+    read(bad)
+  ),
   Outer = // @ts-expect-error
     read(bad),
 }

@@ -10,8 +10,8 @@ value });
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // h
-  k:
-    /* v */
-    /* w */ value,
+  k
+  /* v */
+  /* w */: // h
+    value,
 });

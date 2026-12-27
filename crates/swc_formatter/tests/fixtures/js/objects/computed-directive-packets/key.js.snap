@@ -9,6 +9,9 @@ x = { g1 // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = {
-  g1 // @ts-ignore
-, [// @ts-expect-error
-    null]: 1, };
+  g1, // @ts-ignore
+  [
+    // @ts-expect-error
+    null
+  ]: 1,
+};

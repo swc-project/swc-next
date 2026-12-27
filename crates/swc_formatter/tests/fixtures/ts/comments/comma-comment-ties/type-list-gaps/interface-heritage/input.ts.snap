@@ -11,6 +11,6 @@ Last {}
 ---------- Output ----------
 interface T
   extends
-    First /* block */,
+    First, /* block */
     // line
     Last {}

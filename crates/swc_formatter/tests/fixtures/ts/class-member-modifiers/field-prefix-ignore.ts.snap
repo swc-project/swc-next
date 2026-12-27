@@ -7,12 +7,12 @@ class C { public /* prettier-ignore */ readonly value: number =  7; }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  public readonly /* prettier-ignore */ value: number = 7;
+  public /* prettier-ignore */ readonly value: number = 7;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class C {
-  public readonly /* prettier-ignore */ value: number = 7;
+  public /* prettier-ignore */ readonly value: number = 7;
 }

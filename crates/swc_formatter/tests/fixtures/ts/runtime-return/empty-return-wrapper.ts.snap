@@ -12,7 +12,9 @@ function make
 function make
 /* prettier-ignore */
 // @ts-expect-error
-():  (number | Missing) { return 1; }
+():  (number | Missing) {
+  return 1;
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -20,7 +22,9 @@ function make
 function make
 /* prettier-ignore */
 // @ts-expect-error
-():  (number | Missing) { return 1; }
+():  (number | Missing) {
+  return 1;
+}
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
@@ -28,7 +32,9 @@ function make
 function make
 /* prettier-ignore */
 // @ts-expect-error
-():  (number | Missing) { return 1 }
+():  (number | Missing) {
+  return 1
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":20}
@@ -36,4 +42,6 @@ function make
 function make
 /* prettier-ignore */
 // @ts-expect-error
-():  (number | Missing) { return 1; }
+():  (number | Missing) {
+  return 1;
+}

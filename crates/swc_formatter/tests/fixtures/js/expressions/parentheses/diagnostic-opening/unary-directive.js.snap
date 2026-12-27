@@ -9,22 +9,16 @@ b2);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-x = !(a1 +
-  b2
-);
+x = !(a1 + b2);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-x = !(a1 +
-  b2
-)
+x = !(a1 + b2)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-x = !(a1 +
-  b2
-);
+x = !(a1 + b2);

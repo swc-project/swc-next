@@ -8,22 +8,28 @@ const values = [- /* eslint-disable-next-line no-loss-of-precision, no-extra-par
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 const values = [
-  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993)
+  -(
+    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
+    9007199254740993
+  )
 ]
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
-  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993),
+  -(
+    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
+    9007199254740993
+  ),
 ];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const values = [
-  - /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
-  (9007199254740993),
+  -(
+    /* eslint-disable-next-line no-loss-of-precision, no-extra-parens */
+    9007199254740993
+  ),
 ];

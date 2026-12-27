@@ -8,31 +8,35 @@ tag) /* quasi */ `raw  twice
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  tag /* quasi */ `raw  twice
+  tag
+) /* quasi */ `raw  twice
   ${value}end`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  tag /* quasi */ `raw  twice
+  tag
+) /* quasi */ `raw  twice
   ${value}end`
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  tag /* quasi */ `raw  twice
+  tag
+) /* quasi */ `raw  twice
   ${value}end`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const text =
+const text = (
   // note
-  tag /* quasi */ `raw  twice
+  tag
+) /* quasi */ `raw  twice
   ${value}end`

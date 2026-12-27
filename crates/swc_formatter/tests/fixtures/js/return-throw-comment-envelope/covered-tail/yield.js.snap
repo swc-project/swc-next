@@ -33,8 +33,7 @@ function* results() {
 ---------- Output ----------
 function* results() {
   yield (
-    cachedResult ||
-    getLatestResult() /* c8 ignore next */
+    cachedResult || getLatestResult() /* c8 ignore next */
   );
 }
 
@@ -43,7 +42,6 @@ function* results() {
 ---------- Output ----------
 function* results() {
   yield (
-    cachedResult ||
-    getLatestResult() /* c8 ignore next */
+    cachedResult || getLatestResult() /* c8 ignore next */
   )
 }

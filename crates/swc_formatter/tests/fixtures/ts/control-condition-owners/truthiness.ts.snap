@@ -16,8 +16,11 @@ declare function read<
 >(value: number): void;
 const word = "s";
 if (
-  (// @ts-ignore
-    read<string>(word))) {
+  (
+    // @ts-ignore
+    read<string>(word)
+  )
+) {
   missing;
 }
 
@@ -29,8 +32,11 @@ declare function read<
 >(value: number): void
 const word = "s"
 if (
-  (// @ts-ignore
-    read<string>(word))) {
+  (
+    // @ts-ignore
+    read<string>(word)
+  )
+) {
   missing
 }
 
@@ -40,8 +46,11 @@ if (
 declare function read<T>(value: number): void;
 const word = "s";
 if (
-  (// @ts-ignore
-    read<string>(word))) {
+  (
+    // @ts-ignore
+    read<string>(word)
+  )
+) {
   missing;
 }
 
@@ -51,7 +60,10 @@ if (
 declare function read<T>(value: number): void
 const word = "s"
 if (
-  (// @ts-ignore
-    read<string>(word))) {
+  (
+    // @ts-ignore
+    read<string>(word)
+  )
+) {
   missing
 }

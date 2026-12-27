@@ -8,22 +8,25 @@ switch(value){case missing // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (value) {
-  case missing // @ts-ignore
-  : absent(); }
+  case missing: // @ts-ignore
+    absent();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (value) {
-  case missing // @ts-ignore
-  : absent() }
+  case missing: // @ts-ignore
+    absent()
+}
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 switch (value) {
-	case missing // @ts-ignore
-	: absent(); }
+	case missing: // @ts-ignore
+		absent();
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
@@ -31,5 +34,6 @@ switch (value) {
 switch (
   value
 ) {
-  case missing // @ts-ignore
-  : absent() }
+  case missing: // @ts-ignore
+    absent()
+}

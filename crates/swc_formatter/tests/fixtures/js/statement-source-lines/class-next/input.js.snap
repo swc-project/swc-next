@@ -17,7 +17,8 @@ class C {
   /* eslint-disable-next-line
  no-undef
 */
-  field = Missing; other = More;
+  field = Missing;
+  other = More;
 }
 
 ---------- Options ----------
@@ -28,5 +29,6 @@ class C {
   /* eslint-disable-next-line
  no-undef
 */
-  field = Missing; other = More;
+  field = Missing
+  other = More
 }

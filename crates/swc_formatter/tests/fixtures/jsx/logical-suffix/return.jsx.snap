@@ -9,9 +9,8 @@ function g() { return x > 0 // c
 ---------- Output ----------
 function g() {
   return (
-    x > 0 && ( // c
-      <span>y</span>
-    )
+    x > 0 // c
+    && <span>y</span>
   );
 }
 
@@ -20,8 +19,7 @@ function g() {
 ---------- Output ----------
 function g() {
   return (
-    x > 0 && ( // c
-      <span>y</span>
-    )
+    x > 0 // c
+    && <span>y</span>
   )
 }

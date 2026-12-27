@@ -9,25 +9,31 @@ if (x) y; /* a
 ---------- Output ----------
 if (x) y;
 /* a
- b */ /* eslint-disable-line no-undef */ else z;
+ b */
+/* eslint-disable-line no-undef */ else z;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 if (x) y
 /* a
- b */ /* eslint-disable-line no-undef */ else z
+ b */
+/* eslint-disable-line no-undef */ else z
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 if (x) y
 /* a
- b */ /* eslint-disable-line no-undef */ else z
+ b */
+/* eslint-disable-line no-undef */ else
+  z
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 if (x) y;
 /* a
- b */ /* eslint-disable-line no-undef */ else z;
+ b */
+/* eslint-disable-line no-undef */ else
+	z;

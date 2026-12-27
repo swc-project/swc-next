@@ -11,7 +11,8 @@ second as local} from "missing";
 import {
   first,
   // @ts-ignore
-  second as local } from "missing";
+  second as local,
+} from "missing";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -19,7 +20,8 @@ import {
 import {
   first,
   // @ts-ignore
-  second as local } from "missing";
+  second as local,
+} from "missing";
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":20,"quoteStyle":"single","semicolons":"as-needed"}
@@ -27,4 +29,5 @@ import {
 import {
   first,
   // @ts-ignore
-  second as local} from 'missing'
+  second as local,
+} from 'missing'

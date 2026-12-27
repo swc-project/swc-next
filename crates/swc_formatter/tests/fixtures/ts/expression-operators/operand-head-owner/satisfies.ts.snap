@@ -7,6 +7,7 @@ input) satisfies T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const value =
+const value = (
   // note
-  input satisfies T;
+  input
+) satisfies T;

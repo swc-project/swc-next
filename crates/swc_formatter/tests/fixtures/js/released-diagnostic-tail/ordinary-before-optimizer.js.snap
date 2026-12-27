@@ -18,5 +18,5 @@ call();
 ---------- Output ----------
 ;(
   a /* @ts-expect-error */
-); /* ordinary */ /* @__PURE__ */
+) /* ordinary */ /* @__PURE__ */
 call()

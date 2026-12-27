@@ -9,29 +9,33 @@ type T = (a:A, /* prettier-ignore */ b:B // @ts-ignore
 ---------- Output ----------
 type T = (
   a: A,
-  /* prettier-ignore */ b:B // @ts-ignore
-  , /* d */) => A;
+  /* prettier-ignore */ b:B, // @ts-ignore
+  /* d */
+) => A;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 type T = (
 	a: A,
-	/* prettier-ignore */ b:B // @ts-ignore
-	, /* d */) => A;
+	/* prettier-ignore */ b:B, // @ts-ignore
+	/* d */
+) => A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = (
   a: A,
-  /* prettier-ignore */ b:B // @ts-ignore
-  , /* d */) => A;
+  /* prettier-ignore */ b:B, // @ts-ignore
+  /* d */
+) => A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 type T = (
   a: A,
-  /* prettier-ignore */ b:B // @ts-ignore
-  , /* d */) => A
+  /* prettier-ignore */ b:B, // @ts-ignore
+  /* d */
+) => A

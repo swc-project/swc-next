@@ -9,8 +9,8 @@ third : fourth;
 ---------- Output ----------
 first
   ? second
-    ? 1.0e+00 // prettier-ignore
-    : third
+    ? 1.0e+00 : // prettier-ignore
+      third
   : fourth
 
 ---------- Options ----------
@@ -18,6 +18,6 @@ first
 ---------- Output ----------
 first
   ? second
-    ? 1.0e+00 // prettier-ignore
-    : third
+    ? 1.0e+00 : // prettier-ignore
+      third
   : fourth;

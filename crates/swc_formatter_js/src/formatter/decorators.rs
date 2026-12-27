@@ -88,6 +88,8 @@ pub(super) enum StatementDecorators {
 #[derive(Clone, Copy)]
 pub(super) enum DecoratorLayout {
     Class,
+    /// The decorated declaration supplies the group, including its class body.
+    ClassShared,
     Member,
     Parameter,
     ParameterShared,
@@ -118,7 +120,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if comments.is_empty() {
             return Ok(None);
         }
-        let binding = self.comment_binding(comments, span, None);
+        let binding = self.comment_binding(comments, None);
         if !binding.allows_relocation(None) {
             let construct = match binding {
                 CommentBinding::BoundTo(_) => "removed decorator bound source target",
@@ -363,11 +365,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .chars()
             .all(is_source_whitespace)
             || !self
-                .comment_binding(
-                    comments,
-                    Span::new(previous.end, next.start),
-                    allow_suppression_relocation.then_some(next),
-                )
+                .comment_binding(comments, allow_suppression_relocation.then_some(next))
                 .allows_relocation(Some(next))
         {
             return None;
@@ -384,22 +382,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let mut previous_end = prefix.first.span(ast).end;
-        let source_break = self.line_breaks(prefix.physical.end, core_start) != 0
-            || prefix.remaining.iter().any(|id| {
-                let span = ast.get_node_in_sub_range(id).span(ast);
-                let gap = ast.source().get(previous_end as usize..span.start as usize);
-                previous_end = span.end;
-                gap.is_some_and(|source| {
-                    source
-                        .trim_start_matches(is_source_horizontal_whitespace)
-                        .starts_with(['\n', '\r'])
-                        || source
-                            .trim_end_matches(is_source_horizontal_whitespace)
-                            .ends_with(['\n', '\r'])
-                })
-            });
-        // Class separators supply their actual hard lines. A covered same-line
-        // separator must not expand the complete decorated-class frame.
+        let source_break = !matches!(layout, DecoratorLayout::ClassShared)
+            && (self.line_breaks(prefix.physical.end, core_start) != 0
+                || prefix.remaining.iter().any(|id| {
+                    let span = ast.get_node_in_sub_range(id).span(ast);
+                    let gap = ast.source().get(previous_end as usize..span.start as usize);
+                    previous_end = span.end;
+                    gap.is_some_and(|source| {
+                        source
+                            .trim_start_matches(is_source_horizontal_whitespace)
+                            .starts_with(['\n', '\r'])
+                            || source
+                                .trim_end_matches(is_source_horizontal_whitespace)
+                                .ends_with(['\n', '\r'])
+                    })
+                }));
         let mut write_sequence = |writer: &mut Writer<'ast>| {
             let mut current = prefix.first;
             let mut remaining = prefix.remaining;
@@ -424,6 +421,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             if next.is_none() {
                                 preceding_is_suppressed |= match layout {
                                     DecoratorLayout::Class
+                                    | DecoratorLayout::ClassShared
                                     | DecoratorLayout::ParameterProperty
                                     | DecoratorLayout::ParameterPropertyShared => true,
                                     DecoratorLayout::Member => {
@@ -491,7 +489,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     };
                 let comments = self.comments.between(physical_head)?;
                 if expression_span.start < marker_end || expression_span.end > span.end {
-                    let binding = self.comment_binding(comments, physical_head, None);
+                    let binding = self.comment_binding(comments, None);
                     if !binding.allows_relocation(None) {
                         return Err(FormatError::unsupported(
                             "replaced decorator unknown source binding",
@@ -586,7 +584,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if matches!(
             layout,
-            DecoratorLayout::ParameterShared | DecoratorLayout::ParameterPropertyShared
+            DecoratorLayout::ClassShared
+                | DecoratorLayout::ParameterShared
+                | DecoratorLayout::ParameterPropertyShared
         ) {
             if source_break {
                 writer.break_parent();

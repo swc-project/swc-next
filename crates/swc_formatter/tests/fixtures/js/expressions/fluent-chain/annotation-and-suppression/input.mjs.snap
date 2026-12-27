@@ -7,5 +7,5 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 (/*#__PURE__*/ source.start())
-  .next()(/* prettier-ignore */ value)
+  .next() /* prettier-ignore */(value)
   .finish();

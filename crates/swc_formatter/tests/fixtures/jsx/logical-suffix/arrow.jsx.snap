@@ -8,14 +8,12 @@ const g = () => x // c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const g = () =>
-  x ?? ( // c
-    <C />
-  );
+  x // c
+  ?? <C />;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const g = () =>
-  x ?? ( // c
-    <C />
-  )
+  x // c
+  ?? <C />

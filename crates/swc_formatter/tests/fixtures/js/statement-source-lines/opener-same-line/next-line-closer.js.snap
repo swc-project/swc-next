@@ -7,13 +7,11 @@ lookup( /* eslint-disable-next-line no-undef -- fallback is injected */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-lookup(
-  /* eslint-disable-next-line no-undef -- fallback is injected */
-) || fallback;
+lookup(/* eslint-disable-next-line no-undef -- fallback is injected */) ||
+  fallback;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-lookup(
-  /* eslint-disable-next-line no-undef -- fallback is injected */
-) || fallback
+lookup(/* eslint-disable-next-line no-undef -- fallback is injected */) ||
+  fallback

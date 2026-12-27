@@ -11,9 +11,10 @@ class Holder { before=1; static probe=(
 ---------- Output ----------
 class Holder {
   before = 1;
-  static probe =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }}; /* terminal */
+  static probe = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+); /* terminal */
   after = 2;
 }
 
@@ -22,9 +23,10 @@ class Holder {
 ---------- Output ----------
 class Holder {
   before = 1
-  static probe =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }} /* terminal */
+  static probe = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+) /* terminal */
   after = 2
 }
 
@@ -33,9 +35,10 @@ class Holder {
 ---------- Output ----------
 class Holder {
   before = 1;
-  static probe =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }}; /* terminal */
+  static probe = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+); /* terminal */
   after = 2;
 }
 
@@ -44,8 +47,9 @@ class Holder {
 ---------- Output ----------
 class Holder {
   before = 1
-  static probe =
-    /* prettier-ignore */
-    @factory.make() class  Named {static m ( ) { return this .stamp; }} /* terminal */
+  static probe = (
+/* prettier-ignore */
+@factory.make() class  Named {static m ( ) { return this .stamp; }}
+) /* terminal */
   after = 2
 }

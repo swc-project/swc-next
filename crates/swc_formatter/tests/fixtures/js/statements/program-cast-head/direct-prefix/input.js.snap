@@ -17,7 +17,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-// @ts-check
+;// @ts-check
 // note
-;/** @type {number} */
+/** @type {number} */
 ("x") ? a : b

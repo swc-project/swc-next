@@ -11,7 +11,12 @@ const result = threshold &&
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate;
+  source
+    .items()
+    .map(prepare)
+    .filter(accept)
+    .find(matches) &&
+  alternate;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
@@ -19,7 +24,12 @@ const result =
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate
+  source
+    .items()
+    .map(prepare)
+    .filter(accept)
+    .find(matches) &&
+  alternate
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":29,"semicolons":"always"}
@@ -27,7 +37,12 @@ const result =
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate;
+  source
+    .items()
+    .map(prepare)
+    .filter(accept)
+    .find(matches) &&
+  alternate;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":29,"semicolons":"as-needed"}
@@ -35,7 +50,12 @@ const result =
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate
+  source
+    .items()
+    .map(prepare)
+    .filter(accept)
+    .find(matches) &&
+  alternate
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -43,7 +63,8 @@ const result =
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate;
+  source.items().map(prepare).filter(accept).find(matches) &&
+  alternate;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -51,4 +72,5 @@ const result =
 const result =
   threshold &&
   /* c8 ignore next */
-  source.items().map(prepare).filter(accept).find(matches) && alternate
+  source.items().map(prepare).filter(accept).find(matches) &&
+  alternate

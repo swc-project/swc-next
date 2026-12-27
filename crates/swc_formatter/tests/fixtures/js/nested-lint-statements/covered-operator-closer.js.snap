@@ -12,9 +12,11 @@ function f(ready) {
 ---------- Output ----------
 function f(ready) {
   if (
-    ready
+    ready ||
     // eslint-disable-next-line no-undef -- test and body share this line
-    || missingTest) missingBody();
+    missingTest
+  )
+    missingBody();
 }
 
 ---------- Options ----------
@@ -22,9 +24,11 @@ function f(ready) {
 ---------- Output ----------
 function f(ready) {
   if (
-    ready
+    ready ||
     // eslint-disable-next-line no-undef -- test and body share this line
-    || missingTest) missingBody()
+    missingTest
+  )
+    missingBody()
 }
 
 ---------- Options ----------
@@ -32,9 +36,11 @@ function f(ready) {
 ---------- Output ----------
 function f(ready) {
   if (
-    ready
+    ready ||
     // eslint-disable-next-line no-undef -- test and body share this line
-    || missingTest) missingBody();
+    missingTest
+  )
+    missingBody();
 }
 
 ---------- Options ----------
@@ -42,7 +48,9 @@ function f(ready) {
 ---------- Output ----------
 function f(ready) {
   if (
-    ready
+    ready ||
     // eslint-disable-next-line no-undef -- test and body share this line
-    || missingTest) missingBody()
+    missingTest
+  )
+    missingBody()
 }

@@ -6,13 +6,13 @@ import.source /* prettier-ignore */ ( "m", {with:{type:"json"}});
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-import.source(/* prettier-ignore */ "m", { with: { type: "json" } });
+import.source /* prettier-ignore */("m", { with: { type: "json" } });
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-import.source(
-  /* prettier-ignore */ "m",
+import.source /* prettier-ignore */(
+  "m",
   {
     with: {
       type: "json",
@@ -23,8 +23,8 @@ import.source(
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":20,"quoteStyle":"single","semicolons":"as-needed"}
 ---------- Output ----------
-import.source(
-  /* prettier-ignore */ "m",
+import.source /* prettier-ignore */(
+  "m",
   {
     with: {
       type: 'json',

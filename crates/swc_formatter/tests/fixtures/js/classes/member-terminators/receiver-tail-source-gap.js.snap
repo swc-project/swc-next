@@ -15,8 +15,10 @@ class A {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class A {
-  value = foo()
-  // source tail
+  value = (
+    foo()
+    // source tail
+  )
   ;
   // prettier-ignore
   [next] = other;
@@ -26,8 +28,10 @@ class A {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class A {
-  value = foo()
-  // source tail
+  value = (
+    foo()
+    // source tail
+  )
   ;
   // prettier-ignore
   [next] = other;

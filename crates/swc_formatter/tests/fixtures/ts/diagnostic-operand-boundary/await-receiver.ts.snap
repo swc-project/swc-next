@@ -12,7 +12,8 @@ async function f() {
 async function f() {
   (
     await // @ts-expect-error
-    source).value;
+    source
+  ).value;
 }
 
 ---------- Options ----------
@@ -21,5 +22,6 @@ async function f() {
 async function f() {
   (
     await // @ts-expect-error
-    source).value;
+    source
+  ).value;
 }

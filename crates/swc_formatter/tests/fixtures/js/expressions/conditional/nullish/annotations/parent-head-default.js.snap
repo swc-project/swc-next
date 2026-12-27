@@ -6,5 +6,4 @@ function consume(value = /*#__PURE__*/ removed() ?? 0 ? yes : no) {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-function consume(value = /*#__PURE__*/ removed() ?? 0 ? yes : no) {}
-
+function consume(value = /*#__PURE__*/ (removed() ?? 0) ? yes : no) {}

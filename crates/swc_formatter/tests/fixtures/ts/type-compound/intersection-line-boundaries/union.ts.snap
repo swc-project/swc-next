@@ -9,8 +9,7 @@ type T = (A | B
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 type T = (
-  | A
-  | B
+  A | B
   // c
 ) &
   C;

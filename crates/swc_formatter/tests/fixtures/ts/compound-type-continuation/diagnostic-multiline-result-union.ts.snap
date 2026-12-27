@@ -13,7 +13,8 @@ A
 ---------- Output ----------
 function f():
 // @ts-ignore
-(A
+(
+  | A
   | B
   // tail
 ) {}
@@ -23,7 +24,8 @@ function f():
 ---------- Output ----------
 function f():
 // @ts-ignore
-(A
+(
+  | A
   | B
   // tail
 ) {}
@@ -33,7 +35,8 @@ function f():
 ---------- Output ----------
 function f():
 // @ts-ignore
-(A
+(
+  | A
   | B
   // tail
 ) {}

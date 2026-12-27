@@ -9,16 +9,18 @@ import { a, /* prettier-ignore */ b // @ts-ignore
 ---------- Output ----------
 import {
   a,
-  /* prettier-ignore */ b // @ts-ignore
-  , /* d */ } from "foo";
+  /* prettier-ignore */ b, // @ts-ignore
+  /* d */
+} from "foo";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 import {
   a,
-  /* prettier-ignore */ b // @ts-ignore
-  , /* d */ } from "foo";
+  /* prettier-ignore */ b, // @ts-ignore
+  /* d */
+} from "foo";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
@@ -26,4 +28,5 @@ import {
 import {
   a,
   /* prettier-ignore */ b // @ts-ignore
-  , /* d */ } from "foo";
+  /* d */
+} from "foo";

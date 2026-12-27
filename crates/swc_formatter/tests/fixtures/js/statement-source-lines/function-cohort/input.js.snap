@@ -7,12 +7,22 @@ function f(first=missing, /* eslint-disable-next-line no-undef */ second=absen
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function f(
-  first=missing, /* eslint-disable-next-line no-undef */
-  second=absent) { return first + unknown; }
+  first = missing, /* eslint-disable-next-line no-undef */
+  second = absent,
+) {
+  return (
+    first + unknown
+  );
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 function f(
-  first=missing, /* eslint-disable-next-line no-undef */
-  second=absent) { return first + unknown }
+  first = missing, /* eslint-disable-next-line no-undef */
+  second = absent,
+) {
+  return (
+    first + unknown
+  )
+}

@@ -13,7 +13,9 @@ left.value = right.value = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-left.value = right.value = /* ordinary */ <Item value={61} /> /* source tail */
+left.value = right.value = (
+  /* ordinary */ <Item value={61} /> /* source tail */
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}

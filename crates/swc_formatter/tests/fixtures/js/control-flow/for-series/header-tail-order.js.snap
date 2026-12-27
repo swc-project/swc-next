@@ -9,8 +9,9 @@ for (; (left(), right() // tail
 ---------- Output ----------
 for (
   ;
-  left(), right() // tail
-  /* after pair */;
+  (
+    left(), right() // tail
+  ) /* after pair */;
 );
 
 ---------- Options ----------
@@ -18,8 +19,9 @@ for (
 ---------- Output ----------
 for (
   ;
-  left(), right() // tail
-  /* after pair */;
+  (
+    left(), right() // tail
+  ) /* after pair */;
 );
 
 ---------- Options ----------
@@ -27,8 +29,9 @@ for (
 ---------- Output ----------
 for (
   ;
-  left(), right() // tail
-  /* after pair */;
+  (
+    left(), right() // tail
+  ) /* after pair */;
 );
 
 ---------- Options ----------
@@ -36,6 +39,7 @@ for (
 ---------- Output ----------
 for (
   ;
-  left(), right() // tail
-  /* after pair */;
+  (
+    left(), right() // tail
+  ) /* after pair */;
 );

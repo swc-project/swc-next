@@ -23,7 +23,8 @@ const choose =
     return "unused";
   };
 const task = import(
-  (/* #__PURE__ */ choose(),
+  (
+    /* #__PURE__ */ choose(),
     "m"
   )
 );
@@ -39,7 +40,8 @@ const choose =
     return 'unused'
   }
 const task = import(
-  (/* #__PURE__ */ choose(),
+  (
+    /* #__PURE__ */ choose(),
     'm'
   )
 )

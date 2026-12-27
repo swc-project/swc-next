@@ -12,10 +12,10 @@ const s = `a${t = // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const text = `${
-  (left = right)
+const text = `${(left = (
+  right
   // tail
-}`;
+))}`;
 
 const s = `a${(t = // note
   1 + 2)}
@@ -24,10 +24,11 @@ const s = `a${(t = // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-const text = `${
-  (left = right)
-  // tail
-}`
+const text = `${(left =
+  (
+    right
+    // tail
+  ))}`
 
 const s = `a${(t = // note
   1 + 2)}
@@ -36,10 +37,10 @@ const s = `a${(t = // note
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
-const text = `${
-  (left = right)
+const text = `${(left = (
+  right
   // tail
-}`;
+))}`;
 
 const s = `a${(t = // note
   1 + 2)}

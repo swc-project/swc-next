@@ -6,12 +6,4 @@ const view = <Box>{items.map((x => <Cell /> /* comment */))}</Box>;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const view = (
-  <Box>
-    {items.map(
-      (x) => (
-        <Cell />
-      ) /* comment */,
-    )}
-  </Box>
-);
+const view = <Box>{items.map(((x) => <Cell /> /* comment */))}</Box>;

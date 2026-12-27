@@ -11,18 +11,24 @@ test ? ((value
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 test
-  ? value
-  : // inner
-    /* outer */
-    /* prettier-ignore */
+  ? (
+      (
+        value
+        // inner
+      ) /* outer */
+    )
+  : /* prettier-ignore */
     next  +last;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 test
-  ? value
-  : // inner
-    /* outer */
-    /* prettier-ignore */
+  ? (
+      (
+        value
+        // inner
+      ) /* outer */
+    )
+  : /* prettier-ignore */
     next  +last

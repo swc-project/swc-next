@@ -8,54 +8,46 @@ first+second, third);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (// prettier-ignore
-  first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;(// prettier-ignore
-  first+second, third
-)
+first+second, third)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-  first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 (// prettier-ignore
-  first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-    first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
-	first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
 (// prettier-ignore
- first+second, third
-);
+first+second, third);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
 (// prettier-ignore
-  first+second, third
-);
+first+second, third);

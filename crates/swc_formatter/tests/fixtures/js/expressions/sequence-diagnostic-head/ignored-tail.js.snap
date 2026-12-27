@@ -8,12 +8,12 @@ x = ((a /* note */), // prettier-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x =
-  (a /* note */, // prettier-ignore
+  ((a /* note */), // prettier-ignore
   1);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 x =
-  (a /* note */, // prettier-ignore
+  ((a /* note */), // prettier-ignore
   1)

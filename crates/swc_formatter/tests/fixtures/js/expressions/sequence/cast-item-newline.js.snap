@@ -7,57 +7,64 @@ first, /** @type {number} */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(first, /** @type {number} */ (second + third));
+(first,
+  /** @type {number} */
+  (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;(first, /** @type {number} */ (second + third))
+;(first,
+  /** @type {number} */
+  (second + third))
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 (first,
-  /** @type {number} */ (
-    second + third
-  ));
+  /** @type {number} */
+  (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 (first,
-  /** @type {number} */ (
+  /** @type {number} */
+  (
     second +
-      third
+    third
   ));
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 (first,
-    /** @type {number} */ (
+    /** @type {number} */
+    (
         second +
-            third
+        third
     ));
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 (first,
-	/** @type {number} */ (
+	/** @type {number} */
+	(
 		second +
-			third
+		third
 	));
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
 (first,
- /** @type {number} */ (
-  second + third
- ));
+ /** @type {number} */
+ (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-(first, /** @type {number} */ (second + third));
+(first,
+  /** @type {number} */
+  (second + third));

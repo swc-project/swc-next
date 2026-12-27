@@ -38,7 +38,9 @@ switch // @ts-expect-error
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 switch // @ts-expect-error
-(missing) {
+(
+  missing
+) {
   default:
     break
 }

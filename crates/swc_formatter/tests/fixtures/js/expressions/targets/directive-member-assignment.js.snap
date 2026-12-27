@@ -10,30 +10,24 @@ object.missing
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-(
-  object.missing
-) = unknown;
+(object.missing) =
+  unknown;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-expect-error
-(
-  object.missing
-) = unknown;
+(object.missing) = unknown;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-(
-  object.missing
-) = unknown;
+(object.missing) = unknown;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-;(
-  object.missing
-) = unknown
+;(object.missing) =
+  unknown

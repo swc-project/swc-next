@@ -10,18 +10,16 @@ const {
   alpha,
   beta: renamed,
   gamma,
-} = require(
-  /* callee */ "first-long-module-name",
-  "second-long-module-name",
-);
+} = require /* callee */("first-long-module-name", "second-long-module-name");
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const { alpha, beta: renamed, gamma } = require(
-  /* callee */ "first-long-module-name",
-  "second-long-module-name",
-);
+const {
+  alpha,
+  beta: renamed,
+  gamma,
+} = require /* callee */("first-long-module-name", "second-long-module-name");
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
@@ -30,7 +28,4 @@ const {
   alpha,
   beta: renamed,
   gamma
-} = require(
-  /* callee */ "first-long-module-name",
-  "second-long-module-name"
-)
+} = require /* callee */("first-long-module-name", "second-long-module-name")

@@ -9,7 +9,9 @@ const n = missing;
 ---------- Output ----------
 do
   a(); // note
-/* @ts-expect-error */ while (b());
+/* @ts-expect-error */ while (
+  b()
+);
 const n = missing;
 
 ---------- Options ----------

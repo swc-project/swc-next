@@ -10,16 +10,17 @@ First<number> {};
 ---------- Output ----------
 const Subject = class
   extends Base<number>
-  /* head */
-  implements First<number> {};
+  implements
+    /* head */
+    First<number> {};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const Subject = class
   extends Base<number>
-  /* head */
   implements
+    /* head */
     First<number> {}
 
 ---------- Options ----------
@@ -27,5 +28,6 @@ const Subject = class
 ---------- Output ----------
 const Subject = class
 	extends Base<number>
-	/* head */
-	implements First<number> {};
+	implements
+		/* head */
+		First<number> {};

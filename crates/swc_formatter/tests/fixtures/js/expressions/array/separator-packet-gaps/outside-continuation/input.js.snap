@@ -10,7 +10,8 @@ second] + third;---------- Options ----------
 [
   first,
   // @ts-ignore
-  second,] + third;
+  second,
+] + third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -18,4 +19,5 @@ second] + third;---------- Options ----------
 ;[
   first,
   // @ts-ignore
-  second,] + third
+  second,
+] + third

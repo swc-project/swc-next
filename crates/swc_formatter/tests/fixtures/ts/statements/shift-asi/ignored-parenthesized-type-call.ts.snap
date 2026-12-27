@@ -8,7 +8,7 @@ const high = (/* prettier-ignore */ typeof read<T>());
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const low = value << count;
-const high = /* prettier-ignore */ typeof read<T>()
+const high = (/* prettier-ignore */ typeof read<T>())
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -16,10 +16,10 @@ const high = /* prettier-ignore */ typeof read<T>()
 const low =
   value << count;
 const high =
-  /* prettier-ignore */ typeof read<T>()
+  (/* prettier-ignore */ typeof read<T>())
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 const low = value << count;
-const high = /* prettier-ignore */ typeof read<T>();
+const high = (/* prettier-ignore */ typeof read<T>());

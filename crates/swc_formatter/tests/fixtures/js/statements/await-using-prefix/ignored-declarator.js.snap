@@ -7,19 +7,19 @@ async function f() { await /* prettier-ignore */ using resource = create(  value
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function f() {
-  await using /* prettier-ignore */ resource = create(  value );
+  await /* prettier-ignore */ using resource = create(  value );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function f() {
-  await using /* prettier-ignore */ resource = create(  value );
+  await /* prettier-ignore */ using resource = create(  value );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 async function f() {
-  await using /* prettier-ignore */ resource = create(  value )
+  await /* prettier-ignore */ using resource = create(  value )
 }

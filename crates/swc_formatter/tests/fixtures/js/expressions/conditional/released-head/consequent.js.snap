@@ -10,24 +10,38 @@ const result = outer ? (
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 const result = outer
-  ? /* note */
-    read(a, b)
+  ? (
+      /* note */
+      read(a, b)
+    )
   : next;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const result = outer
-  ? /* note */
-    read(a, b)
+  ? (
+      /* note */
+      read(a, b)
+    )
   : next
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = outer ? /* note */ read(a, b) : next;
+const result = outer
+  ? (
+      /* note */
+      read(a, b)
+    )
+  : next;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = outer ? /* note */ read(a, b) : next
+const result = outer
+  ? (
+      /* note */
+      read(a, b)
+    )
+  : next

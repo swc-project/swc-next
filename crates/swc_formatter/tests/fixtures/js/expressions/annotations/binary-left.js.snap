@@ -19,8 +19,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 (
   /* @__PURE__ */ first +
   second
-) *
-  third;
+) * third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
@@ -28,8 +27,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 (
   /* @__PURE__ */ first +
   second
-) *
-  third;
+) * third;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
@@ -37,8 +35,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 (
 	/* @__PURE__ */ first +
 	second
-) *
-	third;
+) * third;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}

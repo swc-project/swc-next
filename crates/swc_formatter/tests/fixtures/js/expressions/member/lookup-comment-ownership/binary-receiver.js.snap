@@ -11,22 +11,22 @@ p;
 (
   a && b
 ) /* before */
-  // after
-  .p;
+  . // after
+  p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 (a && b) /* before */
-  // after
-  .p;
+  . // after
+  p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 (a && b) /* before */
-  // after
-  .p;
+  . // after
+  p;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
@@ -34,5 +34,5 @@ p;
 ;(
   a && b
 ) /* before */
-  // after
-  .p
+  . // after
+  p

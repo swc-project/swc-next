@@ -12,16 +12,18 @@ class Example {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 class Example {
-  private x: number =
+  private x: number = (
     /* prettier-ignore */
-    read(  key  );
+    read(  key  )
+  );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class Example {
-  private x: number =
+  private x: number = (
     /* prettier-ignore */
     read(  key  )
+  )
 }

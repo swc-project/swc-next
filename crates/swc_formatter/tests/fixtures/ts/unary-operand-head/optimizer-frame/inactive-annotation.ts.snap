@@ -7,10 +7,10 @@ const value = ! /* @__PURE__ */ (90 as number);
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = !(
-  /* @__PURE__ */ 90 as number
+  /* @__PURE__ */ (90 as number)
 )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const value = !(/* @__PURE__ */ 90 as number);
+const value = !(/* @__PURE__ */ (90 as number));

@@ -8,7 +8,9 @@ for (a = 1, b = // c
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 for (
-  a = 1, b = 2; // c
+  a = 1,
+    b = // c
+      2;
   false;
 ) {}
 
@@ -16,6 +18,8 @@ for (
 {"indentStyle":"tab","lineWidth":80}
 ---------- Output ----------
 for (
-	a = 1, b = 2; // c
+	a = 1,
+		b = // c
+			2;
 	false;
 ) {}

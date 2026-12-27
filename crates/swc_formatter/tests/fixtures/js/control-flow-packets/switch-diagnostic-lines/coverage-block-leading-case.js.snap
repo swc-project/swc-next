@@ -15,11 +15,11 @@ switch (x) {
 ---------- Output ----------
 switch (x) {
   case 0: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work();
+      finish();
+    }
 }
 
 ---------- Options ----------
@@ -27,11 +27,11 @@ switch (x) {
 ---------- Output ----------
 switch (x) {
   case 0: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work()
+      finish()
+    }
 }
 
 ---------- Options ----------
@@ -39,11 +39,11 @@ switch (x) {
 ---------- Output ----------
 switch (x) {
   case 0: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work();
+      finish();
+    }
 }
 
 ---------- Options ----------
@@ -51,9 +51,9 @@ switch (x) {
 ---------- Output ----------
 switch (x) {
   case 0: // explanation
-  {
-    /* c8 ignore next 2 */
-    work();
-    finish();
-  }
+    {
+      /* c8 ignore next 2 */
+      work()
+      finish()
+    }
 }

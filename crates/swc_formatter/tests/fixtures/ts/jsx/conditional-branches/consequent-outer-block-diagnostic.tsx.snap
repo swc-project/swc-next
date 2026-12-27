@@ -7,15 +7,13 @@ let v = a ? (<B />) /* @ts-ignore */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let v = a ? (
-  <B />
-) /* @ts-ignore */
-: (h(qqq));
+let v = a ? <B /> /* @ts-ignore */ : h(qqq);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 let v = a ? (
-  <B />
-) /* @ts-ignore */
-: (h(qqq));
+  <B /> /* @ts-ignore */
+) : (
+  h(qqq)
+);

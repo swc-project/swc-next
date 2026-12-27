@@ -18,5 +18,5 @@ b;
 ---------- Output ----------
 ;(
   a /* before */ /* @ts-ignore */ /* after */
-); /* ordinary */ /** @type {x} */
+) /* ordinary */ /** @type {x} */
 b

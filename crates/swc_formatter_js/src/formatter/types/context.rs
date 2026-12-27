@@ -4,7 +4,6 @@ use swc_next_ecma_ast::{
     Ast, FormalParameterItemData, TsLiteralData, TsType, TsTypeData, TsTypeNameData,
 };
 
-use crate::document::BodyOpening;
 use crate::formatter::{MAX_RECURSION_DEPTH, suppression::ContentMode};
 
 #[derive(Clone, Copy)]
@@ -30,7 +29,7 @@ pub(in crate::formatter) enum TypeContext {
     UnionMember,
     IntersectionMember {
         line_continuation: bool,
-        body_opening: BodyOpening,
+        has_next: bool,
     },
     ConditionalCheck,
     ConditionalExtends,
@@ -72,25 +71,6 @@ enum TypePrecedence {
 }
 
 impl TypeContext {
-    pub(super) fn body_opening(self) -> BodyOpening {
-        match self {
-            Self::IntersectionMember { body_opening, .. } => body_opening,
-            _ => BodyOpening::Plain,
-        }
-    }
-
-    pub(super) fn without_body_opening(self) -> Self {
-        match self {
-            Self::IntersectionMember {
-                line_continuation, ..
-            } => Self::IntersectionMember {
-                line_continuation,
-                body_opening: BodyOpening::Plain,
-            },
-            _ => self,
-        }
-    }
-
     /// A required union envelope owns the head inside its grouping pair.
     pub(super) fn preserves_union_head(self, mut node: TsType, ast: &Ast<'_>) -> bool {
         if !matches!(

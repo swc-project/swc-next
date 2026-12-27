@@ -11,4 +11,4 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-/** @typedef {number} N */ (first)()
+;/** @typedef {number} N */ (first)()

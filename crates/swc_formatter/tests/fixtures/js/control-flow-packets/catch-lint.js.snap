@@ -6,4 +6,8 @@ try { g(); } catch /* eslint-disable-line no-undef */ (error) { h(); }
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-try { g(); } catch /* eslint-disable-line no-undef */ (error) { h(); }
+try {
+  g();
+} catch (/* eslint-disable-line no-undef */ error) {
+  h();
+}

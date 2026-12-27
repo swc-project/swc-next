@@ -16,18 +16,25 @@ coveredTemplate}`}</MissingPanel>;
 const value0 = (
   <MissingPanel>{`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 const value1 = (
   <MissingPanel>
     <>{`before ${
       // @ts-ignore
-      coveredTemplate}`}</></MissingPanel>);
+      coveredTemplate
+    }`}</>
+  </MissingPanel>
+);
 
 const value2 = (
   <MissingPanel>{tag`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
@@ -35,18 +42,25 @@ const value2 = (
 const value0 = (
   <MissingPanel>{`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 const value1 = (
   <MissingPanel>
     <>{`before ${
       // @ts-ignore
-      coveredTemplate}`}</></MissingPanel>);
+      coveredTemplate
+    }`}</>
+  </MissingPanel>
+);
 
 const value2 = (
   <MissingPanel>{tag`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
@@ -54,18 +68,25 @@ const value2 = (
 const value0 = (
   <MissingPanel>{`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 const value1 = (
   <MissingPanel>
     <>{`before ${
       // @ts-ignore
-      coveredTemplate}`}</></MissingPanel>);
+      coveredTemplate
+    }`}</>
+  </MissingPanel>
+);
 
 const value2 = (
   <MissingPanel>{tag`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
@@ -74,20 +95,27 @@ const value0 =
 	(
 		<MissingPanel>{`before ${
 			// @ts-ignore
-			coveredTemplate}`}</MissingPanel>)
+			coveredTemplate
+		}`}</MissingPanel>
+	)
 
 const value1 =
 	(
 		<MissingPanel>
 			<>{`before ${
 				// @ts-ignore
-				coveredTemplate}`}</></MissingPanel>)
+				coveredTemplate
+			}`}</>
+		</MissingPanel>
+	)
 
 const value2 =
 	(
 		<MissingPanel>{tag`before ${
 			// @ts-ignore
-			coveredTemplate}`}</MissingPanel>)
+			coveredTemplate
+		}`}</MissingPanel>
+	)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
@@ -95,15 +123,22 @@ const value2 =
 const value0 = (
   <MissingPanel>{`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);
 
 const value1 = (
   <MissingPanel>
     <>{`before ${
       // @ts-ignore
-      coveredTemplate}`}</></MissingPanel>);
+      coveredTemplate
+    }`}</>
+  </MissingPanel>
+);
 
 const value2 = (
   <MissingPanel>{tag`before ${
     // @ts-ignore
-    coveredTemplate}`}</MissingPanel>);
+    coveredTemplate
+  }`}</MissingPanel>
+);

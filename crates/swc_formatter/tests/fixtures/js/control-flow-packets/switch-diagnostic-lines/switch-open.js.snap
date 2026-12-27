@@ -8,7 +8,8 @@ switch (missing) { /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-switch (missing) { /* eslint-disable-line no-undef */
+switch (missing) {
+  /* eslint-disable-line no-undef */
   case ready:
     run(1);
 }
@@ -16,7 +17,8 @@ switch (missing) { /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (missing) { /* eslint-disable-line no-undef */
+switch (missing) {
+  /* eslint-disable-line no-undef */
   case ready:
     run(1)
 }
@@ -24,7 +26,8 @@ switch (missing) { /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-switch (missing) { /* eslint-disable-line no-undef */
+switch (missing) {
+  /* eslint-disable-line no-undef */
   case ready:
     run(1);
 }
@@ -32,7 +35,8 @@ switch (missing) { /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-switch (missing) { /* eslint-disable-line no-undef */
+switch (missing) {
+  /* eslint-disable-line no-undef */
   case ready:
     run(1)
 }

@@ -12,8 +12,8 @@ a
 function f(a) {
   return (
     // receiver
-    a?.b()
-  );
+    a
+  )?.b();
 }
 
 ---------- Options ----------
@@ -22,8 +22,8 @@ function f(a) {
 function f(a) {
   return (
     // receiver
-    a?.b()
-  )
+    a
+  )?.b()
 }
 
 ---------- Options ----------
@@ -32,8 +32,8 @@ function f(a) {
 function f(a) {
   return (
     // receiver
-    a?.b()
-  );
+    a
+  )?.b();
 }
 
 ---------- Options ----------
@@ -42,6 +42,6 @@ function f(a) {
 function f(a) {
   return (
     // receiver
-    a?.b()
-  )
+    a
+  )?.b()
 }

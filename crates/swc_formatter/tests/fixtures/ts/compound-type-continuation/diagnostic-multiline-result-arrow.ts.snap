@@ -13,9 +13,8 @@ A
 ---------- Output ----------
 const g = ():
 // @ts-expect-error
-(A
-  &
-    B[]
+(
+  A & B[]
   // tail
 ) => 1;
 
@@ -24,9 +23,8 @@ const g = ():
 ---------- Output ----------
 const g = ():
 // @ts-expect-error
-(A
-  &
-    B[]
+(
+  A & B[]
   // tail
 ) => 1;
 
@@ -35,8 +33,7 @@ const g = ():
 ---------- Output ----------
 const g = ():
 // @ts-expect-error
-(A
-  &
-    B[]
+(
+  A & B[]
   // tail
 ) => 1

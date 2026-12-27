@@ -14,7 +14,10 @@ type A = string;
 type B = boolean;
 const x =
   // @ts-expect-error
-  </* a */ /* b */ A | B>123;
+  <
+    | /* a */ /* b */ A
+    | B
+  >123;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}

@@ -10,22 +10,28 @@ function f() {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function f() {
-  return (/* @ts-expect-error */
-    missing)();
+  return (
+    /* @ts-expect-error */
+    missing
+  )();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  return (/* @ts-expect-error */
-    missing)();
+  return (
+    /* @ts-expect-error */
+    missing
+  )();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  return (/* @ts-expect-error */
-    missing)()
+  return (
+    /* @ts-expect-error */
+    missing
+  )()
 }

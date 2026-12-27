@@ -1,14 +1,14 @@
 //! Source-ordered traversal of a comma-delimited list.
 
-use swc_next_ecma_ast::{Comment, CommentKind, Span};
+use swc_next_ecma_ast::{Comment, Span};
 
 use super::{
-    DelimitedClose, FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, Separator,
-    TrailingCommaPolicy,
+    DelimitedClose, FollowingItem, ItemBoundary, ItemHead, ItemOpening, ListLayout, PreparedItem,
+    Separator, TrailingCommaPolicy,
 };
 use crate::formatter::{
     Formatter,
-    comments::{CommentRunLayout, ExpressionTail, SourceSeparatorTransition},
+    comments::{ExpressionTail, SourceSeparatorTransition},
     line_layout::LineConstraint,
     suppression::ContentMode,
 };
@@ -32,19 +32,19 @@ impl<'ast> SequenceHead<'ast> {
     }
 }
 
-pub(in crate::formatter) struct SequenceSeparator<'sequence> {
-    sequence: &'sequence DelimitedSequence,
+pub(in crate::formatter) struct SequenceSeparator {
+    end: u32,
     separator: Separator,
 }
 
-impl SequenceSeparator<'_> {
+impl SequenceSeparator {
     /// Locate the line before the member's remaining comments from the actual separator.
     pub(in crate::formatter) fn source_line_before_head(
         &self,
         formatter: &Formatter<'_, '_>,
         head: &SequenceHead<'_>,
     ) -> Result<Option<LineConstraint>, FormatError> {
-        let start = self.sequence.position.end;
+        let start = self.end;
         let Some(first) = formatter
             .comments
             .first_between(Span::new(start, head.source_gap.end))?
@@ -62,34 +62,23 @@ impl SequenceSeparator<'_> {
         ))
     }
 
-    fn line_constraint(
-        &self,
-        formatter: &Formatter<'_, '_>,
-        start: u32,
-        source_line: Option<LineConstraint>,
-    ) -> Result<LineConstraint, FormatError> {
-        if let Some(constraint) = source_line {
-            return Ok(constraint);
+    fn resolve(&self, source_line: Option<LineConstraint>) -> Separator {
+        match (self.separator, source_line) {
+            (Separator::Line | Separator::EmptyLine, Some(line))
+                if line != LineConstraint::Unconstrained =>
+            {
+                Separator::Source(line)
+            }
+            _ => self.separator,
         }
-        let position = &self.sequence.position;
-        if position.transition.is_some()
-            || self.sequence.may_have_diagnostic_constraint(position.end)
-        {
-            return Ok(position.separator_constraint(formatter, start)?.1);
-        }
-        Ok(LineConstraint::Unconstrained)
     }
 
-    pub(in crate::formatter) fn write<'ast>(
+    pub(in crate::formatter) fn write(
         self,
-        formatter: &Formatter<'ast, '_>,
-        start: u32,
         source_line: Option<LineConstraint>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        let constraint = self.line_constraint(formatter, start, source_line)?;
-        ListLayout::Lines.separator(self.separator, constraint, writer);
-        Ok(())
+        writer: &mut Writer<'_>,
+    ) {
+        ListLayout::Lines.separator(self.resolve(source_line), writer);
     }
 
     /// An independent source blank remains with the list. Only the last source
@@ -102,10 +91,9 @@ impl SequenceSeparator<'_> {
         source_line: Option<LineConstraint>,
         writer: &mut Writer<'ast>,
     ) -> Result<bool, FormatError> {
-        let constraint = self.line_constraint(formatter, start, source_line)?;
-        let end = self.sequence.position.end;
-        let shared_blank = matches!(self.separator, Separator::EmptyLine)
-            && constraint == LineConstraint::Unconstrained
+        let separator = self.resolve(source_line);
+        let end = self.end;
+        let shared_blank = matches!(separator, Separator::EmptyLine)
             && !formatter.previous_line_is_empty(end, before_line)
             && formatter
                 .comments
@@ -114,9 +102,9 @@ impl SequenceSeparator<'_> {
         let separator = if shared_blank {
             Separator::Line
         } else {
-            self.separator
+            separator
         };
-        ListLayout::Lines.separator(separator, constraint, writer);
+        ListLayout::Lines.separator(separator, writer);
         Ok(shared_blank)
     }
 }
@@ -124,7 +112,6 @@ impl SequenceSeparator<'_> {
 /// The opening can supply a mode. After a real item, its separator owns the next mode.
 pub(in crate::formatter) struct ListPosition {
     pub(in crate::formatter) end: u32,
-    pub(in crate::formatter) terminal_close: Option<LineConstraint>,
     pub(in crate::formatter) separator: Option<Separator>,
     following_mode: ContentMode,
     pub(in crate::formatter) transition: Option<SourceSeparatorTransition>,
@@ -134,26 +121,22 @@ impl ListPosition {
     pub(in crate::formatter) fn new(start: u32, opening_mode: ContentMode) -> Self {
         Self {
             end: start,
-            terminal_close: None,
             separator: None,
             following_mode: opening_mode,
             transition: None,
         }
     }
 
-    pub(in crate::formatter) fn separator_constraint(
-        &self,
-        formatter: &Formatter<'_, '_>,
-        start: u32,
-    ) -> Result<(Span, LineConstraint), FormatError> {
-        let next = formatter
-            .comments
-            .first_between(Span::new(self.end, start))?
-            .map_or(start, |comment| comment.span.start);
-        let gap = Span::new(self.end, next);
-        let constraint =
-            formatter.source_separator_constraint(gap.start, gap.end, self.transition.as_ref());
-        Ok((gap, constraint))
+    pub(in crate::formatter) fn item_opening(&self) -> ItemOpening {
+        ItemOpening {
+            head: if self.separator.is_none() {
+                ItemHead::First
+            } else {
+                ItemHead::Source
+            },
+            separator_transition: self.transition,
+            layout: ListLayout::Lines,
+        }
     }
 
     pub(in crate::formatter) fn apply_leading_mode(&self, item: &mut PreparedItem) {
@@ -168,7 +151,6 @@ impl ListPosition {
         self.separator = Some(boundary.separator);
         self.following_mode = boundary.following_mode;
         self.transition = boundary.transition;
-        self.terminal_close = boundary.terminal_close;
     }
 }
 
@@ -181,16 +163,8 @@ pub(in crate::formatter) struct DelimitedSequence {
 }
 
 impl DelimitedSequence {
-    pub(in crate::formatter) fn new(
-        formatter: &Formatter<'_, '_>,
-        content: Span,
-        prepare_last: impl FnOnce() -> Option<(Span, u32)>,
-    ) -> Self {
-        let closing = if formatter.diagnostic_range_is_sensitive(content) {
-            DelimitedClose::SourceComma(formatter.terminal_close_boundary(content, prepare_last))
-        } else {
-            DelimitedClose::Source
-        };
+    pub(in crate::formatter) fn new(content: Span) -> Self {
+        let closing = DelimitedClose::Source;
         Self {
             content,
             closing,
@@ -244,9 +218,9 @@ impl DelimitedSequence {
         })
     }
 
-    pub(in crate::formatter) fn separator(&self) -> Option<SequenceSeparator<'_>> {
+    pub(in crate::formatter) fn separator(&self) -> Option<SequenceSeparator> {
         self.position.separator.map(|separator| SequenceSeparator {
-            sequence: self,
+            end: self.position.end,
             separator,
         })
     }
@@ -298,33 +272,6 @@ impl DelimitedSequence {
         source_dangling: Option<&'ast [Comment]>,
         writer: &mut Writer<'ast>,
     ) -> Result<LineConstraint, FormatError> {
-        let end = if source_dangling.is_some()
-            || formatter
-                .comments
-                .first_between(Span::new(self.position.end, self.content.end))?
-                .is_some()
-        {
-            self.format_dangling(formatter, source_dangling, writer)?
-        } else {
-            self.position.end
-        };
-        let constraint = if let Some(constraint) = self.position.terminal_close {
-            constraint
-        } else if !self.may_have_diagnostic_constraint(end) {
-            LineConstraint::Unconstrained
-        } else {
-            self.closing.constraint(formatter, end, self.content.end)
-        };
-        Ok(constraint)
-    }
-
-    #[cold]
-    fn format_dangling<'ast>(
-        &self,
-        formatter: &mut Formatter<'ast, '_>,
-        source_dangling: Option<&'ast [Comment]>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<u32, FormatError> {
         let end = self.position.end;
         let dangling = match source_dangling {
             Some(comments) => formatter.comments.claim_pending(comments)?,
@@ -332,25 +279,7 @@ impl DelimitedSequence {
                 .comments
                 .claim_between(Span::new(end, self.content.end))?,
         };
-        let Some(last) = dangling.last() else {
-            return Ok(end);
-        };
-        if dangling
-            .iter()
-            .any(|comment| comment.kind == CommentKind::Line)
-        {
-            writer.break_parent();
-        }
-        if self.position.separator.is_some() {
-            formatter.comment_gap(end, dangling[0].span.start, writer);
-        }
-        formatter.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-        Ok(last.span.end)
-    }
-
-    /// A plain source close certifies the list's interior positions.
-    fn may_have_diagnostic_constraint(&self, position: u32) -> bool {
-        !matches!(self.closing, DelimitedClose::Source)
-            || !(self.content.start..=self.content.end).contains(&position)
+        formatter.format_list_dangling(self.position.separator.map(|_| end), dangling, writer)?;
+        Ok(self.closing.constraint())
     }
 }

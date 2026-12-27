@@ -7,5 +7,6 @@ Interface {}
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-class C // comment
-  implements Interface {}
+class C
+  implements // comment
+  Interface {}

@@ -62,18 +62,18 @@ const arrow = () =>
     </Box>
   )}
 </div>;
-flag && (
-  /* operand */ <Box>
-    <Item />
-    <Item />
-  </Box>
-);
-flag && ( // line
+flag &&
+  (
+    /* operand */ <Box>
+      <Item />
+      <Item />
+    </Box>
+  );
+flag && // line
   <Box>
     <Item />
     <Item />
-  </Box>
-);
+  </Box>;
 flag && (
   <>
     <Item />
@@ -92,19 +92,21 @@ const nested = first && second && third && (
     <Item />
   </Box>
 );
-first && /* prefix */ second && (
-  <Box>
-    <Item />
-    <Item />
-  </Box>
-);
 first &&
-  second && ( // trailing prefix
-    <Box>
-      <Item />
-      <Item />
-    </Box>
+  (
+    /* prefix */ second && (
+      <Box>
+        <Item />
+        <Item />
+      </Box>
+    )
   );
+first &&
+  second // trailing prefix
+  && <Box>
+    <Item />
+    <Item />
+  </Box>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":35}
@@ -153,18 +155,18 @@ const arrow = () =>
     </Box>
   )}
 </div>;
-flag && (
-  /* operand */ <Box>
-    <Item />
-    <Item />
-  </Box>
-);
-flag && ( // line
+flag &&
+  (
+    /* operand */ <Box>
+      <Item />
+      <Item />
+    </Box>
+  );
+flag && // line
   <Box>
     <Item />
     <Item />
-  </Box>
-);
+  </Box>;
 flag && (
   <>
     <Item />
@@ -185,19 +187,21 @@ const nested = first &&
       <Item />
     </Box>
   );
-first && /* prefix */ second && (
-  <Box>
-    <Item />
-    <Item />
-  </Box>
-);
 first &&
-  second && ( // trailing prefix
-    <Box>
-      <Item />
-      <Item />
-    </Box>
+  (
+    /* prefix */ second && (
+      <Box>
+        <Item />
+        <Item />
+      </Box>
+    )
   );
+first &&
+  second // trailing prefix
+  && <Box>
+    <Item />
+    <Item />
+  </Box>;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":35}
@@ -246,18 +250,18 @@ const arrow = () =>
 		</Box>
 	)}
 </div>;
-flag && (
-	/* operand */ <Box>
-		<Item />
-		<Item />
-	</Box>
-);
-flag && ( // line
+flag &&
+	(
+		/* operand */ <Box>
+			<Item />
+			<Item />
+		</Box>
+	);
+flag && // line
 	<Box>
 		<Item />
 		<Item />
-	</Box>
-);
+	</Box>;
 flag && (
 	<>
 		<Item />
@@ -278,16 +282,18 @@ const nested = first &&
 			<Item />
 		</Box>
 	);
-first && /* prefix */ second && (
-	<Box>
-		<Item />
-		<Item />
-	</Box>
-);
 first &&
-	second && ( // trailing prefix
-		<Box>
-			<Item />
-			<Item />
-		</Box>
+	(
+		/* prefix */ second && (
+			<Box>
+				<Item />
+				<Item />
+			</Box>
+		)
 	);
+first &&
+	second // trailing prefix
+	&& <Box>
+		<Item />
+		<Item />
+	</Box>;

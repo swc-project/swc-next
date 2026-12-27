@@ -6,14 +6,14 @@ target = {longPropertyName: (object /* tail */).method(second())};
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = { longPropertyName: object /* tail */.method(second()) };
+target = { longPropertyName: (object /* tail */).method(second()) };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 target = {
-  longPropertyName:
-    object /* tail */.method(second()),
+  longPropertyName: (object /* tail */)
+    .method(second()),
 };
 
 ---------- Options ----------
@@ -21,7 +21,9 @@ target = {
 ---------- Output ----------
 target = {
   longPropertyName:
-    object /* tail */.method(
+    (
+      object /* tail */
+    ).method(
       second(),
     ),
 };
@@ -29,14 +31,16 @@ target = {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-target = { longPropertyName: object /* tail */.method(second()) }
+target = { longPropertyName: (object /* tail */).method(second()) }
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 target = {
 	longPropertyName:
-		object /* tail */.method(
+		(
+			object /* tail */
+		).method(
 			second(),
 		),
 };

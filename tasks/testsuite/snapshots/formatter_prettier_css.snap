@@ -9,6 +9,7 @@ Known mismatches: 5/164
 Unexplained mismatches: 0/164
 Parse errors: 0/164
 Not idempotent: 0/163
+Migration from Prettier: 0/163 changed (0.00%)
 
 # Known divergences
 

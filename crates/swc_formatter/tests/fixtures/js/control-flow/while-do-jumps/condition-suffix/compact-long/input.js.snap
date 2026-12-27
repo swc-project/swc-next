@@ -8,8 +8,7 @@ while (aVeryLongConditionNameThatDefinitelyExceedsThePrintWidthLimit + anotherCo
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-do /* first */
-{} // tail
+do /* first */ {} // tail
 while (
   aVeryLongConditionNameThatDefinitelyExceedsThePrintWidthLimit +
   anotherCondition
@@ -18,8 +17,7 @@ while (
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80}
 ---------- Output ----------
-do /* first */
-{} // tail
+do /* first */ {} // tail
 while (
 	aVeryLongConditionNameThatDefinitelyExceedsThePrintWidthLimit +
 	anotherCondition

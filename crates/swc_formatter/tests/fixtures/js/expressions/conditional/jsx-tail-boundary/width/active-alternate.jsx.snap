@@ -13,4 +13,6 @@ condition ? <Item /> : /*#__PURE__*/ effect();
 ---------- Output ----------
 condition ? (
   <Item />
-) : /*#__PURE__*/ effect();
+) : (
+  /*#__PURE__*/ effect()
+);

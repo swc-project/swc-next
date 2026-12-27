@@ -6,23 +6,19 @@ import name = require /* prettier-ignore */ ("d\u0065p");
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
-import name = require(
-  /* prettier-ignore */ "d\u0065p"
-);
+import name = require /* prettier-ignore */("d\u0065p");
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-import name = require(/* prettier-ignore */ "d\u0065p");
+import name = require /* prettier-ignore */("d\u0065p");
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-import name = require(
-  /* prettier-ignore */ "d\u0065p"
-)
+import name = require /* prettier-ignore */("d\u0065p")
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-import name = require(/* prettier-ignore */ "d\u0065p")
+import name = require /* prettier-ignore */("d\u0065p")

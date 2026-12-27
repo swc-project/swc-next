@@ -9,40 +9,6 @@ pub(crate) use swc_next_formatter_core::{
     IndentScope, NeutralFragment, RecordedGroup, Writer,
 };
 
-/// A prepared operator Line packet belongs before a broken body.
-#[derive(Clone, Copy, Default)]
-pub(crate) enum BodyOpening {
-    #[default]
-    Plain,
-    AfterOperatorLine,
-}
-
-impl BodyOpening {
-    pub(crate) fn group<'a, T>(
-        self,
-        writer: &mut Writer<'a>,
-        request: GroupRequest,
-        id: Option<GroupId>,
-        write: impl FnOnce(&mut Writer<'a>) -> T,
-    ) -> T {
-        if matches!(self, Self::Plain) {
-            return writer.group_with_id(request, id, write);
-        }
-        let id = id.unwrap_or_else(|| writer.next_group_id());
-        writer.group_with_id(request, Some(id), |writer| {
-            let broken = record(writer, |writer| {
-                // The suffix carries its own separating space.
-                writer.trim();
-                writer.line_suffix_boundary();
-            });
-            let flat = record(writer, |_| {});
-            // The body has entered this group before the binding is read.
-            writer.if_break_doc(ConditionTarget::Group(id), broken, flat);
-            write(writer)
-        })
-    }
-}
-
 pub(crate) trait WriterExt<'a> {
     fn join_fragments(
         &mut self,
@@ -82,6 +48,20 @@ pub(crate) trait WriterExt<'a> {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(T, bool), E>,
     ) -> Result<T, E>;
+}
+
+pub(crate) fn parentheses_on_break<'a, T>(
+    writer: &mut Writer<'a>,
+    print: impl FnOnce(&mut Writer<'a>) -> T,
+) -> T {
+    writer.if_break("(");
+    let result = writer.indent(|writer| {
+        writer.soft_line();
+        print(writer)
+    });
+    writer.soft_line();
+    writer.if_break(")");
+    result
 }
 
 pub(crate) fn record<'a>(

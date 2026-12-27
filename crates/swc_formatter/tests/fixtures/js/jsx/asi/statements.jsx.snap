@@ -15,13 +15,11 @@ run();
 ---------- Output ----------
 run()
 ;<A />
-;
-/*#__PURE__*/ <Box />
+;/*#__PURE__*/ <Box />
 // keep
 ;<></>
 run()
-;
-/*#__PURE__*/ (<Box />).factory()
+;/*#__PURE__*/ (<Box />).factory()
 ;(<Tag />)`head ${(<Inner />)}`
 
 ---------- Options ----------
@@ -29,13 +27,11 @@ run()
 ---------- Output ----------
 run()
 ;<A />
-;
-/*#__PURE__*/ <Box />
+;/*#__PURE__*/ <Box />
 // keep
 ;<></>
 run()
-;
-/*#__PURE__*/ (
+;/*#__PURE__*/ (
   <Box />
 ).factory()
 ;(

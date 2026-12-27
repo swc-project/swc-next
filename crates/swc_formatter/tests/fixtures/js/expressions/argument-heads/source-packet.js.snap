@@ -7,15 +7,13 @@ take(/* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-take(/* eslint-disable-line no-undef */
-  value,
-  other,
-);
+take(/* eslint-disable-line no-undef */ value, other);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-take(/* eslint-disable-line no-undef */
+take(
+  /* eslint-disable-line no-undef */
   value,
   other,
 );
@@ -23,7 +21,4 @@ take(/* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-take(/* eslint-disable-line no-undef */
-  value,
-  other,
-)
+take(/* eslint-disable-line no-undef */ value, other)

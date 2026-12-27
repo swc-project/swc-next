@@ -10,8 +10,10 @@ read(  missing  )));
 do {
   use();
 } while (
-  /* eslint-disable-next-line no-undef */
-  read(missing)
+  (
+    /* eslint-disable-next-line no-undef */
+    read(missing)
+  )
 );
 
 ---------- Options ----------
@@ -20,8 +22,10 @@ do {
 do {
   use()
 } while (
-  /* eslint-disable-next-line no-undef */
-  read(missing)
+  (
+    /* eslint-disable-next-line no-undef */
+    read(missing)
+  )
 )
 
 ---------- Options ----------
@@ -30,8 +34,10 @@ do {
 do {
   use();
 } while (
-  /* eslint-disable-next-line no-undef */
-  read(missing)
+  (
+    /* eslint-disable-next-line no-undef */
+    read(missing)
+  )
 );
 
 ---------- Options ----------
@@ -40,6 +46,8 @@ do {
 do {
   use()
 } while (
-  /* eslint-disable-next-line no-undef */
-  read(missing)
+  (
+    /* eslint-disable-next-line no-undef */
+    read(missing)
+  )
 )

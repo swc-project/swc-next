@@ -7,8 +7,8 @@ interface I { method /* key */ ? /* header */ (/* prettier-ignore */ value   :  
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 interface I {
-  method /* key */?(
-    /* header */ /* prettier-ignore */ value   :   {name:string},
+  method /* key */? /* header */(
+    /* prettier-ignore */ value   :   {name:string},
   ): string;
 }
 
@@ -16,8 +16,8 @@ interface I {
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 interface I {
-  method /* key */?(
-    /* header */ /* prettier-ignore */ value   :   {name:string},
+  method /* key */? /* header */(
+    /* prettier-ignore */ value   :   {name:string},
   ): string;
 }
 
@@ -25,8 +25,8 @@ interface I {
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 interface I {
-  method /* key */?(
-    /* header */ /* prettier-ignore */ value   :   {name:string},
+  method /* key */? /* header */(
+    /* prettier-ignore */ value   :   {name:string},
   ): string
 }
 
@@ -34,7 +34,7 @@ interface I {
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
 interface I {
-	method /* key */?(
-		/* header */ /* prettier-ignore */ value   :   {name:string},
+	method /* key */? /* header */(
+		/* prettier-ignore */ value   :   {name:string},
 	): string;
 }

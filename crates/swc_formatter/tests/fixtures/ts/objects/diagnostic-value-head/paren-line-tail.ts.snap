@@ -10,16 +10,20 @@ y: 1 };
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 x = {
-  k: (a // tail
-),
+  k: (
+    a // tail
+  ),
   // @ts-expect-error
-  y: 1, };
+  y: 1,
+};
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80}
 ---------- Output ----------
 x = {
-	k: (a // tail
-),
+	k: (
+		a // tail
+	),
 	// @ts-expect-error
-	y: 1, };
+	y: 1,
+};

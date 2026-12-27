@@ -10,6 +10,9 @@ longFirstValue = longSecondValue
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 [
-  // @ts-ignore
-  (longFirstValue = longSecondValue),
+  (
+    // @ts-ignore
+    longFirstValue =
+      longSecondValue
+  ),
 ];

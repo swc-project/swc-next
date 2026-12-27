@@ -6,27 +6,31 @@ class CachedRepositoryWithMetrics extends (createRepositoryWithMetrics(BaseRepos
 ---------- Options ----------
 {"lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
-	BaseRepository,
-) /* shared backend */ {}
+class CachedRepositoryWithMetrics
+	extends (
+		createRepositoryWithMetrics(
+			BaseRepository,
+		) /* shared backend */
+	) {}
 
 ---------- Options ----------
 {"lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
-	BaseRepository,
-) /* shared backend */ {}
+class CachedRepositoryWithMetrics
+	extends (
+		createRepositoryWithMetrics(
+			BaseRepository,
+		) /* shared backend */
+	) {}
 
 ---------- Options ----------
 {"lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
-	BaseRepository,
-) /* shared backend */ {}
+class CachedRepositoryWithMetrics
+	extends (createRepositoryWithMetrics(BaseRepository) /* shared backend */) {}
 
 ---------- Options ----------
 {"lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-class CachedRepositoryWithMetrics extends createRepositoryWithMetrics(
-	BaseRepository,
-) /* shared backend */ {}
+class CachedRepositoryWithMetrics
+	extends (createRepositoryWithMetrics(BaseRepository) /* shared backend */) {}

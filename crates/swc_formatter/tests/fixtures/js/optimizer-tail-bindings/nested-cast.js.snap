@@ -7,9 +7,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  /** @type {number} */ (
-    item
-  ) /* #__PURE__ */,
+  (
+    /** @type {number} */ (
+      item
+    ) /* #__PURE__ */
+  ),
   other,
 ]
 
@@ -17,8 +19,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 [
-  /** @type {number} */ (
-    item
-  ) /* #__PURE__ */,
+  (
+    /** @type {number} */ (
+      item
+    ) /* #__PURE__ */
+  ),
   other,
 ];

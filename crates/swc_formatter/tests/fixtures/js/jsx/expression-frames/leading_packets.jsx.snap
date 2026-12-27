@@ -29,7 +29,10 @@ const fragment = (
   <>word</>
 );
 
-const packet = /* first */ /* second */ <Foo />;
+const packet = (
+  /* first */ /* second */
+  <Foo />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}

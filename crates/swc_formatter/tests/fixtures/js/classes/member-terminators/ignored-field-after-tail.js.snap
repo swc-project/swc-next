@@ -11,8 +11,9 @@ next=  1;
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  value = a; // inner
-  // tail
+  value = (
+    a // inner
+  ); // tail
   // prettier-ignore
   next=  1;
 }
@@ -21,8 +22,9 @@ class C {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  value = a; // inner
-  // tail
+  value = (
+    a // inner
+  ); // tail
   // prettier-ignore
   next=  1;
 }

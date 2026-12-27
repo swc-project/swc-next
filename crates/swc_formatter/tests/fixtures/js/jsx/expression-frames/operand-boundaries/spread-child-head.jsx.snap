@@ -9,7 +9,9 @@ const value = <Panel>{/* prefix */ ... /* head */ (/* inner */ props /* tail */)
 const value = (
   <Panel>
     {
-      /* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */
+      /* prefix */ .../* head */ (
+        /* inner */ props /* tail */
+      ) /* after */
     }
   </Panel>
 );
@@ -20,7 +22,9 @@ const value = (
 const value = (
   <Panel>
     {
-      /* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */
+      /* prefix */ .../* head */ (
+        /* inner */ props /* tail */
+      ) /* after */
     }
   </Panel>
 )
@@ -30,7 +34,7 @@ const value = (
 ---------- Output ----------
 const value = (
   <Panel>
-    {/* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */}
+    {/* prefix */ .../* head */ (/* inner */ props /* tail */) /* after */}
   </Panel>
 );
 
@@ -39,6 +43,6 @@ const value = (
 ---------- Output ----------
 const value = (
   <Panel>
-    {/* prefix */ /* head */ /* inner */ ...props /* tail */ /* after */}
+    {/* prefix */ .../* head */ (/* inner */ props /* tail */) /* after */}
   </Panel>
 )

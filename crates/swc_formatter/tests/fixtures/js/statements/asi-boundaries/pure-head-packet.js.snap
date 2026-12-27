@@ -11,9 +11,8 @@ if (condition);
 ---------- Output ----------
 if (condition);
 
-;
 /* ordinary prefix */
-/*#__PURE__*/ (() => call())()
+;/*#__PURE__*/ (() => call())()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}

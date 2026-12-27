@@ -8,5 +8,7 @@ missing, other
 );---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-expect-error
-(missing, other);
+(
+  // @ts-expect-error
+  missing, other
+);

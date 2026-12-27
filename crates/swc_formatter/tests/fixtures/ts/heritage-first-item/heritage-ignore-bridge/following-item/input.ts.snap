@@ -6,8 +6,7 @@ class C extends B<T> implements /* prettier-ignore */ I<  T  > { value : T; }---
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class C
-  extends B<T>
-  implements /* prettier-ignore */ I<  T  >
+  extends B<T> implements /* prettier-ignore */ I<  T  >
 {
   value: T;
 }
@@ -16,8 +15,7 @@ class C
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 class C
-  extends B<T>
-  implements /* prettier-ignore */ I<  T  >
+  extends B<T> implements /* prettier-ignore */ I<  T  >
 {
   value: T
 }

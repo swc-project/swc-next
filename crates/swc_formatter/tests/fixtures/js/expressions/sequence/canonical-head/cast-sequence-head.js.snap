@@ -9,20 +9,23 @@ a, y);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x =
+x = (
   /** @type {number} */
-  (a, y);
+  a, y
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-x =
+x = (
   /** @type {number} */
-  (a, y)
+  a, y
+)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-x =
+x = (
   /** @type {number} */
-  (a, y);
+  a, y
+);

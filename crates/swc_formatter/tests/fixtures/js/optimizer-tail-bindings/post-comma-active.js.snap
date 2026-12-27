@@ -8,7 +8,7 @@ active()];
 {"indentStyle":"space","lineWidth":30,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  first, /* @__PURE__ */ // tail
+  first /* @__PURE__ */, // tail
   active(),
 ]
 
@@ -16,6 +16,6 @@ active()];
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 [
-  first, /* @__PURE__ */ // tail
+  first /* @__PURE__ */, // tail
   active(),
 ];

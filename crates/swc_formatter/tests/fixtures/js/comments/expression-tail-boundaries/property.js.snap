@@ -9,16 +9,18 @@ const o = { p: (B
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const o = {
-  p: B,
-  // c
-  /* c3 */
+  p: (
+    B
+    // c
+  ) /* c3 */,
 };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const o = {
-  p: B,
-  // c
-  /* c3 */
+  p: (
+    B
+    // c
+  ) /* c3 */,
 }

@@ -24,9 +24,10 @@ switch (value) {
   case 0: /* first */ {
     break;
   }
-  default: /* last */ {
-    break;
-  }
+  default: /* last */
+    {
+      break;
+    }
 }
 
 switch (x) {
@@ -44,4 +45,7 @@ switch (x) {
 switch (x) {
   case 1:
     // @ts-ignore
-    f(); /* prettier-ignore */ default: g(); }
+    f(); /* prettier-ignore */
+  default:
+    g();
+}

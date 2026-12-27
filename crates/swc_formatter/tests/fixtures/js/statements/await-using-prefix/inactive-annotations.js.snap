@@ -7,14 +7,14 @@ async function f() { await /*#__PURE__*/ using /** @type {Resource} */ resource 
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 async function f() {
-  await using /*#__PURE__*/ /** @type {Resource} */ resource = create();
+  await /*#__PURE__*/ using /** @type {Resource} */ resource = create();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 async function f() {
-  await using /*#__PURE__*/ /** @type {Resource} */ resource =
+  await /*#__PURE__*/ using /** @type {Resource} */ resource =
       create();
 }
 
@@ -22,6 +22,6 @@ async function f() {
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 async function f() {
-  await using /*#__PURE__*/ /** @type {Resource} */ resource =
+  await /*#__PURE__*/ using /** @type {Resource} */ resource =
       create()
 }

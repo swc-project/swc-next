@@ -13,7 +13,10 @@ function f() {
     true &&
     (
       1 & 1 // @ts-expect-error
-    )); missingCovered(); }
+    )
+  );
+  missingCovered();
+}
 missingUncovered();
 
 ---------- Options ----------
@@ -24,7 +27,10 @@ function f() {
     true &&
     (
       1 & 1 // @ts-expect-error
-    )); missingCovered() }
+    )
+  )
+  missingCovered()
+}
 missingUncovered()
 
 ---------- Options ----------
@@ -35,7 +41,10 @@ function f() {
     true &&
     (
       1 & 1 // @ts-expect-error
-    )); missingCovered(); }
+    )
+  );
+  missingCovered();
+}
 missingUncovered();
 
 ---------- Options ----------
@@ -46,7 +55,10 @@ function f() {
     true &&
     (
       1 & 1 // @ts-expect-error
-    )); missingCovered(); }
+    )
+  );
+  missingCovered();
+}
 missingUncovered();
 
 ---------- Options ----------
@@ -57,5 +69,8 @@ function f() {
     true &&
     (
       1 & 1 // @ts-expect-error
-    )); missingCovered() }
+    )
+  )
+  missingCovered()
+}
 missingUncovered()

@@ -8,12 +8,25 @@ const result = createThing({ name: "aaaaaaaaaaaaaaaaaaaa", items: [first(), seco
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const result = createThing({ name: "aaaaaaaaaaaaaaaaaaaa", items: [first(), second(), third()], options: { deep: true } },
-);
+const result = createThing({
+  name: "aaaaaaaaaaaaaaaaaaaa",
+  items: [first(), second(), third()],
+  options: { deep: true },
+});
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-const result = createThing({ name: "aaaaaaaaaaaaaaaaaaaa", items: [first(), second(), third()], options: { deep: true } },
-);
+const result =
+  createThing({
+    name: "aaaaaaaaaaaaaaaaaaaa",
+    items: [
+      first(),
+      second(),
+      third(),
+    ],
+    options: {
+      deep: true,
+    },
+  });

@@ -6,9 +6,9 @@ first, /* @__PURE__ */
 (second());---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(first, /* @__PURE__ */ second());
+(first /* @__PURE__ */, second());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;(first, /* @__PURE__ */ second())
+;(first /* @__PURE__ */, second())

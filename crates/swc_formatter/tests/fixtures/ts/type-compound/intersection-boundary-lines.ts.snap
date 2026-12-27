@@ -8,30 +8,30 @@ type A = Left // tail
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type A = Left & // tail
-  // lead
-  { value: string };
+type A = Left // tail
+// lead
+& { value: string };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type A = Left & // tail
-  // lead
-  { value: string };
+type A = Left // tail
+// lead
+& { value: string };
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 type A =
-  Left & // tail
-    // lead
-    {
-      value: string
-    }
+  Left // tail
+  // lead
+  & {
+    value: string
+  }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
 ---------- Output ----------
-type A = Left & // tail
-	// lead
-	{ value: string };
+type A = Left // tail
+// lead
+& { value: string };

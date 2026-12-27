@@ -1,25 +1,21 @@
 //! Array slots, comment boundaries, and grouped delimiter layout.
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrayExpression, CommentKind, Expr, ExprData, GetSpan, Span,
-    UnaryOperator,
+    Argument, ArgumentData, ArrayExpression, Expr, ExprData, GetSpan, Span, UnaryOperator,
 };
 
 use super::parentheses::{NumericArgumentContent, NumericContentView};
 use super::{ArgumentValueOwner, ExpressionOutput, Formatter, RecordedCollection};
 use crate::formatter::array_slots::{ArrayItem, ArrayListLayout, array_slots};
-use crate::formatter::comments::{ArrayCommentOwner, CommentRunLayout};
-use crate::formatter::diagnostics::TerminalCloseBoundary;
-use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lint_lines::RuntimeListLint;
+use crate::formatter::comments::ArrayCommentOwner;
+use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::lists::{
-    FollowingItem, ItemBoundary, ItemOpening, ListLayout, PreparedItem, RuntimeItemProtection,
-    TrailingCommaPolicy,
+    ItemBoundary, ItemHead, ItemOpening, ListLayout, PreparedItem, TrailingCommaPolicy,
 };
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
-    document::{BodyOpening, ConditionTarget, Fragment, GroupId, Writer},
+    document::{ConditionTarget, Fragment, GroupId, Writer},
 };
 
 #[derive(Clone, Copy)]
@@ -38,7 +34,6 @@ struct PreparedArray<'ast> {
     array: ArrayExpression,
     content: Span,
     expand: bool,
-    closing: TerminalCloseBoundary,
     layout: ListLayout,
     numeric_comments: Option<ArrayCommentOwner<'ast>>,
 }
@@ -102,11 +97,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_array(
         &mut self,
         array: ArrayExpression,
-        opening: BodyOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let source = self.source_array(array, false)?;
-        self.format_source_array(source, opening, writer)
+        self.format_source_array(source, writer)
     }
 
     fn source_array(
@@ -164,23 +158,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 (ListLayout::Lines, comments)
             }
         };
-        let closing = self.terminal_close_boundary(content, || {
-            let mut elements = elements.iter().rev();
-            let last: Option<Argument> = self.ast.get_node_in_sub_range(elements.next()?);
-            let last = last?;
-            let head_start = elements
-                .find_map(|id| {
-                    let argument: Option<Argument> = self.ast.get_node_in_sub_range(id);
-                    argument.map(|argument| argument.span(self.ast).end)
-                })
-                .unwrap_or(content.start);
-            Some((self.terminal_argument_content_span(last), head_start))
-        });
         Ok(SourceArray::Formatted(PreparedArray {
             array,
             content,
             expand,
-            closing,
             layout,
             numeric_comments,
         }))
@@ -189,7 +170,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_source_array(
         &mut self,
         source: SourceArray<'ast>,
-        opening: BodyOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         match source {
@@ -200,7 +180,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             SourceArray::Formatted(source) => {
                 let group = self.array_trailing_comma_group(source.layout, writer);
-                opening.group(writer, source.expand.into(), group, |writer| {
+                writer.group_with_id(source.expand.into(), group, |writer| {
                     self.format_array_contents(source, group, writer)
                         .map(|_| ())
                 })
@@ -219,9 +199,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source = match source {
             SourceArray::Formatted(source) => source,
             source => {
-                let (value, ()) = writer.record_with_value(|writer| {
-                    self.format_source_array(source, BodyOpening::Plain, writer)
-                })?;
+                let (value, ()) =
+                    writer.record_with_value(|writer| self.format_source_array(source, writer))?;
                 return Ok(RecordedArrayArgument::Ordinary(value));
             }
         };
@@ -270,39 +249,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("]");
             return Ok(false);
         }
-        let mut elements = elements.iter().map(|id| self.ast.get_node_in_sub_range(id));
-        let head: Option<Argument> = elements.next().flatten();
-        let first = head.or_else(|| elements.flatten().next());
-        let lint = first.map_or_else(Default::default, |_| {
-            self.runtime_list_lint(source.array.span(self.ast), source.content)
-        });
-        let opening = first.filter(|_| lint.owns_marker).and_then(|argument| {
-            self.lint_list_opening_constraint(Span::new(
-                source.content.start,
-                argument.span(self.ast).start,
-            ))
-        });
         let mut numeric_comments = source.numeric_comments.take();
         writer.text("[");
-        let closing = writer.indent(|writer| {
-            if head.is_none()
-                && let Some(opening) = opening
-            {
-                // The first hole owns its comma and the comments before it.
-                opening.write_breakable(writer, FlatSeparator::Empty);
-            } else {
-                self.write_list_opening(source.content, opening, writer);
+        writer.indent(|writer| {
+            match elements.get_node(self.ast, 0).flatten() {
+                Some(first) => self.write_list_opening(
+                    Span::new(source.content.start, first.span(self.ast).start),
+                    writer,
+                ),
+                None => self.opening_comment_constraint(source.content).write(
+                    writer,
+                    FlatSeparator::Space,
+                    Writer::soft_line,
+                ),
             }
             match source.layout {
                 ListLayout::Lines => {
-                    self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)
+                    self.format_array_items(&source, group, numeric_comments.as_mut(), writer)
                 }
                 ListLayout::Fill => writer.fill(|writer| {
-                    self.format_array_items(&source, group, lint, numeric_comments.as_mut(), writer)
+                    self.format_array_items(&source, group, numeric_comments.as_mut(), writer)
                 }),
             }
         })?;
-        closing.write_breakable(writer, FlatSeparator::Empty);
+        writer.soft_line();
         writer.text("]");
         Ok(numeric_comments.is_some_and(|comments| comments.finish(self)))
     }
@@ -414,40 +384,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_array_slot_item(
         &mut self,
         slot: ArrayItem<Argument>,
-        closing: TerminalCloseBoundary,
         trailing_comma: TrailingCommaPolicy,
-        lint: RuntimeListLint,
         mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
-        let closing = matches!(slot.following, FollowingItem::End).then_some(closing);
         let mut item = self.prepare_delimited_item_with_comments(
             slot.span,
             slot.following,
             slot.remaining,
             trailing_comma,
             ItemOpening {
-                head: CommentRunLayout::Source,
+                head: if slot.at_opening {
+                    ItemHead::First
+                } else {
+                    ItemHead::Source
+                },
                 separator_transition: slot.transition,
-                protect_lint_lines: lint.protect_items,
                 layout: slot.layout,
             },
             writer,
         )?;
         item.set_leading_mode(slot.mode);
-        let output = if lint.protect_items {
-            let line =
-                self.protect_runtime_item(&mut item, RuntimeItemProtection::AdjacentOperands);
-            self.with_covered_item_end(item.item_end(), line, |formatter| {
-                formatter.format_array_item_expression(slot.value, &item, writer)
-            })?
-        } else {
-            self.format_array_item_expression(slot.value, &item, writer)?
-        };
+        let output = self.format_array_item_expression(slot.value, &item, writer)?;
         if let Some(owner) = array_comments.as_deref_mut() {
             owner.finish_claimed(self);
         }
-        self.finish_array_item(item, output.pending, array_comments, closing, writer)
+        self.finish_array_item(item, output.pending, array_comments, writer)
     }
 
     #[inline]
@@ -466,10 +428,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         source: &PreparedArray<'ast>,
         group: Option<GroupId>,
-        lint: RuntimeListLint,
         mut numeric_comments: Option<&mut ArrayCommentOwner<'ast>>,
         writer: &mut Writer<'ast>,
-    ) -> Result<LineConstraint, FormatError> {
+    ) -> Result<(), FormatError> {
         let ast = self.ast;
         let span = source.content;
         let layout = source.layout;
@@ -479,16 +440,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .map(|id| ast.get_node_in_sub_range(id));
         let mut slots = array_slots(elements);
-        let trailing_comma = if self.options.trailing_commas == TrailingCommas::None
-            || self.diagnostic_keeps_list_inline(span)
-        {
+        let trailing_comma = if self.options.trailing_commas == TrailingCommas::None {
             TrailingCommaPolicy::Forbidden
         } else {
             TrailingCommaPolicy::IfBreak(
                 group.map_or(ConditionTarget::Current, ConditionTarget::Group),
             )
         };
-        let ending = self.format_array_slots(
+        self.format_array_slots(
             span,
             ArrayListLayout::Expression(layout),
             |_, _| Ok(slots.next()),
@@ -496,36 +455,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             |formatter, item, writer| {
                 formatter.format_array_slot_item(
                     item,
-                    source.closing,
                     trailing_comma,
-                    lint,
                     numeric_comments.as_deref_mut(),
                     writer,
                 )
             },
             writer,
-        )?;
-        let dangling = self.comments.between(Span::new(ending.end, span.end))?;
-        let dangling = self.comments.take(dangling.len());
-        if dangling
-            .iter()
-            .any(|comment| comment.kind == CommentKind::Line)
-        {
-            writer.break_parent();
-        }
-        if ending.has_slot
-            && let Some(first) = dangling.first()
-        {
-            self.comment_gap(ending.end, first.span.start, writer);
-        }
-        self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-        let end = dangling
-            .last()
-            .map_or(ending.end, |comment| comment.span.end);
-        Ok(ending
-            .terminal_close
-            .filter(|_| dangling.is_empty())
-            .unwrap_or_else(|| self.terminal_close_constraint(source.closing, end)))
+        )
     }
 }
 

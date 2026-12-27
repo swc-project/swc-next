@@ -1,5 +1,6 @@
 //! Next AST construction and syntax-context adapters.
 use crate::common::resolver::context::Resolver;
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::*;
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_typescript/src/utils.rs#L37>.
@@ -112,11 +113,60 @@ pub(crate) fn clone_expr(ast: &mut Ast<'_>, resolver: &mut Resolver, expression:
         nodes: Vec<NodeId>,
     }
     impl<'ast> Visit<'ast> for Nodes<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
         fn ast(&self) -> &Ast<'ast> {
             self.ast
         }
-        fn enter_node(&mut self, node: NodeKindData) {
+        fn visit_identifier_reference(&mut self, node: IdentifierReference) {
             self.nodes.push(node.node_id());
+        }
+        fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_label_identifier(&mut self, node: LabelIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_identifier_name(&mut self, node: IdentifierName) {
+            self.nodes.push(node.node_id());
+        }
+        fn visit_stmt(&mut self, node: Stmt) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_block_statement(&mut self, node: BlockStatement) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_catch_clause(&mut self, node: CatchClause) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_function(&mut self, node: Function) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_function_body(&mut self, node: FunctionBody) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_class(&mut self, node: Class) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_static_block(&mut self, node: StaticBlock) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
+        }
+        fn visit_object_expression(&mut self, node: ObjectExpression) {
+            self.nodes.push(node.node_id());
+            node.visit_children_with(self);
         }
     }
     let mut original = Nodes {
@@ -291,28 +341,58 @@ pub(crate) fn assignment_target(
     resolver: &mut Resolver,
     pattern: BindingPattern,
 ) -> AssignmentTarget {
-    struct Targets<'a, 'ast> {
-        ast: &'a mut Ast<'ast>,
-        resolver: &'a mut Resolver,
-    }
-    impl<'ast> VisitMut<'ast> for Targets<'_, 'ast> {
-        fn ast(&mut self) -> &mut Ast<'ast> {
-            self.ast
-        }
-        fn visit_mut_binding_pattern(&mut self, pattern: BindingPattern) -> Option<BindingPattern> {
-            if let Some(binding) = pattern.as_binding_identifier(self.ast) {
-                let reference = self.resolver.reference(self.ast, binding);
-                Some(BindingPattern::SimpleAssignmentTarget(target(
-                    self.ast, reference,
-                )))
-            } else {
-                pattern.visit_mut_children_with(self)
+    fn convert_pattern(
+        ast: &mut Ast<'_>,
+        resolver: &mut Resolver,
+        pattern: BindingPattern,
+    ) -> BindingPattern {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::BindingIdentifier(binding) => {
+                let reference = resolver.reference(ast, binding);
+                BindingPattern::SimpleAssignmentTarget(target(ast, reference))
+            }
+            BindingPatternData::SimpleAssignmentTarget(_) => pattern,
+            BindingPatternData::AssignmentPattern(assign) => {
+                let left = convert_pattern(ast, resolver, assign.left(ast));
+                assign.set_left(ast, left);
+                pattern
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                rest.set_argument(ast, arg);
+                pattern
+            }
+            BindingPatternData::ArrayPattern(array) => {
+                let elements = array.elements(ast);
+                for slot in elements.iter() {
+                    if let Some(elem) = ast.get_node_in_sub_range(slot) {
+                        let converted = convert_pattern(ast, resolver, elem);
+                        elements.replace_slot(ast, slot, Some(converted));
+                    }
+                }
+                if let Some(rest) = array.rest(ast) {
+                    let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                    rest.set_argument(ast, arg);
+                }
+                pattern
+            }
+            BindingPatternData::ObjectPattern(object) => {
+                let properties = object.properties(ast);
+                for slot in properties.iter() {
+                    let prop = ast.get_node_in_sub_range(slot);
+                    let value = convert_pattern(ast, resolver, prop.value(ast));
+                    prop.set_value(ast, value);
+                }
+                if let Some(rest) = object.rest(ast) {
+                    let arg = convert_pattern(ast, resolver, rest.argument(ast));
+                    rest.set_argument(ast, arg);
+                }
+                pattern
             }
         }
     }
-    let pattern = pattern
-        .visit_mut_with(&mut Targets { ast, resolver })
-        .unwrap_or(pattern);
+
+    let pattern = convert_pattern(ast, resolver, pattern);
     match ast.binding_pattern_data(pattern) {
         BindingPatternData::SimpleAssignmentTarget(target) => {
             AssignmentTarget::SimpleAssignmentTarget(target)
@@ -593,4 +673,123 @@ impl<'ast, F: FnMut(BindingIdentifier)> Visit<'ast> for BindingIdentifierVisitor
     ///
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_utils/src/lib.rs#L1725>.
     fn visit_property_key(&mut self, _: PropertyKey) {}
+}
+
+pub(crate) enum FindQuery<'a> {
+    AnyPrivateName,
+    PrivateNameIn(&'a FxHashSet<String>),
+    YieldOrAwait,
+    Symbol {
+        resolver: &'a Resolver,
+        target: SymbolId,
+        include_bindings: bool,
+    },
+    IdentName(&'a str),
+    Super {
+        skip_nested: bool,
+    },
+}
+
+pub(crate) struct AstFinder<'a, 'ast> {
+    ast: &'a Ast<'ast>,
+    query: FindQuery<'a>,
+    found: bool,
+}
+
+impl<'a, 'ast> AstFinder<'a, 'ast> {
+    pub(crate) fn new(ast: &'a Ast<'ast>, query: FindQuery<'a>) -> Self {
+        Self {
+            ast,
+            query,
+            found: false,
+        }
+    }
+
+    pub(crate) fn found(&self) -> bool {
+        self.found
+    }
+}
+
+impl<'ast> Visit<'ast> for AstFinder<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'ast> {
+        self.ast
+    }
+
+    fn visit_class(&mut self, node: Class) {
+        if !matches!(self.query, FindQuery::Super { skip_nested: true }) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_function(&mut self, node: Function) {
+        if !matches!(self.query, FindQuery::Super { skip_nested: true }) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_private_identifier(&mut self, ident: PrivateIdentifier) {
+        match self.query {
+            FindQuery::AnyPrivateName => self.found = true,
+            FindQuery::PrivateNameIn(names)
+                if names.contains(self.ast.get_utf8(ident.name(self.ast))) =>
+            {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_yield_expression(&mut self, node: YieldExpression) {
+        if matches!(self.query, FindQuery::YieldOrAwait) {
+            self.found = true;
+        } else {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_await_expression(&mut self, node: AwaitExpression) {
+        if matches!(self.query, FindQuery::YieldOrAwait) {
+            self.found = true;
+        } else {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_super(&mut self, _: Super) {
+        if matches!(self.query, FindQuery::Super { .. }) {
+            self.found = true;
+        }
+    }
+
+    fn visit_identifier_reference(&mut self, ident: IdentifierReference) {
+        match self.query {
+            FindQuery::Symbol {
+                resolver, target, ..
+            } if resolver.symbol(ident.node_id()) == Some(target) => {
+                self.found = true;
+            }
+            FindQuery::IdentName(sym) if self.ast.get_utf8(ident.name(self.ast)) == sym => {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, ident: BindingIdentifier) {
+        match self.query {
+            FindQuery::Symbol {
+                resolver,
+                target,
+                include_bindings: true,
+            } if resolver.symbol(ident.node_id()) == Some(target) => {
+                self.found = true;
+            }
+            FindQuery::IdentName(sym) if self.ast.get_utf8(ident.name(self.ast)) == sym => {
+                self.found = true;
+            }
+            _ => {}
+        }
+    }
 }

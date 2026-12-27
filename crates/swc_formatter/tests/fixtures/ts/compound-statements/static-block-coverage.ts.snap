@@ -16,7 +16,9 @@ class Example {
 ---------- Output ----------
 class Example {
   static // @ts-expect-error
-  { missingOutside; }
+  {
+    missingOutside;
+  }
 
   static /* Header */ {
     // @ts-expect-error
@@ -29,7 +31,9 @@ class Example {
 ---------- Output ----------
 class Example {
   static // @ts-expect-error
-  { missingOutside }
+  {
+    missingOutside
+  }
 
   static /* Header */ {
     // @ts-expect-error
@@ -42,7 +46,9 @@ class Example {
 ---------- Output ----------
 class Example {
 	static // @ts-expect-error
-	{ missingOutside; }
+	{
+		missingOutside;
+	}
 
 	static /* Header */ {
 		// @ts-expect-error
@@ -55,7 +61,9 @@ class Example {
 ---------- Output ----------
 class Example {
   static // @ts-expect-error
-  { missingOutside }
+  {
+    missingOutside
+  }
 
   static /* Header */ {
     // @ts-expect-error

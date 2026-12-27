@@ -10,7 +10,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 [
   first,
   // @ts-ignore
-  , second,
+  ,
+  second,
 ];
 
 ---------- Options ----------
@@ -19,5 +20,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ;[
   first,
   // @ts-ignore
-  , second,
+  ,
+  second,
 ]

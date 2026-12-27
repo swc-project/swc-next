@@ -7,14 +7,14 @@ while (ready) step();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-outer /* keep */: // move
-inner: while (ready) step();
+outer /* keep */: inner: // move
+while (ready) step();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-outer /* keep */: // move
-inner: while (
+outer /* keep */: inner: // move
+while (
   ready
 )
   step();

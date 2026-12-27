@@ -8,7 +8,6 @@ const view
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const view = (
-  /* note */
-  <Box>{child}</Box>
-);
+const view
+/* note */
+= <Box>{child}</Box>;

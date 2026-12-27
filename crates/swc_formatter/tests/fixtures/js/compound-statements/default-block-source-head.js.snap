@@ -10,7 +10,9 @@ switch (state) { default: /* Note */ // Head
 ---------- Output ----------
 switch (state) {
   default: /* Note */ // Head
-  { run(); } /* eslint-disable-line no-undef */
+    {
+      run();
+    } /* eslint-disable-line no-undef */
 }
 
 ---------- Options ----------
@@ -18,7 +20,9 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
   default: /* Note */ // Head
-  { run() } /* eslint-disable-line no-undef */
+    {
+      run()
+    } /* eslint-disable-line no-undef */
 }
 
 ---------- Options ----------
@@ -26,7 +30,9 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
 	default: /* Note */ // Head
-	{ run(); } /* eslint-disable-line no-undef */
+		{
+			run();
+		} /* eslint-disable-line no-undef */
 }
 
 ---------- Options ----------
@@ -36,5 +42,7 @@ switch (
   state
 ) {
   default: /* Note */ // Head
-  { run() } /* eslint-disable-line no-undef */
+    {
+      run()
+    } /* eslint-disable-line no-undef */
 }

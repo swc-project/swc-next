@@ -11,11 +11,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -23,11 +23,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":14}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -35,11 +35,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":13}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -47,11 +47,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -59,11 +59,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":0}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -71,11 +71,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 ;[
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ]
 
@@ -83,11 +83,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":10,"trailingCommas":"none"}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last
 ];
 
@@ -95,11 +95,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":10,"trailingCommas":"es5"}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];
 
@@ -107,11 +107,11 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"tab","indentWidth":4,"lineWidth":10}
 ---------- Output ----------
 [
-	first /** one
+	first, /** one
 	 * end
 	 *//** two
 	 * end
-	 */,
+	 */
 	last,
 ];
 
@@ -119,10 +119,10 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":10}
 ---------- Output ----------
 [
-  first /** one
+  first, /** one
    * end
    *//** two
    * end
-   */,
+   */
   last,
 ];

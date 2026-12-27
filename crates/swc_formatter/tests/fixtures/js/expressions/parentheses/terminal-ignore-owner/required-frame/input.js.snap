@@ -9,17 +9,15 @@ target = first * (second  +third
 ---------- Output ----------
 target =
   first *
-  (
-    second  +third
-    // prettier-ignore
-  );
+  (second  +third
+// prettier-ignore
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 target =
   first *
-  (
-    second  +third
-    // prettier-ignore
-  )
+  (second  +third
+// prettier-ignore
+)

@@ -6,15 +6,15 @@ x = (/* outer */ left * (first + (second /* tail */))) as T;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = (/* outer */ left * (first + second /* tail */)) as T;
+x = (/* outer */ left * (first + (second /* tail */))) as T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 x = (
   /* outer */ left *
-  (
-    first +
-    second /* tail */
-  )
+  (first +
+    (
+      second /* tail */
+    ))
 ) as T;

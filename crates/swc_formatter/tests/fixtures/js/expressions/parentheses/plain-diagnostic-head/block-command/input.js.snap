@@ -10,6 +10,8 @@ first = second
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 [
-  /* @ts-ignore */
-  (first = second),
+  (
+    /* @ts-ignore */
+    first = second
+  ),
 ];

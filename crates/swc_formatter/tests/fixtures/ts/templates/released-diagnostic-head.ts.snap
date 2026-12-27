@@ -11,21 +11,33 @@ build(value.missing, last))}tail ${sibling.another}`;
 ---------- Output ----------
 const text = tag`raw  twice
   ${
-    // @ts-expect-error
-    build(value.missing, last)}tail ${sibling.another}`;
+    (
+      // @ts-expect-error
+      build(value.missing, last)
+    )
+  }tail ${sibling.another}`;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 const text = tag`raw  twice
   ${
-    // @ts-expect-error
-    build(value.missing, last)}tail ${sibling.another}`
+    (
+      // @ts-expect-error
+      build(
+        value.missing,
+        last
+      )
+    )
+  }tail ${sibling.another}`
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":40}
 ---------- Output ----------
 const text = tag`raw  twice
   ${
-    // @ts-expect-error
-    build(value.missing, last)}tail ${sibling.another}`;
+    (
+      // @ts-expect-error
+      build(value.missing, last)
+    )
+  }tail ${sibling.another}`;

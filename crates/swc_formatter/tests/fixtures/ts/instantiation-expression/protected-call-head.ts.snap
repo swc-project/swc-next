@@ -27,8 +27,7 @@ consume();
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 consume()
-;
-/*#__PURE__*/ (function factory() {
+;/*#__PURE__*/ (function factory() {
   trace.push(
     "callee",
   )

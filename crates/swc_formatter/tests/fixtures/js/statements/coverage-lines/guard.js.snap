@@ -12,7 +12,9 @@ function loadFallback(config) {
 ---------- Output ----------
 function loadFallback(config) {
   /* c8 ignore next */
-  if (!config) { throw new Error("Missing config"); }
+  if (!config) {
+    throw new Error("Missing config");
+  }
   return config.value;
 }
 
@@ -21,7 +23,9 @@ function loadFallback(config) {
 ---------- Output ----------
 function loadFallback(config) {
   /* c8 ignore next */
-  if (!config) { throw new Error("Missing config"); }
+  if (!config) {
+    throw new Error("Missing config")
+  }
   return config.value
 }
 
@@ -32,7 +36,13 @@ function loadFallback(
   config,
 ) {
   /* c8 ignore next */
-  if (!config) { throw new Error("Missing config"); }
+  if (
+    !config
+  ) {
+    throw new Error(
+      "Missing config",
+    );
+  }
   return config.value;
 }
 
@@ -41,6 +51,8 @@ function loadFallback(
 ---------- Output ----------
 function loadFallback(config) {
 	/* c8 ignore next */
-	if (!config) { throw new Error("Missing config"); }
+	if (!config) {
+		throw new Error("Missing config");
+	}
 	return config.value;
 }

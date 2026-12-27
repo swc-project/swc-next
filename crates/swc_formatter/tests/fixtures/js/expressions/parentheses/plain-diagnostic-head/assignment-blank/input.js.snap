@@ -5,7 +5,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 target = ( // @ts-ignore  first, second );---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-target =
+target = (
   // @ts-ignore
-
-  (first, second)
+  first, second
+)

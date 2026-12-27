@@ -10,9 +10,9 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 ({
-  // h
-  k:
-    /* a */ /* b */ /* c */
+  k
+  /* a */: // h
+    /* b */ /* c */
     /* d */ value,
 });
 
@@ -20,6 +20,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 ({
-  // h
-  k: /* a */ /* b */ /* c */ /* d */ value,
+  k
+  /* a */: // h
+    /* b */ /* c */
+    /* d */ value,
 });

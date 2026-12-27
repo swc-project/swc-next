@@ -7,5 +7,9 @@ x = (// test
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-x = // test
-  a ? b : c;
+x = (
+  // test
+  a
+)
+  ? b
+  : c;

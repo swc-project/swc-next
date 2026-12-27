@@ -12,6 +12,9 @@ class A {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class A {
-  value = foo(); // note
-  // tail
+  value = // note
+    (
+      foo()
+      // tail
+    );
 }

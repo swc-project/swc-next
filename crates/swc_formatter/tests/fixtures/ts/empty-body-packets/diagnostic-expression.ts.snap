@@ -8,16 +8,26 @@ const f: number = function(){ /* first */ /* second */ };
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const f: number = function () { /* first */ /* second */ };
+const f: number = function () {
+  /* first */
+  /* second */
+};
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const f: number = function () { /* first */ /* second */ }
+const f: number = function () {
+  /* first */
+  /* second */
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const f: number = function () { /* first */ /* second */ }
+const f: number =
+  function () {
+    /* first */
+    /* second */
+  }

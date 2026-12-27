@@ -6,4 +6,4 @@ type T = X extends infer \u004b extends /* prettier-ignore */ | \u0041 ? Y : Z;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type T = X extends infer \u004b /* prettier-ignore */ extends A ? Y : Z;
+type T = X extends infer \u004b extends /* prettier-ignore */ | A ? Y : Z;

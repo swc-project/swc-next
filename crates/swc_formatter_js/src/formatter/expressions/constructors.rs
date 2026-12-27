@@ -7,7 +7,6 @@ use super::arguments::SourceArguments;
 use super::typescript::ExpressionTypeArguments;
 use super::{ExpressionContext, ExpressionPosition, Formatter, MemberLayout, TailOwner};
 use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
-use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
@@ -102,11 +101,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .comments
             .between(Span::new(keyword_end, callee_span.start))?;
         writer.text("new");
-        let next = leading
-            .first()
-            .map_or(callee_span.start, |comment| comment.span.start);
-        self.line_constraint(keyword_end, next)
-            .write(writer, FlatSeparator::Space, Writer::space);
+        writer.space();
         self.comments.claim(leading)?;
         let tail = self.format_expression_with_leading_comments(
             callee,

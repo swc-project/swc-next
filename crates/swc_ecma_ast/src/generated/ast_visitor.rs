@@ -3,8 +3,18 @@ use crate::brand::Brand;
 use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
 use crate::*;
 use swc_next_allocator::Idx;
+/// Immutably visits AST nodes.
+///
+/// Set [`Self::VISIT_TS_TYPES`] to `false` for visitors that do not
+/// inspect pure TypeScript type subtrees to avoid unnecessary
+/// traversal and dead codegen.
 pub trait Visit<'a, B = Brand<'static>> {
     /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    ///
+    /// Set this to `false` when the visitor does not inspect pure TypeScript
+    /// type nodes (instead of overriding `visit_ts_type` with a no-op). This
+    /// skips type subtrees at runtime and lets the compiler eliminate dead
+    /// TypeScript traversal code for this visitor.
     const VISIT_TS_TYPES: bool = true;
     fn ast(&self) -> &Ast<'a, B>;
     #[inline]
@@ -6063,8 +6073,17 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for Option<JsxAttribut
 /// A visit method returns `Some(node)` to replace the node in its parent, or `None`
 /// to keep the existing node. Child replacements are applied directly to their
 /// containing node while walking it.
+///
+/// Set [`Self::VISIT_TS_TYPES`] to `false` for visitors that do not
+/// inspect pure TypeScript type subtrees to avoid unnecessary
+/// traversal and dead codegen.
 pub trait VisitMut<'a, B = Brand<'static>> {
     /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    ///
+    /// Set this to `false` when the visitor does not inspect pure TypeScript
+    /// type nodes (instead of overriding `visit_mut_ts_type` with a no-op). This
+    /// skips type subtrees at runtime and lets the compiler eliminate dead
+    /// TypeScript traversal code for this visitor.
     const VISIT_TS_TYPES: bool = true;
     fn ast(&mut self) -> &mut Ast<'a, B>;
     #[inline]
@@ -15871,8 +15890,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Option<JsxAt
 /// Each node's enter/exit hooks enclose its enum and concrete hooks, even
 /// when nested enums describe the same node. Direct traversal uses the
 /// same ordering for the root node.
+///
+/// Set [`Self::VISIT_TS_TYPES`] to `false` when the traverser does not
+/// inspect pure TypeScript type subtrees to avoid unnecessary traversal
+/// and dead codegen.
 pub trait Traverse<'a, State = (), B = Brand<'static>> {
     /// Whether traversal enters pure TypeScript type subtrees.
+    ///
+    /// Set this to `false` when the traverser does not inspect pure
+    /// TypeScript type nodes. This skips type subtrees at runtime and
+    /// lets the compiler eliminate dead TypeScript traversal code.
     const VISIT_TS_TYPES: bool = true;
     #[inline]
     fn enter_node(&mut self, node_id: NodeId<B>, ctx: &mut TraverseCtx<'_, 'a, State, B>) {}
@@ -28279,8 +28306,16 @@ fn walk_jsx_spread_child<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
 /// Untyped node hooks always enclose the visit and return no action.
 /// Use a union hook such as exit_expr for changes between node kinds.
 /// Prepare semantic information before returning newly generated nodes.
+///
+/// Set [`Self::VISIT_TS_TYPES`] to `false` when the traverser does not
+/// inspect pure TypeScript type subtrees to avoid unnecessary traversal
+/// and dead codegen.
 pub trait TraverseMut<'a, State = (), B = Brand<'static>> {
     /// Whether traversal enters pure TypeScript type subtrees.
+    ///
+    /// Set this to `false` when the traverser does not inspect pure
+    /// TypeScript type nodes. This skips type subtrees at runtime and
+    /// lets the compiler eliminate dead TypeScript traversal code.
     const VISIT_TS_TYPES: bool = true;
     #[inline]
     fn enter_node(&mut self, node: NodeId<B>, ctx: &mut TraverseMutCtx<'_, 'a, State, B>) {}

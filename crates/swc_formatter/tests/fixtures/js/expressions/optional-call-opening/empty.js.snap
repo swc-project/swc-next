@@ -7,4 +7,5 @@ foo?. /* note */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-foo /* note */?.();
+foo?. /* note */
+();

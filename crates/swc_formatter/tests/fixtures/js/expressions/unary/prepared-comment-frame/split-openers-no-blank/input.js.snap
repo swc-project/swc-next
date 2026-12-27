@@ -9,8 +9,9 @@ first ? second : third
 ));---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
-! // @ts-expect-error
-
-(first
-  ? second
-  : third);
+!(
+  // @ts-expect-error
+  (first
+    ? second
+    : third)
+);

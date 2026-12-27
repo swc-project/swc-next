@@ -9,53 +9,59 @@ const result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null;
+)
+  ? visible()
+  : null;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null
+)
+  ? visible()
+  : null
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null;
+)
+  ? visible()
+  : null;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null
+)
+  ? visible()
+  : null
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null;
+)
+  ? visible()
+  : null;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
+const result = (
   /* eslint-disable-next-line no-undef */
   hidden
-    ? visible()
-    : null
+)
+  ? visible()
+  : null

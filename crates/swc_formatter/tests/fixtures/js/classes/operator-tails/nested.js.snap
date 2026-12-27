@@ -8,5 +8,6 @@ class C { value = other = // inner
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  value = (other = 1); // inner
+  value = (other = // inner
+    1);
 }

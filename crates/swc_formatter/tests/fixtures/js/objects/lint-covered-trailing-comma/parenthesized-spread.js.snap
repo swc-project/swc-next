@@ -10,7 +10,8 @@ const config = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"all"}
 ---------- Output ----------
 const config = {
-  ...(defaults /* eslint-disable-next-line comma-dangle */
+  ...(
+    defaults /* eslint-disable-next-line comma-dangle */
   ),
 };
 
@@ -18,7 +19,8 @@ const config = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"all"}
 ---------- Output ----------
 const config = {
-  ...(defaults /* eslint-disable-next-line comma-dangle */
+  ...(
+    defaults /* eslint-disable-next-line comma-dangle */
   ),
 }
 
@@ -26,7 +28,8 @@ const config = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"always","trailingCommas":"none"}
 ---------- Output ----------
 const config = {
-  ...(defaults /* eslint-disable-next-line comma-dangle */
+  ...(
+    defaults /* eslint-disable-next-line comma-dangle */
   )
 };
 
@@ -34,6 +37,7 @@ const config = {
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 const config = {
-  ...(defaults /* eslint-disable-next-line comma-dangle */
+  ...(
+    defaults /* eslint-disable-next-line comma-dangle */
   )
 }

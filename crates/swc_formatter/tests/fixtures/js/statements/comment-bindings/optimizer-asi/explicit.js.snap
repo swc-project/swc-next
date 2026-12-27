@@ -10,13 +10,11 @@ a;
 ---------- Output ----------
 a;
 // c
-/* @__PURE__ */
-b;
+/* @__PURE__ */ b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a;
+a
 // c
-/* @__PURE__ */
-b
+/* @__PURE__ */ b

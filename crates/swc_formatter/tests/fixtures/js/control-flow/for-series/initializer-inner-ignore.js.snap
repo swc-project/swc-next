@@ -7,24 +7,24 @@ for ((/* prettier-ignore */ call( 1,2)); false;);
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 for (
-  /* prettier-ignore */ call( 1,2);
+  (/* prettier-ignore */ call( 1,2));
   false;
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-for (/* prettier-ignore */ call( 1,2); false;);
+for ((/* prettier-ignore */ call( 1,2)); false;);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 for (
-  /* prettier-ignore */ call( 1,2);
+  (/* prettier-ignore */ call( 1,2));
   false;
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (/* prettier-ignore */ call( 1,2); false;);
+for ((/* prettier-ignore */ call( 1,2)); false;);

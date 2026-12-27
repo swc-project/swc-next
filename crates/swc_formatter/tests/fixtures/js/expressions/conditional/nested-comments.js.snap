@@ -7,9 +7,7 @@ first ? (/* before */ second ? third : fourth) : (fifth ? sixth /* after */ : se
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 first
-  ? /* before */ second
-    ? third
-    : fourth
+  ? (/* before */ second ? third : fourth)
   : fifth
     ? sixth /* after */
     : seventh;
@@ -18,9 +16,7 @@ first
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 first
-  ? /* before */ second
-    ? third
-    : fourth
+  ? (/* before */ second ? third : fourth)
   : fifth
     ? sixth /* after */
     : seventh
@@ -29,9 +25,11 @@ first
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 first
-  ? /* before */ second
-    ? third
-    : fourth
+  ? (
+      /* before */ second
+        ? third
+        : fourth
+    )
   : fifth
     ? sixth /* after */
     : seventh;
@@ -40,9 +38,11 @@ first
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 first
-  ? /* before */ second
-    ? third
-    : fourth
+  ? (
+      /* before */ second
+        ? third
+        : fourth
+    )
   : fifth
     ? sixth /* after */
     : seventh;
@@ -51,9 +51,11 @@ first
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 first
-    ? /* before */ second
-        ? third
-        : fourth
+    ? (
+            /* before */ second
+                ? third
+                : fourth
+        )
     : fifth
         ? sixth /* after */
         : seventh;
@@ -62,9 +64,11 @@ first
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 first
-	? /* before */ second
-		? third
-		: fourth
+	? (
+			/* before */ second
+				? third
+				: fourth
+		)
 	: fifth
 		? sixth /* after */
 		: seventh;
@@ -73,9 +77,11 @@ first
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
 first
- ? /* before */ second
-  ? third
-  : fourth
+ ? (
+   /* before */ second
+    ? third
+    : fourth
+  )
  : fifth
   ? sixth /* after */
   : seventh;
@@ -84,9 +90,7 @@ first
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
 first
-  ? /* before */ second
-    ? third
-    : fourth
+  ? (/* before */ second ? third : fourth)
   : fifth
     ? sixth /* after */
     : seventh;

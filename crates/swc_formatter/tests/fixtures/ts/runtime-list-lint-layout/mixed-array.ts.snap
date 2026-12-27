@@ -9,35 +9,31 @@ for (const item of ([
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-for (const item of [
-  visible,
-  key] // eslint-disable-line no-undef
-)
+for (const item of (
+  [visible, key] // eslint-disable-line no-undef
+))
   consume(item);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-for (const item of [
-  visible,
-  key] // eslint-disable-line no-undef
-)
+for (const item of (
+  [visible, key] // eslint-disable-line no-undef
+))
   consume(item)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-for (const item of [
-  visible,
-  key] // eslint-disable-line no-undef
-)
+for (const item of (
+  [visible, key] // eslint-disable-line no-undef
+))
   consume(item);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (const item of [
-  visible,
-  key] // eslint-disable-line no-undef
-)
+for (const item of (
+  [visible, key] // eslint-disable-line no-undef
+))
   consume(item)

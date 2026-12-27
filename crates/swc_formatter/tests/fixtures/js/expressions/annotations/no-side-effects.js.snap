@@ -6,33 +6,39 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first + second * third;
+(/* @__NO_SIDE_EFFECTS__ */ first + second * third);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first + second * third
+;(/* @__NO_SIDE_EFFECTS__ */ first + second * third)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first +
-  second * third;
+(
+  /* @__NO_SIDE_EFFECTS__ */ first +
+  second * third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first +
+(
+  /* @__NO_SIDE_EFFECTS__ */ first +
   second *
-    third;
+    third
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first +
-	second * third;
+(
+	/* @__NO_SIDE_EFFECTS__ */ first +
+	second * third
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-/* @__NO_SIDE_EFFECTS__ */ first + second * third;
+(/* @__NO_SIDE_EFFECTS__ */ first + second * third);

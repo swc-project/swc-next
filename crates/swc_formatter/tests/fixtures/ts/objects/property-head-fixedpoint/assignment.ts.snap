@@ -12,6 +12,8 @@ first = second) });
 let first: number;
 let second: string;
 ({
-  k:
+  k: (
     // @ts-ignore
-    (first = second), });
+    first = second
+  ),
+});

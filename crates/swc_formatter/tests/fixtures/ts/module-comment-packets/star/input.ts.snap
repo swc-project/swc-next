@@ -7,5 +7,5 @@ from "module";
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-export * from // note
-"module";
+export * // note
+from "module";

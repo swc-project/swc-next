@@ -10,5 +10,6 @@ const z = [x // @ts-ignore
 ---------- Output ----------
 declare const x: number;
 const z = [
-  x // @ts-ignore
-  /* c */] satisfies Missing;
+  x, // @ts-ignore
+  /* c */
+] satisfies Missing;

@@ -8,7 +8,9 @@ function withoutObservableAccess<T>(value: T): T & { observable: X } {}
 ---------- Output ----------
 function withoutObservableAccess<
   T,
->(value: T): T & {
+>(
+  value: T,
+): T & {
   observable: X;
 } {}
 

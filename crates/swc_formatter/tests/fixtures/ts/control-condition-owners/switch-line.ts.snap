@@ -11,9 +11,9 @@ check(  input  )
 ---------- Output ----------
 switch (
   (
-    // prettier-ignore
-    check(  input  )
-  )
+// prettier-ignore
+check(  input  )
+)
 ) {
   default:
     break;
@@ -24,9 +24,9 @@ switch (
 ---------- Output ----------
 switch (
   (
-    // prettier-ignore
-    check(  input  )
-  )
+// prettier-ignore
+check(  input  )
+)
 ) {
   default:
     break
@@ -37,9 +37,9 @@ switch (
 ---------- Output ----------
 switch (
   (
-    // prettier-ignore
-    check(  input  )
-  )
+// prettier-ignore
+check(  input  )
+)
 ) {
   default:
     break;
@@ -50,9 +50,9 @@ switch (
 ---------- Output ----------
 switch (
   (
-    // prettier-ignore
-    check(  input  )
-  )
+// prettier-ignore
+check(  input  )
+)
 ) {
   default:
     break

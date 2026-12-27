@@ -9,16 +9,18 @@ new F(1, /* prettier-ignore */ 2 // @ts-ignore
 ---------- Output ----------
 new F(
   1,
-  /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* prettier-ignore */ 2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 new F(
   1,
-  /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* prettier-ignore */ 2, // @ts-ignore
+  /* d */
+).foo;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
@@ -26,4 +28,5 @@ new F(
 new F(
   1,
   /* prettier-ignore */ 2 // @ts-ignore
-  , /* d */).foo;
+  /* d */
+).foo;

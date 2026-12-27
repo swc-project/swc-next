@@ -10,8 +10,9 @@ switch (0 as number) { case 1 : 0 ; /* prettier-ignore */ <number>1  +  2 ; /* @
 ---------- Output ----------
 switch (0 as number) {
   case 1:
-    0;
-    /* prettier-ignore */ <number>1  +  2; /* @ts-expect-error */ case 2:
+    0
+    /* prettier-ignore */;<number>1  +  2
+  /* @ts-expect-error */ case 2:
     missing()
 }
 
@@ -21,6 +22,7 @@ switch (0 as number) {
 switch (0 as number) {
   case 1:
     0;
-    /* prettier-ignore */ <number>1  +  2; /* @ts-expect-error */ case 2:
+    /* prettier-ignore */ <number>1  +  2;
+  /* @ts-expect-error */ case 2:
     missing();
 }

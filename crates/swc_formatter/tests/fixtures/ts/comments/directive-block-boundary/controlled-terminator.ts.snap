@@ -9,17 +9,13 @@ else report();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-if (ready)
-  run()
-  // @ts-ignore
-  ;
+if (ready) run();
+// @ts-ignore
 else report();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-if (ready)
-  run()
-  // @ts-ignore
-  ;
+if (ready) run()
+// @ts-ignore
 else report()

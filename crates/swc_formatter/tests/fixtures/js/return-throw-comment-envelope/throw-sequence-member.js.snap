@@ -10,28 +10,31 @@ function f() {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 function f() {
-  throw (
+  throw ((
     // first
-    (a, b).x
-  );
+    a
+  ),
+  b).x;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function f() {
-  throw (
+  throw ((
     // first
-    (a, b).x
-  );
+    a
+  ),
+  b).x;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 function f() {
-  throw (
+  throw ((
     // first
-    (a, b).x
-  )
+    a
+  ),
+  b).x
 }

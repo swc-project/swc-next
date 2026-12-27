@@ -7,12 +7,12 @@ void (/*#__PURE__*/ value).method();
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
 void (
-  /*#__PURE__*/ value.method()
-);
+  /*#__PURE__*/ value
+).method();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 void (
-  /*#__PURE__*/ value.method()
-)
+  /*#__PURE__*/ value
+).method()

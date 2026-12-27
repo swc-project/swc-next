@@ -13,9 +13,7 @@ object.missing
 ---------- Output ----------
 (
   // @ts-expect-error
-  (
-    object.missing
-  )
+  object.missing
 ) = unknown;
 
 ---------- Options ----------
@@ -23,9 +21,7 @@ object.missing
 ---------- Output ----------
 (
   // @ts-expect-error
-  (
-    object.missing
-  )
+  object.missing
 ) = unknown;
 
 ---------- Options ----------
@@ -33,9 +29,7 @@ object.missing
 ---------- Output ----------
 (
   // @ts-expect-error
-  (
-    object.missing
-  )
+  object.missing
 ) = unknown;
 
 ---------- Options ----------
@@ -43,7 +37,5 @@ object.missing
 ---------- Output ----------
 ;(
   // @ts-expect-error
-  (
-    object.missing
-  )
+  object.missing
 ) = unknown

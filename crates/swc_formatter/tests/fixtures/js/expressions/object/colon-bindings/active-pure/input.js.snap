@@ -9,7 +9,8 @@ const unused = { key
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const unused = {
-  key:
-    /** @type {number} */
+  key
+  /** @type {number} */
+  :
     /*#__PURE__*/ effect(),
 };

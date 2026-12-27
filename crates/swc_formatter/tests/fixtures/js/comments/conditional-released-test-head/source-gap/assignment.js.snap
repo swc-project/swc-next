@@ -9,41 +9,59 @@ const result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const result =
+const result = (
   /* note */
   build(a, b)
-    ? success()
-    : fallback();
+)
+  ? success()
+  : fallback();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
+const result = (
   /* note */
   build(a, b)
-    ? success()
-    : fallback()
+)
+  ? success()
+  : fallback()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
-const result =
+const result = (
   /* note */
-  build(a, b) ? success() : fallback();
+  build(a, b)
+)
+  ? success()
+  : fallback();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
+const result = (
   /* note */
-  build(a, b) ? success() : fallback()
+  build(a, b)
+)
+  ? success()
+  : fallback()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = /* note */ build(a, b) ? success() : fallback();
+const result = (
+  /* note */
+  build(a, b)
+)
+  ? success()
+  : fallback();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result = /* note */ build(a, b) ? success() : fallback()
+const result = (
+  /* note */
+  build(a, b)
+)
+  ? success()
+  : fallback()

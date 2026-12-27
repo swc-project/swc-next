@@ -7,19 +7,22 @@ new (callee // inner
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-new callee // inner
-/* outer */ <Type>(value);
+new (
+  callee // inner
+)/* outer */ <Type>(value);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-new callee // inner
-/* outer */ <Type>(value)
+new (
+  callee // inner
+)/* outer */ <Type>(value)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-new callee // inner
-/* outer */ <Type>(
+new (
+  callee // inner
+)/* outer */ <Type>(
   value,
 );

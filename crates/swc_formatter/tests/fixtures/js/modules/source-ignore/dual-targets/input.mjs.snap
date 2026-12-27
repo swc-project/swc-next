@@ -10,14 +10,16 @@ import {a,
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 import {
-  a, // c
+  a,
+  /* prettier-ignore */ // c
   /* prettier-ignore */
-} from /* prettier-ignore */ 'm';
+} from 'm';
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 import {
-  a // c
+  a,
+  /* prettier-ignore */ // c
   /* prettier-ignore */
-} from /* prettier-ignore */ 'm';
+} from 'm';

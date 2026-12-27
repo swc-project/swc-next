@@ -9,9 +9,7 @@ do { work(  value  ); } while (((/* prettier-ignore */ check(  input  ))));
 do {
   work(value);
 } while (
-  (
-    /* prettier-ignore */ check(  input  )
-  )
+  (/* prettier-ignore */ check(  input  ))
 );
 
 ---------- Options ----------
@@ -20,9 +18,7 @@ do {
 do {
   work(value)
 } while (
-  (
-    /* prettier-ignore */ check(  input  )
-  )
+  (/* prettier-ignore */ check(  input  ))
 )
 
 ---------- Options ----------

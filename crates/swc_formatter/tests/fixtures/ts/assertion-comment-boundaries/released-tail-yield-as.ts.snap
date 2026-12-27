@@ -11,18 +11,18 @@ function* g() {
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 function* g() {
-  x = (
-    yield a
+  x = (yield (
+    a
     // c
-  ) as T;
+  )) as T;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 function* g() {
-  x = (
-    yield a
+  x = (yield (
+    a
     // c
-  ) as T;
+  )) as T;
 }

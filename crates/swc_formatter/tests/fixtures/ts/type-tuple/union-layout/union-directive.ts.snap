@@ -13,7 +13,12 @@ type Value = [
 type Value = [
   number,
   // @ts-expect-error
-  | MissingType | "alpha" | "beta" | "gamma",
+  (
+    | MissingType
+    | "alpha"
+    | "beta"
+    | "gamma"
+  ),
 ];
 
 ---------- Options ----------
@@ -22,7 +27,7 @@ type Value = [
 type Value = [
   number,
   // @ts-expect-error
-  | MissingType | "alpha" | "beta" | "gamma",
+  MissingType | "alpha" | "beta" | "gamma",
 ];
 
 ---------- Options ----------
@@ -31,5 +36,10 @@ type Value = [
 type Value = [
   number,
   // @ts-expect-error
-  | MissingType | "alpha" | "beta" | "gamma",
+  (
+    | MissingType
+    | "alpha"
+    | "beta"
+    | "gamma"
+  )
 ]

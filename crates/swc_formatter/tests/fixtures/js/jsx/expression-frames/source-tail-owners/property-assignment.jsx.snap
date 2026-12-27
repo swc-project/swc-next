@@ -6,14 +6,12 @@ owner.node = (/* ordinary */ <Item value={61} /> /* source tail */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-owner.node = (
-  /* ordinary */ <Item value={61} /> /* source tail */
-);
+owner.node = (/* ordinary */ <Item value={61} /> /* source tail */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-owner.node = /* ordinary */ <Item value={61} /> /* source tail */
+owner.node = (/* ordinary */ <Item value={61} /> /* source tail */)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":36}

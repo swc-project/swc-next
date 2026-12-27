@@ -8,16 +8,16 @@ f(first
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 f(
-  first
+  first,
   // @ts-ignore
-  , second,
+  second,
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
 f(
-  first
+  first,
   // @ts-ignore
-  , second,
+  second,
 )

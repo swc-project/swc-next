@@ -10,7 +10,8 @@ class Baz2 extends Missing { // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-expect-error
-class Baz2 extends Missing { // eslint-disable-line no-undef
+class Baz2 extends Missing {
+  // eslint-disable-line no-undef
   method() {
     return 1;
   }

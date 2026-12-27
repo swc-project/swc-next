@@ -17,7 +17,7 @@ function* entries() {
   yield (
     // The cached entry may be absent.
     cachedEntry ??
-      readEntry()
+    readEntry()
   );
 }
 
@@ -29,7 +29,7 @@ function* entries() {
   yield (
     // The cached entry may be absent.
     cachedEntry ??
-      readEntry()
+    readEntry()
   )
 }
 
@@ -41,7 +41,7 @@ function* entries() {
   yield (
     // The cached entry may be absent.
     cachedEntry ??
-      readEntry()
+    readEntry()
   );
 }
 
@@ -53,7 +53,7 @@ function* entries() {
   yield (
     // The cached entry may be absent.
     cachedEntry ??
-      readEntry()
+    readEntry()
   )
 }
 

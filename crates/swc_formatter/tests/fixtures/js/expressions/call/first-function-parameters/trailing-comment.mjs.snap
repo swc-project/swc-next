@@ -17,7 +17,7 @@ schedule(
       secondValue +
       thirdValue
     );
-  } /* callback tail */,
+  }, /* callback tail */
   delay,
 );
 
@@ -35,7 +35,7 @@ schedule(
       secondValue +
       thirdValue
     );
-  } /* callback tail */,
+  }, /* callback tail */
   delay,
 );
 
@@ -45,6 +45,6 @@ schedule(
 schedule(
   function (firstValue, secondValue, thirdValue) {
     return firstValue + secondValue + thirdValue;
-  } /* callback tail */,
+  }, /* callback tail */
   delay,
 );

@@ -13,9 +13,9 @@ pipe(map(/**@type{(x:number)=>number}*/ ((x) => x)), second);
 ---------- Output ----------
 pipe(
   map(
-    /**@type{(x:number)=>number}*/ (
-      (x) => x
-    ),
+    /**@type{(x:number)=>number}*/ ((
+      x,
+    ) => x),
   ),
   second,
 );
@@ -25,9 +25,9 @@ pipe(
 ---------- Output ----------
 pipe(
   map(
-    /**@type{(x:number)=>number}*/ (
-      (x) => x
-    ),
+    /**@type{(x:number)=>number}*/ ((
+      x,
+    ) => x),
   ),
   second,
 );

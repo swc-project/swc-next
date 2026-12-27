@@ -29,16 +29,16 @@ impl<C: TransformCase> Runner<C> for TransformerV2Runner {
 
     fn run(case: &C) -> TestResult {
         if case.supports_options()
-            && let Some(features) = case
-                .options()
-                .transformer
-                .and_then(|transformer| transformer.features)
-            && features.keys().any(|feature| {
-                !matches!(
-                    feature,
-                    JsFeature::ClassStaticBlock | JsFeature::OptionalCatchBinding
-                )
-            })
+            && let Some(transformer) = case.options().transformer
+            && (transformer.define.is_some()
+                || transformer.features.is_some_and(|features| {
+                    features.keys().any(|feature| {
+                        !matches!(
+                            feature,
+                            JsFeature::ClassStaticBlock | JsFeature::OptionalCatchBinding
+                        )
+                    })
+                }))
         {
             let root = workspace_root().unwrap();
             let path = case.path().strip_prefix(root).unwrap().to_path_buf();

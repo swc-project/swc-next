@@ -6,44 +6,50 @@ target = (other /* tail */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = other; /* tail */
+target = (other /* tail */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-target = other /* tail */
+target = (other /* tail */)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-target =
-  other; /* tail */
+target = (
+  other /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
 target =
-  other; /* tail */
+  (
+    other /* tail */
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target =
-    other; /* tail */
+target = (
+    other /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-target =
-	other; /* tail */
+target = (
+	other /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":1,"lineWidth":20}
 ---------- Output ----------
-target =
- other; /* tail */
+target = (
+ other /* tail */
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-target = other; /* tail */
+target = (other /* tail */);

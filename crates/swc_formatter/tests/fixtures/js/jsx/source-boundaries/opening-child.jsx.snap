@@ -17,10 +17,16 @@ const value2=<MissingPanel>
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel>{coveredFirst}{coveredSecond}</MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {coveredSecond}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = (<MissingPanel>
+const value1 = (
+  <MissingPanel>
     {uncoveredFirst}
     {
       uncoveredSecond
@@ -29,7 +35,8 @@ const value1 = (<MissingPanel>
 );
 
 // @ts-ignore
-const value2 = (<MissingPanel>
+const value2 = (
+  <MissingPanel>
     {
       uncoveredAfterPrefix
     }
@@ -40,17 +47,24 @@ const value2 = (<MissingPanel>
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel>{coveredFirst}{coveredSecond}</MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {coveredSecond}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = (<MissingPanel>
+const value1 = (
+  <MissingPanel>
     {uncoveredFirst}
     {uncoveredSecond}
   </MissingPanel>
 );
 
 // @ts-ignore
-const value2 = (<MissingPanel>
+const value2 = (
+  <MissingPanel>
     {uncoveredAfterPrefix}
   </MissingPanel>
 );
@@ -59,61 +73,81 @@ const value2 = (<MissingPanel>
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel>{coveredFirst}{coveredSecond}</MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {coveredSecond}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = (<MissingPanel>
+const value1 = (
+  <MissingPanel>
     {uncoveredFirst}
     {uncoveredSecond}
   </MissingPanel>
 );
 
 // @ts-ignore
-const value2 = (<MissingPanel>
-    {uncoveredAfterPrefix}
-  </MissingPanel>
-);
+const value2 = <MissingPanel>{uncoveredAfterPrefix}</MissingPanel>;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":3,"lineWidth":12,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel>{coveredFirst}{coveredSecond}</MissingPanel>
+const value0 =
+	(
+		<MissingPanel>
+			{
+				coveredFirst
+			}
+			{
+				coveredSecond
+			}
+		</MissingPanel>
+	)
 
 // @ts-ignore
-const value1 = (<MissingPanel>
-		{
-			uncoveredFirst
-		}
-		{
-			uncoveredSecond
-		}
-	</MissingPanel>
-)
+const value1 =
+	(
+		<MissingPanel>
+			{
+				uncoveredFirst
+			}
+			{
+				uncoveredSecond
+			}
+		</MissingPanel>
+	)
 
 // @ts-ignore
-const value2 = (<MissingPanel>
-		{
-			uncoveredAfterPrefix
-		}
-	</MissingPanel>
-)
+const value2 =
+	(
+		<MissingPanel>
+			{
+				uncoveredAfterPrefix
+			}
+		</MissingPanel>
+	)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":100,"trailingCommas":"none"}
 ---------- Output ----------
 // @ts-ignore
-const value0 = <MissingPanel>{coveredFirst}{coveredSecond}</MissingPanel>;
+const value0 = (
+  <MissingPanel>
+    {coveredFirst}
+    {coveredSecond}
+  </MissingPanel>
+);
 
 // @ts-ignore
-const value1 = (<MissingPanel>
+const value1 = (
+  <MissingPanel>
     {uncoveredFirst}
     {uncoveredSecond}
   </MissingPanel>
 );
 
 // @ts-ignore
-const value2 = (<MissingPanel>
-    {uncoveredAfterPrefix}
-  </MissingPanel>
-);
+const value2 = <MissingPanel>{uncoveredAfterPrefix}</MissingPanel>;

@@ -7,13 +7,15 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(
-  left | value // tail
-) satisfies T;
+(left |
+  (
+    value // tail
+  )) satisfies T;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-(
-  left | value // tail
-) satisfies T;
+(left |
+  (
+    value // tail
+  )) satisfies T;

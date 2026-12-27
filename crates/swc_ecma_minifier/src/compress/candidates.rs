@@ -1047,11 +1047,9 @@ impl Candidates {
                 }
                 candidates.constructors.insert(node);
                 let index = usize::from(index);
-                if index == builtins::NUMBER && !declarations.safe_global_reads.contains(node) {
+                if index == builtins::NUMBER && !order.is_safe_global(node) {
                     number_static_safe = false;
-                } else if index == builtins::STRING
-                    && !declarations.safe_global_reads.contains(node)
-                {
+                } else if index == builtins::STRING && !order.is_safe_global(node) {
                     string_static_safe = false;
                 }
             }
@@ -1072,7 +1070,7 @@ impl Candidates {
             && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0
             && math_candidates
                 .iter()
-                .all(|&node| declarations.safe_global_reads.contains(node))
+                .all(|&node| order.is_safe_global(node))
         {
             candidates.has_math_reads = true;
             candidates.math_reads.grow_to(node_count);
@@ -1091,7 +1089,6 @@ impl Candidates {
                 has_own_arguments,
                 node_count,
                 declarations.patched_globals,
-                &declarations.safe_global_reads,
                 options.conditionals,
                 &mut candidates.collapse,
                 &mut candidates.flags,

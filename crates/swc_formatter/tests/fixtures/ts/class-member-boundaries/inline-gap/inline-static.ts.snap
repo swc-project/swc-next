@@ -9,4 +9,6 @@ a; static {} }
 ---------- Output ----------
 class A {
   x = // @ts-expect-error
-    a; static {} }
+    a
+  static {}
+}

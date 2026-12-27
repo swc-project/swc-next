@@ -8,17 +8,16 @@ import type
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-import type {
-  // prettier-ignore
-  first   as   First,
-  second as Second,
-} from "data";
+import type
+// prettier-ignore
+{ first   as   First, second as Second } from "data";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-import type {
-  // prettier-ignore
+import type
+// prettier-ignore
+{
   first   as   First,
   second as Second,
 } from "data";
@@ -26,8 +25,9 @@ import type {
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-import type {
-  // prettier-ignore
+import type
+// prettier-ignore
+{
   first   as   First,
   second as Second,
 } from "data"

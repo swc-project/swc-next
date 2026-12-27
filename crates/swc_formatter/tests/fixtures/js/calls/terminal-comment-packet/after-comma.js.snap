@@ -12,10 +12,8 @@ f(a
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 f(
-  a
+  a,
   // c
-  ,
-
   // @ts-ignore
 )
 
@@ -23,9 +21,7 @@ f(
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 f(
-  a
+  a,
   // c
-  ,
-
   // @ts-ignore
 );

@@ -12,6 +12,8 @@ test ? (
 test
   ? (
       // @ts-ignore
-      /** @type {number} */ (first)
+      /** @type {number} */ (
+        first
+      )
     )
   : other;

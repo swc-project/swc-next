@@ -8,13 +8,31 @@ if (someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourth
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-if (someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth)) { // eslint-disable-line no-prototype-builtins
+if (
+  someObject.hasOwnProperty(
+    someKeyName,
+    anotherKeyName,
+    thirdArgument,
+    fourthArgument,
+    fifth,
+  )
+) {
+  // eslint-disable-line no-prototype-builtins
   work();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-if (someObject.hasOwnProperty(someKeyName, anotherKeyName, thirdArgument, fourthArgument, fifth)) { // eslint-disable-line no-prototype-builtins
+if (
+  someObject.hasOwnProperty(
+    someKeyName,
+    anotherKeyName,
+    thirdArgument,
+    fourthArgument,
+    fifth,
+  )
+) {
+  // eslint-disable-line no-prototype-builtins
   work()
 }

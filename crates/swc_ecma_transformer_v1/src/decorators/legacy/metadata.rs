@@ -85,6 +85,7 @@ impl ParamMetadata<'_, '_, '_> {
 }
 
 impl<'ast> VisitMut<'ast> for ParamMetadata<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -565,6 +566,7 @@ fn is_str(ast: &Ast<'_>, ty: TsType) -> bool {
 }
 
 impl<'ast> VisitMut<'ast> for Metadata<'_, 'ast, '_> {
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }

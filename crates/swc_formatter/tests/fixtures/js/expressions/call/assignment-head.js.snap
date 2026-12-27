@@ -10,31 +10,35 @@ result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
+result = (
   // first
   /* second */
-  [entry].method();
+  [entry]
+).method();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result =
+result = (
   // first
   /* second */
-  [entry].method();
+  [entry]
+).method();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-result =
+result = (
   // first
   /* second */
-  [entry].method()
+  [entry]
+).method()
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"es5"}
 ---------- Output ----------
-result =
+result = (
   // first
   /* second */
-  [entry].method();
+  [entry]
+).method();

@@ -12,15 +12,11 @@ declare function C<T>(props: { known?: string }): any;
 ---------- Output ----------
 declare function C<T>(props: { known?: string }): any;
 // @ts-ignore
-<C<MissingType>
-  extra="x"
-></C>;
+<C<MissingType> extra="x"></C>;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 declare function C<T>(props: { known?: string }): any
 // @ts-ignore
-<C<MissingType>
-  extra="x"
-></C>
+<C<MissingType> extra="x"></C>

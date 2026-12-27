@@ -9,21 +9,24 @@ type F = (a: A, b: B // @ts-ignore
 ---------- Output ----------
 type F = (
   a: A,
-  b: B // @ts-ignore
-  /* d */) => C;
+  b: B, // @ts-ignore
+  /* d */
+) => C;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 type F = (
   a: A,
-  b: B // @ts-ignore
-  /* d */) => C;
+  b: B, // @ts-ignore
+  /* d */
+) => C;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 type F = (
   a: A,
-  b: B // @ts-ignore
-  /* d */) => C
+  b: B, // @ts-ignore
+  /* d */
+) => C

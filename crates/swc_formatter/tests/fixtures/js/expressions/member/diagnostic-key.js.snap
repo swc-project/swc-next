@@ -11,7 +11,8 @@ firstLongName + secondLongName
 ---------- Output ----------
 object[
   // @ts-expect-error
-  firstLongName + secondLongName
+  firstLongName +
+    secondLongName
 ];
 
 ---------- Options ----------
@@ -35,5 +36,6 @@ object[
 ---------- Output ----------
 object[
   // @ts-expect-error
-  firstLongName + secondLongName
+  firstLongName +
+    secondLongName
 ]

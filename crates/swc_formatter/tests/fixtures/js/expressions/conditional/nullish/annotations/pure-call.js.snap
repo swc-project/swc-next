@@ -6,5 +6,4 @@ condition ? /*#__PURE__*/ removed() ?? 0 : 0;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-condition ? (/*#__PURE__*/ removed() ?? 0) : 0;
-
+condition ? /*#__PURE__*/ (removed() ?? 0) : 0;

@@ -3,23 +3,23 @@ use crate::common::{
     TraverseCtx, build as b, constructor::default_constructor, resolver::context::Resolver,
     var_declarations::VarDeclarationsStore,
 };
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::*;
 
 pub(crate) struct PrivatePropertyInObjectPass {
     cls_stack: Vec<ClassData>,
     prepend_exprs_stack: Vec<Vec<Expr>>,
-    injected_vars: HashSet<SymbolId>,
+    injected_vars: FxHashSet<SymbolId>,
     vars: VarDeclarationsStore,
 }
 struct ClassData {
     ident: Option<BindingIdentifier>,
     scope: ScopeId,
     expression: bool,
-    privates: HashSet<String>,
-    methods: HashSet<String>,
-    statics: HashSet<String>,
-    names_used_for_brand_checks: HashSet<String>,
+    privates: FxHashSet<String>,
+    methods: FxHashSet<String>,
+    statics: FxHashSet<String>,
+    names_used_for_brand_checks: FxHashSet<String>,
     vars: Vec<VariableDeclarator>,
     initializers: Vec<Expr>,
     constructor_exprs: Vec<Expr>,
@@ -29,7 +29,7 @@ impl PrivatePropertyInObjectPass {
         Self {
             cls_stack: Vec::new(),
             prepend_exprs_stack: Vec::new(),
-            injected_vars: HashSet::new(),
+            injected_vars: FxHashSet::default(),
             vars: VarDeclarationsStore::default(),
         }
     }
@@ -108,9 +108,9 @@ impl PrivatePropertyInObjectPass {
             ident: node.id(ctx.ast),
             scope: ctx.state.resolver.fresh_scope(),
             expression: node.class_type(ctx.ast) == ClassType::ClassExpression,
-            privates: HashSet::new(),
-            methods: HashSet::new(),
-            statics: HashSet::new(),
+            privates: FxHashSet::default(),
+            methods: FxHashSet::default(),
+            statics: FxHashSet::default(),
             names_used_for_brand_checks: names(ctx.ast, node.body(ctx.ast), true),
             vars: Vec::new(),
             initializers: Vec::new(),
@@ -340,7 +340,7 @@ impl PrivatePropertyInObjectPass {
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transformer/src/es2022/private_property_in_object.rs#L622>.
 struct ClassAnalyzer<'a, 'ast> {
     ast: &'a Ast<'ast>,
-    brand_check_names: HashSet<String>,
+    brand_check_names: FxHashSet<String>,
     ignore_class: bool,
 }
 impl<'ast> Visit<'ast> for ClassAnalyzer<'_, 'ast> {
@@ -367,10 +367,10 @@ fn names<'a, 'ast>(
     ast: &'a Ast<'ast>,
     node: impl VisitWith<'ast, ClassAnalyzer<'a, 'ast>>,
     ignore_class: bool,
-) -> HashSet<String> {
+) -> FxHashSet<String> {
     let mut finder = ClassAnalyzer {
         ast,
-        brand_check_names: HashSet::new(),
+        brand_check_names: FxHashSet::default(),
         ignore_class,
     };
     // The class itself is the analysis root; only nested classes are skipped.

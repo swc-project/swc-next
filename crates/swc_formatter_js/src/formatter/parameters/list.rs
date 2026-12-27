@@ -1,8 +1,8 @@
 //! Parameter lists in callable types and bodyless signatures.
 
 use swc_next_ecma_ast::{
-    Comment, CommentKind, FormalParameterItemData, FormalParameterPatternData, FormalParameters,
-    GetSpan, Span, TsThisParameter, TsType, TsTypeData,
+    FormalParameterItemData, FormalParameterPatternData, FormalParameters, GetSpan, Span,
+    TsThisParameter, TsType, TsTypeData,
 };
 
 use super::{CallableParameter, Formatter, SignatureParameterHug};
@@ -11,20 +11,12 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
     DelimitedClose, FollowingItem, ListLayout, ListPosition, TrailingCommaPolicy,
 };
-use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, DelimitedSuppression};
-use crate::formatter::types::TypeGap;
 use crate::{FormatError, TrailingCommas, document::Writer};
 
 struct CallableTerminal {
     parameter: CallableParameter,
     closing: LineConstraint,
-}
-
-enum ParameterOpening {
-    List,
-    Incoming { packet: Span, target_start: u32 },
-    TrailingLine { comment: Comment, next_start: u32 },
 }
 
 pub(in crate::formatter) struct CallableParameters {
@@ -35,7 +27,6 @@ pub(in crate::formatter) struct CallableParameters {
     source_head: Option<CallableParameter>,
     suppressed_tail: Option<CallableParameter>,
     terminal: Option<CallableTerminal>,
-    opening: ParameterOpening,
 }
 
 impl CallableParameters {
@@ -90,7 +81,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_head: None,
             suppressed_tail: None,
             terminal: None,
-            opening: ParameterOpening::List,
         }
     }
 
@@ -200,105 +190,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(first)
     }
 
-    pub(in crate::formatter) fn prepare_bodyless_parameter_gap(
-        &self,
-        parameters: &mut CallableParameters,
-        gap: Span,
-        source: bool,
-    ) -> Result<TypeGap<'ast>, FormatError> {
-        let comments = self.source_comments_in_range(gap);
-        let relocated = !source
-            && !comments.is_empty()
-            && comments
-                .iter()
-                .all(|comment| comment.kind == CommentKind::Block)
-            && self.line_breaks(gap.start, gap.end) == 0
-            && self.prepare_incoming_parameter_head(parameters, gap)?;
-        Ok(self.prepare_type_gap(
-            if relocated {
-                Span::new(gap.end, gap.end)
-            } else {
-                gap
-            },
-            source,
-        ))
-    }
-
-    /// The real first parameter owns an ordinary packet immediately before its opener.
-    /// An empty frame has no such target, and its existing inner packet stays ordered.
-    pub(in crate::formatter) fn prepare_incoming_parameter_head(
-        &self,
-        parameters: &mut CallableParameters,
-        packet: Span,
-    ) -> Result<bool, FormatError> {
-        let comments = self.source_comments_in_range(packet);
-        if comments.is_empty()
-            || !self
-                .comment_binding(comments, packet, None)
-                .allows_relocation(None)
-        {
-            return Ok(false);
-        }
-        let Some(first) = self.first_callable_parameter(parameters)? else {
-            return Ok(false);
-        };
-        let target = first.span(self.ast);
-        let leading = Span::new(parameters.node.span(self.ast).start + 1, target.start);
-        if !self
-            .comment_binding(
-                self.source_comments_in_range(leading),
-                leading,
-                Some(target),
-            )
-            .allows_relocation(Some(target))
-        {
-            return Ok(false);
-        }
-        parameters.opening = ParameterOpening::Incoming {
-            packet,
-            target_start: target.start,
-        };
-        parameters.hug = None;
-        Ok(true)
-    }
-
-    /// Resolve the opener after any incoming packet so its suffix cannot
-    /// overtake comments moved from before the parenthesis.
-    pub(in crate::formatter) fn prepare_parameter_opening_line(
-        &self,
-        parameters: &mut CallableParameters,
-    ) -> Result<(), FormatError> {
-        if self.ast.comments().is_empty()
-            || parameters.source_head.is_some()
-            || !matches!(parameters.opening, ParameterOpening::List)
-        {
-            return Ok(());
-        }
-        let Some(first) = self.first_callable_parameter(parameters)? else {
-            return Ok(());
-        };
-        let gap = Span::new(
-            parameters.node.span(self.ast).start + 1,
-            first.span(self.ast).start,
-        );
-        let comments = self.source_comments_in_range(gap);
-        if let Some((&comment, rest)) = comments.split_first()
-            && comment.kind == CommentKind::Line
-            && self
-                .source(Span::new(gap.start, comment.span.start))
-                .chars()
-                .all(is_source_horizontal_whitespace)
-            && self.comment_roles(comment).is_empty()
-            && self.comment_directive(comment).is_none()
-        {
-            parameters.opening = ParameterOpening::TrailingLine {
-                comment,
-                next_start: rest.first().map_or(gap.end, |next| next.span.start),
-            };
-        }
-        Ok(())
-    }
-
     pub(in crate::formatter) fn prepare_callable_parameter_tail(
         &self,
         parameters: &mut CallableParameters,
@@ -354,39 +245,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(parameters.this_parameter.map(CallableParameter::This))
     }
 
-    fn format_parameter_opening(
-        &mut self,
-        opening: ParameterOpening,
-        content: Span,
-        writer: &mut Writer<'ast>,
-    ) -> Result<u32, FormatError> {
-        if let ParameterOpening::TrailingLine {
-            comment,
-            next_start,
-        } = opening
-        {
-            let comments = self.comments.claim_between(comment.span)?;
-            self.format_inline_trailing_comments(comments, writer)?;
-            self.comment_gap_after(comment, next_start, writer);
-            return Ok(comment.span.end);
-        }
-        self.opening_line_constraint(content)
-            .write_breakable(writer, FlatSeparator::Empty);
-        if let ParameterOpening::Incoming {
-            packet,
-            target_start,
-        } = opening
-        {
-            let comments = self.comments.claim_between(packet)?;
-            self.format_comment_run(
-                comments,
-                CommentRunLayout::FlatLeading(target_start),
-                writer,
-            )?;
-        }
-        Ok(content.start)
-    }
-
     pub(in crate::formatter) fn format_callable_parameters(
         &mut self,
         parameters: CallableParameters,
@@ -395,19 +253,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let span = parameters.node.span(ast);
         let content = Span::new(span.start + 1, span.end - 1);
-        let sensitive_content = self.diagnostic_range_is_sensitive(content);
-        let last = if sensitive_content {
-            self.last_callable_parameter(&parameters)?
-        } else {
-            None
-        };
-        let closing = if sensitive_content {
-            DelimitedClose::SourceComma(self.terminal_close_boundary(content, || {
-                last.map(|last| (last.span(ast), content.start))
-            }))
-        } else {
-            DelimitedClose::Source
-        };
+        let closing = DelimitedClose::Source;
         let has_parameters = parameters.has_parameters();
         let hug = parameters
             .hug
@@ -439,22 +285,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map(|node| Ok(CallableParameter::Rest(node))),
             );
         writer.text("(");
+        if !has_parameters {
+            let comments = self.comments.claim_between(content)?;
+            self.format_empty_list_comments(content, comments, writer)?;
+            writer.text(")");
+            return Ok(());
+        }
         let write_items = |writer: &mut Writer<'ast>| {
-            let start = if hug.is_none()
-                && (has_parameters || !self.comments.in_range(content).is_empty())
-            {
-                self.format_parameter_opening(parameters.opening, content, writer)?
-            } else {
-                content.start
-            };
             let mut members = members.peekable();
-            let mut position = ListPosition::new(start, ContentMode::Formatted);
+            let mut position = ListPosition::new(content.start, ContentMode::Formatted);
             while let Some(member) = members.next() {
                 let member = member?;
                 let member_span = member.span(ast);
                 if let Some(separator) = position.separator {
-                    let (_, constraint) = position.separator_constraint(self, member_span.start)?;
-                    ListLayout::Lines.separator(separator, constraint, writer);
+                    ListLayout::Lines.separator(separator, writer);
+                } else if hug.is_none() {
+                    self.write_list_opening(Span::new(content.start, member_span.start), writer);
                 }
                 let following = match members.peek() {
                     Some(Ok(node)) => FollowingItem::Node(node.span(ast)),
@@ -470,7 +316,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             following: ContentMode::Formatted,
                         })
                     });
-                let mut item = self.prepare_delimited_item(
+                let mut item = self.prepare_delimited_item_with_comments(
                     member_span,
                     following,
                     Span::new(position.end, content.end),
@@ -479,7 +325,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && !matches!(member, CallableParameter::Rest(_))
                             && self.options.trailing_commas == TrailingCommas::All,
                     ),
-                    position.transition,
+                    position.item_opening(),
                     writer,
                 )?;
                 position.apply_leading_mode(&mut item);
@@ -499,29 +345,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let boundary = self.prepare_comment_boundary(dangling, end, content.end);
             self.comments.claim(dangling)?;
             self.format_comment_run(dangling, CommentRunLayout::Lines, writer)?;
-            Ok::<_, FormatError>((
-                dangling.last().map_or(end, |comment| comment.span.end),
-                boundary.gap(),
-                position.terminal_close,
-            ))
+            Ok::<_, FormatError>(boundary.gap())
         };
-        let (end, gap, terminal_close) = if hug.is_some() {
+        let gap = if hug.is_some() {
             write_items(writer)?
         } else {
             writer.indent(write_items)?
         };
-        if hug.is_none() && (has_parameters || end != content.start) {
+        if hug.is_none() {
             if let Some(terminal) = &parameters.terminal {
                 terminal
                     .closing
                     .write_breakable(writer, FlatSeparator::Empty);
             } else {
-                if let Some(terminal_close) = terminal_close {
-                    terminal_close.write_breakable(writer, FlatSeparator::Empty);
-                } else {
-                    gap.constraint()
-                        .write_breakable(writer, FlatSeparator::Empty);
-                }
+                gap.constraint()
+                    .write_breakable(writer, FlatSeparator::Empty);
             }
         }
         writer.text(")");

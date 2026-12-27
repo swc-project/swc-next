@@ -8,10 +8,14 @@ const identity = <T,>(value: MissingType): T => value;
 {"indentStyle":"space","lineWidth":32,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-const identity = <T,>(value: MissingType): T => value;
+const identity = <T,>(
+  value: MissingType,
+): T => value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":32,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const identity = <T,>(value: MissingType): T => value
+const identity = <T,>(
+  value: MissingType,
+): T => value

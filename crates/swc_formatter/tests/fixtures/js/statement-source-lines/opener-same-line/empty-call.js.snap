@@ -7,11 +7,13 @@ lookup( // eslint-disable-line no-undef
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-lookup( // eslint-disable-line no-undef
+lookup(
+  // eslint-disable-line no-undef
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-lookup( // eslint-disable-line no-undef
+lookup(
+  // eslint-disable-line no-undef
 )

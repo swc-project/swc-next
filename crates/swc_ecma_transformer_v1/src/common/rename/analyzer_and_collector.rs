@@ -170,6 +170,8 @@ impl<'ast> AnalyzerAndCollector<'_, 'ast> {
 }
 
 impl<'a> Visit<'a> for AnalyzerAndCollector<'_, 'a> {
+    /// SWC analyzer skips TypeScript types: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer_and_collector.rs#L83>.
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
@@ -461,7 +463,4 @@ impl<'a> Visit<'a> for AnalyzerAndCollector<'_, 'a> {
             }
         }
     }
-
-    /// SWC analyzer skips TypeScript types: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/analyzer_and_collector.rs#L83>.
-    fn visit_ts_type(&mut self, _: TsType) {}
 }

@@ -38,6 +38,8 @@ impl Operator<'_, '_> {
 }
 
 impl<'a> VisitMut<'a> for Operator<'_, 'a> {
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L101>.
+    const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'a> {
         self.ast
     }
@@ -234,11 +236,6 @@ impl<'a> VisitMut<'a> for Operator<'_, 'a> {
                 let _ = member.object(self.ast).visit_mut_with(self);
             }
         }
-        None
-    }
-
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/rename/ops.rs#L101>.
-    fn visit_mut_ts_type(&mut self, _: TsType) -> Option<TsType> {
         None
     }
 }

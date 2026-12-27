@@ -6,5 +6,4 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/*#__PURE__*/ removed() ?? 0 ? yes : no;
-
+/*#__PURE__*/ (removed() ?? 0) ? yes : no;

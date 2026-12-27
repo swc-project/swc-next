@@ -326,7 +326,7 @@ test("calls select their layout from the formatted template argument", async () 
   await check(mixed, reference);
 });
 
-test("fallback keeps raw CSS while JS still owns interpolations", async () => {
+test("CSS guest selection keeps JavaScript in charge of interpolations", async () => {
   await check("css`color:${a+b};`", "css`color:${a + b};`;\n", {
     embeddedLanguageFormatting: "off",
   });
@@ -345,7 +345,7 @@ test("fallback keeps raw CSS while JS still owns interpolations", async () => {
   );
   await check(
     "// @ts-expect-error\ncss`color:${missing};`",
-    "// @ts-expect-error\ncss`color:${missing};`;\n",
+    "// @ts-expect-error\ncss`\n  color: ${missing};\n`;\n",
     { parser: "swc-ts" },
   );
   const invalid =

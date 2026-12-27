@@ -9,32 +9,30 @@ Missing & string
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-type A = (
-// @ts-expect-error
-Missing & string
-)[];
+type A =
+  // @ts-expect-error
+  (Missing & string)[];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-type A = (
-// @ts-expect-error
-Missing & string
-)[];
+type A =
+  // @ts-expect-error
+  (Missing &
+    string)[];
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 type A =
-  (
-// @ts-expect-error
-Missing & string
-)[]
+  // @ts-expect-error
+  (Missing &
+    string)[]
 
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20,"trailingCommas":"none"}
 ---------- Output ----------
-type A = (
-// @ts-expect-error
-Missing & string
-)[];
+type A =
+	// @ts-expect-error
+	(Missing &
+		string)[];

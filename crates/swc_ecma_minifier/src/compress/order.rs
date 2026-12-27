@@ -11,6 +11,20 @@ use swc_next_ecma_ast::NodeId;
 /// container tail of `TreeOrder::data` rather than a direct leaf start.
 const CONTAINER_BIT: u32 = 1 << 31;
 
+/// Bit 30 on leaf entries marking an `IdentifierReference` in a non-escaping
+/// position for `collapse::Builder` and builtin global checks (an unwritten
+/// member object, a call or `new` callee, a `typeof` operand, or a binary
+/// operand). Stored inline in `TreeOrder::data` so recording it shares the
+/// single leaf store with zero extra allocation or memory traffic.
+const SAFE_GLOBAL_BIT: u32 = 1 << 30;
+
+/// Mask extracting the 30-bit pre-order start number from a leaf entry.
+const LEAF_START_MASK: u32 = SAFE_GLOBAL_BIT - 1;
+
+/// Upper bound on `node_count` so every pre-order tick fits below
+/// `SAFE_GLOBAL_BIT` and every container offset fits below `CONTAINER_BIT`.
+const MAX_NODES: usize = (SAFE_GLOBAL_BIT as usize) / 2;
+
 /// The extent of a node in a pre-order numbering of the tree: `start` is the
 /// number of the node, and `end` is one past the number of its last
 /// descendant. The extent of a node holds the extents of its descendants,
@@ -58,6 +72,7 @@ impl TreeOrder {
         if nodes == 0 {
             return Self::default();
         }
+        assert!(nodes < MAX_NODES, "AST node count exceeds TreeOrder limit");
         // Non-complex `FormalParameters` and `FunctionBody` nodes are not
         // recorded in `TreeOrder`, so roughly `nodes / 16` containers suffice.
         let extra = if nodes < 64 { 8 } else { (nodes >> 4) * 2 };
@@ -65,7 +80,7 @@ impl TreeOrder {
         data.truncate(nodes);
         Self {
             data,
-            node_count: u32::try_from(nodes).unwrap_or(u32::MAX),
+            node_count: nodes as u32,
             last: 0,
         }
     }
@@ -92,58 +107,110 @@ impl TreeOrder {
         let start = self.tick();
         let index = node.index();
         debug_assert!(index < self.node_count as usize);
-        if let Some(slot) = self.data.get_mut(index) {
-            if start < CONTAINER_BIT {
-                *slot = start;
-            } else {
-                self.record_leaf_overflow(index, start);
-            }
+        debug_assert!(start < SAFE_GLOBAL_BIT);
+        // SAFETY: `self.data` is initialized with `self.node_count` slots and
+        // only ever grows; `scan` visits only nodes belonging to that AST.
+        unsafe {
+            *self.data.get_unchecked_mut(index) = start;
         }
     }
 
-    #[cold]
-    #[inline(never)]
-    fn record_leaf_overflow(&mut self, index: usize, start: u32) {
-        let encoded = self.push_container(Extent {
-            start,
-            end: start + 1,
-        });
-        if let Some(slot) = self.data.get_mut(index) {
-            *slot = encoded;
+    /// Numbers a leaf `node` and records it as a safe (non-escaping) global
+    /// read in the same single write.
+    #[inline(always)]
+    pub(super) fn leaf_safe(&mut self, node: NodeId) {
+        let start = self.tick();
+        let index = node.index();
+        debug_assert!(index < self.node_count as usize);
+        debug_assert!(start < SAFE_GLOBAL_BIT);
+        // SAFETY: `self.data` is initialized with `self.node_count` slots and
+        // only ever grows; `scan` visits only nodes belonging to that AST.
+        unsafe {
+            *self.data.get_unchecked_mut(index) = start | SAFE_GLOBAL_BIT;
+        }
+    }
+
+    /// Marks an already-numbered leaf `node` as a safe global read.
+    #[inline]
+    pub(super) fn mark_safe(&mut self, node: NodeId) {
+        let index = node.index();
+        debug_assert!(index < self.node_count as usize);
+        // SAFETY: `index < self.node_count <= self.data.len()`.
+        let slot = unsafe { self.data.get_unchecked_mut(index) };
+        debug_assert!(*slot != 0 && *slot & CONTAINER_BIT == 0);
+        *slot |= SAFE_GLOBAL_BIT;
+    }
+
+    /// Clears the safe-global marker on `node` (e.g. when a member object is
+    /// written or deleted through a property).
+    #[inline]
+    pub(super) fn clear_safe(&mut self, node: NodeId) {
+        let index = node.index();
+        debug_assert!(index < self.node_count as usize);
+        // SAFETY: `index < self.node_count <= self.data.len()`.
+        let slot = unsafe { self.data.get_unchecked_mut(index) };
+        if *slot & CONTAINER_BIT == 0 {
+            *slot &= !SAFE_GLOBAL_BIT;
+        }
+    }
+
+    /// Whether `node` was visited as a leaf in a non-escaping position for
+    /// global stability checks.
+    #[inline]
+    pub(super) fn is_safe_global(&self, node: NodeId) -> bool {
+        let index = node.index();
+        if index < self.node_count as usize {
+            // SAFETY: `index < self.node_count <= self.data.len()`.
+            let raw = unsafe { *self.data.get_unchecked(index) };
+            (raw & (CONTAINER_BIT | SAFE_GLOBAL_BIT)) == SAFE_GLOBAL_BIT
+        } else {
+            false
         }
     }
 
     /// Records and returns the completed extent of a container `node` entered
     /// at `start` (from [`Self::tick`]) after its descendants have been walked.
-    #[inline(never)]
+    #[inline]
     pub(super) fn finish(&mut self, node: NodeId, start: u32) -> Extent {
-        let extent = Extent {
-            start,
-            end: self.last + 1,
-        };
+        let end = self.last + 1;
+        let extent = Extent { start, end };
         let index = node.index();
         debug_assert!(index < self.node_count as usize);
-        if index < self.node_count as usize {
-            let encoded = if extent.end == start + 1 && start.wrapping_sub(1) < CONTAINER_BIT - 1 {
-                start
-            } else {
-                self.push_container(extent)
-            };
-            if let Some(slot) = self.data.get_mut(index) {
-                *slot = encoded;
-            }
+        debug_assert!(start < SAFE_GLOBAL_BIT);
+        let encoded = if end == start + 1 {
+            start
+        } else {
+            self.push_container(extent)
+        };
+        // SAFETY: `index < self.node_count <= self.data.len()`.
+        unsafe {
+            *self.data.get_unchecked_mut(index) = encoded;
         }
         extent
     }
 
-    #[inline]
+    #[inline(always)]
     fn push_container(&mut self, extent: Extent) -> u32 {
-        let offset = self.data.len() as u32;
+        let len = self.data.len();
+        if self.data.capacity() - len < 2 {
+            self.grow_container();
+        }
+        let offset = len as u32;
         debug_assert!(offset < CONTAINER_BIT);
-        self.data.reserve(2);
-        self.data.push(extent.start);
-        self.data.push(extent.end);
+        // SAFETY: `self.data.capacity() >= len + 2` after the check above.
+        unsafe {
+            let ptr = self.data.as_mut_ptr().add(len);
+            ptr.write(extent.start);
+            ptr.add(1).write(extent.end);
+            self.data.set_len(len + 2);
+        }
         CONTAINER_BIT | offset
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow_container(&mut self) {
+        self.data.reserve(2);
     }
 
     #[inline]
@@ -161,12 +228,13 @@ impl TreeOrder {
     pub(super) fn start(&self, node: NodeId) -> u32 {
         let index = node.index();
         let raw = if index < self.node_count as usize {
-            self.data.get(index).copied().unwrap_or(0)
+            // SAFETY: `index < self.node_count <= self.data.len()`.
+            unsafe { *self.data.get_unchecked(index) }
         } else {
             0
         };
         if raw & CONTAINER_BIT == 0 {
-            raw
+            raw & LEAF_START_MASK
         } else {
             self.container_start(raw)
         }
@@ -185,14 +253,16 @@ impl TreeOrder {
     pub(super) fn extent(&self, node: NodeId) -> Extent {
         let index = node.index();
         let raw = if index < self.node_count as usize {
-            self.data.get(index).copied().unwrap_or(0)
+            // SAFETY: `index < self.node_count <= self.data.len()`.
+            unsafe { *self.data.get_unchecked(index) }
         } else {
             0
         };
         if raw & CONTAINER_BIT == 0 {
+            let start = raw & LEAF_START_MASK;
             Extent {
-                start: raw,
-                end: raw + u32::from(raw != 0),
+                start,
+                end: start + u32::from(start != 0),
             }
         } else {
             self.container(raw)

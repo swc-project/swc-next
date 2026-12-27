@@ -11,8 +11,8 @@ interface Cache {
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 interface Cache {
-  put<T>(
-    /* value */ // Store an entry
+  put<T> /* value */(
+    // Store an entry
     value: T,
   ): void;
 }

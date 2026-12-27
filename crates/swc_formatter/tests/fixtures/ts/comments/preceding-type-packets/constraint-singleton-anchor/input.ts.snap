@@ -6,11 +6,11 @@ type T<A extends /* prettier-ignore */ | \u0041> = A;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-type T<A /* prettier-ignore */ extends A> = A;
+type T<A extends /* prettier-ignore */ | A> = A;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 type T<
-  A /* prettier-ignore */ extends A,
+  A extends /* prettier-ignore */ | A,
 > = A;

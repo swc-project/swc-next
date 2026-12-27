@@ -10,15 +10,16 @@ const outsideSentinel: number = "x";
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // @ts-expect-error
-const fn = (foo: boolean) =>
-  foo ? missingA : missingB;
+const fn = (foo: boolean) => (foo ? missingA : missingB);
 const outsideSentinel: number = "x";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":28}
 ---------- Output ----------
 // @ts-expect-error
-const fn = (foo: boolean) =>
+const fn = (
+  foo: boolean,
+) =>
   foo ? missingA : missingB;
 const outsideSentinel: number =
   "x";
@@ -27,7 +28,9 @@ const outsideSentinel: number =
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-const fn = (foo: boolean) =>
+const fn = (
+  foo: boolean,
+) =>
   foo
     ? missingA
     : missingB

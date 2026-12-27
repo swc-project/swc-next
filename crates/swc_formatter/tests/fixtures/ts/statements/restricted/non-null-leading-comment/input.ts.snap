@@ -14,8 +14,8 @@ function f() {
 function f() {
   return (
     // ordinary
-    (value++)!
-  );
+    value++
+  )!;
 }
 
 ---------- Options ----------
@@ -24,8 +24,8 @@ function f() {
 function f() {
   return (
     // ordinary
-    (value++)!
-  )
+    value++
+  )!
 }
 
 ---------- Options ----------
@@ -34,8 +34,8 @@ function f() {
 function f() {
   return (
     // ordinary
-    (value++)!
-  );
+    value++
+  )!;
 }
 
 ---------- Options ----------
@@ -44,6 +44,6 @@ function f() {
 function f() {
 	return (
 		// ordinary
-		(value++)!
-	);
+		value++
+	)!;
 }

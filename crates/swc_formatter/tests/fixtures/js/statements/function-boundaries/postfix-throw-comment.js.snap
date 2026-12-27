@@ -12,8 +12,8 @@ a
 function f() {
   throw (
     // c
-    a++
-  );
+    a
+  )++;
 }
 
 ---------- Options ----------
@@ -22,8 +22,8 @@ function f() {
 function f() {
   throw (
     // c
-    a++
-  )
+    a
+  )++
 }
 
 ---------- Options ----------
@@ -32,8 +32,8 @@ function f() {
 function f() {
   throw (
     // c
-    a++
-  );
+    a
+  )++;
 }
 
 ---------- Options ----------
@@ -42,6 +42,6 @@ function f() {
 function f() {
 	throw (
 		// c
-		a++
-	);
+		a
+	)++;
 }

@@ -8,7 +8,8 @@ type LongAliasName = MissingTypeName;
 {"indentStyle":"space","lineWidth":20,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-type LongAliasName = MissingTypeName;
+type LongAliasName =
+  MissingTypeName;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
@@ -20,10 +21,12 @@ type LongAliasName = MissingTypeName;
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type LongAliasName = MissingTypeName
+type LongAliasName =
+  MissingTypeName
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-type LongAliasName = MissingTypeName
+type LongAliasName =
+  MissingTypeName

@@ -10,8 +10,9 @@ first + second
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":8}
 ---------- Output ----------
-test // note
-  ? // @ts-ignore
+test
+  ? // note
+    // @ts-ignore
     first +
     second
   : other;

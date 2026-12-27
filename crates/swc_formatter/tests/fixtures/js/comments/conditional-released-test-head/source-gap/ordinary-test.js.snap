@@ -26,30 +26,22 @@ const result = hidden
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const result = hidden
-  ? visible()
-  : null;
+const result = hidden ? visible() : null;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const result = hidden
-  ? visible()
-  : null
+const result = hidden ? visible() : null
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const result = hidden
-  ? visible()
-  : null;
+const result = hidden ? visible() : null;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const result = hidden
-  ? visible()
-  : null
+const result = hidden ? visible() : null

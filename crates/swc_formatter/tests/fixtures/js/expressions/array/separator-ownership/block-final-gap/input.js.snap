@@ -8,8 +8,7 @@ void [/* hole */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-void [
-  /* hole */
+void [ /* hole */
 
   ,
   last,

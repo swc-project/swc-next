@@ -9,4 +9,6 @@ a; y = 1 }
 ---------- Output ----------
 class A {
   x = // @ts-expect-error
-    a; y = 1 }
+    a
+  y = 1
+}

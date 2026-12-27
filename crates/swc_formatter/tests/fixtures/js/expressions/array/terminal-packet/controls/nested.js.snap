@@ -8,5 +8,6 @@ f([x // @ts-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f([
-  x // @ts-ignore
-  /* c */]);
+  x, // @ts-ignore
+  /* c */
+]);

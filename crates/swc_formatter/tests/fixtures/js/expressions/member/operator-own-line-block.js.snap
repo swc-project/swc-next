@@ -8,19 +8,27 @@ property;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-object./* marker */ property;
+object
+  /* marker */
+  .property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-object./* marker */ property;
+object
+  /* marker */
+  .property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-object./* marker */ property;
+object
+  /* marker */
+  .property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-object./* marker */ property
+object
+  /* marker */
+  .property

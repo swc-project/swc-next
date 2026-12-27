@@ -7,4 +7,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-({ key: /* before */ value });
+({
+  key
+  /* before */: value,
+});

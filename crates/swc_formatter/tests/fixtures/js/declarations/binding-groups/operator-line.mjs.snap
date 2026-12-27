@@ -7,16 +7,25 @@ readConfig("left")("right");
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-const { alpha, beta: renamed, gamma } = // initializer
+const {
+  alpha,
+  beta: renamed,
+  gamma,
+} = // initializer
   readConfig("left")("right");
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const { alpha, beta: renamed, gamma } = readConfig("left")("right"); // initializer
+const { alpha, beta: renamed, gamma } = // initializer
+  readConfig("left")("right");
 
 ---------- Options ----------
 {"bracketSpacing":false,"indentStyle":"space","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
-const {alpha, beta: renamed, gamma} = // initializer
+const {
+  alpha,
+  beta: renamed,
+  gamma
+} = // initializer
   readConfig("left")("right")

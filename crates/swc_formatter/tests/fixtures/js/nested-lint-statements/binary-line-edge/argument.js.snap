@@ -9,20 +9,26 @@ consume(missing
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-consume(missing
-    + compute(
+consume(
+  missing +
+    compute(
       firstArgument,
       secondArgument,
       thirdArgument,
-    ), other);
+    ),
+  other,
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-consume(missing
-    + compute(
+consume(
+  missing +
+    compute(
       firstArgument,
       secondArgument,
       thirdArgument,
-    ), other)
+    ),
+  other,
+)

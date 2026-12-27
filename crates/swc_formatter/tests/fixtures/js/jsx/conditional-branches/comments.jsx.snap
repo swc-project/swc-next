@@ -28,17 +28,16 @@ flag ? (
     <Item />
     <Item />
   </Box> // tail
-)
-: (
+) : (
   fallback
 );
 flag ? (
   <Box>
     <Item />
     <Item />
-  </Box> // nil
-)
-: undefined;
+  </Box>
+) : // nil
+undefined;
 flag ? (
   /* source head */ other ? (
     value
@@ -51,22 +50,24 @@ flag ? (
 ) : (
   fallback
 );
-flag ? /*#__PURE__*/ factory() : (
-  <Box>
-    <Item />
-    <Item />
-  </Box>
-);
-flag ? (/*#__PURE__*/ factory()) : (
-  <Box>
-    <Item />
-    <Item />
-  </Box>
-);
-flag // prettier-ignore
-? (
-  factory(first, second)
+flag ? (
+  /*#__PURE__*/ factory()
 ) : (
+  <Box>
+    <Item />
+    <Item />
+  </Box>
+);
+flag ? (
+  /*#__PURE__*/ factory()
+) : (
+  <Box>
+    <Item />
+    <Item />
+  </Box>
+);
+flag ? // prettier-ignore
+factory(first, second) : (
   <Box>
     <Item />
     <Item />
@@ -89,17 +90,16 @@ flag ? (
     <Item />
     <Item />
   </Box> // tail
-)
-: (
+) : (
   fallback
 );
 flag ? (
   <Box>
     <Item />
     <Item />
-  </Box> // nil
-)
-: undefined;
+  </Box>
+) : // nil
+undefined;
 flag ? (
   /* source head */ other ? (
     value
@@ -112,23 +112,24 @@ flag ? (
 ) : (
   fallback
 );
-flag ? /*#__PURE__*/ factory() : (
-  <Box>
-    <Item />
-    <Item />
-  </Box>
-);
-flag ? (/*#__PURE__*/ factory()
+flag ? (
+  /*#__PURE__*/ factory()
 ) : (
   <Box>
     <Item />
     <Item />
   </Box>
 );
-flag // prettier-ignore
-? (
-  factory(first, second)
+flag ? (
+  /*#__PURE__*/ factory()
 ) : (
+  <Box>
+    <Item />
+    <Item />
+  </Box>
+);
+flag ? // prettier-ignore
+factory(first, second) : (
   <Box>
     <Item />
     <Item />
@@ -151,17 +152,16 @@ flag ? (
 		<Item />
 		<Item />
 	</Box> // tail
-)
-: (
+) : (
 	fallback
 );
 flag ? (
 	<Box>
 		<Item />
 		<Item />
-	</Box> // nil
-)
-: undefined;
+	</Box>
+) : // nil
+undefined;
 flag ? (
 	/* source head */ other ? (
 		value
@@ -174,23 +174,24 @@ flag ? (
 ) : (
 	fallback
 );
-flag ? /*#__PURE__*/ factory() : (
-	<Box>
-		<Item />
-		<Item />
-	</Box>
-);
-flag ? (/*#__PURE__*/ factory()
+flag ? (
+	/*#__PURE__*/ factory()
 ) : (
 	<Box>
 		<Item />
 		<Item />
 	</Box>
 );
-flag // prettier-ignore
-? (
-	factory(first, second)
+flag ? (
+	/*#__PURE__*/ factory()
 ) : (
+	<Box>
+		<Item />
+		<Item />
+	</Box>
+);
+flag ? // prettier-ignore
+factory(first, second) : (
 	<Box>
 		<Item />
 		<Item />

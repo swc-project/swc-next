@@ -12,10 +12,13 @@ x = `before${((left | (right
 ---------- Output ----------
 x = `before${
   (
-    left | right
-    // operand
-  )!.member()
-  // slot
+    (left |
+      (
+        right
+        // operand
+      ))!.member()
+    // slot
+  )
 }after${1}`;
 
 ---------- Options ----------
@@ -23,8 +26,11 @@ x = `before${
 ---------- Output ----------
 x = `before${
   (
-    left | right
-    // operand
-  )!.member()
-  // slot
+    (left |
+      (
+        right
+        // operand
+      ))!.member()
+    // slot
+  )
 }after${1}`;

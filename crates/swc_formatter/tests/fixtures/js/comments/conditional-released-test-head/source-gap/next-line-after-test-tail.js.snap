@@ -10,7 +10,9 @@ const x = (test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback;
@@ -18,7 +20,9 @@ const x = test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback
@@ -26,7 +30,9 @@ const x = test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback;
@@ -34,7 +40,9 @@ const x = test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":50,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback
@@ -42,7 +50,9 @@ const x = test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback;
@@ -50,7 +60,9 @@ const x = test /* eslint-disable-line no-undef */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const x = test /* eslint-disable-line no-undef */
+const x = (
+  test /* eslint-disable-line no-undef */
+)
   // eslint-disable-next-line no-undef
   ? first
   : fallback

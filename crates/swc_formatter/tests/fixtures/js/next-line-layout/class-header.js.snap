@@ -10,7 +10,8 @@ class Baz extends Bar { // eslint-disable-line no-unused-vars
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-class Baz extends Bar { // eslint-disable-line no-unused-vars
+class Baz extends Bar {
+  // eslint-disable-line no-unused-vars
   method() {
     return 1;
   }
@@ -20,7 +21,8 @@ class Baz extends Bar { // eslint-disable-line no-unused-vars
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-class Baz extends Bar { // eslint-disable-line no-unused-vars
+class Baz extends Bar {
+  // eslint-disable-line no-unused-vars
   method() {
     return 1
   }
@@ -30,7 +32,8 @@ class Baz extends Bar { // eslint-disable-line no-unused-vars
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-class Baz extends Bar { // eslint-disable-line no-unused-vars
+class Baz extends Bar {
+  // eslint-disable-line no-unused-vars
   method() {
     return 1;
   }
@@ -40,7 +43,8 @@ class Baz extends Bar { // eslint-disable-line no-unused-vars
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-class Baz extends Bar { // eslint-disable-line no-unused-vars
+class Baz extends Bar {
+  // eslint-disable-line no-unused-vars
   method() {
     return 1
   }

@@ -7,14 +7,17 @@ let value /* explanation */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-let value = /* explanation */ 1;
+let value /* explanation */
+= 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-let value = /* explanation */ 1;
+let value /* explanation */
+= 1;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-let value = /* explanation */ 1
+let value /* explanation */
+= 1

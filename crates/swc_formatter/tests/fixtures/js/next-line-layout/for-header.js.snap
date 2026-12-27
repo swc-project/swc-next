@@ -8,27 +8,43 @@ for (let i = 0, max = mimeTypes.length; i < max; i++) { // eslint-disable-line n
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
-for (let i = 0, max = mimeTypes.length; i < max; i++) { // eslint-disable-line no-undef
+for (
+  let i = 0,
+    max =
+      mimeTypes.length;
+  i < max;
+  i++
+) {
+  // eslint-disable-line no-undef
   a();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
-for (let i = 0, max = mimeTypes.length; i < max; i++) { // eslint-disable-line no-undef
+for (
+  let i = 0,
+    max =
+      mimeTypes.length;
+  i < max;
+  i++
+) {
+  // eslint-disable-line no-undef
   a()
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-for (let i = 0, max = mimeTypes.length; i < max; i++) { // eslint-disable-line no-undef
+for (let i = 0, max = mimeTypes.length; i < max; i++) {
+  // eslint-disable-line no-undef
   a();
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-for (let i = 0, max = mimeTypes.length; i < max; i++) { // eslint-disable-line no-undef
+for (let i = 0, max = mimeTypes.length; i < max; i++) {
+  // eslint-disable-line no-undef
   a()
 }

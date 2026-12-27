@@ -23,8 +23,7 @@ previous();
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":20,"semicolons":"as-needed","trailingCommas":"none"}
 ---------- Output ----------
 previous()
-;
-/* @__PURE__ */ (
+;/* @__PURE__ */ (
   value
 ): value is string =>
   typeof value ===

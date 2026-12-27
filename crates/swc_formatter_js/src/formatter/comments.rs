@@ -1,13 +1,13 @@
 //! Comment placement and printing at syntax boundaries.
 
-mod annotations;
 mod array;
 mod cursor;
+mod directives;
 mod punctuation;
 
-pub(super) use annotations::{CommentRoles, FileCommentAnalysis};
 pub(super) use array::ArrayCommentOwner;
 pub(super) use cursor::{CommentCursor, comments_in_range};
+pub(super) use directives::FileCommentAnalysis;
 pub(super) use punctuation::{PunctuationDestination, PunctuationTail};
 
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
@@ -30,7 +30,6 @@ pub(super) enum PreparedBoundaryComments<'ast> {
 }
 
 /// A syntax owner resolves the source target before relocating comments.
-/// Unknown annotation targets and diagnostic coverage retain the source boundary.
 #[derive(Clone, Copy)]
 pub(super) enum CommentBinding {
     Unbound,
@@ -87,8 +86,6 @@ pub(super) enum CommentRunLayout {
     },
     Leading(u32),
     GroupedLeading(u32),
-    /// A retained delimiter keeps these comments and the following token on their source lines.
-    RetainedLeading(u32),
     InlineLeading(u32),
     FlatLeading(u32),
     Lines,
@@ -158,21 +155,6 @@ pub(super) struct SourceSeparatorTransition {
     pub(super) source: Span,
     pub(super) destination: Span,
     pub(super) comma: u32,
-    pub(super) pre_packet_empty: bool,
-    pub(super) following_gap: Option<PreparedSeparatorGap>,
-}
-
-/// Following layout belongs to its real owner, not the consumed comma frontier.
-#[derive(Clone, Copy)]
-pub(super) struct PreparedSeparatorGap {
-    pub(super) owner_start: u32,
-    pub(super) layout: LineConstraint,
-}
-
-#[derive(Clone, Copy)]
-enum SourceSeparatorGap {
-    BeforePacket,
-    WithinPacket,
 }
 
 /// The certified transition reborrows its still-unclaimed comment packet.
@@ -452,7 +434,6 @@ impl CommentGap {
 }
 
 pub(super) struct PreparedLeadingCommentGap {
-    pub(super) source_breaks: u8,
     pub(super) gap: CommentGap,
 }
 
@@ -755,14 +736,172 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// The delimiter cannot own a trailing comment. A detached group may
+    /// break after the opener. Its separating blank line follows the group.
+    pub(super) fn child_opening_constraint(&self, gap: Span) -> LineConstraint {
+        let Some(first) = self.source_comments_in_range(gap).first() else {
+            return LineConstraint::Unconstrained;
+        };
+        // A standalone comment keeps its line. A block next to its child
+        // can flatten with it on either side of a source line break.
+        if self.line_breaks(gap.start, first.span.start) != 0 && self.comment_ends_line(*first) {
+            LineConstraint::NewLine(1)
+        } else {
+            LineConstraint::Unconstrained
+        }
+    }
+
+    /// Only a comment immediately following this token can own its line.
+    /// A block with code on both sides leaves the gap to the syntax owner.
+    pub(super) fn opening_comment_constraint(&self, content: Span) -> LineConstraint {
+        let Some(first) = self.source_comments_in_range(content).first() else {
+            return LineConstraint::Unconstrained;
+        };
+        self.source_comment_opening(content.start, *first)
+    }
+
+    fn source_comment_opening(&self, start: u32, first: Comment) -> LineConstraint {
+        let gap = self.source(Span::new(start, first.span.start));
+        if !gap.chars().all(is_source_whitespace) {
+            return LineConstraint::Unconstrained;
+        }
+        if gap.contains(['\n', '\r']) {
+            return LineConstraint::NewLine(1);
+        }
+        if self.comment_ends_line(first) {
+            return LineConstraint::SameLine;
+        }
+        LineConstraint::Unconstrained
+    }
+
+    pub(super) fn comment_ends_line(&self, comment: Comment) -> bool {
+        if comment.kind == CommentKind::Line {
+            return true;
+        }
+        let rest = self.ast.source()[comment.span.end as usize..]
+            .trim_start_matches(is_source_horizontal_whitespace);
+        rest.is_empty() || rest.starts_with(['\n', '\r'])
+    }
+
     pub(super) fn prepare_comment_boundary(
         &self,
         comments: &'ast [Comment],
         source_end: u32,
         next_start: u32,
     ) -> CommentBoundary<'ast> {
-        CommentBoundary::new(comments, source_end, |end| {
-            self.line_constraint(end, next_start)
+        CommentBoundary::new(comments, source_end, |_| {
+            self.line_constraint_after_comments(comments, next_start)
+        })
+    }
+
+    /// The caller owns the break immediately after this run, so no deferred
+    /// line suffix is needed.
+    pub(super) fn format_operator_line_comments(
+        &mut self,
+        comments: &'ast [Comment],
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        if comments.is_empty() {
+            return Ok(());
+        }
+        self.comments.claim(comments)?;
+        writer.space();
+        self.format_comment_run(comments, CommentRunLayout::Source, writer)
+    }
+
+    /// An unbound run starting on a fresh visual line introduces the next operand.
+    /// A comment on the left operand's line stays on that side of the operator.
+    pub(super) fn comments_introduce_operand(&self, comments: &[Comment]) -> bool {
+        comments
+            .first()
+            .is_some_and(|first| self.layout_position_starts_line(first.span.start))
+            && self.comment_binding(comments, None).allows_relocation(None)
+    }
+
+    /// An initial run ending in a line comment can include adjacent unbound
+    /// blocks. The owner decides where to start that line.
+    pub(super) fn child_has_line_comment_prefix(&self, comments: &'ast [Comment]) -> bool {
+        let Some(first) = comments.first() else {
+            return false;
+        };
+        if first.kind == CommentKind::Line {
+            return true;
+        }
+        if comments.len() == 1 {
+            return false;
+        }
+        let prefix = self.inline_comment_prefix(comments, first.span.start);
+        prefix
+            .last()
+            .is_some_and(|last| last.kind == CommentKind::Line)
+            && self.comment_binding(prefix, None).allows_relocation(None)
+    }
+
+    /// The syntax owner has placed this run before a single child. Only the
+    /// final break may fold. Keep separate comment lines and blank lines intact.
+    pub(super) fn can_join_child(&self, comments: &[Comment], next: u32) -> bool {
+        let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
+            return false;
+        };
+        last.kind == CommentKind::Block
+            && self.can_join_child_after_block(Span::new(first.span.start, last.span.end), next)
+    }
+
+    fn can_join_child_after_block(&self, run: Span, next: u32) -> bool {
+        run.end <= next
+            && self.line_breaks(run.end, next) == 1
+            && self.line_breaks(run.start, run.end) == 0
+            && !self.has_suppression_in(run)
+    }
+
+    pub(super) fn can_join_inline_child(
+        &self,
+        comments: &[Comment],
+        start: u32,
+        next: u32,
+    ) -> bool {
+        self.can_join_child(comments, next)
+            && comments
+                .first()
+                .is_some_and(|first| self.line_breaks(start, first.span.start) == 0)
+    }
+
+    pub(super) fn inline_child_layout(&self, comments: &[Comment], next: u32) -> CommentRunLayout {
+        if self.can_join_child(comments, next) {
+            CommentRunLayout::FlatLeading(next)
+        } else {
+            CommentRunLayout::InlineLeading(next)
+        }
+    }
+
+    pub(super) fn source_leading_layout(
+        &self,
+        comments: &[Comment],
+        next: u32,
+    ) -> CommentRunLayout {
+        let placement = if comments
+            .first()
+            .is_some_and(|c| self.layout_position_starts_line(c.span.start))
+        {
+            HeadGapPlacement::OwnLine
+        } else {
+            HeadGapPlacement::Inline
+        };
+        CommentRunLayout::SourceLeading { next, placement }
+    }
+
+    pub(super) fn prepare_child_boundary(
+        &self,
+        comments: &'ast [Comment],
+        source_end: u32,
+        next_start: u32,
+    ) -> CommentBoundary<'ast> {
+        CommentBoundary::new(comments, source_end, |_| {
+            if self.can_join_inline_child(comments, source_end, next_start) {
+                LineConstraint::Unconstrained
+            } else {
+                self.line_constraint_after_comments(comments, next_start)
+            }
         })
     }
 
@@ -771,11 +910,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &CommentBoundary<'ast>,
         target: Span,
     ) -> CommentBinding {
-        self.comment_binding(
-            boundary.comments,
-            Span::new(boundary.source_end, target.start),
-            Some(target),
-        )
+        self.comment_binding(boundary.comments, Some(target))
     }
 
     pub(super) fn format_comment_boundary(
@@ -863,7 +998,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comment: Comment,
         run: &mut Option<SourceCommentRun>,
     ) -> Option<PreparedLineFact> {
-        let ordinary = self.comment_roles(comment).is_empty();
+        let ordinary = !self.has_suppression_in(comment.span);
         let (start, ordinary) = match run {
             Some(previous) if self.source_comment_gap_is_run(previous.previous, comment) => {
                 (previous.start, previous.ordinary && ordinary)
@@ -949,60 +1084,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         None
     }
 
-    /// Keep a complete source-inline optimizer suffix on its emitted comma.
-    /// The same owner is recovered after a released source pair disappears.
-    pub(super) fn prepare_delimited_optimizer_run(
-        &self,
-        comments: &'ast [Comment],
-        tail: Option<&ExpressionTail<'ast>>,
-        comma: Option<u32>,
-    ) -> Option<PreparedTrailingRun<'ast>> {
-        let first = comments.first()?;
-        let (source_end, limit) = if let Some(comma) = comma
-            && comma < first.span.start
-        {
-            (comma + 1, None)
-        } else {
-            let tail = tail?;
-            if tail.comments.first()?.span != first.span {
-                return None;
-            }
-            (tail.source_end, Some(tail.comments.last()?.span.end))
-        };
-        let mut previous_end = source_end;
-        let mut optimizer = false;
-        let mut run = None;
-        for (index, &comment) in comments.iter().enumerate() {
-            if limit.is_some_and(|limit| comment.span.end > limit)
-                || comment.span.start < previous_end
-                || !self
-                    .source(Span::new(previous_end, comment.span.start))
-                    .chars()
-                    .all(|character| {
-                        is_source_whitespace(character)
-                            && !matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-                    })
-            {
-                return None;
-            }
-            let roles = self.comment_roles(comment);
-            if !CommentRoles::OPTIMIZER.contains(roles) {
-                return None;
-            }
-            optimizer |= roles.contains(CommentRoles::OPTIMIZER);
-            let fact = self.prepare_source_comment(comment, &mut run);
-            if let Some(fact) = fact {
-                return optimizer.then_some(PreparedTrailingRun {
-                    comments: &comments[..index + 1],
-                    source_end,
-                    fact,
-                });
-            }
-            previous_end = comment.span.end;
-        }
-        None
-    }
-
     pub(super) fn prepare_bound_comments(
         &self,
         boundary: &CommentBoundary<'ast>,
@@ -1084,17 +1165,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_inline_trailing_comments(run.comments, writer)
     }
 
-    pub(super) fn separator_comment_starts_following(
-        &self,
-        comment: Comment,
-        index: usize,
-        before_separator: usize,
-    ) -> bool {
-        index >= before_separator
-            && self.has_target_annotations
-            && self.comment_has_target_annotation(comment)
-    }
-
     pub(super) fn split_separator_comments(
         &self,
         comments: &'ast [Comment],
@@ -1105,10 +1175,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut trailing_count = 0;
         let mut previous_end = source_end;
         for (index, comment) in comments.iter().enumerate() {
-            if self.separator_comment_starts_following(*comment, index, before_separator) {
-                break;
-            }
-            if self.source_line_breaks(previous_end, comment.span.start) != 0 {
+            if self.source_line_breaks(previous_end, comment.span.start) != 0
+                || index >= before_separator
+                    && self.is_jsdoc(*comment)
+                    && self.source(comment.span).contains('@')
+            {
                 break;
             }
             previous_end = comment.span.end;
@@ -1147,7 +1218,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn comment_binding(
         &self,
         comments: &[Comment],
-        boundary: Span,
         target: Option<Span>,
     ) -> CommentBinding {
         if comments
@@ -1156,39 +1226,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return CommentBinding::SourceBound;
         }
-        let binding = self.comment_run_binding(comments.iter().copied(), |comment| {
-            let roles = self.comment_roles(comment);
-            if roles.is_empty() {
-                CommentBinding::Unbound
-            } else if roles.contains(CommentRoles::SUPPRESSION) {
-                target.map_or(CommentBinding::SourceBound, CommentBinding::BoundTo)
-            } else {
-                CommentBinding::SourceBound
-            }
-        });
-        if matches!(binding, CommentBinding::SourceBound)
-            || self.diagnostic_range_is_sensitive(boundary)
+        if (self.has_suppression || self.has_jsdoc)
+            && comments
+                .iter()
+                .any(|&comment| self.is_jsdoc(comment) || self.has_suppression_in(comment.span))
         {
-            CommentBinding::SourceBound
+            target.map_or(CommentBinding::SourceBound, CommentBinding::BoundTo)
         } else {
-            binding
+            CommentBinding::Unbound
         }
-    }
-
-    /// Owners distinguish absent and unknown bindings; a run moves only with one shared target.
-    pub(super) fn comment_run_binding(
-        &self,
-        comments: impl Iterator<Item = Comment>,
-        resolve: impl FnMut(Comment) -> CommentBinding,
-    ) -> CommentBinding {
-        if !self.has_target_annotations
-            && !self.has_file_directives
-            && !self.has_suppression
-            && self.diagnostic_lines.is_empty()
-        {
-            return CommentBinding::Unbound;
-        }
-        CommentBinding::combine_all(comments.map(resolve))
     }
 
     fn prepare_comment(&self, comment: Comment) -> Result<PreparedComment<'ast>, FormatError> {
@@ -1233,77 +1279,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    pub(super) fn source_separator_constraint(
-        &self,
-        start: u32,
-        end: u32,
-        transition: Option<&SourceSeparatorTransition>,
-    ) -> LineConstraint {
-        let Some(transition) = transition else {
-            return self.line_constraint(start, end);
-        };
-        if let Some(gap) = transition.following_gap
-            && gap.owner_start == end
-            && transition.source.start <= start
-            && start <= end
-            && end <= transition.source.end
-        {
-            return gap.layout;
-        }
-        self.source_transition_constraint(
-            start,
-            end,
-            Some(transition),
-            SourceSeparatorGap::BeforePacket,
-        )
-    }
-
-    fn source_transition_constraint(
-        &self,
-        start: u32,
-        end: u32,
-        transition: Option<&SourceSeparatorTransition>,
-        owner: SourceSeparatorGap,
-    ) -> LineConstraint {
-        let constraint = self.line_constraint(start, end);
-        if matches!(constraint, LineConstraint::Unconstrained) {
-            return constraint;
-        }
-        if let Some(transition) = transition
-            && start <= transition.comma
-            && transition.comma < end
-            && start >= transition.source.start
-            && end <= transition.source.end
-        {
-            // A constrained gap preserves directive coverage, including source
-            // terminators that do not contribute visual layout lines.
-            let before = self.source_line_breaks(start, transition.comma);
-            let after = self.source_line_breaks(transition.comma + 1, end);
-            let breaks = match owner {
-                SourceSeparatorGap::BeforePacket => before.max(after),
-                SourceSeparatorGap::WithinPacket => before.max(after.min(1)),
-            };
-            return if breaks == 0 {
-                LineConstraint::SameLine
-            } else {
-                LineConstraint::NewLine(breaks)
-            };
-        }
-        constraint
-    }
-
     pub(super) fn packet_gap_lines(
         &self,
         start: u32,
         end: u32,
         packet: Option<&SourceSeparatorPacket<'ast>>,
     ) -> (u8, bool) {
-        self.transition_gap_lines(
-            start,
-            end,
-            packet.map(|packet| &packet.transition),
-            SourceSeparatorGap::WithinPacket,
-        )
+        self.transition_gap_lines(start, end, packet.map(|packet| &packet.transition))
     }
 
     fn transition_gap_lines(
@@ -1311,7 +1293,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         start: u32,
         end: u32,
         transition: Option<&SourceSeparatorTransition>,
-        owner: SourceSeparatorGap,
     ) -> (u8, bool) {
         if let Some(transition) = transition
             && start <= transition.comma
@@ -1319,17 +1300,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let before = self.line_breaks(start, transition.comma);
             let after = self.line_breaks(transition.comma + 1, end);
-            return match owner {
-                SourceSeparatorGap::BeforePacket => {
-                    (before.max(after), transition.pre_packet_empty)
-                }
-                // The source gap after the comma belongs before the complete
-                // leading packet. Only its pre-comma blank stays inside it.
-                SourceSeparatorGap::WithinPacket => (
-                    before.max(after.min(1)),
-                    self.next_line_is_empty(start, transition.comma),
-                ),
-            };
+            return (
+                before.max(after.min(1)),
+                self.next_line_is_empty(start, transition.comma),
+            );
         }
         let breaks = self.line_breaks(start, end);
         (breaks, breaks > 1 && self.next_line_is_empty(start, end))
@@ -1349,29 +1323,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comment: Comment,
         end: u32,
     ) -> LineConstraint {
-        if let Some(constraint) = self.next_line_tool_gap(comment, end) {
-            return constraint;
-        }
         match self.comment_gap_constraint(comment.span.end, end) {
             LineConstraint::SameLine if comment.kind == CommentKind::Line => {
                 LineConstraint::NewLine(1)
             }
             constraint => constraint,
         }
-    }
-
-    /// A next-line command owns semantic source lines, including separators
-    /// which ordinary layout treats as visual whitespace. A block comment
-    /// can otherwise collapse its newline and join the operand it governs.
-    fn next_line_tool_gap(&self, comment: Comment, end: u32) -> Option<LineConstraint> {
-        if !self.is_next_line_directive(comment.span) {
-            return None;
-        }
-        let start = comment.span.end;
-        let breaks = self.source_line_breaks(start, end);
-        (breaks != 0
-            && (comment.kind == CommentKind::Block || breaks > self.line_breaks(start, end)))
-        .then_some(LineConstraint::NewLine(breaks))
     }
 
     fn comment_gap_with_opening(
@@ -1388,17 +1345,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// Resolve the final source gap after an already-emitted comment packet.
     /// Its own geometry remains independent of an earlier operator's layout.
     pub(super) fn comment_gap_constraint(&self, start: u32, end: u32) -> LineConstraint {
-        match self.line_constraint(start, end) {
-            LineConstraint::Unconstrained => match self.line_breaks(start, end) {
-                0 => LineConstraint::SameLine,
-                1 => LineConstraint::NewLine(1),
-                _ => LineConstraint::NewLine(if self.next_line_is_empty(start, end) {
-                    2
-                } else {
-                    1
-                }),
-            },
-            constraint => constraint,
+        match self.line_breaks(start, end) {
+            0 => LineConstraint::SameLine,
+            1 => LineConstraint::NewLine(1),
+            _ => LineConstraint::NewLine(if self.next_line_is_empty(start, end) {
+                2
+            } else {
+                1
+            }),
         }
     }
 
@@ -1423,23 +1377,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let start = comment.span.end;
         let Some(packet) = packet else {
             return self
-                .coverage_lines
-                .counted_blank_lines(self.ast.source(), Span::new(start, end))
-                .unwrap_or_else(|| {
-                    self.comment_gap_after_constraint(comment, end)
-                        .required_breaks()
-                });
+                .comment_gap_after_constraint(comment, end)
+                .required_breaks();
         };
-        self.next_line_tool_gap(comment, end)
-            .unwrap_or_else(|| {
-                self.comment_gap_with_packet_constraint(
-                    start,
-                    end,
-                    packet,
-                    comment.kind == CommentKind::Line,
-                )
-            })
-            .required_breaks()
+        self.comment_gap_with_packet_constraint(
+            start,
+            end,
+            packet,
+            comment.kind == CommentKind::Line,
+        )
+        .required_breaks()
     }
 
     fn comment_gap_with_packet_and_opening(
@@ -1456,13 +1403,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .comment_gap_with_packet_constraint(start, end, packet, after_line)
                 .required_breaks(),
             None => self
-                .coverage_lines
-                .counted_blank_lines(self.ast.source(), Span::new(start, end))
-                .unwrap_or_else(|| {
-                    self.comment_gap_constraint(start, end)
-                        .required_breaks()
-                        .max(usize::from(after_line))
-                }),
+                .comment_gap_constraint(start, end)
+                .required_breaks()
+                .max(usize::from(after_line)),
         };
         opening.write_gap(lines, writer);
     }
@@ -1474,22 +1417,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: &SourceSeparatorPacket<'ast>,
         after_line: bool,
     ) -> LineConstraint {
-        match self.source_transition_constraint(
-            start,
-            end,
-            Some(&packet.transition),
-            SourceSeparatorGap::WithinPacket,
-        ) {
-            LineConstraint::Unconstrained => {
-                let (breaks, empty) = self.packet_gap_lines(start, end, Some(packet));
-                match breaks {
-                    0 if !after_line => LineConstraint::SameLine,
-                    0 | 1 => LineConstraint::NewLine(1),
-                    _ => LineConstraint::NewLine(1 + u8::from(empty)),
-                }
-            }
-            LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
-            constraint => constraint,
+        let (breaks, empty) = self.packet_gap_lines(start, end, Some(packet));
+        match breaks {
+            0 if !after_line => LineConstraint::SameLine,
+            0 | 1 => LineConstraint::NewLine(1),
+            _ => LineConstraint::NewLine(1 + u8::from(empty)),
         }
     }
 
@@ -1499,36 +1431,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         kind: CommentKind,
         next_start: u32,
-        inline: bool,
     ) -> PreparedLeadingCommentGap {
-        let constraint = self
-            .next_line_tool_gap(Comment::new(span, kind), next_start)
-            .or_else(|| self.lint_next_line_gap_constraint(span.end, next_start))
-            .unwrap_or_else(|| self.line_constraint(span.end, next_start));
-        let breaks = match constraint {
-            LineConstraint::SameLine => 0,
-            LineConstraint::NewLine(count) => count,
-            LineConstraint::Unconstrained => self.line_breaks(span.end, next_start),
-        };
-        let constraint = match constraint {
-            LineConstraint::Unconstrained => match breaks {
-                0 if kind == CommentKind::Block => LineConstraint::SameLine,
-                1 if kind == CommentKind::Block
-                    && (inline || !self.layout_position_starts_line(span.start)) =>
-                {
-                    LineConstraint::Unconstrained
-                }
-                0 | 1 => LineConstraint::NewLine(1),
-                _ => LineConstraint::NewLine(if self.next_line_is_empty(span.end, next_start) {
-                    2
-                } else {
-                    1
-                }),
-            },
-            constraint => constraint,
+        let breaks = self.line_breaks(span.end, next_start);
+        let constraint = match breaks {
+            0 if kind == CommentKind::Block => LineConstraint::SameLine,
+            0 | 1 => LineConstraint::NewLine(1),
+            _ => LineConstraint::NewLine(if self.next_line_is_empty(span.end, next_start) {
+                2
+            } else {
+                1
+            }),
         };
         PreparedLeadingCommentGap {
-            source_breaks: breaks,
             gap: CommentGap::Source(constraint),
         }
     }
@@ -1546,19 +1460,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         );
     }
 
-    fn leading_comment_gap_with_placement(
-        &self,
-        comment: &PreparedComment<'ast>,
-        next_start: u32,
-        grouped: bool,
-        placement: Option<HeadGapPlacement>,
-        writer: &mut Writer<'ast>,
-    ) {
-        self.leading_comment_gap_with_prepared_placement(
-            comment, next_start, grouped, placement, None, writer,
-        );
-    }
-
     fn leading_comment_gap_after_with_packet(
         &self,
         comment: &PreparedComment<'ast>,
@@ -1568,28 +1469,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: Option<&SourceSeparatorPacket<'ast>>,
         writer: &mut Writer<'ast>,
     ) {
-        self.leading_comment_gap_with_prepared_placement(
-            comment,
-            next_start,
-            grouped,
-            inline.then_some(HeadGapPlacement::Inline),
-            packet,
-            writer,
-        );
-    }
-
-    fn leading_comment_gap_with_prepared_placement(
-        &self,
-        comment: &PreparedComment<'ast>,
-        next_start: u32,
-        grouped: bool,
-        placement: Option<HeadGapPlacement>,
-        packet: Option<&SourceSeparatorPacket<'ast>>,
-        writer: &mut Writer<'ast>,
-    ) {
         if packet.is_none() {
-            let inline = matches!(placement, Some(HeadGapPlacement::Inline));
-            self.prepare_leading_comment_gap(comment.span, comment.kind, next_start, inline)
+            self.prepare_leading_comment_gap(comment.span, comment.kind, next_start)
                 .gap
                 .constraint()
                 .write(writer, FlatSeparator::Space, |writer| {
@@ -1602,20 +1483,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return;
         }
         let (breaks, empty) = self.packet_gap_lines(comment.span.end, next_start, packet);
-        self.source_transition_constraint(
-            comment.span.end,
-            next_start,
-            packet.map(|packet| &packet.transition),
-            SourceSeparatorGap::WithinPacket,
-        )
-        .write(writer, FlatSeparator::Space, |writer| match breaks {
+        match breaks {
             0 if comment.kind == CommentKind::Block => writer.space(),
             1 if comment.kind == CommentKind::Block
-                && match placement {
-                    Some(HeadGapPlacement::Inline) => true,
-                    Some(HeadGapPlacement::OwnLine) => false,
-                    None => !self.layout_position_starts_line(comment.span.start),
-                } =>
+                && (inline || !self.layout_position_starts_line(comment.span.start)) =>
             {
                 if grouped {
                     writer.line();
@@ -1630,7 +1501,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer.hard_line();
                 }
             }
-        });
+        }
     }
 
     fn relocated_type_head_gap(
@@ -1666,7 +1537,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             comments,
             next_start,
             |comment, next, _, writer| {
-                self.relocated_type_head_gap(comment, next, &mut inline, writer);
+                // Earlier gaps can contain a removed operator. Only the last
+                // comment is adjacent to the surviving type.
+                if next == next_start
+                    && comment.kind == CommentKind::Block
+                    && (inline || !self.layout_position_starts_line(comment.span.start))
+                    && self.can_join_child_after_block(comment.span, next)
+                {
+                    writer.line();
+                } else {
+                    self.relocated_type_head_gap(comment, next, &mut inline, writer);
+                }
             },
             writer,
         )
@@ -1714,21 +1595,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(());
         }
         self.format_comment_run_with_source_packet(comments, layout, None, writer)
-    }
-
-    pub(super) fn format_comment_run_after_separator(
-        &self,
-        comments: &[Comment],
-        layout: CommentRunLayout,
-        writer: &mut Writer<'ast>,
-    ) -> Result<(), FormatError> {
-        self.format_comment_run_with_opening(
-            comments,
-            layout,
-            CommentOpening::Provided,
-            None,
-            writer,
-        )
     }
 
     pub(super) fn format_comment_run_with_source_packet(
@@ -1806,7 +1672,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut ordinary_prefix = true;
         for &comment in comments {
             let fact = if matches!(layout, CommentRunLayout::SourceDangling) {
-                ordinary_prefix &= self.comment_roles(comment).is_empty();
+                ordinary_prefix &= !self.has_suppression_in(comment.span);
                 match array_comments.as_deref_mut() {
                     Some(owner) => owner.consume(self, comment),
                     None => self.prepare_source_comment(comment, &mut source_run),
@@ -1845,7 +1711,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && (self.source_line_breaks(end, comment.span.start) == 0
                             || enclosed
                                 && self.line_breaks(end, comment.span.start) == 0
-                                && self.comment_roles(comment).is_empty())
+                                && !self.has_suppression_in(comment.span))
                 }
                 (CommentRunLayout::SourceDangling, CommentKind::Line) => {
                     previous
@@ -1882,9 +1748,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 } else if !nestled && !line_suffix {
                     match layout {
-                        CommentRunLayout::RetainedLeading(_) => self
-                            .source_line_constraint(previous.span.end, prepared.span.start)
-                            .write(writer, FlatSeparator::Space, Writer::space),
                         CommentRunLayout::SourceProjected(source_end)
                             if previous.span.end <= source_end
                                 && source_end < prepared.span.start
@@ -1913,16 +1776,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         {
                             writer.space();
                         }
-                        CommentRunLayout::Lines | CommentRunLayout::OwnLineTrailing => self
-                            .line_constraint(previous.span.end, prepared.span.start)
-                            .write(writer, FlatSeparator::Space, |writer| {
+                        CommentRunLayout::Lines | CommentRunLayout::OwnLineTrailing => {
+                            writer.hard_line();
+                            if self.previous_line_is_empty(previous.span.end, prepared.span.start) {
                                 writer.hard_line();
-                                if self
-                                    .previous_line_is_empty(previous.span.end, prepared.span.start)
-                                {
-                                    writer.hard_line();
-                                }
-                            }),
+                            }
+                        }
                         CommentRunLayout::Leading(_)
                         | CommentRunLayout::GroupedLeading(_)
                         | CommentRunLayout::InlineLeading(_) => self
@@ -1937,12 +1796,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 packet,
                                 writer,
                             ),
-                        CommentRunLayout::FlatLeading(_) => self
-                            .line_constraint(previous.span.end, prepared.span.start)
-                            .write(writer, FlatSeparator::Space, |writer| match previous.kind {
-                                CommentKind::Line => writer.hard_line(),
-                                CommentKind::Block => writer.space(),
-                            }),
+                        CommentRunLayout::FlatLeading(_) => match previous.kind {
+                            CommentKind::Line => writer.hard_line(),
+                            CommentKind::Block => writer.space(),
+                        },
                     }
                 }
             } else if let CommentRunLayout::SourceAfter(start)
@@ -1976,11 +1833,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous = Some(prepared);
         }
         match (layout, previous) {
-            (CommentRunLayout::RetainedLeading(next), Some(previous)) => self
-                .source_line_constraint(previous.span.end, next)
-                .write(writer, FlatSeparator::Space, Writer::space),
-            (CommentRunLayout::SourceLeading { next, placement }, Some(previous)) => self
-                .leading_comment_gap_with_placement(&previous, next, true, Some(placement), writer),
+            (CommentRunLayout::SourceLeading { next, placement }, Some(previous)) => {
+                if matches!(placement, HeadGapPlacement::Inline)
+                    && self.can_join_child(comments, next)
+                {
+                    writer.line();
+                } else {
+                    self.comment_gap_after(
+                        Comment::new(previous.span, previous.kind),
+                        next,
+                        writer,
+                    );
+                }
+            }
             (CommentRunLayout::Leading(next), Some(previous)) => self
                 .leading_comment_gap_after_with_packet(
                     &previous, next, false, false, packet, writer,
@@ -1999,12 +1864,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 packet,
                 writer,
             ),
-            (CommentRunLayout::FlatLeading(next), Some(previous)) => self
-                .line_constraint(previous.span.end, next)
-                .write(writer, FlatSeparator::Space, |writer| match previous.kind {
-                    CommentKind::Line => writer.hard_line(),
-                    CommentKind::Block => writer.space(),
-                }),
+            (CommentRunLayout::FlatLeading(_next), Some(previous)) => match previous.kind {
+                CommentKind::Line => writer.hard_line(),
+                CommentKind::Block => writer.space(),
+            },
             _ => {}
         }
         Ok(())
@@ -2227,23 +2090,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let comments = self.comments.between(Span::new(start, end))?;
         self.comments.claim(comments)?;
         if space {
-            let first = comments.first().map_or(end, |comment| comment.span.start);
-            self.line_constraint(start, first)
-                .write(writer, FlatSeparator::Space, Writer::space);
+            writer.space();
             self.format_comment_run(comments, CommentRunLayout::FlatLeading(end), writer)
         } else {
             self.format_comment_run(comments, CommentRunLayout::SourceAfter(start), writer)?;
-            let last = comments.last().map_or(start, |comment| comment.span.end);
-            self.line_constraint(last, end)
-                .write(writer, FlatSeparator::Empty, |writer| {
-                    if comments
-                        .last()
-                        .is_some_and(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
-                    {
-                        writer.hard_line();
-                    }
-                });
+
+            if comments
+                .last()
+                .is_some_and(|comment| comment.kind == swc_next_ecma_ast::CommentKind::Line)
+            {
+                writer.hard_line();
+            };
             Ok(())
+        }
+    }
+}
+
+impl super::Formatter<'_, '_> {
+    pub(super) fn line_constraint_after_comments(
+        &self,
+        comments: &[Comment],
+        end: u32,
+    ) -> LineConstraint {
+        match comments.last() {
+            Some(&comment) if self.comment_ends_line(comment) && comment.span.end <= end => {
+                self.comment_gap_after_constraint(comment, end)
+            }
+            _ => LineConstraint::Unconstrained,
         }
     }
 }

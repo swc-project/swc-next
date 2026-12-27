@@ -12,6 +12,7 @@ f(missing,
 ---------- Output ----------
 function f(value) {}
 // @ts-expect-error
-f(missing,
+f(
+  missing,
   /* b */ // c
 );

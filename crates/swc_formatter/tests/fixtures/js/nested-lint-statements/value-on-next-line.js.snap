@@ -8,26 +8,26 @@ const options = { globals:
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 const options = {
-  globals:
-    [injectedGlobal], }; // eslint-disable-line no-undef
+  globals: [
+    injectedGlobal,
+  ],
+}; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const options = {
-  globals:
-    [injectedGlobal], } // eslint-disable-line no-undef
+  globals: [
+    injectedGlobal,
+  ],
+} // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const options = {
-  globals:
-    [injectedGlobal], }; // eslint-disable-line no-undef
+const options = { globals: [injectedGlobal] }; // eslint-disable-line no-undef
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const options = {
-  globals:
-    [injectedGlobal], } // eslint-disable-line no-undef
+const options = { globals: [injectedGlobal] } // eslint-disable-line no-undef

@@ -12,7 +12,7 @@ unknownValue };
 ---------- Output ----------
 // @ts-check
 result = {
-  /* first */ // second
-  key:
+  key: /* first */ // second
     // @ts-expect-error
-    unknownValue, };
+    unknownValue,
+};

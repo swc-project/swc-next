@@ -8,21 +8,29 @@ const create = () => (/* template body */ tag`
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const create = () => /* template body */ tag`
+const create = () =>
+  (
+    /* template body */ tag`
   ${value}
-`;
+`
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24}
 ---------- Output ----------
-const create =
-  () => /* template body */ tag`
+const create = () =>
+  (
+    /* template body */ tag`
   ${value}
-`;
+`
+  );
 
 ---------- Options ----------
 {"arrowParentheses":"as-needed","indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const create = () => /* template body */ tag`
+const create = () =>
+  (
+    /* template body */ tag`
   ${value}
-`;
+`
+  );

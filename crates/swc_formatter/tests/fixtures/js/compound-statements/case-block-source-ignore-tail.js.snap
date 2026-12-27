@@ -10,7 +10,7 @@ switch (state) { case 1: // Head
 ---------- Output ----------
 switch (state) {
   case 1: // Head
-  { run(  1  ); } /* prettier-ignore */
+    { run(  1  ); } /* prettier-ignore */
 }
 
 ---------- Options ----------
@@ -18,7 +18,7 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
   case 1: // Head
-  { run(  1  ); } /* prettier-ignore */
+    { run(  1  ); } /* prettier-ignore */
 }
 
 ---------- Options ----------
@@ -26,7 +26,7 @@ switch (state) {
 ---------- Output ----------
 switch (state) {
 	case 1: // Head
-	{ run(  1  ); } /* prettier-ignore */
+		{ run(  1  ); } /* prettier-ignore */
 }
 
 ---------- Options ----------
@@ -36,5 +36,5 @@ switch (
   state
 ) {
   case 1: // Head
-  { run(  1  ); } /* prettier-ignore */
+    { run(  1  ); } /* prettier-ignore */
 }

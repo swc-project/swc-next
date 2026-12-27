@@ -41,6 +41,7 @@ const transformerKeys = new Set([
   "features",
   "assumptions",
   "polyfill",
+  "define",
 ]);
 const polyfillKeys = new Set(["mode", "coreJs", "target", "proposals", "modules"]);
 const typescriptKeys = new Set([
@@ -312,6 +313,19 @@ function writeTransformerConfig(transformer) {
     }
   }
 
+  let defineEntries = null;
+  if (transformer.define != null) {
+    assertObject(transformer.define, "transformer.define");
+    defineEntries = Object.entries(transformer.define);
+    for (let i = 0; i < defineEntries.length; i++) {
+      if (typeof defineEntries[i][1] !== "string") {
+        throw new TypeError(
+          `transformer.define["${defineEntries[i][0]}"] must be a string`,
+        );
+      }
+    }
+  }
+
   const flags =
     (filename != null ? 0x1 : 0) |
     (targetKind << 1) |
@@ -321,7 +335,8 @@ function writeTransformerConfig(transformer) {
     (moduleCode << 9) |
     (hasFeatures ? 0x1000 : 0) |
     (hasAssumptions ? 0x2000 : 0) |
-    (polyfillCode << 14);
+    (polyfillCode << 14) |
+    (defineEntries != null ? 0x10000 : 0);
   writeU32(flags);
 
   if (filename != null) writeString(filename);
@@ -461,6 +476,14 @@ function writeTransformerConfig(transformer) {
         writeString(pfModuleEntries[i][0]);
         writeU8(pfModuleEntries[i][1] ? 1 : 0);
       }
+    }
+  }
+
+  if (defineEntries != null) {
+    writeU32(defineEntries.length);
+    for (let i = 0; i < defineEntries.length; i++) {
+      writeString(defineEntries[i][0]);
+      writeString(defineEntries[i][1]);
     }
   }
 }

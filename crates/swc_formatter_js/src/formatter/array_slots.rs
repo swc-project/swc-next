@@ -1,6 +1,7 @@
 //! Array expressions and patterns share slot order and separator ownership.
 
-use swc_next_ecma_ast::{CommentKind, Span};
+use super::source::is_source_horizontal_whitespace;
+use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
 use super::comments::{CommentRunLayout, SourceSeparatorTransition};
@@ -63,6 +64,7 @@ impl ArrayListLayout {
 }
 
 pub(super) struct ArrayItem<T> {
+    pub(super) at_opening: bool,
     pub(super) value: T,
     pub(super) span: Span,
     pub(super) remaining: Span,
@@ -70,12 +72,6 @@ pub(super) struct ArrayItem<T> {
     pub(super) layout: ListLayout,
     pub(super) mode: ContentMode,
     pub(super) transition: Option<SourceSeparatorTransition>,
-}
-
-pub(super) struct ArrayEnd {
-    pub(super) end: u32,
-    pub(super) has_slot: bool,
-    pub(super) terminal_close: Option<LineConstraint>,
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -91,7 +87,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &mut Writer<'ast>,
         ) -> Result<ItemBoundary, FormatError>,
         writer: &mut Writer<'ast>,
-    ) -> Result<ArrayEnd, FormatError> {
+    ) -> Result<(), FormatError> {
         let layout = match list {
             ArrayListLayout::Expression(layout) => layout,
             ArrayListLayout::Binding => ListLayout::Lines,
@@ -102,7 +98,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             following_mode: ContentMode::Formatted,
             elisions: ElisionLayout::Formatted,
             transition: None,
-            terminal_close: None,
         };
         let mut has_slot = false;
         let mut next = next_slot(self, content.start)?;
@@ -133,20 +128,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             next = next_slot(self, value_span.end)?;
             if has_slot {
-                let head = self
-                    .comments
-                    .between(Span::new(previous.end, start))?
-                    .first()
-                    .map_or(start, |comment| comment.span.start);
-                let constraint = self.source_separator_constraint(
-                    previous.end,
-                    head,
-                    previous.transition.as_ref(),
-                );
                 list.expand_binding_gap(previous.separator, writer);
-                layout.separator(previous.separator, constraint, writer);
+                layout.separator(previous.separator, writer);
             }
             let item = ArrayItem {
+                at_opening: !has_slot,
                 value,
                 span: value_span,
                 remaining: Span::new(previous.end, content.end),
@@ -158,11 +144,31 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous = layout.entry(writer, |writer| write_item(self, item, writer))?;
             has_slot = true;
         }
-        Ok(ArrayEnd {
-            end: previous.end,
-            has_slot,
-            terminal_close: previous.terminal_close,
-        })
+        let dangling = self
+            .comments
+            .claim_between(Span::new(previous.end, content.end))?;
+        self.format_list_dangling(has_slot.then_some(previous.end), dangling, writer)
+    }
+
+    // The comma ending a hole represents that slot. Claim only its own
+    // same-line suffix before looking for the next hole or value.
+    fn hole_suffix_len(&self, mut start: u32, comments: &[Comment]) -> usize {
+        for (index, &comment) in comments.iter().enumerate() {
+            if comment.span.start < start
+                || !self
+                    .source(Span::new(start, comment.span.start))
+                    .chars()
+                    .all(is_source_horizontal_whitespace)
+                || self.has_suppression_in(comment.span)
+            {
+                break;
+            }
+            if self.comment_ends_line(comment) {
+                return index + 1;
+            }
+            start = comment.span.end;
+        }
+        0
     }
 
     fn format_array_elisions(
@@ -182,7 +188,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok((gap.start, previous.unwrap_or(Separator::Line)));
         }
         let mut comments = self.comments.between(gap)?;
-        let constrained = self.diagnostic_range_is_sensitive(gap);
+
         let mut end = gap.start;
         let mut separator = previous.unwrap_or(Separator::Line);
         let mut has_slot = previous.is_some();
@@ -192,8 +198,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         // Borrow the packet once and advance its comment and token frontiers
         // together. Dense arrays never enter this path.
+        if let Some((_, delimiter)) = located {
+            let count = self.hole_suffix_len(delimiter + 1, comments);
+            if count > 0 {
+                let suffix = self.comments.take(count);
+                comments = &comments[count..];
+                self.format_inline_trailing_comments(suffix, writer)?;
+                end = suffix[count - 1].span.end;
+                separator = Separator::HardLine;
+            }
+        }
         for _ in 0..holes {
-            if constrained || !comments.is_empty() || located.is_some() {
+            if !comments.is_empty() || located.is_some() {
                 let relocated = located.take();
                 let comma = match relocated
                     .map(|(comma, _)| comma)
@@ -213,10 +229,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 comments = &comments[count..];
                 match (leading.first(), has_slot) {
                     (Some(first), _) => {
-                        let ordinary = !constrained
-                            && leading
-                                .iter()
-                                .all(|&comment| self.comment_roles(comment).is_empty());
+                        let ordinary = leading
+                            .iter()
+                            .all(|&comment| !self.has_suppression_in(comment.span));
                         if has_slot {
                             let start = relocated
                                 .map(|(_, separator)| separator)
@@ -227,7 +242,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             let entry_gap = self.comment_gap_constraint(start, first.span.start);
                             if ordinary && matches!(entry_gap, LineConstraint::SameLine) {
                                 // A movable horizontal gap belongs to the hole's slot layout.
-                                layout.separator(separator, LineConstraint::Unconstrained, writer);
+                                layout.separator(separator, writer);
                             } else {
                                 entry_gap.write(writer, FlatSeparator::Space, |_| {});
                             }
@@ -241,29 +256,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 // This packet preceded the old real separator.
                                 // Its following blank belongs to the hole boundary,
                                 // rather than to the removed comma inside the packet.
-                                self.line_constraint(source_separator + 1, comma).write(
-                                    writer,
-                                    FlatSeparator::Empty,
-                                    |writer| {
-                                        if matches!(separator, Separator::EmptyLine) {
-                                            writer.hard_line();
-                                            writer.hard_line();
-                                        } else if last.kind == CommentKind::Line {
-                                            writer.hard_line();
-                                        }
-                                    },
-                                );
+                                if matches!(separator, Separator::EmptyLine) {
+                                    writer.hard_line();
+                                    writer.hard_line();
+                                } else if last.kind == CommentKind::Line {
+                                    writer.hard_line();
+                                };
                             } else {
-                                self.prepare_leading_comment_gap(
-                                    last.span, last.kind, comma, false,
-                                )
-                                .gap
-                                .constraint()
-                                .write(
-                                    writer,
-                                    FlatSeparator::Empty,
-                                    |_| {},
-                                );
+                                self.prepare_leading_comment_gap(last.span, last.kind, comma)
+                                    .gap
+                                    .constraint()
+                                    .write(writer, FlatSeparator::Empty, |_| {});
                             }
                         } else {
                             self.format_comment_run(
@@ -273,17 +276,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )?;
                         }
                     }
-                    (None, true) => {
-                        layout.separator(separator, self.line_constraint(end, comma), writer)
-                    }
+                    (None, true) => layout.separator(separator, writer),
                     // The array opener already owns this physical gap.
                     (None, false) => {}
                 }
                 writer.text(",");
                 end = comma + 1;
+                let count = self.hole_suffix_len(end, comments);
+                if count > 0 {
+                    let suffix = self.comments.take(count);
+                    comments = &comments[count..];
+                    self.format_inline_trailing_comments(suffix, writer)?;
+                    end = suffix[count - 1].span.end;
+                    writer.break_parent();
+                    separator = Separator::HardLine;
+                    has_slot = true;
+                    continue;
+                }
             } else {
                 if has_slot {
-                    layout.separator(separator, LineConstraint::Unconstrained, writer);
+                    layout.separator(separator, writer);
                 }
                 writer.text(",");
             }

@@ -8,27 +8,39 @@ export async function getJSDocRoot<T extends NodeWithSourceLocation>(node: T): P
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-export async function getJSDocRoot<T extends NodeWithSourceLocation>(node: T): Promise<JSDoc | undefined> { // eslint-disable-line no-restricted-syntax
+export async function getJSDocRoot<T extends NodeWithSourceLocation>(
+  node: T,
+): Promise<JSDoc | undefined> {
+  // eslint-disable-line no-restricted-syntax
   return node;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-export async function getJSDocRoot<T extends NodeWithSourceLocation>(node: T): Promise<JSDoc | undefined> { // eslint-disable-line no-restricted-syntax
+export async function getJSDocRoot<T extends NodeWithSourceLocation>(
+  node: T,
+): Promise<JSDoc | undefined> {
+  // eslint-disable-line no-restricted-syntax
   return node
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"always"}
 ---------- Output ----------
-export async function getJSDocRoot<T extends NodeWithSourceLocation>(node: T): Promise<JSDoc | undefined> { // eslint-disable-line no-restricted-syntax
+export async function getJSDocRoot<
+  T extends NodeWithSourceLocation,
+>(node: T): Promise<JSDoc | undefined> {
+  // eslint-disable-line no-restricted-syntax
   return node;
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
 ---------- Output ----------
-export async function getJSDocRoot<T extends NodeWithSourceLocation>(node: T): Promise<JSDoc | undefined> { // eslint-disable-line no-restricted-syntax
+export async function getJSDocRoot<
+  T extends NodeWithSourceLocation,
+>(node: T): Promise<JSDoc | undefined> {
+  // eslint-disable-line no-restricted-syntax
   return node
 }

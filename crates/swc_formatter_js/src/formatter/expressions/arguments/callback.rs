@@ -11,8 +11,7 @@ use crate::formatter::expressions::arrows::{
 };
 use crate::formatter::expressions::parentheses::ExpressionContent;
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionLayout, ExpressionOutput, ExpressionPosition, Formatter,
-    JsxCallbackContext,
+    ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, JsxCallbackContext,
 };
 use crate::formatter::functions::FunctionSignatureOwner;
 use crate::formatter::lists::PreparedItem;
@@ -31,7 +30,6 @@ enum CallbackKind {
 
 #[derive(Clone, Copy)]
 struct Callback {
-    expression: Expr,
     kind: CallbackKind,
 }
 
@@ -77,7 +75,6 @@ pub(super) struct RecordedCallback<'a> {
     pub(super) signature: Option<GroupedSignature<'a>>,
     pub(super) body: CallbackBody<'a>,
     pub(super) normal: Fragment<'a>,
-    pub(super) layout: ExpressionLayout,
 }
 
 #[derive(Clone, Copy)]
@@ -272,10 +269,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .source_function_signature(function, FunctionSignatureOwner::Function)?
                     .with_parameter_frame(frame);
                 if source.enclosing_mode() == ContentMode::Verbatim {
-                    let layout = self.expression_layout(callback.callback.expression);
-                    layout.write(writer, |writer| {
-                        self.format_verbatim(function.span(self.ast), writer)
-                    })?;
+                    self.format_verbatim(function.span(self.ast), writer)?;
                 } else {
                     let body =
                         self.format_function_head_with_shape(function, source, None, writer)?;
@@ -307,10 +301,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ExprData::Function(function) => CallbackKind::Function(function),
             _ => return None,
         };
-        Some(Callback {
-            expression: content.expression,
-            kind,
-        })
+        Some(Callback { kind })
     }
 
     pub(super) fn first_callback_argument(&self, argument: Argument) -> Option<SelectedCallback> {
@@ -405,7 +396,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(CallbackRecording<'ast>, ExpressionOutput<'ast>), FormatError> {
         let callback = selected.callback;
-        let layout = self.expression_layout(callback.expression);
         let (signature, body, normal, output, independent) = match callback.kind {
             CallbackKind::Arrow(arrow) => {
                 let source = self.source_arrow(arrow)?;
@@ -422,10 +412,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     writer,
                 )? {
                     RecordedArrow::Verbatim(value) => {
-                        let (value, ()) = writer.record_with_value(|writer| {
-                            layout.write(writer, |writer| writer.write_fragment(value));
-                            Ok::<_, FormatError>(())
-                        })?;
                         return Ok((
                             CallbackRecording::Verbatim(value),
                             ExpressionOutput::closed(None),
@@ -456,9 +442,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.source_function_signature(function, FunctionSignatureOwner::Function)?;
                 if source.enclosing_mode() == ContentMode::Verbatim {
                     let (value, ()) = writer.record_with_value(|writer| {
-                        layout.write(writer, |writer| {
-                            self.format_verbatim(function.span(self.ast), writer)
-                        })
+                        self.format_verbatim(function.span(self.ast), writer)
                     })?;
                     return Ok((
                         CallbackRecording::Verbatim(value),
@@ -468,9 +452,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let independent = !source.has_parameters()
                     && !source.has_generics()
                     && function.return_type(self.ast).is_none();
-                let mut shape = (selected.role == CallbackRole::Last
-                    && sole_argument
-                    && layout == ExpressionLayout::Normal)
+                let mut shape = (selected.role == CallbackRole::Last && sole_argument)
                     .then_some(CallbackParameterShape::Identifiers);
                 let (signature, body) = writer.record_with_value(|writer| {
                     self.format_function_head_with_shape(function, source, shape.as_mut(), writer)
@@ -491,10 +473,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 )
             }
         };
-        let (normal, ()) = writer.record_with_value(|writer| {
-            layout.write(writer, |writer| writer.write_fragment(normal));
-            Ok::<_, FormatError>(())
-        })?;
         // A signature with a required break needs the ordinary argument layout.
         // The call can measure optional breaks even when a flat view would erase
         // the named groups that own them.
@@ -522,8 +500,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         && function.this_param(self.ast).is_none()
                 }
             };
-        let signature = match (selected.role, callback.kind, layout) {
-            (CallbackRole::First, CallbackKind::Function(_), ExpressionLayout::Normal) => {
+        let signature = match (selected.role, callback.kind) {
+            (CallbackRole::First, CallbackKind::Function(_)) => {
                 Some(GroupedSignature::Independent(signature))
             }
             _ if selected.role == CallbackRole::Last
@@ -541,7 +519,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 signature,
                 body,
                 normal,
-                layout,
             }),
             output,
         ))

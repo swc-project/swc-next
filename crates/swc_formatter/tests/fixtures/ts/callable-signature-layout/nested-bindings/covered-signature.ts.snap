@@ -8,10 +8,22 @@ declare function f(x: number, { a, b: { c } }: Unknown): void;
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // @ts-expect-error
-declare function f(x: number, { a, b: { c } }: Unknown): void;
+declare function f(
+  x: number,
+  {
+    a,
+    b: { c },
+  }: Unknown,
+): void;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // @ts-expect-error
-declare function f(x: number, { a, b: { c } }: Unknown): void
+declare function f(
+  x: number,
+  {
+    a,
+    b: { c },
+  }: Unknown,
+): void

@@ -11,6 +11,6 @@ Last {}
 ---------- Output ----------
 class T
   implements
-    First /* a */,
+    First, /* a */
     /* b */ // line
     Last {}

@@ -29,21 +29,18 @@ for (
   false;
 ) {}
 for (
-  (/* prettier-ignore */ value = left in right as boolean
-  ),
+  (/* prettier-ignore */ value = left in right as boolean),
     second = true;
   false;
 ) {}
 for (
   value = false,
-    (/* prettier-ignore */ second = left in right satisfies boolean
-    );
+    (/* prettier-ignore */ second = left in right satisfies boolean);
   false;
 ) {}
 for (
   let picked =
-    (/* prettier-ignore */ value = left in right as boolean
-    );
+    (/* prettier-ignore */ value = left in right as boolean);
   false;
 ) {}
 
@@ -88,20 +85,17 @@ for (
   false;
 ) {}
 for (
-  (/* prettier-ignore */ value = left in right as boolean
-  ),
+  (/* prettier-ignore */ value = left in right as boolean),
     second = true;
   false;
 ) {}
 for (
   value = false,
-    (/* prettier-ignore */ second = left in right satisfies boolean
-    );
+    (/* prettier-ignore */ second = left in right satisfies boolean);
   false;
 ) {}
 for (
   let picked =
-    (/* prettier-ignore */ value = left in right as boolean
-    );
+    (/* prettier-ignore */ value = left in right as boolean);
   false;
 ) {}

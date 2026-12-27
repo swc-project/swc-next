@@ -89,9 +89,11 @@ beforeEach(
 );
 it(
   "a long test label which should keep its callback header attached",
-  fakeAsync(() => {
-    run();
-  }) /* wrapper */,
+  (
+    fakeAsync(() => {
+      run();
+    }) /* wrapper */
+  ),
 );
 
 ---------- Options ----------
@@ -174,7 +176,9 @@ beforeEach(
 );
 it(
   "a long test label which should keep its callback header attached",
-  fakeAsync(() => {
-    run();
-  }) /* wrapper */,
+  (
+    fakeAsync(() => {
+      run();
+    }) /* wrapper */
+  ),
 );

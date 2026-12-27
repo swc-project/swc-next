@@ -11,8 +11,11 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @ts-ignore */
-      a) + b);
+    (
+      /* @ts-ignore */
+      a
+    ) + b
+  );
 }
 
 ---------- Options ----------
@@ -20,8 +23,11 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @ts-ignore */
-      a) + b);
+    (
+      /* @ts-ignore */
+      a
+    ) + b
+  );
 }
 
 ---------- Options ----------
@@ -29,6 +35,9 @@ function f() {
 ---------- Output ----------
 function f() {
   return (
-    (/* @ts-ignore */
-      a) + b)
+    (
+      /* @ts-ignore */
+      a
+    ) + b
+  )
 }

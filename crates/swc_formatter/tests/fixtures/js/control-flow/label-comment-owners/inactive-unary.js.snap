@@ -7,14 +7,17 @@ outer:
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/*#__PURE__*/ outer: -call();
+outer:
+  /*#__PURE__*/ -call();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-/*#__PURE__*/ outer: -call();
+outer:
+  /*#__PURE__*/ -call();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-/*#__PURE__*/ outer: -call()
+outer:
+  /*#__PURE__*/ -call()

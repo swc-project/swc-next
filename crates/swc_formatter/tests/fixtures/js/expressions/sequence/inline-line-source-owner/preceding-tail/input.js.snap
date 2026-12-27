@@ -8,7 +8,7 @@ missing;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(first // inner
-,
-  // @ts-ignore
+((
+  first // inner
+), // @ts-ignore
   missing);

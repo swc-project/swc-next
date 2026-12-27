@@ -8,13 +8,15 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-a; /* ordinary */
-/** @type {x} */
+(
+  a /* ordinary */
+); /** @type {x} */
 b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a /* ordinary */
-/** @type {x} */
+;(
+  a /* ordinary */
+) /** @type {x} */
 b

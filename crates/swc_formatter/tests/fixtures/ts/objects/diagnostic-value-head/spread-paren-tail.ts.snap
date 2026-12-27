@@ -11,7 +11,9 @@ x = { k: 0,
 x = {
   k: 0,
   // @ts-ignore
-  ...(y /* inside */) /* outside */, z, };
+  ...(y /* inside */) /* outside */,
+  z,
+};
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80}
@@ -19,4 +21,6 @@ x = {
 x = {
 	k: 0,
 	// @ts-ignore
-	...(y /* inside */) /* outside */, z, };
+	...(y /* inside */) /* outside */,
+	z,
+};

@@ -8,5 +8,5 @@ target = // note
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = 1; // note
-// tail
+target = // note
+  1; // tail

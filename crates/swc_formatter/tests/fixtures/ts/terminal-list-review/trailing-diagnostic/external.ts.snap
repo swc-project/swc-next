@@ -9,13 +9,17 @@ const bad: number = "bad";
 ---------- Output ----------
 const items = [
   "first",
-  "second", /* @ts-expect-error */];
-const bad: number = "bad";
+  "second" /* @ts-expect-error */,
+];
+const bad: number =
+  "bad";
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"trailingCommas":"none"}
 ---------- Output ----------
 const items = [
   "first",
-  "second" /* @ts-expect-error */];
-const bad: number = "bad";
+  "second" /* @ts-expect-error */
+];
+const bad: number =
+  "bad";

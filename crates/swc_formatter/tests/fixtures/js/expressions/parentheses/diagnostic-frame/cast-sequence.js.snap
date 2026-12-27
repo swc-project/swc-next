@@ -8,35 +8,40 @@ second;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-// @ts-ignore
-/** @type {number} */ (first,
-  second);
+(
+  // @ts-ignore
+  /** @type {number} */ first, second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":1}
 ---------- Output ----------
-// @ts-ignore
-/** @type {number} */ (first,
-  second);
+(
+  // @ts-ignore
+  /** @type {number} */ first,
+  second
+);
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":1,"lineWidth":80}
 ---------- Output ----------
-// @ts-ignore
-/** @type {number} */ (first,
-	second);
+(
+	// @ts-ignore
+	/** @type {number} */ first, second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","indentWidth":0,"lineWidth":80}
 ---------- Output ----------
+(
 // @ts-ignore
-/** @type {number} */ (first,
-second);
+/** @type {number} */ first, second
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;
-// @ts-ignore
-/** @type {number} */ (first,
-  second)
+;(
+  // @ts-ignore
+  /** @type {number} */ first, second
+)

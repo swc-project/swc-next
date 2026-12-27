@@ -11,6 +11,4 @@ const { alpha, beta: renamed,/* note */
 ---------- Output ----------
 declare function f(): {};
 // @ts-expect-error
-const { alpha, beta: renamed, /* note */
-  gamma,
-} = f();
+const { alpha, beta: renamed /* note */, gamma } = f();

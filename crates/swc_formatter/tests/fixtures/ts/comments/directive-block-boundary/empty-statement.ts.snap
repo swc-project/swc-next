@@ -12,7 +12,6 @@ const next: number = "bad";
 if (ready) {
 }
 // @ts-expect-error
-;
 const next: number = "bad";
 
 ---------- Options ----------
@@ -21,5 +20,4 @@ const next: number = "bad";
 if (ready) {
 }
 // @ts-expect-error
-;
 const next: number = "bad"

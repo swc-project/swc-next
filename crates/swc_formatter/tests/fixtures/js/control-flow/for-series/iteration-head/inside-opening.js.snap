@@ -8,4 +8,5 @@ x in y);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-for (/*a*/ x in y);
+for (/*a*/
+x in y);

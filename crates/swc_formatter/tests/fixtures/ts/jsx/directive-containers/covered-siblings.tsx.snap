@@ -21,7 +21,11 @@ const sibling = (
   <Panel
     value={
       // @ts-expect-error
-      missing} wrong="value" />);
+      missing
+    }
+    wrong="value"
+  />
+);
 
 const nextLine = (
   <Panel
@@ -37,7 +41,11 @@ const child = (
   <Panel>
     {
       // @ts-expect-error
-      missing}<MissingSibling /></Panel>);
+      missing
+    }
+    <MissingSibling />
+  </Panel>
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -46,7 +54,11 @@ const sibling = (
   <Panel
     value={
       // @ts-expect-error
-      missing} wrong="value" />)
+      missing
+    }
+    wrong="value"
+  />
+)
 
 const nextLine = (
   <Panel
@@ -62,4 +74,8 @@ const child = (
   <Panel>
     {
       // @ts-expect-error
-      missing}<MissingSibling /></Panel>)
+      missing
+    }
+    <MissingSibling />
+  </Panel>
+)

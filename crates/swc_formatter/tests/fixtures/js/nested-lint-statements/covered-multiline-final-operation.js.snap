@@ -14,8 +14,10 @@ update(
   first,
   (delta =
     offset +
-    - /* eslint-disable-next-line */
-    getDelta()),
+    -(
+      /* eslint-disable-next-line */
+      getDelta()
+    )),
 );
 
 ---------- Options ----------
@@ -25,8 +27,10 @@ update(
   first,
   (delta =
     offset +
-    - /* eslint-disable-next-line */
-    getDelta()),
+    -(
+      /* eslint-disable-next-line */
+      getDelta()
+    )),
 )
 
 ---------- Options ----------
@@ -36,8 +40,10 @@ update(
   first,
   (delta =
     offset +
-    - /* eslint-disable-next-line */
-    getDelta()),
+    -(
+      /* eslint-disable-next-line */
+      getDelta()
+    )),
 );
 
 ---------- Options ----------
@@ -47,6 +53,8 @@ update(
   first,
   (delta =
     offset +
-    - /* eslint-disable-next-line */
-    getDelta()),
+    -(
+      /* eslint-disable-next-line */
+      getDelta()
+    )),
 )

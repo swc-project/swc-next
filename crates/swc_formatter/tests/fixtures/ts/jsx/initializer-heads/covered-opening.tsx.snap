@@ -18,25 +18,23 @@ const short = (
 ---------- Output ----------
 const value = (
   // @ts-expect-error
-  <Panel value="bad">
-    {missingChild}
-  </Panel>
+  <Panel value="bad">{missingChild}</Panel>
 );
 
-const short =
+const short = (
   // @ts-ignore
-  <Panel value="bad" />;
+  <Panel value="bad" />
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = (
   // @ts-expect-error
-  <Panel value="bad">
-    {missingChild}
-  </Panel>
+  <Panel value="bad">{missingChild}</Panel>
 )
 
-const short =
+const short = (
   // @ts-ignore
   <Panel value="bad" />
+)

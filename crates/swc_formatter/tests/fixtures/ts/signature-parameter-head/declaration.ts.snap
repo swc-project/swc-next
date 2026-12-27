@@ -6,6 +6,6 @@ declare function f /* c */ (a: string): void;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
-declare function f(
-  /* c */ a: string,
+declare function f /* c */(
+  a: string,
 ): void;

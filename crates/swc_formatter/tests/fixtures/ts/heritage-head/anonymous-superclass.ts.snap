@@ -8,9 +8,9 @@ Namespace . Base { value =  1 ; };
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const Value = class
-  extends
-  /* prettier-ignore */ Namespace . Base
+const Value = class extends
+/* prettier-ignore */
+Namespace . Base
 {
   value = 1;
 };
@@ -18,9 +18,9 @@ const Value = class
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-const Value = class
-  extends
-  /* prettier-ignore */ Namespace . Base
+const Value = class extends
+/* prettier-ignore */
+Namespace . Base
 {
   value = 1
 }
@@ -28,9 +28,9 @@ const Value = class
 ---------- Options ----------
 {"indentStyle":"tab","lineEnding":"crlf","lineWidth":20}
 ---------- Output ----------
-const Value = class
-	extends
-	/* prettier-ignore */ Namespace . Base
+const Value = class extends
+/* prettier-ignore */
+Namespace . Base
 {
 	value = 1;
 };

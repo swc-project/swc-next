@@ -12,16 +12,18 @@ function run(
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 function run(
-  x =
+  x = (
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 ) {}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 function run(
-  x =
+  x = (
     /* prettier-ignore */
-    read(  key  ),
+    read(  key  )
+  ),
 ) {}

@@ -11,8 +11,11 @@ read("one"))) {}
 declare function read(
   size: number,
 ): number;
-for (const key in (// @ts-ignore
-  read("one"))) {}
+for (const key in (
+  // @ts-ignore
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
@@ -20,19 +23,28 @@ for (const key in (// @ts-ignore
 declare function read(
   size: number,
 ): number
-for (const key in (// @ts-ignore
-  read("one"))) {}
+for (const key in (
+  // @ts-ignore
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 declare function read(size: number): number;
-for (const key in (// @ts-ignore
-  read("one"))) {}
+for (const key in (
+  // @ts-ignore
+  read("one")
+)) {
+}
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 declare function read(size: number): number
-for (const key in (// @ts-ignore
-  read("one"))) {}
+for (const key in (
+  // @ts-ignore
+  read("one")
+)) {
+}

@@ -7,5 +7,5 @@ f();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-/* c8 ignore inactive */
-label: f();
+label: /* c8 ignore inactive */
+f();

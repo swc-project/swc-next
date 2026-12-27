@@ -10,7 +10,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ({
   key
-  /* prettier-ignore */: [ a  , b ],
+  /* prettier-ignore */
+  : [ a  , b ],
 });
 
 ---------- Options ----------
@@ -18,7 +19,8 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ;({
   key
-  /* prettier-ignore */: [ a  , b ],
+  /* prettier-ignore */
+  : [ a  , b ],
 })
 
 ---------- Options ----------
@@ -26,5 +28,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 ({
   key
-  /* prettier-ignore */: [ a  , b ],
+  /* prettier-ignore */
+  : [ a  , b ],
 });

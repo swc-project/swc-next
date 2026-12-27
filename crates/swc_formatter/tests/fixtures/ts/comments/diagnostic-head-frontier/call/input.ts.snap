@@ -13,10 +13,7 @@ fn
 declare const use: (x: any) => void;
 declare const fn: number;
 // @ts-expect-error
-use((
-    fn
-  )(),
-);
+use(fn());
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
@@ -24,7 +21,4 @@ use((
 declare const use: (x: any) => void
 declare const fn: number
 // @ts-expect-error
-use((
-    fn
-  )(),
-)
+use(fn())

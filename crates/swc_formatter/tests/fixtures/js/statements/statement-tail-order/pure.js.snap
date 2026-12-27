@@ -18,5 +18,5 @@ call();
 ---------- Output ----------
 ;(
   a // @ts-ignore
-); /*#__PURE__*/
+) /*#__PURE__*/
 call()

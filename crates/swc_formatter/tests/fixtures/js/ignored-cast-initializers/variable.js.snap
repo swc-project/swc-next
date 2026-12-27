@@ -10,8 +10,9 @@ const result = /** @type {number} */ ((// prettier-ignore
 ---------- Output ----------
 const result =
   /** @type {number} */ (
-    // prettier-ignore
-    read(  wrong  )
+    (// prettier-ignore
+  read(  wrong  )
+)
   );
 
 ---------- Options ----------
@@ -19,24 +20,25 @@ const result =
 ---------- Output ----------
 const result =
   /** @type {number} */ (
-    // prettier-ignore
-    read(  wrong  )
+    (// prettier-ignore
+  read(  wrong  )
+)
   )
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-const result =
-  /** @type {number} */ (
-    // prettier-ignore
-    read(  wrong  )
-  );
+const result = /** @type {number} */ (
+  (// prettier-ignore
+  read(  wrong  )
+)
+);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-const result =
-  /** @type {number} */ (
-    // prettier-ignore
-    read(  wrong  )
-  )
+const result = /** @type {number} */ (
+  (// prettier-ignore
+  read(  wrong  )
+)
+)

@@ -15,7 +15,6 @@ const result =
   lead +
   /* c8 ignore next 2 */
   outer(
-
     inner(
       leftArgument,
       rightArgument,
@@ -30,7 +29,6 @@ const result =
   lead +
   /* c8 ignore next 2 */
   outer(
-
     inner(
       leftArgument,
       rightArgument,
@@ -45,7 +43,6 @@ const result =
   lead +
   /* c8 ignore next 2 */
   outer(
-
     inner(
       leftArgument,
       rightArgument,
@@ -60,7 +57,6 @@ const result =
   lead +
   /* c8 ignore next 2 */
   outer(
-
     inner(
       leftArgument,
       rightArgument,
@@ -74,10 +70,7 @@ const result =
 const result =
   lead +
   /* c8 ignore next 2 */
-  outer(
-
-    inner(leftArgument, rightArgument),
-  ) +
+  outer(inner(leftArgument, rightArgument)) +
   tailValue;
 
 ---------- Options ----------
@@ -86,8 +79,5 @@ const result =
 const result =
   lead +
   /* c8 ignore next 2 */
-  outer(
-
-    inner(leftArgument, rightArgument),
-  ) +
+  outer(inner(leftArgument, rightArgument)) +
   tailValue

@@ -11,7 +11,8 @@ const ok = flag &&
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = flag &&
+const ok =
+  flag &&
   isAuthenticationEnabled(
     user.role,
     options,
@@ -27,7 +28,8 @@ const ok = flag &&
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = flag &&
+const ok =
+  flag &&
   isAuthenticationEnabled(
     user.role,
     options,
@@ -43,7 +45,8 @@ const ok = flag &&
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = flag &&
+const ok =
+  flag &&
   isAuthenticationEnabled(user.role, options) &&
   hasAccessToSelectedResource(user) &&
   hasPermissionToEditSettings(user);
@@ -52,7 +55,8 @@ const ok = flag &&
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 // eslint-disable-next-line no-undef
-const ok = flag &&
+const ok =
+  flag &&
   isAuthenticationEnabled(user.role, options) &&
   hasAccessToSelectedResource(user) &&
   hasPermissionToEditSettings(user)

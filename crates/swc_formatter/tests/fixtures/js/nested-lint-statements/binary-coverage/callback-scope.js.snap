@@ -24,7 +24,7 @@ register(() => {
 register(() => {
   check()
   /* c8 ignore next */
-  skip();
+  skip()
   finish()
 }, false)
 
@@ -44,7 +44,7 @@ register(() => {
 register(() => {
   check()
   /* c8 ignore next */
-  skip();
+  skip()
   finish()
 }, false)
 
@@ -64,6 +64,6 @@ register(() => {
 register(() => {
   check()
   /* c8 ignore next */
-  skip();
+  skip()
   finish()
 }, false)

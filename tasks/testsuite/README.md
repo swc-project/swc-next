@@ -36,6 +36,24 @@ file after applying the edit. The runner checks source and AST output parity,
 JS/TS parsing and comment retention, and whole-file idempotency. The
 [divergence list](src/formatter/divergences.rs) tracks verified differences.
 
+Whole-document comparisons use Prettier's stable output as the reference for
+**Snapshot matched**, known differences and **Failed**. Selections keep their
+original snapshots because edits can shift offsets.
+
+**Migration from Prettier** counts how often SWC changes or rejects that stable
+output with the same options. A lower rate means fewer changes during migration.
+Each whole document and option set counts once per suite, including intentional
+differences and cases where SWC rejects the original source. Selections, cursor
+requests and diagnostics without reference text are excluded. This metric
+does not affect the pass rate or the idempotence check on SWC's own output.
+
+When upgrading Prettier, install the matching package and fixtures, then run
+`node tasks/testsuite/scripts/prettier-stable.mjs` before conformance.
+It formats each Jest reference until consecutive outputs agree and saves only
+changes in [prettier-stable.json](snapshots/prettier-stable.json). A cycle or
+ten passes without convergence produces `null`. The runner lists these cases
+as excluded and omits them from both comparisons.
+
 The native suites exclude cases that depend on `requirePragma`, `insertPragma`
 or `checkIgnorePragma` from the pass rate. Prettier applies these options
 through the [language plugins](../../npm/formatter-prettier-plugin/README.md#file-pragmas).

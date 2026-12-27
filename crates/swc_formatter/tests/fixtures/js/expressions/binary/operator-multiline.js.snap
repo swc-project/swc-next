@@ -7,48 +7,41 @@ second line */ second;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second;
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
-first +
-	/* first line
+first + /* first line
 second line */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
-first +
-  /* first line
+first + /* first line
 second line */ second;

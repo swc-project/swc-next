@@ -1,3 +1,5 @@
+use swc_next_ecma_ast::TsTypeData;
+
 use super::*;
 use crate::formatter::test_support::{
     assert_output_after_claims, with_asserted_type, with_first_statement,
@@ -47,7 +49,7 @@ fn print_member<'ast>(
 ) -> String {
     let mut writer = Writer::new(formatter.allocator);
     let tail = formatter
-        .format_type_member(member, PropertyKeyQuoting::AsNeeded, 0, &mut writer)
+        .format_type_member(member, PropertyKeyQuoting::AsNeeded, &mut writer)
         .unwrap();
     formatter.format_expression_tail(tail, &mut writer).unwrap();
     assert!(formatter.comments.first().is_none());
@@ -259,7 +261,7 @@ fn check_ending(source: &str, expected: &str) {
             };
             assert_eq!(f.source(owner), expected);
             let mut writer = Writer::new(f.allocator);
-            f.format_type_literal_body(literal, TypeLayout::Root, BodyOpening::Plain, &mut writer)
+            f.format_type_literal_body(literal, TypeLayout::Root, &mut writer)
                 .unwrap();
             assert!(f.comments.first().is_none());
             let printed = writer.finish().print(f.options.into());

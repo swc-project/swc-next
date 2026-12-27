@@ -8,6 +8,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":40}
 ---------- Output ----------
 ({
-  // h
-  k: /* b */ value,
+  k: // h
+    /* b */ value,
 });
