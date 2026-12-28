@@ -1,6 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 import { useAtom, useAtomValue } from "jotai";
-import { isObject, onPath, rangeOf, type AstViewProps } from "../ast";
+import {
+  isObject,
+  isPositionKey,
+  onPath,
+  rangeOf,
+  type AstViewProps,
+} from "../ast";
 import {
   astExpandedAtom,
   astExpansionModeAtom,
@@ -47,8 +53,7 @@ export default function AstTree({
     const complex = isObject(value) && !(value instanceof RegExp);
     const entries = complex
       ? Object.entries(value).filter(
-          ([key]) =>
-            key !== "type" && (positions || (key !== "start" && key !== "end")),
+          ([key]) => key !== "type" && (positions || !isPositionKey(key)),
         )
       : [];
     const array = Array.isArray(value);

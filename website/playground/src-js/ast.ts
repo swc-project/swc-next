@@ -10,15 +10,18 @@ export interface AstViewProps {
   onSelect: (path: string, range: SourceRange) => void;
 }
 
-export function stringify(value: unknown) {
+export function isPositionKey(key: string) {
+  return key === "start" || key === "end";
+}
+
+export function stringify(value: unknown, positions = true) {
   return JSON.stringify(
     value,
-    (_, item) =>
-      typeof item === "bigint"
-        ? `${item}n`
-        : item instanceof RegExp
-          ? item.toString()
-          : item,
+    (key, item) => {
+      if (!positions && isPositionKey(key)) return undefined;
+      if (typeof item === "bigint") return `${item}n`;
+      return item instanceof RegExp ? item.toString() : item;
+    },
     2,
   );
 }

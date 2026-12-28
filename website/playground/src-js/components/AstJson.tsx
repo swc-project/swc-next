@@ -1,8 +1,14 @@
 import { useAtomValue } from "jotai";
 import { Range, editor } from "monaco-editor/editor.js";
 import { useEffect, useMemo, useRef } from "react";
-import { isObject, rangeOf, stringify, type AstViewProps } from "../ast";
-import { themeAtom } from "../state";
+import {
+  isObject,
+  isPositionKey,
+  rangeOf,
+  stringify,
+  type AstViewProps,
+} from "../ast";
+import { astPositionsAtom, themeAtom } from "../state";
 import type { SourceRange } from "../types";
 import CodeEditor, { type Editor } from "./CodeEditor";
 
@@ -15,7 +21,7 @@ interface JsonNode {
 
 // Pretty-printed JSON puts each property and each nonempty container's closing
 // delimiter on a new line. Scalar fields belong to the nearest enclosing node.
-function indexJson(ast: AstViewProps["ast"]) {
+function indexJson(ast: AstViewProps["ast"], positions: boolean) {
   const nodes = new Map<string, JsonNode>();
   const lines: (JsonNode | undefined)[] = [];
   function visit(value: unknown, path: string, parent?: JsonNode) {
@@ -27,6 +33,7 @@ function indexJson(ast: AstViewProps["ast"]) {
     if (!isObject(value) || value instanceof RegExp) return;
     const start = lines.length;
     for (const [key, child] of Object.entries(value)) {
+      if (!positions && isPositionKey(key)) continue;
       if (child === undefined && !Array.isArray(value)) continue;
       visit(child, `${path}.${key}`, node);
     }
@@ -37,7 +44,7 @@ function indexJson(ast: AstViewProps["ast"]) {
     }
   }
   visit(ast, "root");
-  return { value: stringify(ast), nodes, lines };
+  return { value: stringify(ast, positions), nodes, lines };
 }
 
 export default function AstJson({
@@ -49,8 +56,12 @@ export default function AstJson({
   onSelect,
 }: AstViewProps) {
   const theme = useAtomValue(themeAtom);
+  const positions = useAtomValue(astPositionsAtom);
   const output = useRef<Editor | null>(null);
-  const { value, nodes, lines } = useMemo(() => indexJson(ast), [ast]);
+  const { value, nodes, lines } = useMemo(
+    () => indexJson(ast, positions),
+    [ast, positions],
+  );
 
   useEffect(() => {
     const node = active && nodes.get(active);

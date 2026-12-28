@@ -32,6 +32,8 @@ import SourceMapPanel, {
   useSourceMapView,
 } from "./components/SourceMapPanel";
 import {
+  astJsonAtom,
+  astPositionsAtom,
   sourceAtom,
   optionsAtom,
   themeAtom,
@@ -64,6 +66,8 @@ export default function App() {
   const options = useAtomValue(optionsAtom);
   const [theme, setTheme] = useAtom(themeAtom);
   const [tab, setTab] = useAtom(tabAtom);
+  const astJson = useAtomValue(astJsonAtom);
+  const astPositions = useAtomValue(astPositionsAtom);
   const canPreviewMap = tab === "code" && options.sourceMap;
   const [savedMapView, setMapView] = useSourceMapView(options.sourceMap);
   const mapView = canPreviewMap ? savedMapView : null;
@@ -125,7 +129,7 @@ export default function App() {
   function serializeOutput() {
     if (!result) return "";
     if (tab === "code") return result.code;
-    if (tab === "ast") return stringify(result.ast);
+    if (tab === "ast") return stringify(result.ast, !astJson || astPositions);
     return stringify(result.semantic);
   }
   async function copyOutput() {

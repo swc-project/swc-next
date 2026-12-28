@@ -182,41 +182,39 @@ export default memo(function AstPanel({
           checked={autoFocus}
           onChange={setAutoFocus}
         />
+        <Toggle
+          inline
+          label="Positions"
+          checked={positions}
+          onChange={setPositions}
+        />
         {!json && (
-          <>
-            <Toggle
-              inline
-              label="Positions"
-              checked={positions}
-              onChange={setPositions}
-            />
-            <div className="ml-auto flex items-center gap-0.5">
-              <button
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-[5px] bg-transparent p-0 text-muted enabled:hover:bg-hover enabled:hover:text-heading"
-                title="Expand all"
-                aria-label="Expand all"
-                onClick={() => {
-                  setMode("all");
-                  setExpanded({});
-                }}
-              >
-                <ChevronsUpDown size={14} />
-              </button>
-              <button
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-[5px] bg-transparent p-0 text-muted enabled:hover:bg-hover enabled:hover:text-heading"
-                title="Collapse all"
-                aria-label="Collapse all"
-                onClick={() => {
-                  setMode("none");
-                  setFocus({});
-                  setActive(undefined);
-                  setExpanded({});
-                }}
-              >
-                <ChevronsDownUp size={14} />
-              </button>
-            </div>
-          </>
+          <div className="ml-auto flex items-center gap-0.5">
+            <button
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-[5px] bg-transparent p-0 text-muted enabled:hover:bg-hover enabled:hover:text-heading"
+              title="Expand all"
+              aria-label="Expand all"
+              onClick={() => {
+                setMode("all");
+                setExpanded({});
+              }}
+            >
+              <ChevronsUpDown size={14} />
+            </button>
+            <button
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-[5px] bg-transparent p-0 text-muted enabled:hover:bg-hover enabled:hover:text-heading"
+              title="Collapse all"
+              aria-label="Collapse all"
+              onClick={() => {
+                setMode("none");
+                setFocus({});
+                setActive(undefined);
+                setExpanded({});
+              }}
+            >
+              <ChevronsDownUp size={14} />
+            </button>
+          </div>
         )}
       </div>
       <View
