@@ -29,7 +29,14 @@ const parserKeys = new Set([
   "semanticErrors",
 ]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
-const minifierKeys = new Set(["compress", "mangle", "target"]);
+const minifierKeys = new Set([
+  "compress",
+  "keepClassNames",
+  "keepFnNames",
+  "mangle",
+  "target",
+  "topLevel",
+]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
 const compressFlags = [
   "arrows",
@@ -51,9 +58,7 @@ const compressFlags = [
   "iifeParams",
   "inline",
   "joinVars",
-  "keepClassNames",
   "keepFargs",
-  "keepFnNames",
   "loops",
   "negateIife",
   "pristineGlobals",
@@ -63,11 +68,10 @@ const compressFlags = [
   "sequences",
   "sideEffects",
   "typeofs",
-  "topLevel",
   "unused",
 ];
 const compressKeys = new Set([...compressFlags, "defines", "pureFuncs"]);
-const mangleKeys = new Set(["keepClassNames", "keepFnNames", "props", "reserved", "topLevel"]);
+const mangleKeys = new Set(["props", "reserved"]);
 const propsKeys = new Set(["excludeRegex", "mangleQuoted", "regex", "reserved"]);
 
 function isPlainObject(value) {
@@ -238,13 +242,7 @@ function writeMangleConfig(mangle) {
   const props = mangle.props;
   if (props != null) assertObject(props, "minifier.mangle.props");
   const reserved = strings(mangle.reserved, "minifier.mangle.reserved");
-  writeU16(
-    boolean(mangle.keepClassNames, "minifier.mangle.keepClassNames") |
-      (boolean(mangle.keepFnNames, "minifier.mangle.keepFnNames") << 2) |
-      (boolean(mangle.topLevel, "minifier.mangle.topLevel") << 4) |
-      (props != null ? 0x40 : 0) |
-      (reserved != null ? 0x80 : 0),
-  );
+  writeU8((props != null ? 0x1 : 0) | (reserved != null ? 0x2 : 0));
   if (reserved != null) writeStrings(reserved);
   if (props != null) writeManglePropsConfig(props);
 }
@@ -254,7 +252,16 @@ function writeMinifierConfig(minifier) {
   const compressMode = boolOrObject(minifier.compress, "minifier.compress");
   const mangleMode = boolOrObject(minifier.mangle, "minifier.mangle");
   const target = enumeration(minifier.target, targets, "minifier.target");
-  writeU8(compressMode | (mangleMode << 2));
+  const keepClassNames = boolean(minifier.keepClassNames, "minifier.keepClassNames");
+  const keepFnNames = boolean(minifier.keepFnNames, "minifier.keepFnNames");
+  const topLevel = boolean(minifier.topLevel, "minifier.topLevel");
+  writeU16(
+    compressMode |
+      (mangleMode << 2) |
+      (keepClassNames << 4) |
+      (keepFnNames << 6) |
+      (topLevel << 8),
+  );
   writeU8(target);
   if (compressMode === 3) writeCompressConfig(minifier.compress);
   if (mangleMode === 3) writeMangleConfig(minifier.mangle);

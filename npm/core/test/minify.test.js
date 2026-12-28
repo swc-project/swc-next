@@ -54,9 +54,14 @@ test("minify forwards minifier options", () => {
     assert.equal(dropConsole.code, "debugger;");
 
     const keepFnNames = minify("export const f = function named() {};", {
-      minifier: { compress: { keepFnNames: true }, mangle: { keepFnNames: true } },
+      minifier: { keepFnNames: true },
     });
     assert.equal(keepFnNames.code, "export const f=function named(){};");
+
+    const keepClassNames = minify("export const C = class Named {};", {
+      minifier: { keepClassNames: true },
+    });
+    assert.equal(keepClassNames.code, "export const C=class Named{};");
 
     const unused = minify("export function f() { const value = 1; }", {
       minifier: { compress: { unused: false }, mangle: false },
@@ -75,12 +80,12 @@ test("minify forwards minifier options", () => {
 
     const source = "const longName = 1; console.log(longName);";
     const topLevel = minify(source, {
-      minifier: { compress: false, mangle: { topLevel: true } },
+      minifier: { compress: false, topLevel: true },
     });
     assert.equal(topLevel.code, "const o=1;console.log(o);");
 
     const reserved = minify(source, {
-      minifier: { compress: false, mangle: { topLevel: true, reserved: ["longName"] } },
+      minifier: { compress: false, topLevel: true, mangle: { reserved: ["longName"] } },
     });
     assert.equal(reserved.code, "const longName=1;console.log(longName);");
 
@@ -228,15 +233,29 @@ test("minify validates configuration values", () => {
 
     assert.throws(() => minify("", { minifier: { unknownOption: true } }), TypeError);
 
+    assert.throws(() => minify("", { minifier: { keepFnNames: 1 } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { keepClassNames: 1 } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { topLevel: 1 } }), TypeError);
+
     assert.throws(() => minify("", { minifier: { compress: "yes" } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { unknownOption: true } } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { compress: { keepFnNames: true } } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { compress: { topLevel: true } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { unused: 1 } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { defines: { A: {} } } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { pureFuncs: [1] } } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { mangle: { keepFnNames: true } } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { mangle: { topLevel: true } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { mangle: { reserved: "a" } } }), TypeError);
 

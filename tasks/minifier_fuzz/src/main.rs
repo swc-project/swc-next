@@ -160,7 +160,7 @@ fn main() -> Result<()> {
 fn standard_configs() -> Vec<Value> {
     vec![
         json!({}),
-        json!({ "compress": { "topLevel": true }, "mangle": { "topLevel": true } }),
+        json!({ "topLevel": true }),
         json!({ "mangle": false }),
         json!({ "compress": false }),
     ]

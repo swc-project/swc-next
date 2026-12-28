@@ -48,9 +48,7 @@ pub const COMPRESS_FLAGS: &[Flag] = &[
     flag("iifeParams", true, false),
     flag("inline", true, false),
     flag("joinVars", true, false),
-    flag("keepClassNames", false, true),
     flag("keepFargs", true, true),
-    flag("keepFnNames", false, true),
     flag("loops", true, false),
     flag("negateIife", true, false),
     flag("pristineGlobals", true, false),
@@ -59,14 +57,12 @@ pub const COMPRESS_FLAGS: &[Flag] = &[
     flag("reduceVars", true, false),
     flag("sequences", true, false),
     flag("sideEffects", true, false),
-    flag("topLevel", false, false),
     flag("typeofs", true, false),
     flag("unused", true, false),
 ];
 
-/// Mangling options that the fuzzer varies, with the defaults of
-/// `MangleOptions`.
-pub const MANGLE_FLAGS: &[Flag] = &[
+/// Top-level minifier boolean options that the fuzzer varies.
+pub const MINIFIER_FLAGS: &[Flag] = &[
     flag("keepClassNames", false, true),
     flag("keepFnNames", false, true),
     flag("topLevel", false, false),
@@ -99,7 +95,7 @@ pub fn fixture_options(source_type: SourceType, minify: &Value) -> Value {
 pub fn configs_for_program(rng: &mut Rng) -> Vec<Value> {
     vec![
         json!({}),
-        json!({ "compress": { "topLevel": true }, "mangle": { "topLevel": true } }),
+        json!({ "topLevel": true }),
         random_config(rng),
         random_config(rng),
     ]
@@ -109,6 +105,11 @@ fn random_config(rng: &mut Rng) -> Value {
     let mut config = Map::new();
     if rng.chance(30) {
         config.insert("target".into(), json!(*rng.pick(TARGETS)));
+    }
+    for flag in MINIFIER_FLAGS {
+        if rng.chance(30) {
+            config.insert(flag.key.into(), json!(rng.chance(50)));
+        }
     }
     let compress_off = rng.chance(5);
     if compress_off {
@@ -122,20 +123,8 @@ fn random_config(rng: &mut Rng) -> Value {
         }
         config.insert("compress".into(), Value::Object(compress));
     }
-    match rng.below(100) {
-        0..=59 => {}
-        60..=74 if !compress_off => {
-            config.insert("mangle".into(), json!(false));
-        }
-        _ => {
-            let mut mangle = Map::new();
-            for flag in MANGLE_FLAGS {
-                if rng.chance(30) {
-                    mangle.insert(flag.key.into(), json!(rng.chance(50)));
-                }
-            }
-            config.insert("mangle".into(), Value::Object(mangle));
-        }
+    if !compress_off && rng.chance(20) {
+        config.insert("mangle".into(), json!(false));
     }
     Value::Object(config)
 }
@@ -145,18 +134,28 @@ fn random_config(rng: &mut Rng) -> Value {
 #[derive(Clone)]
 pub struct Explicit {
     pub target: Option<Value>,
+    pub shared: Vec<bool>,
     /// `None` when compression is disabled.
     pub compress: Option<Vec<bool>>,
-    /// `None` when mangling is disabled.
-    pub mangle: Option<Vec<bool>>,
+    /// `false` when mangling is disabled.
+    pub mangle: bool,
 }
 
 impl Explicit {
     pub fn from_config(minify: &Value) -> Self {
-        let section = |key: &str, flags: &[Flag]| match minify.get(key) {
+        let shared = MINIFIER_FLAGS
+            .iter()
+            .map(|flag| {
+                minify
+                    .get(flag.key)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(flag.default)
+            })
+            .collect();
+        let compress = match minify.get("compress") {
             Some(Value::Bool(false)) => None,
             value => Some(
-                flags
+                COMPRESS_FLAGS
                     .iter()
                     .map(|flag| {
                         value
@@ -167,37 +166,45 @@ impl Explicit {
                     .collect(),
             ),
         };
+        let mangle = !matches!(minify.get("mangle"), Some(Value::Bool(false)));
         Self {
             target: minify.get("target").cloned(),
-            compress: section("compress", COMPRESS_FLAGS),
-            mangle: section("mangle", MANGLE_FLAGS),
+            shared,
+            compress,
+            mangle,
         }
     }
 
     /// The shortest configuration with the same effect: only values that
     /// differ from the defaults.
     pub fn to_config(&self) -> Value {
-        let section = |values: &Option<Vec<bool>>, flags: &[Flag]| match values {
-            None => Some(json!(false)),
+        let mut config = Map::new();
+        if let Some(target) = &self.target {
+            config.insert("target".into(), target.clone());
+        }
+        for (flag, value) in MINIFIER_FLAGS.iter().zip(&self.shared) {
+            if flag.default != *value {
+                config.insert(flag.key.to_owned(), json!(value));
+            }
+        }
+        match &self.compress {
+            None => {
+                config.insert("compress".into(), json!(false));
+            }
             Some(values) => {
-                let map: Map<String, Value> = flags
+                let map: Map<String, Value> = COMPRESS_FLAGS
                     .iter()
                     .zip(values)
                     .filter(|(flag, value)| flag.default != **value)
                     .map(|(flag, value)| (flag.key.to_owned(), json!(value)))
                     .collect();
-                (!map.is_empty()).then_some(Value::Object(map))
+                if !map.is_empty() {
+                    config.insert("compress".into(), Value::Object(map));
+                }
             }
-        };
-        let mut config = Map::new();
-        if let Some(target) = &self.target {
-            config.insert("target".into(), target.clone());
         }
-        if let Some(compress) = section(&self.compress, COMPRESS_FLAGS) {
-            config.insert("compress".into(), compress);
-        }
-        if let Some(mangle) = section(&self.mangle, MANGLE_FLAGS) {
-            config.insert("mangle".into(), mangle);
+        if !self.mangle {
+            config.insert("mangle".into(), json!(false));
         }
         Value::Object(config)
     }
@@ -206,6 +213,11 @@ impl Explicit {
     /// are the options that the failure needs.
     pub fn active(&self) -> Vec<String> {
         let mut active = Vec::new();
+        for (flag, value) in MINIFIER_FLAGS.iter().zip(&self.shared) {
+            if *value != flag.conservative {
+                active.push(flag.key.to_owned());
+            }
+        }
         if let Some(values) = &self.compress {
             for (flag, value) in COMPRESS_FLAGS.iter().zip(values) {
                 if *value != flag.conservative {
@@ -213,13 +225,8 @@ impl Explicit {
                 }
             }
         }
-        if let Some(values) = &self.mangle {
+        if self.mangle {
             active.push("mangle".to_owned());
-            for (flag, value) in MANGLE_FLAGS.iter().zip(values) {
-                if *value != flag.conservative {
-                    active.push(format!("mangle.{}", flag.key));
-                }
-            }
         }
         active
     }

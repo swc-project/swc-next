@@ -70,7 +70,7 @@ impl From<MinifyApiOptions> for JsMinifyApiOptions {
 }
 
 /// Number of two-bit optional booleans of [`JsCompressConfig`], in field order.
-const COMPRESS_FLAGS: usize = 33;
+const COMPRESS_FLAGS: usize = 30;
 
 /// Decode `false`, `true`, or an options object from a two-bit mode.
 fn decode_bool_or<T>(bits: u32, decode: impl FnOnce() -> Option<T>) -> Option<Option<BoolOr<T>>> {
@@ -155,9 +155,7 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         iife_params,
         inline,
         join_vars,
-        keep_class_names,
         keep_fargs,
-        keep_fn_names,
         loops,
         negate_iife,
         pristine_globals,
@@ -167,7 +165,6 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         sequences,
         side_effects,
         typeofs,
-        top_level,
         unused,
     ] = flags;
     Some(JsCompressConfig {
@@ -191,9 +188,7 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         iife_params,
         inline,
         join_vars,
-        keep_class_names,
         keep_fargs,
-        keep_fn_names,
         loops,
         negate_iife,
         pristine_globals,
@@ -204,7 +199,6 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         sequences,
         side_effects,
         typeofs,
-        top_level,
         unused,
     })
 }
@@ -235,30 +229,21 @@ fn decode_mangle_props(reader: &mut Reader<'_>) -> Option<JsManglePropsConfig> {
 }
 
 fn decode_mangle(reader: &mut Reader<'_>) -> Option<JsMangleConfig> {
-    let flags = u32::from(reader.read_u16()?);
-    if flags & !0xff != 0 {
+    let flags = reader.read_u8()?;
+    if flags & !0x3 != 0 {
         return None;
     }
-    let keep_class_names = decode_opt_bool(flags)?;
-    let keep_fn_names = decode_opt_bool(flags >> 2)?;
-    let top_level = decode_opt_bool(flags >> 4)?;
-    let reserved = if flags & 0x80 != 0 {
+    let reserved = if flags & 0x2 != 0 {
         Some(decode_strings(reader)?)
     } else {
         None
     };
-    let props = if flags & 0x40 != 0 {
+    let props = if flags & 0x1 != 0 {
         Some(decode_mangle_props(reader)?)
     } else {
         None
     };
-    Some(JsMangleConfig {
-        keep_class_names,
-        keep_fn_names,
-        props,
-        reserved,
-        top_level,
-    })
+    Some(JsMangleConfig { props, reserved })
 }
 
 // One-based edition index in packages/protocol/minify.js. Zero means omitted.
@@ -275,17 +260,23 @@ fn decode_target(index: u32) -> Option<Option<JsMinifyTarget>> {
 }
 
 fn decode_minifier(reader: &mut Reader<'_>) -> Option<JsMinifierConfig> {
-    let flags = u32::from(reader.read_u8()?);
-    if flags & !0xf != 0 {
+    let flags = u32::from(reader.read_u16()?);
+    if flags & !0x3ff != 0 {
         return None;
     }
     let target = decode_target(u32::from(reader.read_u8()?))?;
+    let keep_class_names = decode_opt_bool(flags >> 4)?;
+    let keep_fn_names = decode_opt_bool(flags >> 6)?;
+    let top_level = decode_opt_bool(flags >> 8)?;
     let compress = decode_bool_or(flags, || decode_compress(reader))?;
     let mangle = decode_bool_or(flags >> 2, || decode_mangle(reader))?;
     Some(JsMinifierConfig {
+        target,
+        keep_class_names,
+        keep_fn_names,
+        top_level,
         compress,
         mangle,
-        target,
     })
 }
 

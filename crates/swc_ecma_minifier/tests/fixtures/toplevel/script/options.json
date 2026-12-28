@@ -1,8 +1,7 @@
 {
   "source_type": "script",
   "minify": {
-    "compress": {
-      "topLevel": true
-    }
+    "topLevel": true,
+    "mangle": false
   }
 }

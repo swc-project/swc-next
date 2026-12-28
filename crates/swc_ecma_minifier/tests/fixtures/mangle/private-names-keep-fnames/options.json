@@ -1,7 +1,5 @@
 {
   "minify": {
-    "mangle": {
-      "keepFnNames": true
-    }
+    "keepFnNames": true
   }
 }

@@ -1,7 +1,5 @@
 {
   "minify": {
-    "mangle": {
-      "topLevel": true
-    }
+    "topLevel": true
   }
 }

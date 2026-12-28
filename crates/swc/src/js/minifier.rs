@@ -83,6 +83,19 @@ pub struct JsMinifierConfig {
     ///
     /// @default "es2019"
     pub target: Option<JsMinifyTarget>,
+    /// Keep class names during compression and mangling.
+    ///
+    /// @default false
+    pub keep_class_names: Option<bool>,
+    /// Keep function and method names during compression and mangling.
+    ///
+    /// @default false
+    pub keep_fn_names: Option<bool>,
+    /// Optimize and mangle top-level bindings too. Exported names are kept.
+    /// Always on when parsed as a module.
+    ///
+    /// @default false
+    pub top_level: Option<bool>,
     /// `false` disables compression. `true` uses default options.
     ///
     /// @default true
@@ -104,18 +117,38 @@ impl From<JsMinifierConfig> for MinifierOptions {
             Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
             Some(BoolOr::Options(options)) => Some(options.into()),
         };
-        if let (Some(compress), Some(target)) = (&mut compress, options.target) {
-            compress.target = target.edition();
+        if let Some(compress) = &mut compress {
+            if let Some(target) = options.target {
+                compress.target = target.edition();
+            }
+            if let Some(keep_class_names) = options.keep_class_names {
+                compress.keep_class_names = keep_class_names;
+            }
+            if let Some(keep_fn_names) = options.keep_fn_names {
+                compress.keep_fn_names = keep_fn_names;
+            }
+            if let Some(top_level) = options.top_level {
+                compress.top_level = top_level;
+            }
         }
-        Self {
-            compress,
-            mangle: match options.mangle {
-                None => defaults.mangle,
-                Some(BoolOr::Bool(false)) => None,
-                Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
-                Some(BoolOr::Options(options)) => Some(options.into()),
-            },
+        let mut mangle = match options.mangle {
+            None => defaults.mangle,
+            Some(BoolOr::Bool(false)) => None,
+            Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
+            Some(BoolOr::Options(options)) => Some(options.into()),
+        };
+        if let Some(mangle) = &mut mangle {
+            if let Some(keep_class_names) = options.keep_class_names {
+                mangle.keep_class_names = keep_class_names;
+            }
+            if let Some(keep_fn_names) = options.keep_fn_names {
+                mangle.keep_fn_names = keep_fn_names;
+            }
+            if let Some(top_level) = options.top_level {
+                mangle.top_level = top_level;
+            }
         }
+        Self { compress, mangle }
     }
 }
 
@@ -249,18 +282,9 @@ pub struct JsCompressConfig {
     /// move following property assignments into an object literal
     /// initializer.
     pub join_vars: Option<bool>,
-    /// Keep the unused names of class expressions, and keep anonymous classes
-    /// in the bindings that name them. Mangling still shortens these names
-    /// unless `mangle.keepClassNames` is set too. Defaults to false.
-    pub keep_class_names: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
-    /// Keep the unused names of function expressions and the names of
-    /// functions that move to their use, and keep anonymous functions in the
-    /// bindings that name them. Mangling still shortens these names unless
-    /// `mangle.keepFnNames` is set too. Defaults to false.
-    pub keep_fn_names: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -291,10 +315,6 @@ pub struct JsCompressConfig {
     pub side_effects: Option<bool>,
     /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
-    /// Remove unused top-level declarations and inline top-level constants.
-    /// Exported bindings are kept. Always on for a module, which is how the
-    /// source is parsed. Defaults to false.
-    pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
     /// names, unused `catch` bindings (ES2019), and write-only `var` and
     /// `let` bindings, preserving initializer side effects.
@@ -334,11 +354,9 @@ impl From<JsCompressConfig> for CompressOptions {
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
-            keep_class_names: options
-                .keep_class_names
-                .unwrap_or(defaults.keep_class_names),
+            keep_class_names: defaults.keep_class_names,
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
-            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
+            keep_fn_names: defaults.keep_fn_names,
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
@@ -351,7 +369,7 @@ impl From<JsCompressConfig> for CompressOptions {
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
-            top_level: options.top_level.unwrap_or(defaults.top_level),
+            top_level: defaults.top_level,
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }
@@ -366,27 +384,11 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsMangleConfig {
-    /// Keep class names, also the property keys that `props` would rename and
-    /// that name anonymous classes. Compression still removes the unused
-    /// names of class expressions, and moves anonymous classes out of the
-    /// bindings that name them, unless `compress.keepClassNames` is set too.
-    /// Defaults to false.
-    pub keep_class_names: Option<bool>,
-    /// Keep function names, also the property keys that `props` would rename
-    /// and that name anonymous functions and methods. Compression still
-    /// removes the unused names of function expressions and the names of
-    /// functions that move to their use, and moves anonymous functions out of
-    /// the bindings that name them, unless `compress.keepFnNames` is set too.
-    /// Defaults to false.
-    pub keep_fn_names: Option<bool>,
     /// Property name mangling. Defaults to disabled.
     #[cfg_attr(feature = "bridge", bridge(ts_type = "ManglePropsConfig"))]
     pub props: Option<JsManglePropsConfig>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
-    /// Mangle top-level names too. Exported names are kept. Always on for a
-    /// module, which is how the source is parsed. Defaults to false.
-    pub top_level: Option<bool>,
 }
 
 impl From<JsMangleConfig> for MangleOptions {
@@ -394,13 +396,11 @@ impl From<JsMangleConfig> for MangleOptions {
         let defaults = Self::default();
         Self {
             char_freq: defaults.char_freq,
-            keep_class_names: options
-                .keep_class_names
-                .unwrap_or(defaults.keep_class_names),
-            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
+            keep_class_names: defaults.keep_class_names,
+            keep_fn_names: defaults.keep_fn_names,
             props: options.props.map(Into::into),
             reserved: options.reserved.unwrap_or(defaults.reserved),
-            top_level: options.top_level.unwrap_or(defaults.top_level),
+            top_level: defaults.top_level,
         }
     }
 }

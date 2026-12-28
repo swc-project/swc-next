@@ -71,6 +71,9 @@ Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapiop
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `target` | `MinifyTarget` | `"es2019"` | Limit the syntax compression can introduce. Accepts `"es5"`, `"es2015"` through `"es2026"`, and `"esnext"`. Existing input syntax can require a newer target. |
+| `keepClassNames` | `boolean` | `false` | Keep class names during compression and mangling. |
+| `keepFnNames` | `boolean` | `false` | Keep function and method names during compression and mangling. |
+| `topLevel` | `boolean` | `false` | Optimize and mangle top-level bindings too. Exported names are kept. Always on when parsed as `"module"`. |
 | [`compress`](#compress) | `boolean \| CompressConfig` | `true` | `false` disables compression. `true` uses the default options. |
 | [`mangle`](#mangle) | `boolean \| MangleConfig` | `true` | `false` disables name mangling. `true` uses the default options. |
 
@@ -100,9 +103,7 @@ Boolean options default to `true` unless noted.
 | `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
 | `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
 | `joinVars` | `boolean` | Join adjacent declarations of the same kind. With `sequences` and `pristineGlobals`, also move the property assignments that follow a declaration into its object literal initializer. |
-| `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
 | `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
-| `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
 | `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not assign directly. Drop redundant `new`, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments when `target` is ES2015 or later, remove unused `Object.keys` calls on object and array literals, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
@@ -113,7 +114,6 @@ Boolean options default to `true` unless noted.
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
-| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on when parsed as `"module"`. Defaults to `false`. |
 | `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
@@ -131,11 +131,8 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `keepClassNames` | `boolean` | `false` | Keep class names. |
-| `keepFnNames` | `boolean` | `false` | Keep function names. |
 | `props` | `ManglePropsConfig` | `undefined` | Mangle property names matching `regex`. |
 | `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
-| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on when parsed as `"module"`. |
 
 `ManglePropsConfig`:
 
