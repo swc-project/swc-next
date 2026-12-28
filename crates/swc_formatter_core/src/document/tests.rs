@@ -1644,6 +1644,20 @@ fn space_indentation() {
     assert_eq!(Doc { ..nested }.print(tabs), "\n      \tx\n    y");
     assert_eq!(nested.print(zero), "\n   \tx\n y");
 
+    let aligned = rich_indentation_document(tabs, |w| {
+        w.align_spaces(2, |w| {
+            w.align(3, |w| {
+                w.indent(|w| {
+                    w.hard_line();
+                    w.text("x");
+                });
+                w.hard_line();
+                w.text("y");
+            });
+        });
+    });
+    assert_eq!(aligned, "\n  \t\tx\n     y");
+
     let prefix = rich_indentation_document(tabs, |w| {
         w.align_spaces(3, |w| {
             w.align_text("> ", |w| {

@@ -91,29 +91,31 @@ pub(super) struct State {
 struct Queue {
     previous: usize,
     prefix: usize,
+    // With fixed unset, emit only spaces. Each pending alignment counts as
+    // one tab when the next indent or fixed prefix is added in tab mode.
+    // Space mode always keeps fixed unset.
+    // With fixed set, emit tabs_or_aligns tabs followed by spaces. These
+    // spaces must stay literal even when more tabs follow.
+    tabs_or_aligns: usize,
     spaces: usize,
-    aligns: usize,
     width: usize,
+    fixed: bool,
     non_whitespace: bool,
     // Intermediate indentation states omitted from the previous link.
     skipped_indents: u32,
 }
 
-#[derive(Clone, Copy)]
-enum Part<'a> {
-    Empty,
-    Spaces(usize),
-    Tabs(usize),
-    Text(&'a str),
-}
+impl Queue {
+    fn tabs(self) -> usize {
+        if self.fixed { self.tabs_or_aligns } else { 0 }
+    }
 
-impl Part<'_> {
-    fn emit(self, output: &mut String) {
-        match self {
-            Self::Empty => {}
-            Self::Spaces(n) => append_whitespace(output, IndentStyle::Space, n),
-            Self::Tabs(n) => append_whitespace(output, IndentStyle::Tab, n),
-            Self::Text(text) => output.push_str(text),
+    fn fix_tabs(&mut self, options: PrintOptions) {
+        if !self.fixed {
+            self.width = self.width - self.spaces
+                + self.tabs_or_aligns * usize::from(options.indent_width.value());
+            self.spaces = 0;
+            self.fixed = true;
         }
     }
 }
@@ -121,14 +123,26 @@ impl Part<'_> {
 #[derive(Clone, Copy)]
 struct Prefix<'a> {
     previous: usize,
-    part: Part<'a>,
+    tabs: usize,
+    spaces: usize,
+    text: Option<&'a AlignText<'a>>,
+}
+
+impl Prefix<'_> {
+    fn emit(self, output: &mut String) {
+        append_whitespace(output, IndentStyle::Tab, self.tabs);
+        append_whitespace(output, IndentStyle::Space, self.spaces);
+        if let Some(text) = self.text {
+            output.push_str(text.source);
+        }
+    }
 }
 
 pub(super) struct Rich<'a> {
     queue: Vec<Queue>,
     roots: Vec<State>,
     prefix: Vec<Prefix<'a>>,
-    scratch: Vec<Part<'a>>,
+    scratch: Vec<usize>,
     last_prefix: usize,
     prefix_text: String,
 }
@@ -138,10 +152,7 @@ impl Default for Rich<'_> {
         Self {
             queue: vec![Queue::default()],
             roots: vec![State::default()],
-            prefix: vec![Prefix {
-                previous: 0,
-                part: Part::Empty,
-            }],
+            prefix: Vec::new(),
             scratch: Vec::new(),
             last_prefix: 0,
             prefix_text: String::new(),
@@ -150,10 +161,19 @@ impl Default for Rich<'_> {
 }
 
 impl<'a> Rich<'a> {
-    fn part(&mut self, previous: usize, part: Part<'a>) -> usize {
-        let id = self.prefix.len();
-        self.prefix.push(Prefix { previous, part });
-        id
+    // Retain the exact spelling only when the next operation cannot extend the tail.
+    fn freeze(&mut self, queue: &mut Queue, text: Option<&'a AlignText<'a>>) {
+        self.prefix.push(Prefix {
+            previous: queue.prefix,
+            tabs: queue.tabs(),
+            spaces: queue.spaces,
+            text,
+        });
+        // One-based links keep zero as the empty prefix without allocating it.
+        queue.prefix = self.prefix.len();
+        queue.tabs_or_aligns = 0;
+        queue.spaces = 0;
+        queue.fixed = false;
     }
 
     fn push(&mut self, state: State, mut queue: Queue) -> State {
@@ -164,34 +184,23 @@ impl<'a> Rich<'a> {
         State { queue: id, ..state }
     }
 
-    fn flush(&mut self, queue: &mut Queue, options: PrintOptions) {
-        if queue.aligns == 0 {
-            return;
-        }
-        let (part, width) = if options.indent_style == IndentStyle::Tab {
-            (
-                Part::Tabs(queue.aligns),
-                queue.aligns * usize::from(options.indent_width.value()),
-            )
-        } else {
-            (Part::Spaces(queue.spaces), queue.spaces)
-        };
-        queue.prefix = self.part(queue.prefix, part);
-        queue.width = queue.width - queue.spaces + width;
-        queue.spaces = 0;
-        queue.aligns = 0;
+    pub(super) fn indent(&mut self, state: State, options: PrintOptions) -> State {
+        self.indent_levels(state, 1, options)
     }
 
-    pub(super) fn indent(&mut self, state: State, options: PrintOptions) -> State {
+    fn indent_levels(&mut self, state: State, levels: usize, options: PrintOptions) -> State {
         let mut queue = self.queue[state.queue];
-        self.flush(&mut queue, options);
-        let width = usize::from(options.indent_width.value());
-        let part = if options.indent_style == IndentStyle::Tab {
-            Part::Tabs(1)
+        let width = levels * usize::from(options.indent_width.value());
+        if options.indent_style == IndentStyle::Tab {
+            queue.fix_tabs(options);
+            if queue.spaces != 0 {
+                self.freeze(&mut queue, None);
+                queue.fixed = true;
+            }
+            queue.tabs_or_aligns += levels;
         } else {
-            Part::Spaces(width)
-        };
-        queue.prefix = self.part(queue.prefix, part);
+            queue.spaces += width;
+        }
         queue.width += width;
         self.push(state, queue)
     }
@@ -203,22 +212,12 @@ impl<'a> Rich<'a> {
             None => (0, width),
         };
         let state = self.align(self.root(state), remainder);
-        match levels {
-            0 => return state,
-            1 => return self.indent(state, options),
-            _ => {}
+        if levels == 0 {
+            return state;
         }
-        let mut queue = self.queue[state.queue];
-        self.flush(&mut queue, options);
-        let part = match options.indent_style {
-            IndentStyle::Space => Part::Spaces(levels * unit),
-            IndentStyle::Tab => Part::Tabs(levels),
-        };
-        queue.prefix = self.part(queue.prefix, part);
-        queue.width += levels * unit;
         // The base stays unflushed so exhausting the run restores precisely the
         // alignment state that existed before the first indentation level.
-        let state = self.push(state, queue);
+        let state = self.indent_levels(state, levels, options);
         let queue = &mut self.queue[state.queue];
         queue.skipped_indents = u32::try_from(levels - 1).expect("absolute indentation fits u32");
         state
@@ -229,16 +228,21 @@ impl<'a> Rich<'a> {
             return state;
         }
         let mut queue = self.queue[state.queue];
+        if queue.fixed {
+            self.freeze(&mut queue, None);
+        }
         queue.spaces += width;
-        queue.aligns += 1;
+        queue.tabs_or_aligns += 1;
         queue.width += width;
         self.push(state, queue)
     }
 
     pub(super) fn spaces(&mut self, state: State, width: usize, options: PrintOptions) -> State {
         let mut queue = self.queue[state.queue];
-        self.flush(&mut queue, options);
-        queue.prefix = self.part(queue.prefix, Part::Spaces(width));
+        if options.indent_style == IndentStyle::Tab {
+            queue.fix_tabs(options);
+        }
+        queue.spaces += width;
         queue.width += width;
         self.push(state, queue)
     }
@@ -253,8 +257,10 @@ impl<'a> Rich<'a> {
             return state;
         }
         let mut queue = self.queue[state.queue];
-        self.flush(&mut queue, options);
-        queue.prefix = self.part(queue.prefix, Part::Text(text.source));
+        if options.indent_style == IndentStyle::Tab {
+            queue.fix_tabs(options);
+        }
+        self.freeze(&mut queue, Some(text));
         queue.width += text.width;
         queue.non_whitespace |= text.source.bytes().any(|b| !matches!(b, b' ' | b'\t'));
         self.push(state, queue)
@@ -275,14 +281,12 @@ impl<'a> Rich<'a> {
     #[inline(never)]
     fn dedent_run(&mut self, state: State, options: PrintOptions) -> State {
         let mut queue = self.queue[state.queue];
-        let prefix = self.prefix[queue.prefix];
         let width = usize::from(options.indent_width.value());
-        let part = match prefix.part {
-            Part::Spaces(spaces) => Part::Spaces(spaces - width),
-            Part::Tabs(tabs) => Part::Tabs(tabs - 1),
-            _ => unreachable!("counted indentation has a whitespace prefix"),
-        };
-        queue.prefix = self.part(prefix.previous, part);
+        if options.indent_style == IndentStyle::Tab {
+            queue.tabs_or_aligns -= 1;
+        } else {
+            queue.spaces -= width;
+        }
         queue.width -= width;
         queue.skipped_indents -= 1;
         let id = self.queue.len();
@@ -303,8 +307,8 @@ impl<'a> Rich<'a> {
         self.queue[state.queue].width
     }
     pub(super) fn is_empty(&self, state: State) -> bool {
-        let q = self.queue[state.queue];
-        q.prefix == 0 && q.spaces == 0
+        // Even zero-width indentation creates a scope. Only the sentinel is empty.
+        state.queue == 0
     }
     pub(super) fn non_whitespace(&self, state: State) -> bool {
         self.queue[state.queue].non_whitespace
@@ -313,20 +317,15 @@ impl<'a> Rich<'a> {
     pub(super) fn generated_tabs_in_suffix(&self, state: State, bytes: usize) -> usize {
         let queue = self.queue[state.queue];
         let mut remaining = bytes.saturating_sub(queue.spaces);
+        let mut tabs = queue.tabs().min(remaining);
+        remaining -= tabs;
         let mut at = queue.prefix;
-        let mut tabs = 0;
         while remaining != 0 && at != 0 {
-            let prefix = self.prefix[at];
-            let len = match prefix.part {
-                Part::Empty => 0,
-                Part::Spaces(count) => count,
-                Part::Tabs(count) => {
-                    tabs += count.min(remaining);
-                    count
-                }
-                Part::Text(text) => text.len(),
-            };
-            remaining = remaining.saturating_sub(len);
+            let prefix = self.prefix[at - 1];
+            remaining = remaining
+                .saturating_sub(prefix.text.map_or(0, |text| text.source.len()) + prefix.spaces);
+            tabs += prefix.tabs.min(remaining);
+            remaining = remaining.saturating_sub(prefix.tabs);
             at = prefix.previous;
         }
         tabs
@@ -334,27 +333,29 @@ impl<'a> Rich<'a> {
 
     pub(super) fn emit(&mut self, state: State, output: &mut String) {
         let queue = self.queue[state.queue];
-        let prefix = self.prefix[queue.prefix];
-        if prefix.previous == 0 {
-            prefix.part.emit(output);
-        } else {
-            // Prefix nodes are immutable. Lines at the same indentation share the spelling.
-            if self.last_prefix != queue.prefix {
-                self.prefix_text.clear();
-                self.scratch.clear();
-                let mut at = queue.prefix;
-                while at != 0 {
-                    let node = self.prefix[at];
-                    self.scratch.push(node.part);
-                    at = node.previous;
+        if queue.prefix != 0 {
+            let prefix = self.prefix[queue.prefix - 1];
+            if prefix.previous == 0 {
+                prefix.emit(output);
+            } else {
+                // Changing only the numeric tail preserves the cached prefix.
+                if self.last_prefix != queue.prefix {
+                    self.prefix_text.clear();
+                    self.scratch.clear();
+                    let mut at = queue.prefix;
+                    while at != 0 {
+                        self.scratch.push(at);
+                        at = self.prefix[at - 1].previous;
+                    }
+                    for &id in self.scratch.iter().rev() {
+                        self.prefix[id - 1].emit(&mut self.prefix_text);
+                    }
+                    self.last_prefix = queue.prefix;
                 }
-                for part in self.scratch.iter().rev() {
-                    part.emit(&mut self.prefix_text);
-                }
-                self.last_prefix = queue.prefix;
+                output.push_str(&self.prefix_text);
             }
-            output.push_str(&self.prefix_text);
         }
+        append_whitespace(output, IndentStyle::Tab, queue.tabs());
         append_whitespace(output, IndentStyle::Space, queue.spaces);
     }
 }
