@@ -134,7 +134,7 @@ gungraun      = "0.20.1"
 insta         = "1.49.0"
 jwalk         = "0.9.0"
 jsonc-parser  = { version = "0.34.2", features = ["serde"] }
-mimalloc      = "0.1.52"
+mimalloc      = "3.7.3"
 saphyr        = "0.4.1"
 self_cell     = "1.3.0"
 tempfile      = "3.27.0"
