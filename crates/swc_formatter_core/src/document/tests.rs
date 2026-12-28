@@ -1759,6 +1759,56 @@ fn responsive_indentation() {
 }
 
 #[test]
+fn root_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..spaces
+    };
+
+    let nested = doc(&allocator, |w| {
+        w.align(1, |w| {
+            w.mark_as_root(|w| {
+                w.indent(|w| {
+                    w.mark_as_root(|w| {
+                        w.dedent_to_root(|w| w.dedent_to_root(Writer::hard_line));
+                        w.text("outer");
+                        w.line_suffix(|w| {
+                            w.literal_line();
+                            w.text("inner");
+                        });
+                    });
+                });
+            });
+        });
+        w.hard_line();
+        w.text("next");
+    });
+    assert!(!nested.root.rich_indent(IndentStyle::Tab));
+    for options in [spaces, tabs] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n outer\n   inner\nnext");
+    assert_eq!(nested.print(tabs), "\n outer\n\t\tinner\nnext");
+
+    let absolute = doc(&allocator, |w| {
+        w.align(1, |w| {
+            w.mark_as_root(|w| {
+                w.absolute_indent(3, |w| {
+                    w.hard_line();
+                    w.text("x");
+                    w.literal_line();
+                    w.text("y");
+                });
+            });
+        });
+    });
+    assert_eq!(Doc { ..absolute }.print(spaces), "\n    x\ny");
+    assert_eq!(absolute.print(tabs), "\n\t\t\tx\ny");
+}
+
+#[test]
 fn rich_indentation() {
     let spaces = PrintOptions::default();
     let tabs = PrintOptions {

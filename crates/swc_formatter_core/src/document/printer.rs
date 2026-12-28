@@ -7,7 +7,7 @@ use super::{
     indent, instruction::IndentPart, layout::Mode, text::Text,
 };
 use crate::{IndentStyle, LineEnding, PrintOptions};
-use swc_next_allocator::vec::ArenaVec;
+use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 #[derive(Debug, PartialEq, Eq)]
 /// Printed text and the range delimited by its emitted cursor markers.
@@ -521,34 +521,40 @@ struct Output<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Indentation {
+struct Indentation<'a> {
     levels: usize,
     alignment: usize,
     alignments: usize,
+    // A queued line suffix can outlive the scope that declared its root.
+    root: Option<&'a Self>,
 }
 
-impl Indentation {
-    fn absolute(width: usize, options: PrintOptions) -> Self {
+impl Indentation<'_> {
+    fn absolute(mut self, width: usize, options: PrintOptions) -> Self {
         let unit = usize::from(options.indent_width.value());
         let (levels, alignment) = match width.checked_div(unit) {
             Some(levels) => (levels, width % unit),
             None => (0, width),
         };
-        let mut indent = Self {
-            alignment,
-            alignments: usize::from(alignment != 0),
-            ..Self::default()
-        };
+        if alignment != 0 {
+            self = self.aligned(alignment);
+        }
         if levels != 0 {
             // Align before indent so tabs retain the existing alignment flush.
-            indent = indent.indented(options);
-            indent.levels += levels - 1;
+            self = self.indented(options);
+            self.levels += levels - 1;
         }
-        indent
+        self
     }
 
     fn width(self, options: PrintOptions) -> usize {
         self.levels * usize::from(options.indent_width.value()) + self.alignment
+    }
+
+    fn aligned(mut self, width: usize) -> Self {
+        self.alignment += width;
+        self.alignments += 1;
+        self
     }
 
     fn indented(mut self, options: PrintOptions) -> Self {
@@ -577,7 +583,7 @@ trait IndentModel<'a>: Default {
         options: PrintOptions,
     ) -> Self::State;
     fn dedent(&mut self, state: Self::State, options: PrintOptions) -> Self::State;
-    fn mark_root(&mut self, state: Self::State) -> Self::State;
+    fn mark_root(&mut self, state: Self::State, allocator: &'a Allocator) -> Self::State;
     fn root(&self, state: Self::State) -> Self::State;
     fn width(&self, state: Self::State, options: PrintOptions) -> usize;
     fn is_empty(&self, state: Self::State) -> bool;
@@ -588,18 +594,17 @@ trait IndentModel<'a>: Default {
 
 #[derive(Default)]
 struct SimpleIndent;
+
 impl<'a> IndentModel<'a> for SimpleIndent {
-    type State = Indentation;
+    type State = Indentation<'a>;
     const RICH: bool = false;
-    fn indent(&mut self, s: Indentation, o: PrintOptions) -> Indentation {
+    fn indent(&mut self, s: Self::State, o: PrintOptions) -> Self::State {
         s.indented(o)
     }
-    fn align(&mut self, mut s: Indentation, width: usize) -> Indentation {
-        s.alignment += width;
-        s.alignments += 1;
-        s
+    fn align(&mut self, s: Self::State, width: usize) -> Self::State {
+        s.aligned(width)
     }
-    fn unalign(&mut self, mut s: Indentation, width: usize) -> Indentation {
+    fn unalign(&mut self, mut s: Self::State, width: usize) -> Self::State {
         s.alignment = s
             .alignment
             .checked_sub(width)
@@ -610,36 +615,39 @@ impl<'a> IndentModel<'a> for SimpleIndent {
             .expect("alignment scopes must close after opening");
         s
     }
-    fn absolute(&mut self, _: Indentation, width: usize, o: PrintOptions) -> Indentation {
-        Indentation::absolute(width, o)
+    fn absolute(&mut self, s: Self::State, width: usize, o: PrintOptions) -> Self::State {
+        self.root(s).absolute(width, o)
     }
-    fn spaces(&mut self, mut s: Indentation, width: usize, o: PrintOptions) -> Indentation {
+    fn spaces(&mut self, mut s: Self::State, width: usize, o: PrintOptions) -> Self::State {
         debug_assert_eq!(o.indent_style, IndentStyle::Space);
         s.alignment += width;
         s
     }
-    fn align_text(&mut self, _: Indentation, _: &'a AlignText<'a>, _: PrintOptions) -> Indentation {
+    fn align_text(&mut self, _: Self::State, _: &'a AlignText<'a>, _: PrintOptions) -> Self::State {
         unreachable!("rich indent flag is required")
     }
-    fn dedent(&mut self, _: Indentation, _: PrintOptions) -> Indentation {
+    fn dedent(&mut self, _: Self::State, _: PrintOptions) -> Self::State {
         unreachable!("rich indent flag is required")
     }
-    fn mark_root(&mut self, _: Indentation) -> Indentation {
-        unreachable!("rich indent flag is required")
+    fn mark_root(&mut self, mut s: Self::State, allocator: &'a Allocator) -> Self::State {
+        if s.root.is_some() || !self.is_empty(s) {
+            s.root = Some(allocator.alloc(s));
+        }
+        s
     }
-    fn root(&self, _: Indentation) -> Indentation {
-        Indentation::default()
+    fn root(&self, s: Self::State) -> Self::State {
+        s.root.copied().unwrap_or_default()
     }
-    fn width(&self, s: Indentation, o: PrintOptions) -> usize {
+    fn width(&self, s: Self::State, o: PrintOptions) -> usize {
         s.width(o)
     }
-    fn is_empty(&self, s: Indentation) -> bool {
+    fn is_empty(&self, s: Self::State) -> bool {
         s.levels == 0 && s.alignment == 0
     }
-    fn non_whitespace(&self, _: Indentation) -> bool {
+    fn non_whitespace(&self, _: Self::State) -> bool {
         false
     }
-    fn emit(&mut self, s: Indentation, text: &mut String, o: PrintOptions) {
+    fn emit(&mut self, s: Self::State, text: &mut String, o: PrintOptions) {
         match o.indent_style {
             IndentStyle::Space => indent::append_whitespace(text, IndentStyle::Space, s.width(o)),
             IndentStyle::Tab => {
@@ -648,7 +656,7 @@ impl<'a> IndentModel<'a> for SimpleIndent {
             }
         }
     }
-    fn generated_tabs_in_suffix(&self, s: Indentation, bytes: usize) -> usize {
+    fn generated_tabs_in_suffix(&self, s: Self::State, bytes: usize) -> usize {
         s.levels.min(bytes.saturating_sub(s.alignment))
     }
 }
@@ -677,7 +685,7 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
     fn dedent(&mut self, s: Self::State, o: PrintOptions) -> Self::State {
         indent::Rich::dedent(self, s, o)
     }
-    fn mark_root(&mut self, s: Self::State) -> Self::State {
+    fn mark_root(&mut self, s: Self::State, _: &'a Allocator) -> Self::State {
         self.mark_root(s)
     }
     fn root(&self, s: Self::State) -> Self::State {
@@ -1224,7 +1232,7 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
             }
             Instruction::StartMarkRoot => {
                 indents.push(indent);
-                indent = output.model.mark_root(indent);
+                indent = output.model.mark_root(indent, allocator);
             }
             Instruction::StartDedentToRoot => {
                 indents.push(indent);
