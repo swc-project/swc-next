@@ -5,8 +5,14 @@ import {
   options as jsOptions,
   toFormatterConfig,
 } from "../javascript/options.js";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { formatMarkupDoc, xmlExtensions } from "./format.js";
 
 // The compound extension takes precedence over ordinary HTML.
@@ -54,9 +60,7 @@ export const options = { ...jsOptions, ...htmlOptions };
 function parser(dialect, astFormat = "SWCFMT_MARKUP") {
   return {
     astFormat,
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
-    parse: (source) => ({ type: astFormat, source, dialect }),
+    ...sourceParser({ type: astFormat, dialect }),
   };
 }
 
@@ -81,10 +85,10 @@ export const parsers = {
 };
 
 const printer = {
-  async preprocess(node, options) {
-    const binding = await import("../binding.js");
+  print({ node }, options) {
     const range = options[requestedRange];
-    const source = range?.root.source ?? node.source;
+    const binding = getBinding();
+    const source = range?.source ?? node.source;
     const buffer = formatMarkupDoc(
       binding,
       source,
@@ -100,24 +104,13 @@ const printer = {
     );
     const { doc, labelData } = decodeDoc(buffer, options);
     options.__swcMarkupTemplate?.(labelData[0][0] === 1);
-    const bounds = range && decodeRangeRecord(labelData, source.length);
-    return { ...node, doc, bounds };
+    const bounds =
+      range && decodeRangeRecord(labelData, source.length, "ascii");
+    return applyRange(doc, bounds, options);
   },
   getRangeNodes,
   getVisitorKeys: () => [],
   massageAstNode: () => true,
-  print({ node }, options) {
-    const range = options[requestedRange];
-    return range
-      ? printRange(
-          range.root.source,
-          node.source.length,
-          node.doc,
-          node.bounds,
-          options,
-        )
-      : node.doc;
-  },
 };
 
 // Only the three built-in HTML parsers share Prettier's insertion policy.

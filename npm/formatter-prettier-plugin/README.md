@@ -285,7 +285,9 @@ For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-pr
 
 ## Limitations
 
-Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
+Formatting runs through native or WebAssembly bindings and requires a Node.js version that supports loading synchronous ES modules with `require()`. Browser standalone is not packaged.
+
+The outer document's printer controls range formatting. A plugin loaded for a fenced code block receives the whole block when the Markdown printer chooses to format it. Loading a code plugin alone does not add range support to Prettier's built-in Markdown printer.
 
 Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
 

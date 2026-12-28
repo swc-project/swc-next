@@ -91,9 +91,16 @@ test("returns the selected markup node at UTF-16 offsets", () => {
     () => formatRange(source, selected, { dialect: "jsx" }),
     TypeError,
   );
+
+  const adjacent = "\u00a0<div><p>x</p><p>y</p></div>";
+  const block = formatRange(adjacent, { start: 1, end: 2 });
+  assert.equal(
+    printRange(adjacent, block).replacement,
+    "<div>\n  <p>x</p>\n  <p>y</p>\n</div>",
+  );
 });
 
-test("the range hook preserves unselected component sections", async () => {
+test("the range hook preserves unselected component sections", () => {
   const source = "<p   >{a+1}</p><script>let a=1</script>\n";
   const parser = markup.parsers["swc-svelte"];
   const plugin = markup.printers[parser.astFormat];
@@ -107,10 +114,7 @@ test("the range hook preserves unselected component sections", async () => {
   const root = parser.parse(source, options);
   const { endNode } = plugin.getRangeNodes([root], [root], options);
   const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
-  const node = await plugin.preprocess(
-    parser.parse(source.slice(0, parser.locEnd(endNode)), inner),
-    inner,
-  );
+  const node = parser.parse(source.slice(0, parser.locEnd(endNode)), inner);
   const doc = plugin.print({ node }, inner);
   assert.equal(
     printer.printDocToString(doc, inner).formatted,

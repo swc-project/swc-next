@@ -1,8 +1,14 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { withLocation } from "../result.js";
 import { formatGraphqlDoc } from "./format.js";
 
@@ -24,24 +30,22 @@ export const options = {
 export const parsers = {
   "swc-graphql": {
     astFormat,
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
-    parse: (source) => ({ type: astFormat, source }),
+    ...sourceParser({ type: astFormat }),
     ...parserPragmas("graphql"),
   },
 };
 
 export const printers = {
   [astFormat]: {
-    async preprocess(node, options) {
-      const binding = await import("../binding.js");
+    print({ node }, options) {
       const range = options[requestedRange];
-      const source = range?.root.source ?? node.source;
+      const binding = getBinding();
+      const source = range?.source ?? node.source;
       try {
         const buffer = formatGraphqlDoc(binding, source, options, range);
         const { doc, labelData } = decodeDoc(buffer, options);
         const bounds = range && decodeRangeRecord(labelData, source.length);
-        return { ...node, doc, bounds };
+        return applyRange(doc, bounds, options);
       } catch (error) {
         throw withLocation(error, source, /\r\n?|\n/u);
       }
@@ -50,17 +54,5 @@ export const printers = {
     getVisitorKeys: () => [],
     massageAstNode: () => true,
     insertPragma: pragmaInserter("graphql"),
-    print({ node }, options) {
-      const range = options[requestedRange];
-      return range
-        ? printRange(
-            range.root.source,
-            node.source.length,
-            node.doc,
-            node.bounds,
-            options,
-          )
-        : node.doc;
-    },
   },
 };

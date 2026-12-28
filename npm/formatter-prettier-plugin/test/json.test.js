@@ -213,7 +213,7 @@ test("native JSON selection errors refer to the complete source", () => {
   assert.throws(() => formatRange(source, range, { lang: "js" }), TypeError);
 });
 
-test("the JSON printer keeps the selection across Prettier's two parses", async () => {
+test("the JSON printer keeps the selection across Prettier's two parses", () => {
   const source = '{"😀":[1,2],"b":[3,4]}  \n\n';
   const parser = json.parsers["swc-json"];
   const swcPrinter = json.printers[parser.astFormat];
@@ -231,10 +231,7 @@ test("the JSON printer keeps the selection across Prettier's two parses", async 
   );
   assert.equal(fragment, source.trimEnd());
   const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
-  const node = await swcPrinter.preprocess(
-    parser.parse(fragment, inner),
-    inner,
-  );
+  const node = parser.parse(fragment, inner);
   const doc = swcPrinter.print({ node }, inner);
   const { formatted } = printer.printDocToString(doc, {
     printWidth: 80,

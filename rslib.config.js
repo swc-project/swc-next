@@ -133,7 +133,6 @@ export default mergeRslibConfig(baseConfig, {
       id: "formatter-prettier-plugin",
       output: {
         externals: [
-          "../binding.js",
           "prettier",
           "prettier/doc",
           "prettier/plugins/estree",

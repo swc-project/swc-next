@@ -85,7 +85,7 @@ export function validateSourceRange(source, range) {
 }
 
 /** Read the actual UTF-16 replacement bounds without decoding Doc instructions. */
-export function decodeRangeRecord(records, sourceLength) {
+export function decodeRangeRecord(records, sourceLength, sourceWhitespace) {
   if (records.length === 0) return null;
   const [record] = records;
   if (records.length !== 1 || record.byteLength !== 8)
@@ -99,16 +99,24 @@ export function decodeRangeRecord(records, sourceLength) {
   const end = view.getUint32(4, true);
   if (start >= end || end > sourceLength)
     throw new Error("Invalid formatter source range");
-  return { start, end };
+  return sourceWhitespace ? { start, end, sourceWhitespace } : { start, end };
 }
 
 /** Only the source line containing the start affects the replacement's layout. */
-export function rangeLineContext(source, start) {
+export function rangeLineContext(source, start, sourceWhitespace) {
+  // CSS and markup can contain non-ASCII spaces as identifiers or text.
+  const ascii = sourceWhitespace === "ascii";
   let lineStart = start;
-  while (lineStart > 0 && !/[\n\r\u2028\u2029]/u.test(source[lineStart - 1]))
+  while (lineStart > 0) {
+    const code = source.charCodeAt(lineStart - 1);
+    if (code === 10 || code === 13) break;
+    if (!ascii && (code === 0x2028 || code === 0x2029)) break;
     lineStart--;
+  }
   const prefix = source.slice(lineStart, start);
-  const indent = prefix.match(/^\s*/u)[0].replace(/^\uFEFF+/u, "");
+  const indent = ascii
+    ? /^\uFEFF*([ \t]*)/u.exec(prefix)[1]
+    : prefix.match(/^\s*/u)[0].replace(/^\uFEFF+/u, "");
   return { prefix, indent };
 }
 

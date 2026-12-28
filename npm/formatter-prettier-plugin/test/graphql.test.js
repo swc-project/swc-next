@@ -62,7 +62,7 @@ test("native GraphQL ranges exchange UTF-16 offsets and syntax options", () => {
   );
 });
 
-test("expands a UTF-16 selection to a GraphQL definition", async () => {
+test("expands a UTF-16 selection to a GraphQL definition", () => {
   const source = "# 😀\nquery A{a}\nquery B{b}\n";
   const parser = graphql.parsers["swc-graphql"];
   const swcPrinter = graphql.printers[parser.astFormat];
@@ -77,10 +77,7 @@ test("expands a UTF-16 selection to a GraphQL definition", async () => {
   const { endNode } = swcPrinter.getRangeNodes([root], [root], options);
   const fragment = source.slice(0, parser.locEnd(endNode));
   const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
-  const node = await swcPrinter.preprocess(
-    parser.parse(fragment, inner),
-    inner,
-  );
+  const node = parser.parse(fragment, inner);
   const doc = swcPrinter.print({ node }, inner);
   const { formatted } = printer.printDocToString(doc, {
     printWidth: 80,

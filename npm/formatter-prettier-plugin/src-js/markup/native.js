@@ -3,7 +3,7 @@ import {
   decodeRangeRecord,
   validateSourceRange,
 } from "@swc-next/protocol/formatter";
-import * as binding from "../binding.js";
+import { getBinding } from "../load-binding.js";
 import { formatMarkupDoc } from "./format.js";
 
 export function formatRange(source, requested, options) {
@@ -11,10 +11,11 @@ export function formatRange(source, requested, options) {
   const config = options ?? {};
   if (typeof config !== "object" || Array.isArray(config))
     throw new TypeError("options must be an object");
-  const docBuffer = formatMarkupDoc(binding, source, config, range);
+  const docBuffer = formatMarkupDoc(getBinding(), source, config, range);
   const bounds = decodeRangeRecord(
     readDocument(docBuffer).labelData,
     source.length,
+    "ascii",
   );
   return bounds && { ...bounds, docBuffer };
 }

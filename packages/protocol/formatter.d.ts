@@ -10,10 +10,12 @@ export declare function validateSourceRange(
 export declare function decodeRangeRecord(
   records: Uint8Array[],
   sourceLength: number,
-): { start: number; end: number } | null;
+  sourceWhitespace?: "ascii",
+): { start: number; end: number; sourceWhitespace?: "ascii" } | null;
 export declare function rangeLineContext(
   source: string,
   start: number,
+  sourceWhitespace?: "ascii",
 ): { prefix: string; indent: string };
 export declare function decodeFormatDocOutput(
   buffer: Uint8Array,
