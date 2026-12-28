@@ -1041,6 +1041,14 @@ mod tests {
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
 
+        let source = "*first* \t   \r\nsecond";
+        assert_eq!(spans(source, markdown, SyntaxKind::HardBreak), ["   \r\n"]);
+        #[cfg(feature = "mdx")]
+        assert_eq!(
+            spans(source, mdx_options(), SyntaxKind::SoftBreak),
+            ["\r\n"]
+        );
+
         let result = tokens("> α  \r\n> β\r\n> see `x`", markdown);
         assert_eq!(
             result,
