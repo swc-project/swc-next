@@ -1,8 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    hash::{Hash, Hasher},
-    mem::discriminant,
-};
+use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
@@ -12,7 +8,7 @@ use swc_next_bridge::napi;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity, SourceType};
 use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
-    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
+    CompressOptions, DefineOptions, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
 };
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
@@ -83,6 +79,27 @@ pub struct JsMinifierConfig {
     ///
     /// @default "es2019"
     pub target: Option<JsMinifyTarget>,
+    /// Replace unshadowed global identifiers, static property chains (including
+    /// `import.meta.*`), and `typeof` expressions with parsed JavaScript
+    /// expressions before compression and mangling.
+    ///
+    /// Values are parsed as JavaScript expressions, so string literal
+    /// replacements must be quoted (for example `JSON.stringify("production")`).
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "Record<string, string>"))]
+    pub define: Option<BTreeMap<String, String>>,
+    /// Keep class names during compression and mangling.
+    ///
+    /// @default false
+    pub keep_class_names: Option<bool>,
+    /// Keep function and method names during compression and mangling.
+    ///
+    /// @default false
+    pub keep_fn_names: Option<bool>,
+    /// Optimize and mangle top-level bindings too. Exported names are kept.
+    /// Always on when parsed as a module.
+    ///
+    /// @default false
+    pub top_level: Option<bool>,
     /// `false` disables compression. `true` uses default options.
     ///
     /// @default true
@@ -95,85 +112,57 @@ pub struct JsMinifierConfig {
     pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
-impl From<JsMinifierConfig> for MinifierOptions {
-    fn from(options: JsMinifierConfig) -> Self {
+impl TryFrom<JsMinifierConfig> for MinifierOptions {
+    type Error = Vec<Diagnostic>;
+
+    fn try_from(options: JsMinifierConfig) -> Result<Self, Self::Error> {
         let defaults = Self::default();
+        let define = match options.define {
+            Some(define) if !define.is_empty() => Some(DefineOptions::new(define)?),
+            _ => None,
+        };
         let mut compress = match options.compress {
             None => defaults.compress,
             Some(BoolOr::Bool(false)) => None,
             Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
             Some(BoolOr::Options(options)) => Some(options.into()),
         };
-        if let (Some(compress), Some(target)) = (&mut compress, options.target) {
-            compress.target = target.edition();
+        if let Some(compress) = &mut compress {
+            if let Some(target) = options.target {
+                compress.target = target.edition();
+            }
+            if let Some(keep_class_names) = options.keep_class_names {
+                compress.keep_class_names = keep_class_names;
+            }
+            if let Some(keep_fn_names) = options.keep_fn_names {
+                compress.keep_fn_names = keep_fn_names;
+            }
+            if let Some(top_level) = options.top_level {
+                compress.top_level = top_level;
+            }
         }
-        Self {
+        let mut mangle = match options.mangle {
+            None => defaults.mangle,
+            Some(BoolOr::Bool(false)) => None,
+            Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
+            Some(BoolOr::Options(options)) => Some(options.into()),
+        };
+        if let Some(mangle) = &mut mangle {
+            if let Some(keep_class_names) = options.keep_class_names {
+                mangle.keep_class_names = keep_class_names;
+            }
+            if let Some(keep_fn_names) = options.keep_fn_names {
+                mangle.keep_fn_names = keep_fn_names;
+            }
+            if let Some(top_level) = options.top_level {
+                mangle.top_level = top_level;
+            }
+        }
+        Ok(Self {
+            define,
             compress,
-            mangle: match options.mangle {
-                None => defaults.mangle,
-                Some(BoolOr::Bool(false)) => None,
-                Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
-                Some(BoolOr::Options(options)) => Some(options.into()),
-            },
-        }
-    }
-}
-
-/// Constant value for `JsCompressConfig::defines`, written in JSON as `null`,
-/// a boolean, a number, or a string.
-#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Debug)]
-pub enum JsDefineValue {
-    Null,
-    Boolean(bool),
-    Number(f64),
-    String(String),
-}
-
-impl PartialEq for JsDefineValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Null, Self::Null) => true,
-            (Self::Boolean(a), Self::Boolean(b)) => a == b,
-            (Self::Number(a), Self::Number(b)) => {
-                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
-            }
-            (Self::String(a), Self::String(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for JsDefineValue {}
-
-impl Hash for JsDefineValue {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        discriminant(self).hash(state);
-        match self {
-            Self::Null => {}
-            Self::Boolean(value) => value.hash(state),
-            Self::Number(value) => {
-                let bits = if value.is_nan() {
-                    f64::NAN.to_bits()
-                } else {
-                    value.to_bits()
-                };
-                bits.hash(state);
-            }
-            Self::String(value) => value.hash(state),
-        }
-    }
-}
-
-impl From<JsDefineValue> for DefineValue {
-    fn from(value: JsDefineValue) -> Self {
-        match value {
-            JsDefineValue::Null => Self::Null,
-            JsDefineValue::Boolean(value) => Self::Boolean(value),
-            JsDefineValue::Number(value) => Self::Number(value),
-            JsDefineValue::String(value) => Self::String(value),
-        }
+            mangle,
+        })
     }
 }
 
@@ -209,14 +198,6 @@ pub struct JsCompressConfig {
     /// statements after jumps. The side effects of a removed condition and
     /// hoisted `var` names stay.
     pub dead_code: Option<bool>,
-    /// Constants that replace reads of global names and property chains,
-    /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
-    /// booleans, numbers, or strings. Defaults to none.
-    #[cfg_attr(
-        feature = "bridge",
-        bridge(ts_type = "Record<string, null | boolean | number | string>")
-    )]
-    pub defines: Option<BTreeMap<String, JsDefineValue>>,
     /// Remove `"use strict"` directives that have no effect.
     pub directives: Option<bool>,
     /// Replace calls of global `console` methods with `undefined`, without
@@ -249,18 +230,9 @@ pub struct JsCompressConfig {
     /// move following property assignments into an object literal
     /// initializer.
     pub join_vars: Option<bool>,
-    /// Keep the unused names of class expressions, and keep anonymous classes
-    /// in the bindings that name them. Mangling still shortens these names
-    /// unless `mangle.keepClassNames` is set too. Defaults to false.
-    pub keep_class_names: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
-    /// Keep the unused names of function expressions and the names of
-    /// functions that move to their use, and keep anonymous functions in the
-    /// bindings that name them. Mangling still shortens these names unless
-    /// `mangle.keepFnNames` is set too. Defaults to false.
-    pub keep_fn_names: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -291,10 +263,6 @@ pub struct JsCompressConfig {
     pub side_effects: Option<bool>,
     /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
-    /// Remove unused top-level declarations and inline top-level constants.
-    /// Exported bindings are kept. Always on for a module, which is how the
-    /// source is parsed. Defaults to false.
-    pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
     /// names, unused `catch` bindings (ES2019), and write-only `var` and
     /// `let` bindings, preserving initializer side effects.
@@ -314,15 +282,6 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
-            defines: options
-                .defines
-                .map(|defines| {
-                    defines
-                        .into_iter()
-                        .map(|(key, value)| (key, value.into()))
-                        .collect()
-                })
-                .unwrap_or(defaults.defines),
             directives: options.directives.unwrap_or(defaults.directives),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
@@ -334,11 +293,9 @@ impl From<JsCompressConfig> for CompressOptions {
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
-            keep_class_names: options
-                .keep_class_names
-                .unwrap_or(defaults.keep_class_names),
+            keep_class_names: defaults.keep_class_names,
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
-            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
+            keep_fn_names: defaults.keep_fn_names,
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
@@ -351,7 +308,7 @@ impl From<JsCompressConfig> for CompressOptions {
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
-            top_level: options.top_level.unwrap_or(defaults.top_level),
+            top_level: defaults.top_level,
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }
@@ -366,27 +323,11 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsMangleConfig {
-    /// Keep class names, also the property keys that `props` would rename and
-    /// that name anonymous classes. Compression still removes the unused
-    /// names of class expressions, and moves anonymous classes out of the
-    /// bindings that name them, unless `compress.keepClassNames` is set too.
-    /// Defaults to false.
-    pub keep_class_names: Option<bool>,
-    /// Keep function names, also the property keys that `props` would rename
-    /// and that name anonymous functions and methods. Compression still
-    /// removes the unused names of function expressions and the names of
-    /// functions that move to their use, and moves anonymous functions out of
-    /// the bindings that name them, unless `compress.keepFnNames` is set too.
-    /// Defaults to false.
-    pub keep_fn_names: Option<bool>,
     /// Property name mangling. Defaults to disabled.
     #[cfg_attr(feature = "bridge", bridge(ts_type = "ManglePropsConfig"))]
     pub props: Option<JsManglePropsConfig>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
-    /// Mangle top-level names too. Exported names are kept. Always on for a
-    /// module, which is how the source is parsed. Defaults to false.
-    pub top_level: Option<bool>,
 }
 
 impl From<JsMangleConfig> for MangleOptions {
@@ -394,13 +335,11 @@ impl From<JsMangleConfig> for MangleOptions {
         let defaults = Self::default();
         Self {
             char_freq: defaults.char_freq,
-            keep_class_names: options
-                .keep_class_names
-                .unwrap_or(defaults.keep_class_names),
-            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
+            keep_class_names: defaults.keep_class_names,
+            keep_fn_names: defaults.keep_fn_names,
             props: options.props.map(Into::into),
             reserved: options.reserved.unwrap_or(defaults.reserved),
-            top_level: options.top_level.unwrap_or(defaults.top_level),
+            top_level: defaults.top_level,
         }
     }
 }
@@ -448,7 +387,7 @@ impl From<JsManglePropsConfig> for PropertyMangleOptions {
 /// Minify JavaScript source without lowering TypeScript or JSX syntax.
 ///
 /// Compression and mangling use the minifier configuration. Compact printing
-/// is controlled independently by `generator.minify` and defaults to false.
+/// defaults to true and can be disabled with `generator.minify = false`.
 pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     let mut output = JsOutput::default();
     fn has_errors(diagnostics: &[Diagnostic]) -> bool {
@@ -502,7 +441,13 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     // ======================= Minify =======================
     {
         let config = options.minifier.unwrap_or_default();
-        let minifier: MinifierOptions = config.into();
+        let minifier: MinifierOptions = match config.try_into() {
+            Ok(minifier) => minifier,
+            Err(diagnostics) => {
+                output.diagnostics.extend(diagnostics);
+                return output;
+            }
+        };
         let regex_error = minifier
             .mangle
             .as_ref()
@@ -519,7 +464,9 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Generate =======================
     {
-        let mut generator = GeneratorOptions::from(options.generator.unwrap_or_default());
+        let generator_options = options.generator.unwrap_or_default();
+        let mut generator = GeneratorOptions::from(generator_options);
+        generator.minify = generator_options.minify.unwrap_or(true);
         let source_map = options.source_map.unwrap_or(false);
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
@@ -1005,5 +952,57 @@ mod tests {
         );
         assert!(!has_error(&output));
         assert_eq!(output.code, "foo();");
+    }
+
+    #[test]
+    fn generator_minify_default_and_define() {
+        let output = minify_js(
+            "export function add(first, second) { return first + second; }",
+            JsMinifyApiOptions::default(),
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "export function add(n,r){return n+r}");
+
+        let pretty = minify_js(
+            "export function add(first, second) { return first + second; }",
+            JsMinifyApiOptions {
+                generator: Some(crate::js::generator::JsGeneratorConfig {
+                    minify: Some(false),
+                    ..Default::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(!has_error(&pretty));
+        assert!(pretty.code.contains('\n'));
+
+        let defined = minify_js(
+            "if (process.env.NODE_ENV !== 'production') debug(); export const t = typeof window;",
+            JsMinifyApiOptions {
+                minifier: Some(JsMinifierConfig {
+                    define: Some(BTreeMap::from([
+                        ("process.env.NODE_ENV".into(), "\"production\"".into()),
+                        ("typeof window".into(), "\"object\"".into()),
+                    ])),
+                    ..JsMinifierConfig::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(!has_error(&defined));
+        assert_eq!(defined.code, "export const t=\"object\";");
+
+        let invalid = minify_js(
+            "const x = 1;",
+            JsMinifyApiOptions {
+                minifier: Some(JsMinifierConfig {
+                    define: Some(BTreeMap::from([("__DEV__".into(), "const x = 1".into())])),
+                    ..JsMinifierConfig::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(has_error(&invalid));
+        assert!(invalid.code.is_empty());
     }
 }

@@ -35,9 +35,7 @@ use swc_next_ecma_semantic::{
 use super::{
     builtins, calls,
     collapse::{self, Collapse},
-    declarations,
-    defines::{self, Defines},
-    iife,
+    declarations, iife,
     inline::MovedFunctions,
     modern,
     order::{CONTAINER_BIT, Extent, LEAF_START_MASK, TreeOrder},
@@ -396,7 +394,6 @@ fn rescan_after_eval<'a>(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &CompressOptions,
-    defines: &Defines<'_>,
     collapse_enabled: bool,
     track_globals: bool,
     candidates: &mut Candidates,
@@ -406,11 +403,7 @@ fn rescan_after_eval<'a>(
     math_candidates: &mut Vec<NodeId>,
     math_written: &mut bool,
     console: &mut IdSet<NodeId>,
-    chain_roots: &mut IdSet<NodeId>,
 ) {
-    let has_define_names = !defines.names.is_empty();
-    let has_define_chains = !defines.chains.is_empty();
-    let has_defines = has_define_names || has_define_chains;
     candidates.collections = IdSet::default();
     for &node in candidates.globals.keys() {
         candidates.flags.clear_replaced(node);
@@ -422,7 +415,6 @@ fn rescan_after_eval<'a>(
     math_candidates.clear();
     *math_written = false;
     *console = IdSet::default();
-    *chain_roots = IdSet::default();
     *collapse = collapse_enabled.then(|| collapse::Builder::new(track_globals));
     let ref_names = semantic.reference_names();
     for entry in semantic.iter_references() {
@@ -439,15 +431,12 @@ fn rescan_after_eval<'a>(
         }
         let ref_name = ref_names[entry.id];
         let name_len = ref_name.len() as usize;
-        if !has_defines && !(3..=17).contains(&name_len) {
+        if !(3..=17).contains(&name_len) {
             continue;
         }
         let name = ast.get_utf8(ref_name);
         let first = name.as_bytes().first().copied().unwrap_or(0);
-        if !has_defines
-            && !first.is_ascii_uppercase()
-            && !matches!(first, b'a' | b'c' | b'i' | b'p' | b'u')
-        {
+        if !first.is_ascii_uppercase() && !matches!(first, b'a' | b'c' | b'i' | b'p' | b'u') {
             continue;
         }
         if first.is_ascii_uppercase()
@@ -472,20 +461,14 @@ fn rescan_after_eval<'a>(
             if options.drop_console && name_len == 7 && name == "console" {
                 console.insert(reference.node);
             }
-            if has_define_chains && defines.is_chain_root(name) {
-                chain_roots.insert(reference.node);
-            }
-            let global = if has_define_names && let Some(&constant) = defines.names.get(name) {
-                constant
-            } else if !options.global_defs {
+            if !options.global_defs {
                 continue;
-            } else {
-                match name {
-                    "undefined" => Constant::Undefined,
-                    "Infinity" => Constant::Number(f64::INFINITY),
-                    "NaN" => Constant::Number(f64::NAN),
-                    _ => continue,
-                }
+            }
+            let global = match name {
+                "undefined" => Constant::Undefined,
+                "Infinity" => Constant::Number(f64::INFINITY),
+                "NaN" => Constant::Number(f64::NAN),
+                _ => continue,
             };
             candidates.globals.insert(reference.node, global);
             candidates.flags.set_replaced(reference.node);
@@ -811,9 +794,9 @@ pub(super) struct Candidates {
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Reads of eliminated `this` aliases that become `this`.
     pub(super) this_reads: IdSet<NodeId>,
-    /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from chain
-    /// `defines`), so `MemberExpression` traversal can skip `flags` probes
-    /// in the common case.
+    /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from
+    /// inlined member reads), so `MemberExpression` traversal can skip `flags`
+    /// probes in the common case.
     pub(super) has_replaced_members: bool,
     /// The parameters that each function keeps, by function node.
     pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
@@ -876,7 +859,6 @@ impl Candidates {
             && !options.inline
             && !options.drop_console
             && options.pure_funcs.is_empty()
-            && options.defines.is_empty()
             && mangle.is_none()
         {
             return candidates;
@@ -1006,12 +988,7 @@ impl Candidates {
         let mut constructor_reads: Vec<(NodeId, u8)> = Vec::new();
         let mut math_written = false;
         let mut math_candidates = Vec::new();
-        let defines = Defines::new(ast, &options.defines);
-        let has_define_names = !defines.names.is_empty();
-        let has_define_chains = !defines.chains.is_empty();
-        let has_defines = has_define_names || has_define_chains;
         let mut console = IdSet::default();
-        let mut chain_roots = IdSet::default();
         // Symbols with a use that does not only read them, such as a write.
         let mut not_read_only = if prealloc_symbols {
             IdSet::with_capacity(symbol_count)
@@ -1098,13 +1075,12 @@ impl Candidates {
                         name_cache = Some(name);
                         collapse.record_global(ast, &dynamic, reference, name);
                     }
-                    if !has_defines && !(3..=17).contains(&name_len) {
+                    if !(3..=17).contains(&name_len) {
                         continue;
                     }
                     let name = name_cache.unwrap_or_else(|| ast.get_utf8(ref_name));
                     let first = name.as_bytes().first().copied().unwrap_or(0);
-                    if !has_defines
-                        && !first.is_ascii_uppercase()
+                    if !first.is_ascii_uppercase()
                         && !matches!(first, b'a' | b'c' | b'e' | b'i' | b'p' | b'u')
                     {
                         continue;
@@ -1140,8 +1116,6 @@ impl Candidates {
                         && matches!(name_len, 3 | 7)
                         && builtins::is_collection(name.as_bytes())
                         && ast.node_kind(reference.node) == NodeKind::IdentifierReference
-                        // A define replaces the constructor.
-                        && !(has_define_names && defines.names.contains_key(name))
                     {
                         candidates.collections.insert(reference.node);
                     }
@@ -1156,22 +1130,15 @@ impl Candidates {
                         if options.drop_console && name_len == 7 && name == "console" {
                             console.insert(reference.node);
                         }
-                        if has_define_chains && defines.is_chain_root(name) {
-                            chain_roots.insert(reference.node);
+                        if !options.global_defs {
+                            continue;
                         }
-                        let global =
-                            if has_define_names && let Some(&constant) = defines.names.get(name) {
-                                constant
-                            } else if !options.global_defs {
-                                continue;
-                            } else {
-                                match name {
-                                    "undefined" => Constant::Undefined,
-                                    "Infinity" => Constant::Number(f64::INFINITY),
-                                    "NaN" => Constant::Number(f64::NAN),
-                                    _ => continue,
-                                }
-                            };
+                        let global = match name {
+                            "undefined" => Constant::Undefined,
+                            "Infinity" => Constant::Number(f64::INFINITY),
+                            "NaN" => Constant::Number(f64::NAN),
+                            _ => continue,
+                        };
                         candidates.globals.insert(reference.node, global);
                         if let Some(slice) = ref_flags.as_deref_mut() {
                             slice[reference.node.index()] |= EXPR_REPLACED;
@@ -1214,7 +1181,6 @@ impl Candidates {
                 &semantic,
                 &dynamic,
                 options,
-                &defines,
                 track_collapse || track_unused_calls,
                 track_globals,
                 &mut candidates,
@@ -1224,7 +1190,6 @@ impl Candidates {
                 &mut math_candidates,
                 &mut math_written,
                 &mut console,
-                &mut chain_roots,
             );
         }
 
@@ -1761,24 +1726,6 @@ impl Candidates {
                 &mut candidates.collapse,
                 &mut candidates.flags,
             );
-        }
-
-        if !defines.chains.is_empty() {
-            for (node, constant) in defines.chain_reads(ast, &chain_roots) {
-                candidates.globals.insert(node, constant);
-                candidates.flags.set_replaced(node);
-                candidates.has_replaced_members = true;
-            }
-        }
-        // User constants that writes and `delete` operands keep. Writes to
-        // properties of `undefined`, `NaN`, and `Infinity` behave the same
-        // after the replacement, and the traversal keeps `delete` operands.
-        if !options.defines.is_empty() {
-            for node in defines::kept_reads(ast) {
-                if candidates.globals.remove(&node).is_some() {
-                    candidates.flags.clear_replaced(node);
-                }
-            }
         }
 
         // Removed calls do not evaluate their arguments.

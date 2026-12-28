@@ -3030,6 +3030,7 @@ mod tests {
         assert!(out.contains("function loop()"));
 
         let keep_names = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 keep_fn_names: true,
                 ..CompressOptions::default()
@@ -3096,6 +3097,7 @@ mod tests {
     fn nested_single_use_call_inlining() {
         let opts = no_mangle();
         let top_level = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 top_level: true,
                 ..CompressOptions::default()
@@ -3131,6 +3133,7 @@ mod tests {
         );
 
         let no_arrows = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 arrows: false,
                 ..CompressOptions::default()
@@ -3392,6 +3395,7 @@ mod tests {
         assert_eq!(out, "function f(x){return(a=>(b=>a+b+b)(get()))(x)}");
 
         let no_iife_params = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 iife_params: false,
                 ..CompressOptions::default()

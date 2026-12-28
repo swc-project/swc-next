@@ -346,6 +346,7 @@ mod tests {
     fn canonical_integer_property_keys() {
         let no_mangle = no_mangle();
         let no_properties = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 properties: false,
                 ..CompressOptions::default()
@@ -387,6 +388,7 @@ mod tests {
     fn computed_property_keys() {
         let no_mangle = no_mangle();
         let no_properties = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 properties: false,
                 ..CompressOptions::default()
@@ -440,6 +442,7 @@ mod tests {
         let default = MinifierOptions::default();
         let no_mangle = no_mangle();
         let es5 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 5,
                 ..CompressOptions::default()

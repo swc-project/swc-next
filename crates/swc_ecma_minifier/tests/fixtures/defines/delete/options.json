@@ -1,10 +1,8 @@
 {
   "minify": {
-    "compress": {
-      "defines": {
-        "KEY": "x",
-        "process.env.NODE_ENV": "production"
-      }
+    "define": {
+      "KEY": "\"x\"",
+      "process.env.NODE_ENV": "\"production\""
     }
   }
 }

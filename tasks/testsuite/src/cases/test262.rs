@@ -327,6 +327,7 @@ const IGNORE: &[&str] = &[
 impl MinifierExecCase for Test262Case {
     fn minifier_options(&self) -> MinifierOptions {
         MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 keep_class_names: true,
                 keep_fn_names: true,

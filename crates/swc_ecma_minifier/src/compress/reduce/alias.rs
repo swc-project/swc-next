@@ -1305,6 +1305,7 @@ mod tests {
 
     fn compress(source: &str) -> String {
         let options = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: None,
         };
@@ -1313,6 +1314,7 @@ mod tests {
 
     fn compress_mangled(source: &str) -> String {
         let options = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: Some(MangleOptions::default()),
         };
@@ -1321,6 +1323,7 @@ mod tests {
 
     fn compress_module(source: &str) -> String {
         let options = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 top_level: true,
                 ..CompressOptions::default()
@@ -1374,6 +1377,7 @@ mod tests {
         assert_eq!(out, "function f(g){return(a=>[a,a])(g())}");
 
         let es2021 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 2021,
                 ..CompressOptions::default()

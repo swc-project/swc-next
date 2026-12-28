@@ -64,7 +64,6 @@ mod comparisons;
 mod conditionals;
 mod dead_code;
 mod declarations;
-mod defines;
 mod effects;
 mod equiv;
 mod extract;
@@ -5424,6 +5423,7 @@ mod tests {
         assert!(result.diagnostics.is_empty());
         let mut ast = result.ast;
         let options = MinifierOptions {
+            define: None,
             compress: Some(compress),
             mangle: None,
         };
@@ -6044,6 +6044,7 @@ mod tests {
         assert!(result.diagnostics.is_empty());
         let mut ast = result.ast;
         let options = MinifierOptions {
+            define: None,
             compress: Some(compress),
             mangle: None,
         };
@@ -6289,6 +6290,7 @@ mod tests {
     fn self_assignments() {
         let no_mangle = no_mangle();
         let es2015 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 2015,
                 ..CompressOptions::default()
@@ -6296,6 +6298,7 @@ mod tests {
             mangle: None,
         };
         let es2021 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 2021,
                 ..CompressOptions::default()
@@ -6303,6 +6306,7 @@ mod tests {
             mangle: None,
         };
         let no_eval = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 evaluate: false,
                 ..CompressOptions::default()
@@ -6424,6 +6428,7 @@ mod tests {
         assert_eq!(sub_neg_zero, "function f(x){return x- -0}");
 
         let eval_only = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 evaluate: true,
                 ..CompressOptions::disabled()
@@ -6434,6 +6439,7 @@ mod tests {
         assert_eq!(self_add, "function f(x,y){x+=y;return x}");
 
         let bool_only = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 booleans: true,
                 ..CompressOptions::disabled()
@@ -6462,6 +6468,7 @@ mod tests {
     #[test]
     fn written_inline_promotion_and_unreachable() {
         let no_mangle = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: None,
         };

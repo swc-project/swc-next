@@ -3309,6 +3309,7 @@ mod tests {
             ..MinifierOptions::default()
         };
         let keep_unused = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 unused: false,
                 ..CompressOptions::default()
@@ -3316,6 +3317,7 @@ mod tests {
             mangle: None,
         };
         let keep_fn_names = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 keep_fn_names: true,
                 ..CompressOptions::default()

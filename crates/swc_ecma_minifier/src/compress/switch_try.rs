@@ -572,6 +572,7 @@ mod tests {
         assert_eq!(output, "function f(x){if(x!==1)return 2}");
 
         let no_conditionals = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 conditionals: false,
                 ..CompressOptions::default()

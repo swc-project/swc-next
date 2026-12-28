@@ -787,6 +787,7 @@ mod tests {
     fn typeof_scoped_bindings() {
         let no_mangle = no_mangle();
         let typeofs_only = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 typeofs: true,
                 ..CompressOptions::disabled()

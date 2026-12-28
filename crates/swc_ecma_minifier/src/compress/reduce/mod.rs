@@ -1297,6 +1297,7 @@ mod tests {
             Minifier::minify(
                 &mut ast,
                 MinifierOptions {
+                    define: None,
                     compress: Some(options.clone()),
                     mangle: None,
                 },

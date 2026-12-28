@@ -67,7 +67,9 @@ fn load_options(directory: &Path) -> FixtureOptions {
             "minify" => {
                 let config: JsMinifierConfig = serde_json::from_value(value)
                     .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                options.minify = config.into();
+                options.minify = config
+                    .try_into()
+                    .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
             }
             _ => panic!("{}: unknown fixture option `{key}`", path.display()),
         }

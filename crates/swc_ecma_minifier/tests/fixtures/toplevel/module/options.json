@@ -1,7 +1,5 @@
 {
   "minify": {
-    "compress": {
-      "topLevel": true
-    }
+    "topLevel": true
   }
 }

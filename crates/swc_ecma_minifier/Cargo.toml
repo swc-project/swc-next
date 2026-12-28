@@ -15,6 +15,7 @@ zmij_ecma  = { workspace = true }
 
 swc_next_allocator     = { workspace = true }
 swc_next_ecma_ast      = { workspace = true }
+swc_next_ecma_parser   = { workspace = true }
 swc_next_ecma_semantic = { workspace = true }
 
 [dev-dependencies]
@@ -22,4 +23,3 @@ serde_json = { workspace = true }
 swc_next   = { workspace = true, features = ["js_minifier", "serde"] }
 
 swc_next_ecma_codegen = { workspace = true }
-swc_next_ecma_parser  = { workspace = true }

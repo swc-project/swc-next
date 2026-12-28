@@ -1,8 +1,6 @@
 {
   "minify": {
-    "mangle": {
-      "keepFnNames": true,
-      "keepClassNames": true
-    }
+    "keepFnNames": true,
+    "keepClassNames": true
   }
 }

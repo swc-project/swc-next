@@ -54,7 +54,7 @@ target/conformance/minifier_fuzz run --corpus crates/swc_ecma_minifier/tests/fix
 ## Limitations
 
 - The fuzzer does not test options that change the observable behavior by
-  design (`dropConsole`, `pureFuncs`, `defines`) or property mangling.
+  design (`dropConsole`, `pureFuncs`, `define`) or property mangling.
 - The source text of functions and classes, their `name` and `length`
   properties, and error messages are outside the comparison.
 - Programs that print source text, import modules, time out, or overflow the

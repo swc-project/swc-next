@@ -1,1 +1,1 @@
-export function f(){class Local{}return[function(){},function named(){return named},Local]}
+export function f(){class Local{}return[function inner(){},function named(){return named},Local]}

@@ -31,9 +31,9 @@ pub fn minimize_config(minify: &Value, mut fails: impl FnMut(&Value) -> bool) ->
         }
     };
 
-    if current.mangle.is_some() && current.compress.is_some() {
+    if current.mangle && current.compress.is_some() {
         let candidate = Explicit {
-            mangle: None,
+            mangle: false,
             ..current.clone()
         };
         if !try_change(candidate, &mut current) {
@@ -56,27 +56,26 @@ pub fn minimize_config(minify: &Value, mut fails: impl FnMut(&Value) -> bool) ->
     // off one option can make another one unnecessary.
     loop {
         let mut changed = false;
-        for (section, flags) in [
-            (0, crate::config::COMPRESS_FLAGS),
-            (1, crate::config::MANGLE_FLAGS),
-        ] {
-            for (index, flag) in flags.iter().enumerate() {
-                let values = if section == 0 {
-                    &current.compress
-                } else {
-                    &current.mangle
+        for (index, flag) in crate::config::MINIFIER_FLAGS.iter().enumerate() {
+            if current.shared[index] == flag.conservative {
+                continue;
+            }
+            let mut candidate = current.clone();
+            candidate.shared[index] = flag.conservative;
+            changed |= try_change(candidate, &mut current);
+        }
+        if let Some(values) = &current.compress {
+            let len = values.len();
+            for index in 0..len {
+                let flag = &crate::config::COMPRESS_FLAGS[index];
+                let Some(values) = &current.compress else {
+                    break;
                 };
-                let Some(values) = values else { continue };
                 if values[index] == flag.conservative {
                     continue;
                 }
                 let mut candidate = current.clone();
-                let values = if section == 0 {
-                    candidate.compress.as_mut()
-                } else {
-                    candidate.mangle.as_mut()
-                };
-                values.unwrap()[index] = flag.conservative;
+                candidate.compress.as_mut().unwrap()[index] = flag.conservative;
                 changed |= try_change(candidate, &mut current);
             }
         }

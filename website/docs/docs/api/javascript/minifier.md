@@ -29,9 +29,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 ```js
 import { minifySync } from "@swc-next/minifier";
 
-const { code } = minifySync("export function add(first, second) { return first + second; }", {
-  generator: { minify: true },
-});
+const { code } = minifySync("export function add(first, second) { return first + second; }");
 // export function add(n,r){return n+r}
 ```
 
@@ -54,7 +52,7 @@ The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/d
 | `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. When `parser.comments` is omitted, `"all"` parses all comments and `"none"` still reads optimizer annotations such as `/*#__PURE__*/`. |
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser source type, language, comments, parentheses, or semantic checks. |
 | [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
-| `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
+| `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{ minify: true }` | Configure code generation formatting. Defaults `minify` to `true`; pass `generator: { minify: false }` for formatted output. |
 
 ### parser
 
@@ -73,8 +71,36 @@ Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapiop
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `target` | `MinifyTarget` | `"es2019"` | Limit the syntax compression can introduce. Accepts `"es5"`, `"es2015"` through `"es2026"`, and `"esnext"`. Existing input syntax can require a newer target. |
+| [`define`](#define) | `Record<string, string>` | `{}` | Replace unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads), and `typeof` expressions with parsed JavaScript expressions before compression and mangling. |
+| `keepClassNames` | `boolean` | `false` | Keep class names during compression and mangling. |
+| `keepFnNames` | `boolean` | `false` | Keep function and method names during compression and mangling. |
+| `topLevel` | `boolean` | `false` | Optimize and mangle top-level bindings too. Exported names are kept. Always on when parsed as `"module"`. |
 | [`compress`](#compress) | `boolean \| CompressConfig` | `true` | `false` disables compression. `true` uses the default options. |
 | [`mangle`](#mangle) | `boolean \| MangleConfig` | `true` | `false` disables name mangling. `true` uses the default options. |
+
+### define
+
+Type: `Record<string, string>`
+
+Default: `{}`
+
+Replaces unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads such as `process.env["NODE_ENV"]`), and `typeof` expressions with parsed JavaScript expressions before compression and mangling. Matches [`transformer.define`](/api/javascript/transformer#define).
+
+Values are parsed as JavaScript expressions rather than raw strings, so string literal replacements must be quoted (for example `JSON.stringify("production")`). Invalid define keys or unparseable expression values throw a `DiagnosticError`.
+
+```js
+import { minifySync } from "@swc-next/minifier";
+
+const { code } = minifySync(
+  "if (process.env.NODE_ENV !== 'production') console.log('debug');",
+  {
+    minifier: {
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    },
+  },
+);
+// ""
+```
 
 ### compress
 
@@ -90,7 +116,6 @@ Boolean options default to `true` unless noted.
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that never runs: branches whose condition is known to be truthy or falsy, loops whose condition is a falsy constant, and statements after jumps. The side effects of a removed condition stay. |
-| `defines` | `Record<string, null \| boolean \| number \| string>` | Replace reads of global names and property chains, such as `process.env.NODE_ENV`, with constants. Defaults to none. |
 | `directives` | `boolean` | Remove `"use strict"` directives that have no effect. |
 | `dropConsole` | `boolean` | Replace calls of global `console` methods with `undefined`, without evaluating their arguments. Defaults to `false`. |
 | `dropDebugger` | `boolean` | Remove `debugger` statements. |
@@ -102,9 +127,7 @@ Boolean options default to `true` unless noted.
 | `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
 | `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
 | `joinVars` | `boolean` | Join adjacent declarations of the same kind. With `sequences` and `pristineGlobals`, also move the property assignments that follow a declaration into its object literal initializer. |
-| `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
 | `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
-| `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
 | `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not assign directly. Drop redundant `new`, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments when `target` is ES2015 or later, remove unused `Object.keys` calls on object and array literals, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
@@ -115,30 +138,14 @@ Boolean options default to `true` unless noted.
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
-| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on when parsed as `"module"`. Defaults to `false`. |
 | `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
-
-```js
-import { minifySync } from "@swc-next/minifier";
-
-const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.log('debug');", {
-  minifier: {
-    compress: { defines: { "process.env.NODE_ENV": "production" } },
-  },
-  generator: { minify: true },
-});
-// ""
-```
 
 ### mangle
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `keepClassNames` | `boolean` | `false` | Keep class names. |
-| `keepFnNames` | `boolean` | `false` | Keep function names. |
 | `props` | `ManglePropsConfig` | `undefined` | Mangle property names matching `regex`. |
 | `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
-| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on when parsed as `"module"`. |
 
 `ManglePropsConfig`:
 

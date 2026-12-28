@@ -1050,6 +1050,7 @@ mod tests {
     #[test]
     fn iife_middle_parameters() {
         let no_arrows = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 arrows: false,
                 ..CompressOptions::default()

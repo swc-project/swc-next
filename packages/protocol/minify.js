@@ -29,7 +29,15 @@ const parserKeys = new Set([
   "semanticErrors",
 ]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
-const minifierKeys = new Set(["compress", "mangle", "target"]);
+const minifierKeys = new Set([
+  "compress",
+  "define",
+  "keepClassNames",
+  "keepFnNames",
+  "mangle",
+  "target",
+  "topLevel",
+]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
 const compressFlags = [
   "arrows",
@@ -51,9 +59,7 @@ const compressFlags = [
   "iifeParams",
   "inline",
   "joinVars",
-  "keepClassNames",
   "keepFargs",
-  "keepFnNames",
   "loops",
   "negateIife",
   "pristineGlobals",
@@ -63,11 +69,10 @@ const compressFlags = [
   "sequences",
   "sideEffects",
   "typeofs",
-  "topLevel",
   "unused",
 ];
-const compressKeys = new Set([...compressFlags, "defines", "pureFuncs"]);
-const mangleKeys = new Set(["keepClassNames", "keepFnNames", "props", "reserved", "topLevel"]);
+const compressKeys = new Set([...compressFlags, "pureFuncs"]);
+const mangleKeys = new Set(["props", "reserved"]);
 const propsKeys = new Set(["excludeRegex", "mangleQuoted", "regex", "reserved"]);
 
 function isPlainObject(value) {
@@ -149,12 +154,6 @@ function writeU32(value) {
   offset += 4;
 }
 
-function writeF64(value) {
-  ensure(8);
-  view.setFloat64(offset, value, true);
-  offset += 8;
-}
-
 function writeString(value) {
   ensure(4 + value.length * 3);
   const { written } = encoder.encodeInto(value, buffer.subarray(offset + 4));
@@ -179,40 +178,8 @@ function writeCompressConfig(compress) {
     writeU32(bits >>> 0);
   }
 
-  let defines = null;
-  if (compress.defines != null) {
-    assertObject(compress.defines, "minifier.compress.defines");
-    defines = Object.entries(compress.defines);
-    for (let i = 0; i < defines.length; i++) {
-      const [key, value] = defines[i];
-      if (value !== null && !["boolean", "number", "string"].includes(typeof value)) {
-        throw new TypeError(
-          `minifier.compress.defines["${key}"] must be null, a boolean, a number, or a string`,
-        );
-      }
-    }
-  }
   const pureFuncs = strings(compress.pureFuncs, "minifier.compress.pureFuncs");
-  writeU8((defines != null ? 0x1 : 0) | (pureFuncs != null ? 0x2 : 0));
-
-  if (defines != null) {
-    writeU32(defines.length);
-    for (let i = 0; i < defines.length; i++) {
-      const [key, value] = defines[i];
-      writeString(key);
-      if (value === null) {
-        writeU8(0);
-      } else if (typeof value === "boolean") {
-        writeU8(value ? 2 : 1);
-      } else if (typeof value === "number") {
-        writeU8(3);
-        writeF64(value);
-      } else {
-        writeU8(4);
-        writeString(value);
-      }
-    }
-  }
+  writeU8(pureFuncs != null ? 0x1 : 0);
   if (pureFuncs != null) writeStrings(pureFuncs);
 }
 
@@ -238,13 +205,7 @@ function writeMangleConfig(mangle) {
   const props = mangle.props;
   if (props != null) assertObject(props, "minifier.mangle.props");
   const reserved = strings(mangle.reserved, "minifier.mangle.reserved");
-  writeU16(
-    boolean(mangle.keepClassNames, "minifier.mangle.keepClassNames") |
-      (boolean(mangle.keepFnNames, "minifier.mangle.keepFnNames") << 2) |
-      (boolean(mangle.topLevel, "minifier.mangle.topLevel") << 4) |
-      (props != null ? 0x40 : 0) |
-      (reserved != null ? 0x80 : 0),
-  );
+  writeU8((props != null ? 0x1 : 0) | (reserved != null ? 0x2 : 0));
   if (reserved != null) writeStrings(reserved);
   if (props != null) writeManglePropsConfig(props);
 }
@@ -254,7 +215,37 @@ function writeMinifierConfig(minifier) {
   const compressMode = boolOrObject(minifier.compress, "minifier.compress");
   const mangleMode = boolOrObject(minifier.mangle, "minifier.mangle");
   const target = enumeration(minifier.target, targets, "minifier.target");
-  writeU8(compressMode | (mangleMode << 2) | (target << 4));
+  const keepClassNames = boolean(minifier.keepClassNames, "minifier.keepClassNames");
+  const keepFnNames = boolean(minifier.keepFnNames, "minifier.keepFnNames");
+  const topLevel = boolean(minifier.topLevel, "minifier.topLevel");
+
+  let defineEntries = null;
+  if (minifier.define != null) {
+    assertObject(minifier.define, "minifier.define");
+    defineEntries = Object.entries(minifier.define);
+    for (let i = 0; i < defineEntries.length; i++) {
+      if (typeof defineEntries[i][1] !== "string") {
+        throw new TypeError(`minifier.define["${defineEntries[i][0]}"] must be a string`);
+      }
+    }
+  }
+
+  writeU16(
+    compressMode |
+      (mangleMode << 2) |
+      (keepClassNames << 4) |
+      (keepFnNames << 6) |
+      (topLevel << 8) |
+      (defineEntries != null ? 0x400 : 0),
+  );
+  writeU8(target);
+  if (defineEntries != null) {
+    writeU32(defineEntries.length);
+    for (let i = 0; i < defineEntries.length; i++) {
+      writeString(defineEntries[i][0]);
+      writeString(defineEntries[i][1]);
+    }
+  }
   if (compressMode === 3) writeCompressConfig(minifier.compress);
   if (mangleMode === 3) writeMangleConfig(minifier.mangle);
 }

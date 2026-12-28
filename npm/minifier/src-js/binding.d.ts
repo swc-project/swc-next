@@ -39,12 +39,6 @@ export interface CompressConfig {
    * hoisted `var` names stay.
    */
   deadCode?: boolean
-  /**
-   * Constants that replace reads of global names and property chains,
-   * such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
-   * booleans, numbers, or strings. Defaults to none.
-   */
-  defines?: Record<string, null | boolean | number | string>
   /** Remove `"use strict"` directives that have no effect. */
   directives?: boolean
   /**
@@ -92,23 +86,10 @@ export interface CompressConfig {
    */
   joinVars?: boolean
   /**
-   * Keep the unused names of class expressions, and keep anonymous classes
-   * in the bindings that name them. Mangling still shortens these names
-   * unless `mangle.keepClassNames` is set too. Defaults to false.
-   */
-  keepClassNames?: boolean
-  /**
    * Keep unused trailing parameters of functions that are not called
    * immediately.
    */
   keepFargs?: boolean
-  /**
-   * Keep the unused names of function expressions and the names of
-   * functions that move to their use, and keep anonymous functions in the
-   * bindings that name them. Mangling still shortens these names unless
-   * `mangle.keepFnNames` is set too. Defaults to false.
-   */
-  keepFnNames?: boolean
   /**
    * Shorten loops, such as `while (true)` to `for (;;)`, and move a
    * leading `if (a) break;` into the loop test.
@@ -147,12 +128,6 @@ export interface CompressConfig {
   sideEffects?: boolean
   /** Shorten `typeof` comparisons with `"undefined"`. */
   typeofs?: boolean
-  /**
-   * Remove unused top-level declarations and inline top-level constants.
-   * Exported bindings are kept. Always on for a module, which is how the
-   * source is parsed. Defaults to false.
-   */
-  topLevel?: boolean
   /**
    * Remove unused local declarations, unused function/class expression
    * names, unused `catch` bindings (ES2019), and write-only `var` and
@@ -210,32 +185,10 @@ export type Lang = 'js' | 'ts' | 'jsx' | 'tsx' | 'dts' | 'mts' | 'cts'
 
 /** Mangling options. */
 export interface MangleConfig {
-  /**
-   * Keep class names, also the property keys that `props` would rename and
-   * that name anonymous classes. Compression still removes the unused
-   * names of class expressions, and moves anonymous classes out of the
-   * bindings that name them, unless `compress.keepClassNames` is set too.
-   * Defaults to false.
-   */
-  keepClassNames?: boolean
-  /**
-   * Keep function names, also the property keys that `props` would rename
-   * and that name anonymous functions and methods. Compression still
-   * removes the unused names of function expressions and the names of
-   * functions that move to their use, and moves anonymous functions out of
-   * the bindings that name them, unless `compress.keepFnNames` is set too.
-   * Defaults to false.
-   */
-  keepFnNames?: boolean
   /** Property name mangling. Defaults to disabled. */
   props?: ManglePropsConfig
   /** Names that are never mangled and that mangled names never take. */
   reserved?: Array<string>
-  /**
-   * Mangle top-level names too. Exported names are kept. Always on for a
-   * module, which is how the source is parsed. Defaults to false.
-   */
-  topLevel?: boolean
 }
 
 /** Property mangling options. */
@@ -270,6 +223,34 @@ export interface MinifierConfig {
    * @default "es2019"
    */
   target?: MinifyTarget
+  /**
+   * Replace unshadowed global identifiers, static property chains (including
+   * `import.meta.*`), and `typeof` expressions with parsed JavaScript
+   * expressions before compression and mangling.
+   *
+   * Values are parsed as JavaScript expressions, so string literal
+   * replacements must be quoted (for example `JSON.stringify("production")`).
+   */
+  define?: Record<string, string>
+  /**
+   * Keep class names during compression and mangling.
+   *
+   * @default false
+   */
+  keepClassNames?: boolean
+  /**
+   * Keep function and method names during compression and mangling.
+   *
+   * @default false
+   */
+  keepFnNames?: boolean
+  /**
+   * Optimize and mangle top-level bindings too. Exported names are kept.
+   * Always on when parsed as a module.
+   *
+   * @default false
+   */
+  topLevel?: boolean
   /**
    * `false` disables compression. `true` uses default options.
    *
@@ -308,7 +289,7 @@ export interface MinifyApiOptions {
   parser?: ParserConfig
   /** Minifier configuration. */
   minifier?: MinifierConfig
-  /** Generator configuration. */
+  /** Generator configuration. Defaults `minify` to `true`. */
   generator?: GeneratorConfig
 }
 

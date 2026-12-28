@@ -1,8 +1,8 @@
 {
   "minify": {
+    "keepFnNames": true,
+    "keepClassNames": true,
     "mangle": {
-      "keepFnNames": true,
-      "keepClassNames": true,
       "props": {
         "regex": "^(on|Long|renamed)"
       }
