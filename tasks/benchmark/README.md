@@ -34,8 +34,9 @@ The `json` target measures parsing and formatting separately for three JSON and
 three JSONC [documents](fixtures/json). The parser emits events without storing
 them. The formatter consumes events directly, so its measurement includes parsing.
 
-The `markdown` target parses and formats three [documents](fixtures/markdown)
-with the Extended dialect. It also measures wrapped prose on the Nix changelog.
+The `markdown` target measures event parsing and full formatting separately on
+three [documents](fixtures/markdown) with the Extended dialect.
+It also measures wrapped prose on the Nix changelog.
 
 The `markup` target uses [18 complete files](fixtures/markup) from
 [pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark

@@ -5,6 +5,7 @@ use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap};
+use swc_next_markdown_parser::parse;
 
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
@@ -16,7 +17,7 @@ const DOCUMENTS: [(&str, &str); 3] = [
     ("nix-changelog", NIX_CHANGELOG),
 ];
 
-fn bench_format(c: &mut Criterion) {
+fn bench_documents(c: &mut Criterion) {
     let parse_options = ParseOptions {
         dialect: Dialect::Extended,
         ..ParseOptions::default()
@@ -30,6 +31,14 @@ fn bench_format(c: &mut Criterion) {
         ..default_options
     };
     for (name, source) in DOCUMENTS {
+        c.bench_function(&format!("{name}/markdown/parse/{ARCH}"), |b| {
+            b.iter(|| {
+                parse(black_box(source), parse_options, |event| {
+                    black_box(event);
+                })
+            })
+        });
+
         c.bench_function(&format!("{name}/markdown/format/{ARCH}"), |b| {
             b.iter_with_large_drop(|| {
                 let ast = markdown::parse_document_with_options(black_box(source), parse_options);
@@ -48,5 +57,5 @@ fn bench_format(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, bench_format);
+criterion_group!(benches, bench_documents);
 criterion_main!(benches);
