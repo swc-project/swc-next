@@ -650,6 +650,35 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Keep MDX prose and inline tags in their Markdown paragraph across JSX boundaries",
+        fixtures: &[Fixture {
+            path: "mdx/mdx/jsx.mdx",
+            options: &["", r#"{"semi":false}"#],
+            output: Some(ExpectedOutput::Sha256(
+                "48a800a26f2777c1dce97c4825a60d4a43efa93baca67c779c6f3398a9f54c27",
+            )),
+        }],
+    },
+    Divergence {
+        reason: "Preserve explicit MDX space children and their adjacent text inside nested JSX",
+        fixtures: &[
+            Fixture {
+                path: "mdx/mdx/levels.mdx",
+                options: DEFAULT,
+                output: Some(ExpectedOutput::Sha256(
+                    "e4a20237049ba484a9f72003295bd3c289ed2813f86748554d30fe84e01442e9",
+                )),
+            },
+            Fixture {
+                path: "mdx/mdx/levels.mdx",
+                options: &[r#"{"semi":false}"#],
+                output: Some(ExpectedOutput::Sha256(
+                    "a3a70fbcce2bd43dacb7892abe060b2910d6d857bed273fda03b6e9f2f33662f",
+                )),
+            },
+        ],
+    },
+    Divergence {
         reason: "Preserve the entire MDX ignore range even when code immediately follows its marker",
         fixtures: &[fixture(
             "mdx/embedded-language-formatting/multiline-comments.mdx",

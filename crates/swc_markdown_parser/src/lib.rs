@@ -250,6 +250,19 @@ pub enum Ignore {
     End,
 }
 
+/// The children and separators of a JSX block in MDX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MdxJsxContent {
+    /// Adjacent flow tags and expressions, possibly on separate lines.
+    Flow,
+    /// Inline text or a gap after a closing or self-closing sibling.
+    InlineText,
+    /// A space expression, or a gap after an expression, after an opening
+    /// tag or before a closing tag.
+    /// In MDX flow, only the explicit expression contributes a child.
+    SignificantWhitespace,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Inline {
     pub span: Span,
@@ -444,6 +457,17 @@ mod tests {
     #[cfg(feature = "mdx")]
     #[test]
     fn mdx_events() {
+        fn destinations(source: &str) -> Vec<&str> {
+            let mut destinations = Vec::new();
+            parse(source, mdx_options(), |event| {
+                if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+                    let entry = event.reference_definition().unwrap();
+                    destinations.push(span_text(source, entry.definition.destination));
+                }
+            });
+            destinations
+        }
+
         let mdx = mdx_options();
         let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {/* note */ x * y * z} {/*ok*/}";
         assert_events(source, mdx);
@@ -470,14 +494,70 @@ mod tests {
         );
 
         let source = "[x][id]\n\nexport const note = `first\n\n[id]: /wrong\n`\n\n[id]: /right";
-        let mut destinations = Vec::new();
-        parse(source, mdx, |event| {
-            if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
-                let entry = event.reference_definition().unwrap();
-                destinations.push(span_text(source, entry.definition.destination));
-            }
-        });
-        assert_eq!(destinations, ["/right"]);
+        assert_eq!(destinations(source), ["/right"]);
+
+        let source = "<Foo />\n<Bar>*x* [docs]</Bar>\n\n[docs]: /docs";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxJsx),
+            ["<Foo />", "<Bar>", "</Bar>"]
+        );
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["<Bar>*x* [docs]</Bar>"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::Emphasis), ["*x*"]);
+        assert_eq!(destinations(source), ["/docs"]);
+
+        let source = "> <Box>\n> <X\n>   value={x+y} /> </Box>\n> <After/>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxJsx),
+            ["<Box>", "<X\n>   value={x+y} /> </Box>", "<After/>"]
+        );
+
+        let source = "<Box>\n{\" \"}\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxJsx), ["<Box>", "</Box>"]);
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxExpression), ["{\" \"}"]);
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_paragraphs() {
+        let mdx = mdx_options();
+        let source = "<Box>\nHello <Icon />\n</Box>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["Hello <Icon />"]
+        );
+
+        let source = "<Box>\n<i>x</i>\n<b>y</b>\n</Box>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["<i>x</i>\n<b>y</b>"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::SoftBreak), ["\n"]);
+
+        let source = "<Box>\n<i>x</i>  \n<b>y</b>\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::HardBreak), ["  \n"]);
+
+        let source = "<Box>\n<i>x</i>\n---\n</Box>";
+        let heading = SyntaxKind::Heading {
+            level: 2,
+            setext: true,
+        };
+        assert_eq!(spans(source, mdx, heading), ["<i>x</i>\n---"]);
+
+        let source = "<Box>\n<i>hello world</i>\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxJsx), [source]);
+
+        let source = "<Icon />\n{count} *items*\n{value} <Badge />";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["{count} *items*"]
+        );
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxExpression),
+            ["{count}", "{value} <Badge />"]
+        );
     }
 
     #[cfg(feature = "mdx")]

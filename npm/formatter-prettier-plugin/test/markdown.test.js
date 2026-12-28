@@ -250,9 +250,11 @@ test("keeps MDX block boundaries when flattening embedded JSX", async () => {
     useTabs: true,
     tabWidth: 4,
   };
-  const source = "<A>\n<B>hello world</B>\n</A>next";
+  // The spaces on both sides of the multiline element must break even
+  // when the embedded printer keeps its text child on one line.
+  const source = "<C/> <A>\n<B>hello world</B>\n</A> <D/>\nnext";
   const output = await formatWithPlugin(source, options);
-  assert.equal(output, "<A>\n\t<B>hello world</B>\n</A>\nnext\n");
+  assert.equal(output, "<C />\n<A>\n\t<B>hello world</B>\n</A>\n<D />\nnext\n");
   assert.equal(await formatWithPlugin(output, options), output);
 });
 

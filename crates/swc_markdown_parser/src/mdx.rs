@@ -9,7 +9,7 @@ use swc_next_ecma_parser::{
 use swc_next_simd::memchr::{AsciiByteSet, memchr4};
 
 use crate::{
-    BlockEvent, Ignore, InlineExtension, SourceLine,
+    BlockEvent, Dialect, Ignore, InlineExtension, MdxJsxContent, SourceLine,
     block::PreviousModules,
     inline::{self, RunClosers},
 };
@@ -67,24 +67,69 @@ pub(super) fn starts_tag(text: &str) -> bool {
 struct FlowRun {
     end: usize,
     prose: bool,
+    has_tag: bool,
+    depth_change: isize,
+    content: MdxJsxContent,
+    /// The only tag in this run, if it opens an element at the start.
+    opening: Option<Tag>,
+}
+
+impl MdxJsxContent {
+    // A later text line must not erase an earlier explicit space child.
+    fn include(&mut self, child: Self) {
+        if *self == Self::Flow || child == Self::SignificantWhitespace {
+            *self = child;
+        }
+    }
+
+    fn after<'a>(&mut self, tail: &'a str, after_opening_or_expression: bool) -> &'a str {
+        let rest = tail.trim_start_matches([' ', '\t']);
+        if rest.len() != tail.len() && rest.starts_with(['<', '{']) {
+            // JSX printers may turn layout gaps at element boundaries
+            // into explicit space expressions, adding children in MDX.
+            if after_opening_or_expression || rest.starts_with("</") {
+                *self = Self::SignificantWhitespace;
+            } else if *self == Self::Flow {
+                *self = Self::InlineText;
+            }
+        }
+        rest
+    }
 }
 
 /// A flow tag can be followed by another tag or an expression. After an
 /// expression only a tag can continue the run on the same line.
 fn flow_run(text: &str) -> Option<FlowRun> {
     let mut rest = text;
+    let mut opening = None;
+    let mut has_tag = false;
+    let mut depth_change = 0;
+    let mut content = MdxJsxContent::Flow;
     loop {
         if rest.starts_with('{') {
-            rest = rest[expression_end(rest)?..].trim_start_matches([' ', '\t']);
+            let expr = scan_expression(rest)?;
+            content.include(expr.content);
+            rest = content.after(&rest[expr.end..], true);
         }
         if !starts_tag(rest) {
             break;
         }
-        rest = rest[tag_end(rest)?..].trim_start_matches([' ', '\t']);
+        has_tag = true;
+        let tag = scan_tag(rest)?;
+        let (head, tail) = rest.split_at(tag.end);
+        let closes = head.starts_with("</");
+        let opens = !closes && !head.ends_with("/>");
+        depth_change += isize::from(opens) - isize::from(closes);
+        opening = (rest.len() == text.len() && opens).then_some(tag);
+        rest = content.after(tail, opens);
     }
     Some(FlowRun {
         end: text.len() - rest.len(),
         prose: !rest.is_empty() && !rest.starts_with(['\r', '\n']),
+        has_tag,
+        depth_change,
+        content,
+        opening,
     })
 }
 
@@ -190,25 +235,40 @@ fn javascript<'a>(allocator: &'a Allocator, text: &'a str) -> Parser<'a> {
     Parser::init(allocator, text, options, NoTokenParserConfig)
 }
 
+struct Expression {
+    end: usize,
+    content: MdxJsxContent,
+}
+
 #[inline(never)]
-fn expression_end(text: &str) -> Option<usize> {
+fn scan_expression(text: &str) -> Option<Expression> {
     // A lone block comment contains no JS tokens. Check only the first
     // possible terminator and let the parser handle any interior stars or
     // trailing expression. Without a star the comment cannot close.
     if let Some(body) = text.strip_prefix("{/*") {
         let star = memchr::memchr(b'*', body.as_bytes())?;
         if let Some(rest) = body[star..].strip_prefix("*/}") {
-            return Some(text.len() - rest.len());
+            return Some(Expression {
+                end: text.len() - rest.len(),
+                content: MdxJsxContent::Flow,
+            });
         }
     }
 
-    javascript(&Allocator::default(), text)
-        .expression_container_end()
-        .map(|end| end as usize)
+    let allocator = Allocator::default();
+    let (end, string) = javascript(&allocator, text).expression_container()?;
+    Some(Expression {
+        end: end as usize,
+        content: if string == Some(" ") {
+            MdxJsxContent::SignificantWhitespace
+        } else {
+            MdxJsxContent::Flow
+        },
+    })
 }
 
 pub(super) fn expression(text: &str) -> Option<(usize, InlineExtension)> {
-    let end = expression_end(text)?;
+    let end = scan_expression(text)?.end;
     let kind = if comment(&text[..end]).is_some() {
         InlineExtension::MdxComment
     } else {
@@ -217,19 +277,55 @@ pub(super) fn expression(text: &str) -> Option<(usize, InlineExtension)> {
     Some((end, kind))
 }
 
-/// Read a single tag, without interpreting its Markdown children as JSX.
 pub(super) fn tag_end(text: &str) -> Option<usize> {
+    Some(scan_tag(text)?.end)
+}
+
+struct Tag {
+    end: usize,
+    first_value: Option<std::ops::Range<usize>>,
+}
+
+impl Tag {
+    /// A name and at most one attribute. Skip the scanned attribute value
+    /// so whitespace in strings or expressions never counts as a separator.
+    fn simple_opening(&self, text: &str) -> bool {
+        let mut head = &text[1..self.end - 1];
+        if let Some(value) = &self.first_value {
+            if !text[value.end..self.end - 1].trim().is_empty() {
+                return false;
+            }
+            head = text[1..value.start].trim_end();
+            let Some(named) = head.strip_suffix('=') else {
+                return !head.contains([' ', '\t']);
+            };
+            head = named;
+        }
+        head.split_ascii_whitespace().nth(2).is_none()
+    }
+}
+
+/// Read a single tag, without interpreting its Markdown children as JSX.
+fn scan_tag(text: &str) -> Option<Tag> {
     const SPECIAL: AsciiByteSet = AsciiByteSet::new(b"<>'\"{");
     let bytes = text.as_bytes();
     let mut pos = 1;
+    let mut first_value = None;
     while let Some(offset) = SPECIAL.find(&bytes[pos..]) {
         pos += offset;
+        let start = pos;
         match bytes[pos] {
-            b'>' => return Some(pos + 1),
+            b'>' => {
+                return Some(Tag {
+                    end: pos + 1,
+                    first_value,
+                });
+            }
             quote @ (b'\'' | b'"') => pos += memchr::memchr(quote, &bytes[pos + 1..])? + 2,
-            b'{' => pos += expression_end(&text[pos..])?,
+            b'{' => pos += scan_expression(&text[pos..])?.end,
             _ => return None,
         }
+        first_value.get_or_insert(start..pos);
     }
     None
 }
@@ -262,7 +358,7 @@ pub(super) fn continued_inline(
                 pos = ticks.closing(bytes, pos, width, bytes.len()).unwrap_or(pos) + width;
             }
             b'<' if starts_tag(&tail[pos..]) => pos += tag_end(&tail[pos..])?,
-            b'{' => pos += expression_end(&tail[pos..])?,
+            b'{' => pos += scan_expression(&tail[pos..])?.end,
             _ => pos += 1,
         }
         if pos > bytes.len() {
@@ -477,73 +573,181 @@ fn module_lines(
     (lines.len(), BlockEvent::MdxEsm)
 }
 
+impl FlowRun {
+    /// Keep a simple text element inside its JSX parent only when all of its
+    /// text is plain under every Markdown extension. Include character
+    /// references, which can be emitted separately by a syntax sink.
+    fn text_child(&self, text: &str) -> Option<MdxJsxContent> {
+        const MARKERS: AsciiByteSet = inline::INLINE_CANDIDATES.with_bytes(b"&");
+        let tag = self.opening.as_ref()?;
+        if !tag.simple_opening(text) {
+            return None;
+        }
+        let mut content = self.content;
+        content.include(MdxJsxContent::InlineText);
+        let rest = &text[self.end..];
+        let mut tail = &rest[MARKERS.find(rest.as_bytes())?..];
+        if tail.starts_with('{') {
+            // The flow prefix may already contain an expression. A second
+            // expression makes the gap between them a Markdown text child.
+            if !text[tag.end..self.end].trim().is_empty() {
+                return None;
+            }
+            let expr = scan_expression(tail)?;
+            content.include(expr.content);
+            let rest = &tail[expr.end..];
+            tail = &rest[MARKERS.find(rest.as_bytes())?..];
+        }
+        (tail.starts_with("</") && tag_end(tail) == Some(tail.len())).then_some(content)
+    }
+}
+
+/// Open elements span Markdown blocks, but never cross container boundaries.
+/// Only a parent opened within the current run can absorb a text child.
+#[derive(Default)]
+pub(super) struct JsxFlow {
+    depth: isize,
+    next: NextJsx,
+}
+
+impl JsxFlow {
+    fn advance(&mut self, change: isize) {
+        // Each tag uses at least two of at most u32::MAX bytes, so the sum fits in
+        // isize even on 32-bit targets. Ignore unmatched closing tags.
+        self.depth = (self.depth + change).max(0);
+    }
+
+    fn finish(&mut self, content: MdxJsxContent, change: isize) -> BlockEvent {
+        self.advance(change);
+        BlockEvent::MdxJsx {
+            content,
+            has_open_parent: self.depth != 0,
+        }
+    }
+}
+
+/// A run inspected at the end of the previous block. Its tags and
+/// JavaScript attributes need not be scanned again to start this block.
+#[derive(Default)]
+enum NextJsx {
+    #[default]
+    Unknown,
+    Prose,
+    SignificantWhitespace {
+        lines: usize,
+        depth_change: isize,
+    },
+}
+
 /// JSX flow children can themselves be Markdown, including fenced code.
-/// Keep those lines in the host grammar. Only group consecutive tag and
-/// expression lines for the JSX printer.
-fn jsx_lines(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
+/// Keep those lines in the host grammar.
+fn jsx_lines(
+    source: &str,
+    lines: &[SourceLine],
+    first: &str,
+    jsx: &mut JsxFlow,
+) -> Option<(usize, BlockEvent)> {
     let mut n = 0;
-    let mut has_text = false;
+    let mut content = MdxJsxContent::Flow;
+    let mut depth = 0;
+    let mut pending = None;
     while let Some(line) = lines.get(n) {
-        let raw = line.content_text(source);
-        let text = raw.trim_start_matches([' ', '\t']);
+        let text = if n == 0 {
+            first
+        } else {
+            let text = line.content_text(source).trim_start_matches([' ', '\t']);
+            if !starts_tag(text) && (!text.starts_with('{') || ignore(text).is_some()) {
+                break;
+            }
+            text
+        };
         let start = line.content.end as usize - text.len();
         let tail = &source[start..lines.last()?.content.end as usize];
-        let run = if starts_tag(text) || text.starts_with('{') && ignore(text).is_none() {
-            flow_run(tail)
-        } else if let Some((words, tag)) = text.split_once('<')
-            && words
-                .chars()
-                .all(|ch| ch.is_alphanumeric() || ch.is_whitespace())
-            && tag.starts_with(|ch: char| ch.is_alphabetic())
-            && let Some(end) = tag_end(&text[words.len()..])
-            && text[words.len() + end..]
-                .chars()
-                .all(|ch| ch.is_alphanumeric() || ch.is_whitespace())
-        {
-            // Keep an isolated JSX child between plain words in its parent.
-            Some(FlowRun {
-                end: text.len(),
-                prose: true,
-            })
-        } else {
-            break;
-        };
-        let Some(FlowRun { end, prose }) = run else {
+        let Some(run) = flow_run(tail) else {
             n += 1;
             break;
         };
-        let next = n + through(&lines[n..], start + end);
-        if prose {
-            // Only fold single-line JSX children into a surrounding block.
-            // Reflowing text after a multiline tag can turn an inline component
-            // into a flow element followed by a separate paragraph.
-            if next > n + 1 || text.starts_with('{') {
-                break;
-            }
-            // A closing tag followed by prose continues the paragraph.
-            // Recover split JSX only when the closing tag stands alone.
-            if n == 0
-                && !lines.get(next).is_some_and(|line| {
-                    let closing = line.content_text(source).trim_matches([' ', '\t']);
-                    closing.starts_with("</")
-                        && closing.ends_with('>')
-                        && tag_end(closing) == Some(closing.len())
-                })
-            {
+        // An expression followed by a tag forms its own MDX flow run.
+        if text.starts_with('{') && run.has_tag {
+            break;
+        }
+        let next = n + through(&lines[n..], start + run.end);
+        if run.prose {
+            if n == 0 {
                 return None;
             }
-            has_text = true;
+            // Until the next flow boundary, another line can continue the
+            // paragraph or turn the whole run into a setext heading.
+            let (first, children) = pending.get_or_insert((n, MdxJsxContent::Flow));
+            if depth <= 0 || next > n + 1 {
+                break;
+            }
+            let Some(child) = run.text_child(text.trim_end_matches([' ', '\t'])) else {
+                break;
+            };
+            children.include(child);
+            // A line break between text elements belongs to Markdown.
+            // Only a verbatim group can retain a soft break unchanged.
+            if n != *first
+                && (*children != MdxJsxContent::SignificantWhitespace
+                    || inline::hard_break_spaces(lines[n - 1].content_bytes(source), Dialect::Mdx)
+                        > 0)
+            {
+                break;
+            }
+            n = next;
+            continue;
         }
+        if run.content == MdxJsxContent::SignificantWhitespace {
+            // Keep the distinction between literal and layout whitespace
+            // local to the flow run in which it occurs.
+            if n != 0 {
+                if run.has_tag {
+                    jsx.next = NextJsx::SignificantWhitespace {
+                        lines: next - n,
+                        depth_change: run.depth_change,
+                    };
+                }
+                break;
+            }
+            content = run.content;
+            depth = run.depth_change;
+            n = next;
+            break;
+        }
+        if let Some((_, children)) = pending.take() {
+            content.include(children);
+        }
+        content.include(run.content);
+        depth += run.depth_change;
         n = next;
     }
-    (n != 0).then_some((n, BlockEvent::MdxJsx { has_text }))
+    if let Some((first, _)) = pending {
+        jsx.next = NextJsx::Prose;
+        n = first;
+    }
+    Some((n, jsx.finish(content, depth)))
 }
 
 pub(super) fn block(
     source: &str,
     lines: &[SourceLine],
     document: Option<(PreviousModules<'_>, &mut Option<Box<Imports>>)>,
+    jsx: &mut JsxFlow,
 ) -> Option<(usize, BlockEvent)> {
+    match std::mem::take(&mut jsx.next) {
+        NextJsx::Unknown => {}
+        NextJsx::Prose => return None,
+        NextJsx::SignificantWhitespace {
+            lines,
+            depth_change,
+        } => {
+            return Some((
+                lines,
+                jsx.finish(MdxJsxContent::SignificantWhitespace, depth_change),
+            ));
+        }
+    }
     let line = lines[0];
     let raw = line.content_text(source);
     if let Some((modules, imports)) = document
@@ -555,7 +759,7 @@ pub(super) fn block(
     }
     let text = raw.trim_start_matches([' ', '\t']);
     if starts_tag(text) {
-        return jsx_lines(source, lines);
+        return jsx_lines(source, lines, text, jsx);
     }
     if !text.starts_with('{') {
         return None;
@@ -571,6 +775,7 @@ pub(super) fn block(
     }
     // A following tag can close a component opened before this block.
     // Preserve the run as MDX instead of treating it as standalone JSX.
+    jsx.advance(run.depth_change);
     let kind = if comment(tail[..run.end].trim_end()).is_some() {
         BlockEvent::Paragraph
     } else {

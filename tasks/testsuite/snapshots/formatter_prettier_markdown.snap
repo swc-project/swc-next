@@ -3,14 +3,14 @@ formatter * prettier 3.10.2 * markdown
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
-Passed: 1496/1513 (98.88%)
-Snapshot matched: 1496/1513
+Passed: 1492/1513 (98.61%)
+Snapshot matched: 1492/1513
 Source and AST output parity: 1513/1513
-Mismatched: 17/1513
-Known mismatches: 17/1513
+Mismatched: 21/1513
+Known mismatches: 21/1513
 Unclassified mismatches: 0/1513
 Not idempotent: 0/1513
-Migration from Prettier: 1/1513 changed (0.07%)
+Migration from Prettier: 3/1513 changed (0.20%)
 Cases compared after fence alignment: 1513/1513
 Fence alignment differences: 0/1513
 Unsupported cases: 2
@@ -84,9 +84,19 @@ word: 1/1 matched, 0 not idempotent, 0 unsupported
 yaml: 6/6 matched, 0 not idempotent, 0 unsupported
 mdx/embedded-language-formatting: 2/3 matched, 0 not idempotent, 0 unsupported
 mdx/import-export: 5/5 matched, 0 not idempotent, 0 unsupported
-mdx/mdx: 16/16 matched, 0 not idempotent, 0 unsupported
+mdx/mdx: 12/16 matched, 0 not idempotent, 0 unsupported
 
 # Known divergences
+
+## Keep MDX prose and inline tags in their Markdown paragraph across JSX boundaries
+
+- mdx/mdx/jsx.mdx - {"semi":false}
+- mdx/mdx/jsx.mdx
+
+## Preserve explicit MDX space children and their adjacent text inside nested JSX
+
+- mdx/mdx/levels.mdx - {"semi":false}
+- mdx/mdx/levels.mdx
 
 ## Preserve literal emphasis markers and their surrounding emphasis pairs
 

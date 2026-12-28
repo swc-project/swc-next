@@ -168,7 +168,8 @@ pub enum BlockExtension {
     },
     MdxEsm,
     MdxJsx {
-        has_text: bool,
+        content: md::MdxJsxContent,
+        has_open_parent: bool,
     },
     MdxExpression,
 }

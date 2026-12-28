@@ -125,7 +125,13 @@ impl Sink for Builder {
             }
             B::FrontMatter(front) => K::FrontMatter(front),
             B::MdxEsm => K::Extension(E::MdxEsm),
-            B::MdxJsx { has_text } => K::Extension(E::MdxJsx { has_text }),
+            B::MdxJsx {
+                content,
+                has_open_parent,
+            } => K::Extension(E::MdxJsx {
+                content,
+                has_open_parent,
+            }),
             B::MdxExpression => K::Extension(E::MdxExpression),
             B::Html => K::Html,
             B::Ignore(ignore) => K::Ignore(ignore),

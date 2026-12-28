@@ -4,13 +4,15 @@ use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    BlockMath, CodeSource, Dialect, Ignore, InlineKind, SourceLine, alert_label,
-    front_matter_opener, html_interrupts_paragraph, interrupts_paragraph, span_text,
+    BlockMath, CodeSource, Dialect, Ignore, Inline, InlineExtension, InlineKind, SourceLine,
+    alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph, span_text,
 };
 
 use self::list::{ItemLayout, ListLayout};
 use crate::inline::starts_with_list_marker;
-use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, Prefix, ProseWrap};
+use crate::{
+    BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, MdxJsxContent, Prefix, ProseWrap,
+};
 
 mod list;
 
@@ -550,9 +552,13 @@ impl<'a> Formatter<'a, '_, '_> {
         let shared = self.tab_widths != ALL_WIDTHS
             && match &block.kind {
                 BlockKind::Fence(_)
-                | BlockKind::Extension(BlockExtension::MdxEsm | BlockExtension::MdxJsx { .. }) => {
-                    true
-                }
+                | BlockKind::Extension(
+                    BlockExtension::MdxEsm
+                    | BlockExtension::MdxJsx {
+                        content: MdxJsxContent::Flow | MdxJsxContent::InlineText,
+                        ..
+                    },
+                ) => true,
                 BlockKind::Paragraph(_) | BlockKind::Heading(_) => {
                     alignment.is_empty() && !self.text(block.span()).contains('\t')
                 }
@@ -579,6 +585,42 @@ impl<'a> Formatter<'a, '_, '_> {
         self.shared_blocks.insert(start, fragment);
         writer.write_fragment(fragment);
         Ok(())
+    }
+
+    fn paragraph_wrap(
+        &self,
+        block: &Block,
+        previous: Option<&Block>,
+        nodes: &[Inline],
+    ) -> ProseWrap {
+        let wrap = self.prose_wrap;
+        if wrap == ProseWrap::Preserve || block.lines.len() == 1 {
+            return wrap;
+        }
+        // A simple text element or prose around a self-closing tag can
+        // join the preceding JSX block once the paragraph fits on a line.
+        if let Some(before) = previous
+            && let BlockKind::Extension(BlockExtension::MdxJsx {
+                has_open_parent, ..
+            }) = before.kind
+            && !has_blank_line(self.text(before.span().end..block.span().start))
+        {
+            let jsx =
+                |node: &Inline| matches!(node.kind, InlineKind::Extension(InlineExtension::MdxJsx));
+            let leading_jsx = nodes.first().is_some_and(jsx);
+            if (has_open_parent || leading_jsx)
+                && nodes.iter().filter(|node| jsx(node)).any(|node| {
+                    let tag = self.text(node.span);
+                    has_open_parent && tag.ends_with("/>")
+                        || leading_jsx
+                            && node.span.start >= block.lines[0].content.end
+                            && tag.starts_with("</")
+                })
+            {
+                return ProseWrap::Preserve;
+            }
+        }
+        wrap
     }
 
     fn block_contents(
@@ -618,7 +660,8 @@ impl<'a> Formatter<'a, '_, '_> {
                         alignment,
                     )
                 };
-                self.inlines(block, nodes, self.prose_wrap, placement, writer);
+                let wrap = self.paragraph_wrap(block, previous, nodes);
+                self.inlines(block, nodes, wrap, placement, writer);
             }
             BlockKind::Heading(heading) => self.heading(
                 block,
@@ -725,15 +768,13 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Extension(BlockExtension::MdxEsm) => {
                 self.mdx(block, container, previous, "mdx-esm", writer)?;
             }
-            BlockKind::Extension(BlockExtension::MdxJsx { has_text }) => {
-                self.mdx(
-                    block,
-                    container,
-                    previous,
-                    if *has_text { "mdx-jsx-text" } else { "mdx-jsx" },
-                    writer,
-                )?;
-            }
+            BlockKind::Extension(BlockExtension::MdxJsx { content, .. }) => match content {
+                MdxJsxContent::Flow => self.mdx(block, container, previous, "mdx-jsx", writer)?,
+                MdxJsxContent::InlineText => {
+                    self.mdx(block, container, previous, "mdx-jsx-text", writer)?
+                }
+                MdxJsxContent::SignificantWhitespace => self.raw_block(block, container, writer),
+            },
             BlockKind::FrontMatter(matter) => self.front_matter(block, matter, writer)?,
             BlockKind::Html
             | BlockKind::Ignore(_)

@@ -63,6 +63,11 @@ pub trait ParserConfig: Clone {
     }
 
     #[doc(hidden)]
+    fn expression_container<'a>(parser: Parser<'a, Self>) -> Option<(u32, Option<&'a str>)> {
+        parser.expression_container_impl()
+    }
+
+    #[doc(hidden)]
     fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         parser.parse_parameters_impl()
     }
@@ -112,6 +117,10 @@ impl ParserConfig for TokenParserConfig {
         parser.expression_container_end_impl()
     }
 
+    fn expression_container<'a>(parser: Parser<'a, Self>) -> Option<(u32, Option<&'a str>)> {
+        parser.expression_container_impl()
+    }
+
     fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         parser.parse_parameters_impl()
     }
@@ -158,6 +167,10 @@ impl ParserConfig for NoTokenParserConfig {
 
     fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
         parser.expression_container_end_impl()
+    }
+
+    fn expression_container<'a>(parser: Parser<'a, Self>) -> Option<(u32, Option<&'a str>)> {
+        parser.expression_container_impl()
     }
 
     fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {

@@ -13,9 +13,9 @@ use super::{
 };
 use crate::{
     Block, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Definitions, Fence,
-    FrontMatter, Heading, Ignore, Inline, InlineKind, InlineNodes, LinkTarget, ParseOptions,
-    RecoveryReason, SourceLine, SourceLines, Span, Table, TableCell, Task, block, inline,
-    inline_store::InlineStore, source,
+    FrontMatter, Heading, Ignore, Inline, InlineKind, InlineNodes, LinkTarget, MdxJsxContent,
+    ParseOptions, RecoveryReason, SourceLine, SourceLines, Span, Table, TableCell, Task, block,
+    inline, inline_store::InlineStore, source,
 };
 
 #[derive(Clone, Copy)]
@@ -100,7 +100,9 @@ pub enum BlockEvent {
     Recovery(RecoveryReason),
     MdxEsm,
     MdxJsx {
-        has_text: bool,
+        content: MdxJsxContent,
+        /// A JSX parent remains open in this Markdown container after this block.
+        has_open_parent: bool,
     },
     MdxExpression,
 }

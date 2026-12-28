@@ -69,6 +69,8 @@ struct BlockLookahead {
     delimited: DelimitedBlocks,
     #[cfg(feature = "mdx")]
     projected: Option<crate::mdx::Projection>,
+    #[cfg(feature = "mdx")]
+    jsx: crate::mdx::JsxFlow,
 }
 
 enum BlockScope<'a> {
@@ -188,6 +190,7 @@ impl<'a> Parser<'a> {
                         text,
                         rows,
                         root.then_some((PreviousModules(self), &mut imports)),
+                        &mut lookahead.jsx,
                     );
                 }
                 None

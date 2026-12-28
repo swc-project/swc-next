@@ -15,7 +15,7 @@ use super::{
     BlockLayout, Container, InlinePlacement, QuoteEnd, has_blank_line, indentation_before_code,
     inline_math_width, lazy_html_opening,
 };
-use crate::{Formatter, Prefix, ProseWrap};
+use crate::{Formatter, MdxJsxContent, Prefix, ProseWrap};
 
 pub(super) fn source_marker_len(item: &ListItem) -> usize {
     (item.marker.end - item.marker.start) as usize
@@ -1012,6 +1012,10 @@ pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
             | BlockKind::Recovery(_)
             | BlockKind::Extension(
                 BlockExtension::MdxExpression
+                    | BlockExtension::MdxJsx {
+                        content: MdxJsxContent::SignificantWhitespace,
+                        ..
+                    }
                     | BlockExtension::Liquid { .. }
                     | BlockExtension::Alert { .. }
                     | BlockExtension::DescriptionList { .. }
