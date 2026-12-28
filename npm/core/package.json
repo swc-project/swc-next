@@ -84,7 +84,6 @@
     ]
   },
   "devDependencies": {
-    "@babel/parser": "catalog:",
     "@napi-rs/cli": "catalog:",
     "@rstest/core": "catalog:",
     "@swc-next/generator": "workspace:*",
@@ -93,14 +92,10 @@
     "@swc-next/transformer": "workspace:*",
     "@swc-next/helpers": "workspace:*",
     "@swc-next/minifier": "workspace:*",
-    "@swc/core": "catalog:",
     "@types/node": "catalog:",
     "cross-env": "catalog:",
-    "oxc-parser": "catalog:",
     "source-map": "catalog:",
-    "tinybench": "catalog:",
     "tinypool": "catalog:",
-    "typescript": "catalog:",
-    "yuku-parser": "catalog:"
+    "typescript": "catalog:"
   }
 }
