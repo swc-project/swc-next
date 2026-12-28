@@ -51,10 +51,10 @@ jobs:
           cargo run --locked -p testsuite --bin conformance --profile conformance
           unset PRETTIER_FILTER
           cargo run --locked -p testsuite --bin formatter --profile conformance
+          cargo run --locked -p testsuite --bin codec --profile conformance
           pnpm build --release
           pnpm build:js
           node npm/core/test/estree-conformance.ts --update
-          node npm/core/test/codec-conformance.ts --update
           node npm/formatter-prettier-plugin/test/prettier-plugin-conformance.js
       - name: Prepare fixture update
         id: patch

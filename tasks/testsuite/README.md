@@ -125,12 +125,16 @@ cargo run -p testsuite --bin debug -- --runner parser --case test262 --filter '<
 
 Run with `--help` for the supported runners and fixture suites.
 
-## JavaScript conformance
+## JavaScript and codec conformance
 
 ```sh
 pnpm test:conformance
 pnpm test:codec
 ```
 
-ESTree checks the JavaScript AST against reference fixtures. Codec checks that
-AST buffers round-trip byte for byte. Both commands build the native bindings.
+ESTree checks the JavaScript AST against reference fixtures and builds the native
+bindings. Codec runs through `testsuite --bin codec`, comparing the original Rust
+AST with the AST restored after a JavaScript ESTree round trip (including spans
+and literal spellings) and checking byte stability across repeated standalone
+JavaScript encodes. Run `cargo run --locked -p testsuite --bin codec --profile conformance`
+to update the codec snapshots directly.

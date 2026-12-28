@@ -4,6 +4,7 @@ use super::{AstPair, Compare, compare_sub_range, compare_value};
 use swc_next_ecma_ast::*;
 impl Compare for Program {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.directives(asts.left);
         let right = other.directives(asts.right);
         left.compare(right, asts)
@@ -111,34 +112,55 @@ impl Compare for ExportDefaultDeclarationKind {
 }
 impl Compare for Super {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for ThisExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for StringLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.value(asts.left);
         let right = other.value(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "StringLiteral.value"))?;
+        let left = self.raw(asts.left);
+        let right = other.raw(asts.right);
+        if asts.exact {
+            left.compare(right, asts)
+        } else {
+            Ok(())
+        }
+        .map_err(|error| format!("{}.{error}", "StringLiteral.raw"))?;
         Ok(())
     }
 }
 impl Compare for NumericLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.value(asts.left);
         let right = other.value(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "NumericLiteral.value"))?;
+        let left = self.raw(asts.left);
+        let right = other.raw(asts.right);
+        if asts.exact {
+            left.compare(right, asts)
+        } else {
+            Ok(())
+        }
+        .map_err(|error| format!("{}.{error}", "NumericLiteral.raw"))?;
         Ok(())
     }
 }
 impl Compare for BigIntLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.raw(asts.left);
         let right = other.raw(asts.right);
         super::compare_bigint(left, right, asts)
@@ -148,6 +170,7 @@ impl Compare for BigIntLiteral {
 }
 impl Compare for BooleanLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.value(asts.left);
         let right = other.value(asts.right);
         left.compare(right, asts)
@@ -157,24 +180,27 @@ impl Compare for BooleanLiteral {
 }
 impl Compare for NullLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for RegExpLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.pattern(asts.left);
         let right = other.pattern(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "RegExpLiteral.pattern"))?;
         let left = self.flags(asts.left);
         let right = other.flags(asts.right);
-        left.compare(right, asts)
+        super::compare_regexp_flags(left, right, asts)
             .map_err(|error| format!("{}.{error}", "RegExpLiteral.flags"))?;
         Ok(())
     }
 }
 impl Compare for TemplateLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.quasis(asts.left);
         let right = other.quasis(asts.right);
         left.compare(right, asts)
@@ -188,6 +214,7 @@ impl Compare for TemplateLiteral {
 }
 impl Compare for TemplateElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.cooked(asts.left);
         let right = other.cooked(asts.right);
         left.compare(right, asts)
@@ -209,6 +236,7 @@ impl Compare for TemplateElement {
 }
 impl Compare for IdentifierReference {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -218,6 +246,7 @@ impl Compare for IdentifierReference {
 }
 impl Compare for PrivateIdentifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -227,6 +256,7 @@ impl Compare for PrivateIdentifier {
 }
 impl Compare for BindingIdentifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -236,6 +266,7 @@ impl Compare for BindingIdentifier {
 }
 impl Compare for IdentifierName {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -245,6 +276,7 @@ impl Compare for IdentifierName {
 }
 impl Compare for LabelIdentifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -254,6 +286,7 @@ impl Compare for LabelIdentifier {
 }
 impl Compare for AssignmentPattern {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -267,6 +300,7 @@ impl Compare for AssignmentPattern {
 }
 impl Compare for BindingRestElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -276,6 +310,7 @@ impl Compare for BindingRestElement {
 }
 impl Compare for ArrayPattern {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.elements(asts.left);
         let right = other.elements(asts.right);
         left.compare(right, asts)
@@ -289,6 +324,7 @@ impl Compare for ArrayPattern {
 }
 impl Compare for ObjectPattern {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.properties(asts.left);
         let right = other.properties(asts.right);
         left.compare(right, asts)
@@ -302,6 +338,7 @@ impl Compare for ObjectPattern {
 }
 impl Compare for BindingProperty {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -323,6 +360,7 @@ impl Compare for BindingProperty {
 }
 impl Compare for BinaryExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -340,6 +378,7 @@ impl Compare for BinaryExpression {
 }
 impl Compare for LogicalExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -357,6 +396,7 @@ impl Compare for LogicalExpression {
 }
 impl Compare for ConditionalExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.test(asts.left);
         let right = other.test(asts.right);
         left.compare(right, asts)
@@ -374,6 +414,7 @@ impl Compare for ConditionalExpression {
 }
 impl Compare for UnaryExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -387,6 +428,7 @@ impl Compare for UnaryExpression {
 }
 impl Compare for UpdateExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -404,6 +446,7 @@ impl Compare for UpdateExpression {
 }
 impl Compare for AssignmentExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -421,6 +464,7 @@ impl Compare for AssignmentExpression {
 }
 impl Compare for VariableDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.kind(asts.left);
         let right = other.kind(asts.right);
         left.compare(right, asts)
@@ -438,6 +482,7 @@ impl Compare for VariableDeclaration {
 }
 impl Compare for VariableDeclarator {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -459,6 +504,7 @@ impl Compare for VariableDeclarator {
 }
 impl Compare for IfStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.test(asts.left);
         let right = other.test(asts.right);
         left.compare(right, asts)
@@ -476,6 +522,7 @@ impl Compare for IfStatement {
 }
 impl Compare for SwitchStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.discriminant(asts.left);
         let right = other.discriminant(asts.right);
         left.compare(right, asts)
@@ -489,6 +536,7 @@ impl Compare for SwitchStatement {
 }
 impl Compare for SwitchCase {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.test(asts.left);
         let right = other.test(asts.right);
         left.compare(right, asts)
@@ -502,6 +550,7 @@ impl Compare for SwitchCase {
 }
 impl Compare for ForStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.init(asts.left);
         let right = other.init(asts.right);
         left.compare(right, asts)
@@ -523,6 +572,7 @@ impl Compare for ForStatement {
 }
 impl Compare for ForInStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -540,6 +590,7 @@ impl Compare for ForInStatement {
 }
 impl Compare for ForOfStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -561,6 +612,7 @@ impl Compare for ForOfStatement {
 }
 impl Compare for TryStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.block(asts.left);
         let right = other.block(asts.right);
         left.compare(right, asts)
@@ -578,6 +630,7 @@ impl Compare for TryStatement {
 }
 impl Compare for CatchClause {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.param(asts.left);
         let right = other.param(asts.right);
         left.compare(right, asts)
@@ -595,6 +648,7 @@ impl Compare for CatchClause {
 }
 impl Compare for BreakStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.label(asts.left);
         let right = other.label(asts.right);
         left.compare(right, asts)
@@ -604,6 +658,7 @@ impl Compare for BreakStatement {
 }
 impl Compare for ContinueStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.label(asts.left);
         let right = other.label(asts.right);
         left.compare(right, asts)
@@ -613,6 +668,7 @@ impl Compare for ContinueStatement {
 }
 impl Compare for LabeledStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.label(asts.left);
         let right = other.label(asts.right);
         left.compare(right, asts)
@@ -626,6 +682,7 @@ impl Compare for LabeledStatement {
 }
 impl Compare for ExpressionStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -635,6 +692,7 @@ impl Compare for ExpressionStatement {
 }
 impl Compare for ReturnStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -644,6 +702,7 @@ impl Compare for ReturnStatement {
 }
 impl Compare for ThrowStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -653,16 +712,19 @@ impl Compare for ThrowStatement {
 }
 impl Compare for DebuggerStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for EmptyStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for Directive {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -676,6 +738,7 @@ impl Compare for Directive {
 }
 impl Compare for Decorator {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -685,6 +748,7 @@ impl Compare for Decorator {
 }
 impl Compare for Class {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.class_type(asts.left);
         let right = other.class_type(asts.right);
         left.compare(right, asts)
@@ -730,6 +794,7 @@ impl Compare for Class {
 }
 impl Compare for ClassBody {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.body(asts.left);
         let right = other.body(asts.right);
         left.compare(right, asts)
@@ -739,6 +804,7 @@ impl Compare for ClassBody {
 }
 impl Compare for MethodDefinition {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -784,6 +850,7 @@ impl Compare for MethodDefinition {
 }
 impl Compare for PropertyDefinition {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -845,6 +912,7 @@ impl Compare for PropertyDefinition {
 }
 impl Compare for StaticBlock {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.body(asts.left);
         let right = other.body(asts.right);
         left.compare(right, asts)
@@ -854,6 +922,7 @@ impl Compare for StaticBlock {
 }
 impl Compare for Function {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.function_type(asts.left);
         let right = other.function_type(asts.right);
         left.compare(right, asts)
@@ -895,6 +964,7 @@ impl Compare for Function {
 }
 impl Compare for FunctionBody {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.directives(asts.left);
         let right = other.directives(asts.right);
         left.compare(right, asts)
@@ -908,6 +978,7 @@ impl Compare for FunctionBody {
 }
 impl Compare for BlockStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.body(asts.left);
         let right = other.body(asts.right);
         left.compare(right, asts)
@@ -917,6 +988,7 @@ impl Compare for BlockStatement {
 }
 impl Compare for WhileStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.test(asts.left);
         let right = other.test(asts.right);
         left.compare(right, asts)
@@ -930,6 +1002,7 @@ impl Compare for WhileStatement {
 }
 impl Compare for DoWhileStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.body(asts.left);
         let right = other.body(asts.right);
         left.compare(right, asts)
@@ -943,6 +1016,7 @@ impl Compare for DoWhileStatement {
 }
 impl Compare for WithStatement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.object(asts.left);
         let right = other.object(asts.right);
         left.compare(right, asts)
@@ -956,6 +1030,7 @@ impl Compare for WithStatement {
 }
 impl Compare for FormalParameters {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.items(asts.left);
         let right = other.items(asts.right);
         left.compare(right, asts)
@@ -973,6 +1048,7 @@ impl Compare for FormalParameters {
 }
 impl Compare for FormalParameter {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -998,6 +1074,7 @@ impl Compare for FormalParameter {
 }
 impl Compare for FormalParameterRest {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -1015,6 +1092,7 @@ impl Compare for FormalParameterRest {
 }
 impl Compare for ArrayExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.elements(asts.left);
         let right = other.elements(asts.right);
         left.compare(right, asts)
@@ -1024,6 +1102,7 @@ impl Compare for ArrayExpression {
 }
 impl Compare for ObjectExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.properties(asts.left);
         let right = other.properties(asts.right);
         left.compare(right, asts)
@@ -1033,6 +1112,7 @@ impl Compare for ObjectExpression {
 }
 impl Compare for SpreadElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -1042,6 +1122,7 @@ impl Compare for SpreadElement {
 }
 impl Compare for ObjectProperty {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -1071,6 +1152,7 @@ impl Compare for ObjectProperty {
 }
 impl Compare for ParenthesizedExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -1080,6 +1162,7 @@ impl Compare for ParenthesizedExpression {
 }
 impl Compare for ArrowFunctionExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -1109,6 +1192,7 @@ impl Compare for ArrowFunctionExpression {
 }
 impl Compare for SequenceExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expressions(asts.left);
         let right = other.expressions(asts.right);
         left.compare(right, asts)
@@ -1118,6 +1202,7 @@ impl Compare for SequenceExpression {
 }
 impl Compare for MemberExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.object(asts.left);
         let right = other.object(asts.right);
         left.compare(right, asts)
@@ -1139,6 +1224,7 @@ impl Compare for MemberExpression {
 }
 impl Compare for CallExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.callee(asts.left);
         let right = other.callee(asts.right);
         left.compare(right, asts)
@@ -1164,6 +1250,7 @@ impl Compare for CallExpression {
 }
 impl Compare for ChainExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -1173,6 +1260,7 @@ impl Compare for ChainExpression {
 }
 impl Compare for TaggedTemplateExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.tag(asts.left);
         let right = other.tag(asts.right);
         left.compare(right, asts)
@@ -1190,6 +1278,7 @@ impl Compare for TaggedTemplateExpression {
 }
 impl Compare for NewExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.callee(asts.left);
         let right = other.callee(asts.right);
         left.compare(right, asts)
@@ -1211,6 +1300,7 @@ impl Compare for NewExpression {
 }
 impl Compare for AwaitExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -1220,6 +1310,7 @@ impl Compare for AwaitExpression {
 }
 impl Compare for YieldExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -1233,6 +1324,7 @@ impl Compare for YieldExpression {
 }
 impl Compare for MetaProperty {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.meta(asts.left);
         let right = other.meta(asts.right);
         left.compare(right, asts)
@@ -1246,6 +1338,7 @@ impl Compare for MetaProperty {
 }
 impl Compare for ImportExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.source(asts.left);
         let right = other.source(asts.right);
         left.compare(right, asts)
@@ -1267,6 +1360,7 @@ impl Compare for ImportExpression {
 }
 impl Compare for ImportDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.specifiers(asts.left);
         let right = other.specifiers(asts.right);
         left.compare(right, asts)
@@ -1292,6 +1386,7 @@ impl Compare for ImportDeclaration {
 }
 impl Compare for ImportSpecifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.imported(asts.left);
         let right = other.imported(asts.right);
         left.compare(right, asts)
@@ -1309,6 +1404,7 @@ impl Compare for ImportSpecifier {
 }
 impl Compare for ImportDefaultSpecifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.local(asts.left);
         let right = other.local(asts.right);
         left.compare(right, asts)
@@ -1318,6 +1414,7 @@ impl Compare for ImportDefaultSpecifier {
 }
 impl Compare for ImportNamespaceSpecifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.local(asts.left);
         let right = other.local(asts.right);
         left.compare(right, asts)
@@ -1327,6 +1424,7 @@ impl Compare for ImportNamespaceSpecifier {
 }
 impl Compare for ImportAttribute {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -1340,6 +1438,7 @@ impl Compare for ImportAttribute {
 }
 impl Compare for ExportNamedDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.declaration(asts.left);
         let right = other.declaration(asts.right);
         left.compare(right, asts)
@@ -1365,6 +1464,7 @@ impl Compare for ExportNamedDeclaration {
 }
 impl Compare for ExportDefaultDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.declaration(asts.left);
         let right = other.declaration(asts.right);
         left.compare(right, asts)
@@ -1374,6 +1474,7 @@ impl Compare for ExportDefaultDeclaration {
 }
 impl Compare for ExportAllDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.exported(asts.left);
         let right = other.exported(asts.right);
         left.compare(right, asts)
@@ -1395,6 +1496,7 @@ impl Compare for ExportAllDeclaration {
 }
 impl Compare for ExportSpecifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.local(asts.left);
         let right = other.local(asts.right);
         left.compare(right, asts)
@@ -1412,6 +1514,7 @@ impl Compare for ExportSpecifier {
 }
 impl Compare for Hashbang {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.value(asts.left);
         let right = other.value(asts.right);
         left.compare(right, asts)
@@ -1486,6 +1589,7 @@ impl Compare for TsModuleReference {
 }
 impl Compare for TsFunction {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -1523,6 +1627,7 @@ impl Compare for TsFunction {
 }
 impl Compare for TsMethodDefinition {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -1568,6 +1673,7 @@ impl Compare for TsMethodDefinition {
 }
 impl Compare for TsTypeAnnotation {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1577,76 +1683,91 @@ impl Compare for TsTypeAnnotation {
 }
 impl Compare for TsAnyKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsUnknownKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsNeverKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsVoidKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsNullKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsUndefinedKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsStringKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsNumberKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsBigIntKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsBooleanKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsSymbolKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsObjectKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsIntrinsicKeyword {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsThisType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsTypeReference {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_name(asts.left);
         let right = other.type_name(asts.right);
         left.compare(right, asts)
@@ -1660,6 +1781,7 @@ impl Compare for TsTypeReference {
 }
 impl Compare for TsQualifiedName {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.left(asts.left);
         let right = other.left(asts.right);
         left.compare(right, asts)
@@ -1673,6 +1795,7 @@ impl Compare for TsQualifiedName {
 }
 impl Compare for TsTypeQuery {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expr_name(asts.left);
         let right = other.expr_name(asts.right);
         left.compare(right, asts)
@@ -1686,6 +1809,7 @@ impl Compare for TsTypeQuery {
 }
 impl Compare for TsImportType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.source(asts.left);
         let right = other.source(asts.right);
         left.compare(right, asts)
@@ -1707,6 +1831,7 @@ impl Compare for TsImportType {
 }
 impl Compare for TsTypeParameter {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -1736,6 +1861,7 @@ impl Compare for TsTypeParameter {
 }
 impl Compare for TsTypeParameterDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.params(asts.left);
         let right = other.params(asts.right);
         left.compare(right, asts)
@@ -1745,6 +1871,7 @@ impl Compare for TsTypeParameterDeclaration {
 }
 impl Compare for TsTypeParameterInstantiation {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.params(asts.left);
         let right = other.params(asts.right);
         left.compare(right, asts)
@@ -1754,6 +1881,7 @@ impl Compare for TsTypeParameterInstantiation {
 }
 impl Compare for TsLiteralType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.literal(asts.left);
         let right = other.literal(asts.right);
         left.compare(right, asts)
@@ -1763,6 +1891,7 @@ impl Compare for TsLiteralType {
 }
 impl Compare for TsTemplateLiteralType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.quasis(asts.left);
         let right = other.quasis(asts.right);
         left.compare(right, asts)
@@ -1776,6 +1905,7 @@ impl Compare for TsTemplateLiteralType {
 }
 impl Compare for TsArrayType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.element_type(asts.left);
         let right = other.element_type(asts.right);
         left.compare(right, asts)
@@ -1785,6 +1915,7 @@ impl Compare for TsArrayType {
 }
 impl Compare for TsIndexedAccessType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.object_type(asts.left);
         let right = other.object_type(asts.right);
         left.compare(right, asts)
@@ -1798,6 +1929,7 @@ impl Compare for TsIndexedAccessType {
 }
 impl Compare for TsTupleType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.element_types(asts.left);
         let right = other.element_types(asts.right);
         left.compare(right, asts)
@@ -1807,6 +1939,7 @@ impl Compare for TsTupleType {
 }
 impl Compare for TsNamedTupleMember {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.label(asts.left);
         let right = other.label(asts.right);
         left.compare(right, asts)
@@ -1824,6 +1957,7 @@ impl Compare for TsNamedTupleMember {
 }
 impl Compare for TsOptionalType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1833,6 +1967,7 @@ impl Compare for TsOptionalType {
 }
 impl Compare for TsRestType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1842,6 +1977,7 @@ impl Compare for TsRestType {
 }
 impl Compare for TsJsDocNullableType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1855,6 +1991,7 @@ impl Compare for TsJsDocNullableType {
 }
 impl Compare for TsJsDocNonNullableType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1868,11 +2005,13 @@ impl Compare for TsJsDocNonNullableType {
 }
 impl Compare for TsJsDocUnknownType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for TsUnionType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.types(asts.left);
         let right = other.types(asts.right);
         left.compare(right, asts)
@@ -1882,6 +2021,7 @@ impl Compare for TsUnionType {
 }
 impl Compare for TsIntersectionType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.types(asts.left);
         let right = other.types(asts.right);
         left.compare(right, asts)
@@ -1891,6 +2031,7 @@ impl Compare for TsIntersectionType {
 }
 impl Compare for TsConditionalType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.check_type(asts.left);
         let right = other.check_type(asts.right);
         left.compare(right, asts)
@@ -1912,6 +2053,7 @@ impl Compare for TsConditionalType {
 }
 impl Compare for TsInferType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_parameter(asts.left);
         let right = other.type_parameter(asts.right);
         left.compare(right, asts)
@@ -1921,6 +2063,7 @@ impl Compare for TsInferType {
 }
 impl Compare for TsTypeOperator {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.operator(asts.left);
         let right = other.operator(asts.right);
         left.compare(right, asts)
@@ -1934,6 +2077,7 @@ impl Compare for TsTypeOperator {
 }
 impl Compare for TsParenthesizedType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -1943,6 +2087,7 @@ impl Compare for TsParenthesizedType {
 }
 impl Compare for TsFunctionType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_parameters(asts.left);
         let right = other.type_parameters(asts.right);
         left.compare(right, asts)
@@ -1964,6 +2109,7 @@ impl Compare for TsFunctionType {
 }
 impl Compare for TsConstructorType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_parameters(asts.left);
         let right = other.type_parameters(asts.right);
         left.compare(right, asts)
@@ -1985,6 +2131,7 @@ impl Compare for TsConstructorType {
 }
 impl Compare for TsTypePredicate {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.parameter_name(asts.left);
         let right = other.parameter_name(asts.right);
         left.compare(right, asts)
@@ -2002,6 +2149,7 @@ impl Compare for TsTypePredicate {
 }
 impl Compare for TsTypeLiteral {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.members(asts.left);
         let right = other.members(asts.right);
         left.compare(right, asts)
@@ -2011,6 +2159,7 @@ impl Compare for TsTypeLiteral {
 }
 impl Compare for TsMappedType {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -2040,6 +2189,7 @@ impl Compare for TsMappedType {
 }
 impl Compare for TsPropertySignature {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -2065,6 +2215,7 @@ impl Compare for TsPropertySignature {
 }
 impl Compare for TsMethodSignature {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.key(asts.left);
         let right = other.key(asts.right);
         left.compare(right, asts)
@@ -2102,6 +2253,7 @@ impl Compare for TsMethodSignature {
 }
 impl Compare for TsCallSignatureDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_parameters(asts.left);
         let right = other.type_parameters(asts.right);
         left.compare(right, asts)
@@ -2123,6 +2275,7 @@ impl Compare for TsCallSignatureDeclaration {
 }
 impl Compare for TsConstructSignatureDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_parameters(asts.left);
         let right = other.type_parameters(asts.right);
         left.compare(right, asts).map_err(|error| {
@@ -2145,6 +2298,7 @@ impl Compare for TsConstructSignatureDeclaration {
 }
 impl Compare for TsIndexSignature {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.parameters(asts.left);
         let right = other.parameters(asts.right);
         left.compare(right, asts)
@@ -2166,6 +2320,7 @@ impl Compare for TsIndexSignature {
 }
 impl Compare for TsTypeAliasDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2187,6 +2342,7 @@ impl Compare for TsTypeAliasDeclaration {
 }
 impl Compare for TsInterfaceDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2212,6 +2368,7 @@ impl Compare for TsInterfaceDeclaration {
 }
 impl Compare for TsInterfaceBody {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.body(asts.left);
         let right = other.body(asts.right);
         left.compare(right, asts)
@@ -2221,6 +2378,7 @@ impl Compare for TsInterfaceBody {
 }
 impl Compare for TsInterfaceHeritage {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2234,6 +2392,7 @@ impl Compare for TsInterfaceHeritage {
 }
 impl Compare for TsClassImplements {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2247,6 +2406,7 @@ impl Compare for TsClassImplements {
 }
 impl Compare for TsEnumDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2268,6 +2428,7 @@ impl Compare for TsEnumDeclaration {
 }
 impl Compare for TsEnumBody {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.members(asts.left);
         let right = other.members(asts.right);
         left.compare(right, asts)
@@ -2277,6 +2438,7 @@ impl Compare for TsEnumBody {
 }
 impl Compare for TsEnumMember {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2294,6 +2456,7 @@ impl Compare for TsEnumMember {
 }
 impl Compare for TsModuleDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2319,6 +2482,7 @@ impl Compare for TsModuleDeclaration {
 }
 impl Compare for TsModuleBlock {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.directives(asts.left);
         let right = other.directives(asts.right);
         left.compare(right, asts)
@@ -2332,6 +2496,7 @@ impl Compare for TsModuleBlock {
 }
 impl Compare for TsGlobalDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2349,6 +2514,7 @@ impl Compare for TsGlobalDeclaration {
 }
 impl Compare for TsParameterProperty {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.decorators(asts.left);
         let right = other.decorators(asts.right);
         left.compare(right, asts)
@@ -2374,6 +2540,7 @@ impl Compare for TsParameterProperty {
 }
 impl Compare for TsThisParameter {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -2383,6 +2550,7 @@ impl Compare for TsThisParameter {
 }
 impl Compare for TsAsExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2396,6 +2564,7 @@ impl Compare for TsAsExpression {
 }
 impl Compare for TsSatisfiesExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2409,6 +2578,7 @@ impl Compare for TsSatisfiesExpression {
 }
 impl Compare for TsTypeAssertion {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.type_annotation(asts.left);
         let right = other.type_annotation(asts.right);
         left.compare(right, asts)
@@ -2422,6 +2592,7 @@ impl Compare for TsTypeAssertion {
 }
 impl Compare for TsNonNullExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2431,6 +2602,7 @@ impl Compare for TsNonNullExpression {
 }
 impl Compare for TsInstantiationExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2444,6 +2616,7 @@ impl Compare for TsInstantiationExpression {
 }
 impl Compare for TsExportAssignment {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2453,6 +2626,7 @@ impl Compare for TsExportAssignment {
 }
 impl Compare for TsNamespaceExportDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2462,6 +2636,7 @@ impl Compare for TsNamespaceExportDeclaration {
 }
 impl Compare for TsImportEqualsDeclaration {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.id(asts.left);
         let right = other.id(asts.right);
         left.compare(right, asts)
@@ -2479,6 +2654,7 @@ impl Compare for TsImportEqualsDeclaration {
 }
 impl Compare for TsExternalModuleReference {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2488,6 +2664,7 @@ impl Compare for TsExternalModuleReference {
 }
 impl Compare for TsIndexSignatureParameter {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -2536,6 +2713,7 @@ impl Compare for JsxChild {
 }
 impl Compare for JsxElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.opening_element(asts.left);
         let right = other.opening_element(asts.right);
         left.compare(right, asts)
@@ -2553,6 +2731,7 @@ impl Compare for JsxElement {
 }
 impl Compare for JsxOpeningElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -2574,6 +2753,7 @@ impl Compare for JsxOpeningElement {
 }
 impl Compare for JsxClosingElement {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -2583,6 +2763,7 @@ impl Compare for JsxClosingElement {
 }
 impl Compare for JsxFragment {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.opening_fragment(asts.left);
         let right = other.opening_fragment(asts.right);
         left.compare(right, asts)
@@ -2600,16 +2781,19 @@ impl Compare for JsxFragment {
 }
 impl Compare for JsxOpeningFragment {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for JsxClosingFragment {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for JsxIdentifier {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -2619,6 +2803,7 @@ impl Compare for JsxIdentifier {
 }
 impl Compare for JsxNamespacedName {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.namespace(asts.left);
         let right = other.namespace(asts.right);
         left.compare(right, asts)
@@ -2632,6 +2817,7 @@ impl Compare for JsxNamespacedName {
 }
 impl Compare for JsxMemberExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.object(asts.left);
         let right = other.object(asts.right);
         left.compare(right, asts)
@@ -2645,6 +2831,7 @@ impl Compare for JsxMemberExpression {
 }
 impl Compare for JsxAttribute {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.name(asts.left);
         let right = other.name(asts.right);
         left.compare(right, asts)
@@ -2658,6 +2845,7 @@ impl Compare for JsxAttribute {
 }
 impl Compare for JsxSpreadAttribute {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.argument(asts.left);
         let right = other.argument(asts.right);
         left.compare(right, asts)
@@ -2667,6 +2855,7 @@ impl Compare for JsxSpreadAttribute {
 }
 impl Compare for JsxExpressionContainer {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
@@ -2676,11 +2865,13 @@ impl Compare for JsxExpressionContainer {
 }
 impl Compare for JsxEmptyExpression {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         Ok(())
     }
 }
 impl Compare for JsxText {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.value(asts.left);
         let right = other.value(asts.right);
         left.compare(right, asts)
@@ -2690,6 +2881,7 @@ impl Compare for JsxText {
 }
 impl Compare for JsxSpreadChild {
     fn compare(self, other: Self, asts: &AstPair<'_, '_>) -> Result<(), String> {
+        asts.span(self.node_id(), other.node_id());
         let left = self.expression(asts.left);
         let right = other.expression(asts.right);
         left.compare(right, asts)
