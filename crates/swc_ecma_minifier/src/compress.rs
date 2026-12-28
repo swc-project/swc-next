@@ -5490,6 +5490,23 @@ mod tests {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
         assert!(output.ends_with("{return 1}"));
 
+        let output = minify_with_comments("function f(g){var a=// #__PURE__\ng.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output = minify_with_comments("function f(g){var a=/** @__PURE__ */g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output =
+            minify_with_comments("function f(g){var a=/* #__PURE__ note */g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output = minify_with_comments("function f(g){var a=/* #__PURE__FOO */g.h(1);return 1}");
+        assert!(output.contains(".h(1)"));
+
+        let output =
+            minify_with_comments("function f(g){var a=/* example: #__PURE__ */g.h(1);return 1}");
+        assert!(output.contains(".h(1)"));
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/g(h(),1);g()}");
         assert!(output.contains("{h(),") && !output.contains("PURE"));
 
@@ -5689,6 +5706,12 @@ mod tests {
         assert_eq!(
             output,
             "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments("function f(){function g(){h()}// @__NOINLINE__\ng()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}// @__NOINLINE__\nn()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");

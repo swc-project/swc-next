@@ -803,6 +803,21 @@ mod tests {
         let output = minify_js("/* example: #__PURE__ */ keep();", Default::default());
         assert!(output.code.contains("keep()"));
 
+        let output = minify_js("// #__PURE__\nwrap(effect());", Default::default());
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("wrap("));
+        assert!(output.code.contains("effect()"));
+
+        let output = minify_js("/** @__PURE__ */ wrap(effect());", Default::default());
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("wrap("));
+        assert!(output.code.contains("effect()"));
+
+        let output = minify_js("/* #__PURE__ note */ wrap(effect());", Default::default());
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("wrap("));
+        assert!(output.code.contains("effect()"));
+
         let output = minify_js("/* #__PURE__ */ (foo());", Default::default());
         assert!(!has_error(&output));
         assert!(!output.code.contains("foo"));

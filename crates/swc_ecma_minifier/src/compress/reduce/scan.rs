@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
     AssignmentTarget, AssignmentTargetData, Ast, AstNode, AstUtf8, BinaryExpression,
     BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty,
     BindingRestElement, BlockStatement, CallExpression, CatchClause, Class, ClassBody,
-    ClassElementData, ClassType, CommentKind, ConditionalExpression, Decl, DeclData, Decorator,
+    ClassElementData, ClassType, ConditionalExpression, Decl, DeclData, Decorator,
     ExportDefaultDeclaration, ExportDefaultDeclarationKind, ExportDefaultDeclarationKindData,
     ExportNamedDeclaration, ExportSpecifier, Expr, ExprData, ExpressionStatement, ForInStatement,
     ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeftData, FormalParameter,
@@ -2827,17 +2827,15 @@ impl Declarations {
         let mut has_pure = false;
         let comments = ast.comments();
         if (want_noinline || want_pure) && !comments.is_empty() {
-            let source = ast.source().as_bytes();
+            let source = ast.source();
             for comment in comments {
-                if comment.kind == CommentKind::Block {
-                    match ast.get_utf8(comment.value(source)).as_bytes().trim_ascii() {
-                        b"@__NOINLINE__" | b"#__NOINLINE__" if want_noinline => has_noinline = true,
-                        b"@__PURE__" | b"#__PURE__" if want_pure => has_pure = true,
-                        _ => {}
-                    }
-                    if (!want_noinline || has_noinline) && (!want_pure || has_pure) {
-                        break;
-                    }
+                if want_noinline && comment.is_noinline(source) {
+                    has_noinline = true;
+                } else if want_pure && comment.is_pure(source) {
+                    has_pure = true;
+                }
+                if (!want_noinline || has_noinline) && (!want_pure || has_pure) {
+                    break;
                 }
             }
         }

@@ -41,7 +41,7 @@ use super::{
 };
 use crate::{
     compress::{
-        annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        annotations::{has_annotation, has_annotation_before},
         fold::value_to_property_key,
         order::{Extent, TreeOrder},
         value::{Value, skip_parentheses},
@@ -126,7 +126,7 @@ impl Reduction {
         if !ast.comments().is_empty() {
             let removed = ast.span(declarator.node.node_id());
             let start = ast.span(declarator.holder.node_id()).start;
-            if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+            if has_annotation(ast, removed) || has_annotation_before(ast, start) {
                 return;
             }
         }

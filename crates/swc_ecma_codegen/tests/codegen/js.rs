@@ -156,8 +156,18 @@ fn test_pure_calls() {
     assert_eq!(output, "(/* #__PURE__ */new pure()).props.f();");
     expect_generated_with_options(
         "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ /* #__INLINE__ */ foo();",
-        "/* #__PURE__ *//* #__NOINLINE__ *//* #__INLINE__ */foo();",
+        "/* #__PURE__ *//* #__NOINLINE__ */foo();",
+        annotations_only.clone(),
+    );
+    expect_generated_with_options(
+        "/* normal */ // #__PURE__\n/** @__PURE__ */ /* #__NOINLINE__ note */ foo();",
+        "// #__PURE__\n/** @__PURE__ *//* #__NOINLINE__ note */foo();",
         annotations_only,
+    );
+    expect_generated_with_options(
+        "/* normal */ // #__PURE__\n/** @__PURE__ */ /* #__NOINLINE__ note */ foo();",
+        "/* normal */foo();",
+        no_annotations.clone(),
     );
     expect_generated_with_options(
         "/* normal */ /*! lic */ /* #__PURE__ */ /* #__NOINLINE__ */ foo();",

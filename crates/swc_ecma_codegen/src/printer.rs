@@ -693,9 +693,14 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                 .ast
                 .get_utf8(comment.value(self.ast.source().as_bytes()))
                 .as_bytes();
-            let trimmed = value.trim_ascii();
-            if comment.kind == CommentKind::Block && Comment::is_annotation_body(trimmed) {
-                if preserve_all && self.options.comments.annotations {
+            if comment.is_annotation(self.ast.source()) {
+                if !(preserve_all && self.options.comments.annotations) {
+                    continue;
+                }
+                let trimmed = value.trim_ascii();
+                if comment.kind == CommentKind::Block
+                    && matches!(trimmed.first(), Some(b'#' | b'@'))
+                {
                     if self.js.last().is_some_and(|&c| {
                         !c.is_ascii_whitespace()
                             && (!self.options.minify || (c == b'/' && !self.js.ends_with(b"*/")))
@@ -703,22 +708,23 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                         self.print(" ");
                     }
                     self.print("/* ");
-                    self.print_ascii_bytes(trimmed);
+                    self.print_script_text(trimmed);
                     self.print(" */");
                     self.print_space();
+                    continue;
                 }
-                continue;
-            }
-            let keep_normal = preserve_all && self.options.comments.normal;
-            let keep = if self.options.comments.legal == keep_normal {
-                keep_normal
-            } else if comment.is_legal(self.ast.source()) {
-                self.options.comments.legal
             } else {
-                keep_normal
-            };
-            if !keep {
-                continue;
+                let keep_normal = preserve_all && self.options.comments.normal;
+                let keep = if self.options.comments.legal == keep_normal {
+                    keep_normal
+                } else if comment.is_legal(self.ast.source()) {
+                    self.options.comments.legal
+                } else {
+                    keep_normal
+                };
+                if !keep {
+                    continue;
+                }
             }
             let comment_at_stmt_start = !statement && self.js.len() == self.stmt_start;
             if statement {
