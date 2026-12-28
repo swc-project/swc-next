@@ -5020,8 +5020,15 @@ fn mdx_options() -> swc_next_formatter::markdown::FormatOptions {
 }
 
 fn check_mdx(source: &str, expected: &str) {
+    check_mdx_with_options(source, expected, mdx_options());
+}
+
+fn check_mdx_with_options(
+    source: &str,
+    expected: &str,
+    options: swc_next_formatter::markdown::FormatOptions,
+) {
     use swc_next_formatter::markdown::{format, format_ast};
-    let options = mdx_options();
     let doc = options.syntax.parse(source);
     assert_eq!(format(source, options).unwrap(), expected);
     assert_eq!(format_ast(&doc, options).unwrap(), expected);
@@ -5239,6 +5246,21 @@ fn mdx_components() {
     check_mdx("> <UI.Card n={a+b}/>", "> <UI.Card n={a + b} />\n");
 
     check_mdx("> <X\r\n>   n={a+b}\r\n> />", "> <X n={a + b} />\n");
+
+    check_mdx(
+        "> <Box title=\"one\n> two\"/>",
+        "> <Box\n>   title=\"one\n> two\"\n> />\n",
+    );
+
+    let mut wide = mdx_options();
+    wide.layout.indent_width = 4.try_into().unwrap();
+    let source = "> - intro\n>   <Box title={`one\n>   \n>       two`}/>";
+    let expected = "> - intro\n>     <Box\n>         title={`one\n>   \n>       two`}\n>     />\n";
+    check_mdx_with_options(source, expected, wide);
+
+    wide.embedded.enabled = false;
+    let expected = "> - intro\n>     <Box title={`one\n>   \n>       two`}/>\n";
+    check_mdx_with_options(source, expected, wide);
 
     check_mdx("<A/><B/>", "<A />\n<B />\n");
 
