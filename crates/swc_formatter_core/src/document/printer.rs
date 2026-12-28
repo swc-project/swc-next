@@ -1333,10 +1333,50 @@ fn fill_part<'a>(
     Some((contents, rest))
 }
 
+// A measured group emits only single-column ASCII and line spaces.
+// Fitting merges adjacent line spaces, so count the bytes actually written.
+#[inline(never)]
+fn append_flat_group(text: &mut String, contents: &[Instruction<'_>]) -> usize {
+    let start = text.len();
+    for element in contents {
+        match *element {
+            Instruction::Text { source, .. } | Instruction::TextIfFlat { source, .. } => {
+                let source = source.as_str();
+                // Most punctuation and separators contain just one byte.
+                if let [byte] = source.as_bytes() {
+                    text.push(char::from(*byte));
+                } else {
+                    text.push_str(source);
+                }
+            }
+            Instruction::NormalLine => text.push(' '),
+            _ => {}
+        }
+    }
+    text.len() - start
+}
+
+fn append_text_lines(text: &mut String, source: &str, ending: LineEnding) {
+    let mut lines = source.split('\n');
+    text.push_str(lines.next().unwrap_or_default());
+    for line in lines {
+        ending.write_to(text);
+        text.push_str(line);
+    }
+}
+
+#[cold]
+fn trim_text(text: &mut String, cursors: &mut [Option<usize>; 2]) -> usize {
+    let len = text.trim_end_matches([' ', '\t']).len();
+    let trimmed = text.len() - len;
+    text.truncate(len);
+    for position in cursors.iter_mut().flatten() {
+        *position = (*position).min(len);
+    }
+    trimmed
+}
+
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
-    // A measured group emits only single-column ASCII and line spaces.
-    // Fitting merges adjacent line spaces, so count the bytes actually written.
-    #[inline(never)]
     fn write_flat_group(
         &mut self,
         contents: &[Instruction<'_>],
@@ -1348,23 +1388,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             return;
         }
         self.write_indent(options);
-        let start = self.text.len();
-        for element in contents {
-            match *element {
-                Instruction::Text { source, .. } | Instruction::TextIfFlat { source, .. } => {
-                    let source = source.as_str();
-                    // Most punctuation and separators contain just one byte.
-                    if let [byte] = source.as_bytes() {
-                        self.text.push(char::from(*byte));
-                    } else {
-                        self.text.push_str(source);
-                    }
-                }
-                Instruction::NormalLine => self.text.push(' '),
-                _ => {}
-            }
-        }
-        self.view.column += self.text.len() - start;
+        self.view.column += append_flat_group(&mut self.text, contents);
     }
 
     // A Fill prefix may contain Unicode or multiline text.
@@ -1472,20 +1496,11 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
         self.write_indent(options);
         if options.line_ending != LineEnding::Lf && !text.is_single_line() {
-            self.write_text_lines(source, options.line_ending);
+            append_text_lines(&mut self.text, source, options.line_ending);
         } else {
             self.text.push_str(source);
         }
         self.view.column = text.advance_column(self.view.column);
-    }
-
-    fn write_text_lines(&mut self, source: &str, ending: LineEnding) {
-        let mut lines = source.split('\n');
-        self.text.push_str(lines.next().unwrap_or_default());
-        for line in lines {
-            ending.write_to(&mut self.text);
-            self.text.push_str(line);
-        }
     }
 
     #[cold]
@@ -1504,20 +1519,9 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     }
 
     #[cold]
-    fn trim_text(&mut self) -> usize {
-        let len = self.text.trim_end_matches([' ', '\t']).len();
-        let trimmed = self.text.len() - len;
-        self.text.truncate(len);
-        for position in self.cursors.iter_mut().flatten() {
-            *position = (*position).min(len);
-        }
-        trimmed
-    }
-
-    #[cold]
     fn trim_for_layout(&mut self, options: PrintOptions) {
         self.write_indent(options);
-        let bytes = self.trim_text();
+        let bytes = trim_text(&mut self.text, &mut self.cursors);
         // Raw tabs use their text width. Only tabs emitted by the indentation
         // model occupy the configured indentation width.
         let tabs = self.emitted_indent[0].take().map_or(0, |indent| {
@@ -1538,7 +1542,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         // Most lines end in content. Keep trimming and cursor adjustment
         // off the ordinary line path.
         if matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
-            self.trim_text();
+            trim_text(&mut self.text, &mut self.cursors);
         }
         if INDENT_SLOTS != 0 {
             self.emitted_indent[0] = None;
