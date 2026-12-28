@@ -1,6 +1,11 @@
+use std::ops::Range;
+
 use swc_next_ecma_ast::{AstCtx, Diagnostic};
 
-use crate::parser::{FragmentContext, ParseReturn, Parser};
+use crate::{
+    ModuleStatus,
+    parser::{FragmentContext, ParseReturn, Parser},
+};
 
 /// Compile-time configuration for [`Parser`] (for example, whether tokens are collected).
 ///
@@ -41,6 +46,15 @@ pub trait ParserConfig: Clone {
     #[doc(hidden)]
     fn module_needs_more_input<'a>(parser: Parser<'a, Self>) -> bool {
         parser.module_needs_more_input_impl()
+    }
+
+    #[doc(hidden)]
+    fn module_prefixes<'a>(
+        parser: Parser<'a, Self>,
+        prefixes: &mut [Range<u32>],
+        is_bound: &mut dyn FnMut(&str) -> bool,
+    ) -> ModuleStatus {
+        parser.module_prefixes_impl(prefixes, is_bound)
     }
 
     #[doc(hidden)]
@@ -86,6 +100,14 @@ impl ParserConfig for TokenParserConfig {
         parser.module_needs_more_input_impl()
     }
 
+    fn module_prefixes<'a>(
+        parser: Parser<'a, Self>,
+        prefixes: &mut [Range<u32>],
+        is_bound: &mut dyn FnMut(&str) -> bool,
+    ) -> ModuleStatus {
+        parser.module_prefixes_impl(prefixes, is_bound)
+    }
+
     fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
         parser.expression_container_end_impl()
     }
@@ -124,6 +146,14 @@ impl ParserConfig for NoTokenParserConfig {
 
     fn module_needs_more_input<'a>(parser: Parser<'a, Self>) -> bool {
         parser.module_needs_more_input_impl()
+    }
+
+    fn module_prefixes<'a>(
+        parser: Parser<'a, Self>,
+        prefixes: &mut [Range<u32>],
+        is_bound: &mut dyn FnMut(&str) -> bool,
+    ) -> ModuleStatus {
+        parser.module_prefixes_impl(prefixes, is_bound)
     }
 
     fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
