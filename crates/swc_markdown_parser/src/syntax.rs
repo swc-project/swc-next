@@ -54,8 +54,10 @@ pub enum SyntaxKind {
     Term,
     Description,
     Math {
+        /// Block math or an inline span delimited by two or more dollars.
         display: bool,
     },
+    /// A character reference emitted when [`crate::Sink::ENTITY_EVENTS`] is set.
     Entity,
     MdxEsm,
     MdxJsx,

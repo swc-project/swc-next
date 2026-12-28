@@ -7,7 +7,7 @@ use swc_next_simd::memchr::{AsciiByteSet, memchr4};
 
 use crate::{
     BlockEvent, Ignore, InlineExtension, SourceLine,
-    inline::{self, TickClosers},
+    inline::{self, RunClosers},
 };
 
 /// A container prefix (in particular the `>` of a quote) is not part
@@ -129,15 +129,14 @@ fn expression_end(text: &str) -> Option<usize> {
         .map(|end| end as usize)
 }
 
-pub(super) fn expression(text: &str) -> (usize, InlineExtension) {
-    // On malformed input protect the rest of this inline group as well.
-    let end = expression_end(text).unwrap_or(text.len());
+pub(super) fn expression(text: &str) -> Option<(usize, InlineExtension)> {
+    let end = expression_end(text)?;
     let kind = if comment(&text[..end]).is_some() {
         InlineExtension::MdxComment
     } else {
         InlineExtension::MdxExpression
     };
-    (end, kind)
+    Some((end, kind))
 }
 
 /// Read a single tag, without interpreting its Markdown children as JSX.
@@ -172,7 +171,7 @@ pub(super) fn continued_inline(
     // JSX and JS can instead consume the prospective block opener.
     let tail = &source[start..lines.last()?.content.end as usize];
     let bytes = &tail.as_bytes()[..stop - start];
-    let mut ticks = TickClosers::default();
+    let mut ticks = RunClosers::<b'\x60'>::default();
     let mut pos = 0;
     while let Some(offset) = memchr4(b'<', b'{', b'\\', b'\x60', &bytes[pos..]) {
         pos += offset;

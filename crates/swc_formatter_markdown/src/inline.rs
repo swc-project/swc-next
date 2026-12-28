@@ -7,10 +7,11 @@ use std::{
 use crate::document::{Block, BlockKind, Document, TableCell};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
-    link_title_end, liquid_block_delimiter, starts_display_math, starts_footnote_definition,
+    BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
+    ReferenceKind, SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    indent_protects_paragraph, interrupts_paragraph, is_standalone_html_tag,
+    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
+    starts_block_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -249,7 +250,7 @@ impl<'a> InlineSource<'a> {
             return Some(LinePrefix::Indent);
         }
         // Prose after a Liquid closer keeps the node inline when dedented.
-        if next.indent_protects_paragraph(source, *previous)
+        if self.indent_protects_paragraph(1)
             && !following.is_some_and(|inline| {
                 matches!(inline.kind, InlineKind::Extension(InlineExtension::Liquid))
                     && source[inline.span.end as usize..]
@@ -260,7 +261,7 @@ impl<'a> InlineSource<'a> {
         {
             return Some(LinePrefix::JoinOrIndent);
         }
-        if next.normalization_opens_table(source, *previous) {
+        if next.normalization_opens_table(source, *previous, self.document.syntax()) {
             // Soft breaks can join the delimiter to its header. An escape
             // protects a required break even if its previous line reflows.
             return Some(if separation == Separation::SourceLine {
@@ -270,6 +271,15 @@ impl<'a> InlineSource<'a> {
             });
         }
         None
+    }
+
+    fn indent_protects_paragraph(&self, offset: usize) -> bool {
+        indent_protects_paragraph(
+            self.document.source,
+            self.lines,
+            self.line_index.get() + offset,
+            self.document.syntax(),
+        )
     }
 
     fn may_need_continuation_prefix(&self, line: SourceLine) -> bool {
@@ -283,21 +293,23 @@ impl<'a> InlineSource<'a> {
 
     fn exposes_description(&self, line: SourceLine) -> bool {
         let source = self.document.source;
-        self.document.dialect() == Dialect::Extended
+        self.document.syntax().extensions.description_lists
             && (line.lazy || line.indent(source) >= 4)
             && line.has_description_marker(source)
     }
 
     // Restoring an omitted container prefix makes a lazy row explicit.
     // Moving a tab to a different column can also expose a block marker.
-    fn literal_needs_indent(&self, previous: SourceLine, line: SourceLine, column: usize) -> bool {
+    fn literal_needs_indent(&self, offset: usize, column: usize) -> bool {
         let source = self.document.source;
+        let index = self.line_index.get() + offset;
+        let line = self.lines[index];
         if line.with_column(column).indent(source) >= 4 {
             return false;
         }
         line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))
-            || line.indent_protects_paragraph(source, previous)
-            || line.normalization_opens_table(source, previous)
+            || self.indent_protects_paragraph(offset)
+            || line.normalization_opens_table(source, self.lines[index - 1], self.document.syntax())
             || self.exposes_description(line)
     }
 
@@ -322,7 +334,7 @@ impl<'a> InlineSource<'a> {
             let Some(fragment) = line.clipped(span) else {
                 continue;
             };
-            if i != 0 && self.literal_needs_indent(lines[i - 1], line, column) {
+            if i != 0 && self.literal_needs_indent(i, column) {
                 // Paragraph parsing strips continuation indentation. Code spans
                 // keep it as data, so those must use the parsed value instead.
                 if matches!(node.kind, InlineKind::CodeSpan(_)) {
@@ -716,6 +728,9 @@ impl<'a> Prose<'a> {
     }
 
     fn starts_table_delimiter(&self, index: usize, text: &str) -> bool {
+        if !self.source.document.syntax().extensions.tables {
+            return false;
+        }
         match text.as_bytes().first() {
             Some(b'|') if text.len() == 1 => {
                 // Padding after the opening pipe puts the first cell in the next word.
@@ -738,17 +753,18 @@ impl<'a> Prose<'a> {
         if self.starts_table_delimiter(index, word) {
             return true;
         }
+        let syntax = self.source.document.syntax();
         match word.as_bytes().first() {
             Some(b'<') => {
                 html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
             }
             Some(b'>') => true,
-            Some(b'[') => starts_footnote_definition(word),
-            Some(b':') => self.source.document.dialect() == Dialect::Extended && word == ":",
-            Some(b'$') => starts_display_math(word),
+            Some(b'[') => syntax.extensions.footnotes && starts_footnote_definition(word),
+            Some(b':') => syntax.extensions.description_lists && word == ":",
+            Some(b'$') => starts_block_math(word, syntax.extensions.block_math),
             Some(b'{') => {
                 let first_line = word.split(['\r', '\n']).next().unwrap_or(word);
-                liquid_block_delimiter(first_line).is_some()
+                syntax.extensions.liquid && liquid_block_delimiter(first_line).is_some()
             }
             Some(b'#') => word.len() <= 6 && word.bytes().all(|byte| byte == b'#'),
             Some(b'+') => word.len() == 1,
@@ -794,7 +810,7 @@ impl<'a> Prose<'a> {
             .split(['\r', '\n'])
             .next()
             .unwrap_or_default();
-        if interrupts_paragraph(line) {
+        if interrupts_paragraph(line, self.source.document.syntax()) {
             writer.text("    ");
             return;
         }
@@ -874,17 +890,26 @@ impl<'a> Prose<'a> {
             suffix.protect(&self.buffer, &mut self.words);
         }
         // Check the paragraph once before trimming or scanning individual
-        // words for standalone Liquid tags or display math.
-        let may_have_liquid = wrap == ProseWrap::Always && self.buffer.contains('}');
+        // words for standalone Liquid tags or math blocks.
+        let syntax = self.source.document.syntax();
+        let may_have_liquid =
+            wrap == ProseWrap::Always && syntax.extensions.liquid && self.buffer.contains('}');
+        let block_math = syntax.extensions.block_math;
         let may_have_math = wrap == ProseWrap::Always
-            && self.source.document.dialect() == Dialect::Markdown
+            && block_math == BlockMath::Fenced
             && self.buffer.contains('$');
         let mut count = 1;
         // A group can grow as words join. Inspect only its last original word for Liquid.
         let mut previous_word = self.words[0];
         let first = previous_word.text(&self.buffer);
-        let mut join_through =
-            protect_line_start(first, &mut self.words[1..], &self.buffer, wrap, true);
+        let mut join_through = protect_line_start(
+            first,
+            &mut self.words[1..],
+            &self.buffer,
+            wrap,
+            block_math,
+            true,
+        );
         // A title can span lines, but must end the line. Keep the next
         // word on the same line as its closer, even in a tight list item.
         if matches!(
@@ -927,6 +952,7 @@ impl<'a> Prose<'a> {
                         value,
                         &mut self.words[index + 1..],
                         &self.buffer,
+                        syntax.extensions.tables,
                     ));
             if join {
                 word.before = Separation::Space;
@@ -961,6 +987,7 @@ impl<'a> Prose<'a> {
                                 &mut self.words[index + 1..],
                                 &self.buffer,
                                 wrap,
+                                block_math,
                                 false,
                             );
                     }
@@ -970,7 +997,7 @@ impl<'a> Prose<'a> {
             // before a potential math opener. Keep its disambiguating dollar.
             if may_have_math
                 && let Some((_, tail)) = previous_word.text(&self.buffer).rsplit_once(['\r', '\n'])
-                && starts_display_math(tail)
+                && starts_block_math(tail, block_math)
             {
                 let through = words_through_delimiter(&self.words[index..], &self.buffer, '$');
                 join_through = join_through.max(index - 1 + through);
@@ -1098,7 +1125,8 @@ impl<'a> Formatter<'a, '_, '_> {
             // Reflow can join a literal opening to a closing pair on a
             // different line and turn ordinary text into a wiki link.
             ProseWrap::Never | ProseWrap::Always
-                if self.text(block.span()).contains("]]")
+                if self.document.syntax().extensions.wiki_links
+                    && self.text(block.span()).contains("]]")
                     && self.has_literal_wiki_opening(nodes) =>
             {
                 ProseWrap::Preserve
@@ -1258,10 +1286,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 let unchanged = match node.kind {
                     InlineKind::Text => normalized_spaces(raw),
                     InlineKind::CodeSpan(code) => can_keep_code_span(raw, code.width),
-                    InlineKind::Autolink
-                    | InlineKind::Escape
-                    | InlineKind::Raw
-                    | InlineKind::Html => true,
+                    InlineKind::Autolink | InlineKind::Escape | InlineKind::Html => true,
                     InlineKind::Extension(extension) => extension != InlineExtension::MdxComment,
                     _ => false,
                 };
@@ -1315,7 +1340,14 @@ impl<'a> Formatter<'a, '_, '_> {
                     prose.atom(&self.inline_source(block, node.span));
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
-                    let separation = if matches!(node.kind, InlineKind::SoftBreak) {
+                    let separation = if matches!(node.kind, InlineKind::SoftBreak)
+                        && ends_with_unescaped_backslash(
+                            &self.document.source[..node.span.start as usize],
+                        ) {
+                        // A literal URL can consume the backslash. Keep the
+                        // same boundary for readers without literal links.
+                        Separation::ExplicitLine
+                    } else if matches!(node.kind, InlineKind::SoftBreak) {
                         soft_break
                     } else if self.text(node.span).starts_with('\\') {
                         prose.atom("\\");
@@ -1332,7 +1364,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         prose.current.prefix = prefix;
                     }
                 }
-                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan(_) => {
+                InlineKind::Extension(_) | InlineKind::CodeSpan(_) => {
                     let raw = self.text(node.span);
                     let canonical = match node.kind {
                         InlineKind::CodeSpan(code) => can_keep_code_span(raw, code.width),
@@ -1511,6 +1543,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let label = self.inline_source(block, link.label);
             let fold = wrap_label || !unresolved() && self.reference_label_can_fold(children);
             let preserve_break = !image
+                && self.document.syntax().extensions.wiki_links
                 && self.reference_label_would_form_wiki_link(
                     &label,
                     kind,
@@ -1690,7 +1723,6 @@ impl<'a> Formatter<'a, '_, '_> {
             // Folding part of an opaque value could change what the link shows.
             InlineKind::CodeSpan(_)
             | InlineKind::Html
-            | InlineKind::Raw
             | InlineKind::Extension(_)
             | InlineKind::Recovery(_) => {
                 let raw = self.text(node.span);
@@ -1745,7 +1777,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         writer.group(false, |writer| {
             writer.indent(|writer| {
-                if can_continue_link_definition(&destination) {
+                if can_continue_link_definition(&destination, self.document.syntax()) {
                     writer.line();
                 } else {
                     writer.space();
@@ -1949,6 +1981,7 @@ fn protect_line_start(
     following: &mut [Word],
     buffer: &str,
     wrap: ProseWrap,
+    block_math: BlockMath,
     paragraph_start: bool,
 ) -> usize {
     let Some(next) = following.first_mut() else {
@@ -1966,7 +1999,7 @@ fn protect_line_start(
         Some(marker @ (b'*' | b'_' | b'-')) if text.bytes().all(|byte| byte == marker) => {
             return protect_thematic_break(following, buffer, marker, text.len());
         }
-        Some(b'$') if wrap == ProseWrap::Always && starts_display_math(text) => '$',
+        Some(b'$') if wrap == ProseWrap::Always && starts_block_math(text, block_math) => '$',
         Some(b'`')
             if wrap == ProseWrap::Always
                 && text.starts_with("```")
@@ -2043,6 +2076,7 @@ fn can_reflow_before_next_line(
     line: &str,
     following: &mut [Word],
     buffer: &str,
+    tables: bool,
 ) -> bool {
     let Some((next, rest)) = following.split_first_mut() else {
         return true;
@@ -2058,7 +2092,8 @@ fn can_reflow_before_next_line(
     }
     // Joining can change the column count of a potential table header. Keep
     // both boundaries of the delimiter stable across formatting passes.
-    if is_table_delimiter_start(text.as_bytes().first())
+    if tables
+        && is_table_delimiter_start(text.as_bytes().first())
         && is_table_delimiter_row(text)
         && (next.prefix == LinePrefix::JoinOrIndent || previous.contains('|'))
     {

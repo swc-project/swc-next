@@ -3,7 +3,7 @@
 use std::iter;
 
 use super::{trim, visible};
-use crate::{BlockEvent, Dialect, SourceLine, Span, span_text};
+use crate::{BlockEvent, BlockMath, SourceLine, Span, Syntax, span_text};
 
 #[derive(Default)]
 pub(super) struct DelimitedBlocks {
@@ -37,7 +37,7 @@ pub(super) enum DelimitedBlock {
     },
     Math {
         fence: MathFence,
-        // Markdown can accept the opener before looking for a closing row.
+        // Fenced math can accept the opener before looking for a closing row.
         closing: Option<(usize, Span)>,
     },
     Interrupted {
@@ -51,14 +51,14 @@ impl DelimitedBlocks {
         source: &str,
         lines: &[SourceLine],
         row: usize,
-        dialect: Dialect,
+        syntax: &Syntax,
     ) -> Option<DelimitedBlock> {
         self.open(
             source,
             visible(source, lines[0])?,
             row,
             lines[1..].iter().copied(),
-            dialect,
+            syntax,
         )
     }
 
@@ -68,16 +68,25 @@ impl DelimitedBlocks {
         visible_line: SourceLine,
         row: usize,
         following: impl Iterator<Item = SourceLine>,
-        dialect: Dialect,
+        syntax: &Syntax,
     ) -> Option<DelimitedBlock> {
         if visible_line.lazy {
             return None;
         }
         let text = visible_line.content_text(source);
         if text.starts_with('$') {
-            return DelimitedBlock::math(source, visible_line, row, following, dialect);
+            return DelimitedBlock::math(
+                source,
+                visible_line,
+                row,
+                following,
+                syntax.extensions.block_math,
+            );
         }
 
+        if !syntax.extensions.liquid {
+            return None;
+        }
         let delimiter = liquid_block_delimiter(text)?;
         self.liquid(source, delimiter, visible_line, row, following)
     }
@@ -184,10 +193,10 @@ impl DelimitedBlock {
         line: SourceLine,
         row: usize,
         following: impl Iterator<Item = SourceLine>,
-        dialect: Dialect,
+        mode: BlockMath,
     ) -> Option<Self> {
-        let fence = MathFence::open(line.content_text(source), line.content.start, dialect)?;
-        let closing = if dialect == Dialect::Extended {
+        let fence = MathFence::open(line.content_text(source), line.content.start, mode)?;
+        let closing = if mode == BlockMath::Paired {
             match fence.find_end(source, row + 1, following) {
                 MathEnd::Closed(end, closing) => Some((end, closing)),
                 MathEnd::Interrupted(first_lazy) => return Some(Self::Interrupted { first_lazy }),
@@ -247,7 +256,7 @@ impl DelimitedBlock {
 #[derive(Clone, Copy)]
 pub(super) struct MathFence {
     opening: Span,
-    dialect: Dialect,
+    mode: BlockMath,
 }
 
 enum MathEnd {
@@ -257,10 +266,10 @@ enum MathEnd {
 }
 
 impl MathFence {
-    fn open(text: &str, start: u32, dialect: Dialect) -> Option<Self> {
-        let width = math_open(text, dialect)?;
+    fn open(text: &str, start: u32, mode: BlockMath) -> Option<Self> {
+        let width = math_open(text, mode)?;
         let opening = Span::from(start..start + width as u32);
-        Some(Self { opening, dialect })
+        Some(Self { opening, mode })
     }
 
     pub(super) fn closing(self, source: &str, line: SourceLine) -> Option<Span> {
@@ -268,7 +277,7 @@ impl MathFence {
         let text = span_text(source, span);
         let width = (self.opening.end - self.opening.start) as usize;
         (text.len() >= width
-            && (self.dialect == Dialect::Markdown || text.len() == width)
+            && (self.mode == BlockMath::Fenced || text.len() == width)
             && text.bytes().all(|b| b == b'$'))
         .then_some(span)
     }
@@ -281,11 +290,11 @@ impl MathFence {
     ) -> MathEnd {
         let mut first_lazy = None;
         for line in lines {
-            if self.dialect == Dialect::Extended && line.blank(source) {
+            if self.mode == BlockMath::Paired && line.blank(source) {
                 break;
             }
             if line.lazy {
-                if self.dialect == Dialect::Markdown {
+                if self.mode == BlockMath::Fenced {
                     break;
                 }
                 first_lazy.get_or_insert(row);
@@ -301,24 +310,23 @@ impl MathFence {
     }
 }
 
-pub(super) fn math_open(text: &str, dialect: Dialect) -> Option<usize> {
-    if dialect == Dialect::Extended {
+pub(super) fn math_open(text: &str, mode: BlockMath) -> Option<usize> {
+    if mode == BlockMath::Off {
+        return None;
+    }
+    if mode == BlockMath::Paired {
         return (text.trim_end_matches([' ', '\t']) == "$$").then_some(2);
     }
     let width = text.bytes().take_while(|b| *b == b'$').count();
     (width >= 2 && !text[width..].contains('$')).then_some(width)
 }
 
-/// Whether the first physical line starts with a display math opener.
-pub fn starts_display_math(text: &str) -> bool {
+/// Whether the first physical line starts with a math block opener.
+pub fn starts_block_math(text: &str, mode: BlockMath) -> bool {
     let visible = text.trim_start_matches(' ');
     text.len() - visible.len() < 4
         && visible.starts_with('$')
-        && math_open(
-            visible.split(['\r', '\n']).next().unwrap_or_default(),
-            Dialect::Markdown,
-        )
-        .is_some()
+        && math_open(visible.split(['\r', '\n']).next().unwrap_or_default(), mode).is_some()
 }
 
 /// The closing delimiter for a potential Liquid block at the start of the text.

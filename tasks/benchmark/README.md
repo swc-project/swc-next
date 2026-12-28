@@ -35,7 +35,7 @@ three JSONC [documents](fixtures/json). The parser emits events without storing
 them. The formatter consumes events directly, so its measurement includes parsing.
 
 The `markdown` target measures event parsing and full formatting separately on
-three [documents](fixtures/markdown) with the Extended dialect.
+three [documents](fixtures/markdown) with the formatter's default syntax.
 It also measures wrapped prose on the Nix changelog.
 The `parse/entities` case enables separate character reference tokens for
 `prettier-options.md`.

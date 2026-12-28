@@ -31,8 +31,8 @@ impl<'a> Document<'a> {
         self.source
     }
     /// The grammar used to parse this document, including on a second pass.
-    pub fn syntax(&self) -> Syntax {
-        self.syntax
+    pub fn syntax(&self) -> &Syntax {
+        &self.syntax
     }
     /// The dialect used to parse this document.
     pub fn dialect(&self) -> Dialect {
@@ -153,7 +153,7 @@ pub enum BlockExtension {
     DescriptionList {
         entries: Vec<DescriptionEntry>,
     },
-    /// Display math. Use [`Block::math_meta`] for metadata.
+    /// Math block. Use [`Block::math_meta`] for metadata.
     Math {
         /// Byte offset immediately after the opening run of dollar signs.
         opening_end: u32,

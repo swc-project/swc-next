@@ -1,20 +1,33 @@
 use super::events::{Node, Parsed, parse, parse_with_options};
 use super::*;
 use md::{
-    InlineExtension, InlineKind, Limits, LinkTarget, ReferenceKind, SyntaxKind, SyntaxPart,
-    SyntaxRole,
+    BlockMath, Extensions, InlineExtension, InlineKind, InlineMath, Limits, LinkTarget,
+    ReferenceKind, SyntaxKind, SyntaxPart, SyntaxRole,
 };
 
-fn parse_extended(source: &str) -> Parsed<'_> {
-    parse_with_options(
-        source,
-        ParseOptions {
-            syntax: Syntax {
-                dialect: Dialect::Extended,
-            },
+fn formatter_options() -> ParseOptions {
+    crate::SyntaxOptions::default().parse_options()
+}
+
+fn with_extensions(extensions: Extensions) -> ParseOptions {
+    ParseOptions {
+        syntax: Syntax {
+            extensions,
             ..Default::default()
         },
-    )
+        ..Default::default()
+    }
+}
+
+fn math_options() -> ParseOptions {
+    let mut options = formatter_options();
+    options.syntax.extensions.inline_math = InlineMath::SingleOrMore;
+    options.syntax.extensions.block_math = BlockMath::Paired;
+    options
+}
+
+fn parse_math(source: &str) -> Parsed<'_> {
+    parse_with_options(source, math_options())
 }
 
 fn fence(block: &Block) -> &Fence {
@@ -153,7 +166,7 @@ fn containers_and_fences() {
         Some(list.items[0].span.end)
     );
 
-    let doc = parse_extended("[^n]: - ~~~\n      body\n\n");
+    let doc = parse("[^n]: - ~~~\n      body\n\n");
     let tree = doc.syntax();
     let code = tree
         .descendants()
@@ -209,7 +222,14 @@ fn task_lists() {
 #[test]
 fn container_lines() {
     fn body(source: &str, kind: SyntaxKind) -> Vec<(&str, bool, u8)> {
-        let document = parse_extended(source);
+        let document = parse_with_options(
+            source,
+            with_extensions(Extensions {
+                alerts: true,
+                task_lists: true,
+                ..Default::default()
+            }),
+        );
         let syntax = document.syntax();
         let node = syntax.descendants().find(|node| node.kind == kind).unwrap();
         node.projected
@@ -383,11 +403,7 @@ fn reference_precedence() {
             .collect()
     }
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
+    for options in [formatter_options(), ParseOptions::default()] {
         let parsed = links("See [1][Test Text](/guide).", options);
         assert_eq!(parsed, [("[Test Text](/guide)", Some("/guide"))]);
 
@@ -414,10 +430,17 @@ fn reference_precedence() {
 
         let parsed = links("See [overview][guide](draft link).", options);
         assert_eq!(parsed, [("[overview][guide]", None)]);
-
-        let parsed = links("See [r].\n\n[r]: /u\n:---:\n\n[r]: /later", options);
-        assert_eq!(parsed, [("[r]", Some("/later"))]);
     }
+
+    let source = "See [r].\n\n[r]: /u\n:---:\n\n[r]: /later";
+    assert_eq!(
+        links(source, ParseOptions::default()),
+        [("[r]", Some("/u"))]
+    );
+    assert_eq!(
+        links(source, formatter_options()),
+        [("[r]", Some("/later"))]
+    );
 }
 
 #[test]
@@ -600,11 +623,7 @@ fn link_targets() {
         assert_eq!(doc.text(rest.span), tail);
     }
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
+    for options in [formatter_options(), ParseOptions::default()] {
         assert_shortcut(
             "[foo](not a link)\n\n[foo]: /url",
             options,
@@ -639,13 +658,19 @@ fn link_targets() {
         };
         assert_eq!(doc.text(link.label), "[WIP] Title");
         assert_eq!(doc.text(destination), "/dest");
-
-        let doc = parse_with_options("[[Page]]", options);
-        assert!(matches!(
-            paragraph(&doc, &doc.blocks[0])[0].kind,
-            InlineKind::Extension(InlineExtension::WikiLink)
-        ));
     }
+
+    let doc = parse_with_options(
+        "[[Page]]",
+        with_extensions(Extensions {
+            wiki_links: true,
+            ..Default::default()
+        }),
+    );
+    assert!(matches!(
+        paragraph(&doc, &doc.blocks[0])[0].kind,
+        InlineKind::Extension(InlineExtension::WikiLink)
+    ));
 }
 
 #[test]
@@ -748,11 +773,13 @@ fn autolinks() {
             .collect()
     }
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
+    for options in [
+        formatter_options(),
+        with_extensions(Extensions {
+            autolink_literals: true,
             ..Default::default()
-        };
+        }),
+    ] {
         assert_eq!(links("http://localhost", options), ["http://localhost"]);
 
         let source = "Release 1.2.3: 请看 HtTpS://build/docs. More at WWw.example.org.";
@@ -906,15 +933,7 @@ fn autolinks() {
     }
 
     let source = "Archive: FtP://downloads.example.org/pub";
-    assert!(links(source, ParseOptions::default()).is_empty());
-
-    let extended = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..Default::default()
-    };
-    assert_eq!(links(source, extended), ["FtP://downloads.example.org/pub"]);
+    assert!(links(source, formatter_options()).is_empty());
 }
 
 #[test]
@@ -928,12 +947,7 @@ fn inline_html() {
             .collect()
     }
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
-
+    for options in [formatter_options(), ParseOptions::default()] {
         let kinds = inline_kinds("a<!>b", options);
         assert_eq!(kinds, [SyntaxKind::Text]);
 
@@ -1085,15 +1099,15 @@ fn delimited_blocks() {
         BlockKind::Extension(BlockExtension::Liquid { .. })
     ));
 
-    let doc = parse_extended("Cost\n$$ per service\nvaries.");
+    let doc = parse_math("Cost\n$$ per service\nvaries.");
     assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
     assert_eq!(doc.text(doc.blocks[0].span()), doc.source());
 
-    let doc = parse_extended("First\n$$\nx\n\n$$");
+    let doc = parse_math("First\n$$\nx\n\n$$");
     assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
     assert_eq!(doc.text(doc.blocks[0].span()), "First\n$$\nx");
 
-    let doc = parse_extended("First\n$$\nx\n$$");
+    let doc = parse_math("First\n$$\nx\n$$");
     assert!(matches!(
         doc.blocks[1].kind,
         BlockKind::Extension(BlockExtension::Math {
@@ -1140,10 +1154,10 @@ fn delimited_containers() {
         &block.kind
     }
 
-    let doc = parse_extended("> Pricing\n$$ per service");
+    let doc = parse_math("> Pricing\n$$ per service");
     assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
 
-    let doc = parse_extended("- Pricing\n$$ per service");
+    let doc = parse_math("- Pricing\n$$ per service");
     let BlockKind::List(list) = &doc.blocks[0].kind else {
         panic!()
     };
@@ -1171,14 +1185,14 @@ fn delimited_containers() {
             if doc.text(*span) == "$$$"
     ));
 
-    let doc = parse_extended("> $$\n> x^2\n> $$\nOutside.");
+    let doc = parse_math("> $$\n> x^2\n> $$\nOutside.");
     assert!(matches!(
         leaf(&doc),
         BlockKind::Extension(BlockExtension::Math { body, closing: Some(_), .. })
             if body.len() == 1 && doc.text(body[0].content) == "x^2"
     ));
 
-    let doc = parse_extended("> $$\n> x^2\nOutside.\n> $$");
+    let doc = parse_math("> $$\n> x^2\nOutside.\n> $$");
     let [quote, outside, _] = doc.blocks.as_slice() else {
         panic!();
     };
@@ -1189,17 +1203,12 @@ fn delimited_containers() {
     assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
     assert_eq!(doc.text(outside.span()), "Outside.");
 
-    let doc = parse_extended("> Intro.\n> $$\nInside.");
+    let doc = parse_math("> Intro.\n> $$\nInside.");
     let block = quoted_paragraph(&doc);
     assert!(block.lines[2].lazy);
     assert_eq!(doc.text(block.lines[2].content), "Inside.");
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
-
+    for options in [formatter_options(), math_options()] {
         let doc = parse_with_options("> {% assign\n> name = 'Guide' %}\nOutside.", options);
         assert!(matches!(
             leaf(&doc),
@@ -1288,26 +1297,27 @@ fn footnote_paragraphs() {
         blocks
     }
 
-    let doc = parse_extended("[^n]: first\ncontinued\n\noutside");
+    let doc = parse("[^n]: first\ncontinued\n\noutside");
     let tree = doc.syntax();
     let note = tree.children()[0];
     assert_eq!(note.kind, SyntaxKind::FootnoteDefinition);
     assert_eq!(doc.text(note.children()[0].span), "first\ncontinued");
     assert_eq!(doc.text(tree.children()[2].span), "outside");
 
-    let doc = parse_extended("[^n]: first\n\n    second\ncontinued");
+    let doc = parse("[^n]: first\n\n    second\ncontinued");
     let tree = doc.syntax();
     assert_eq!(
         doc.text(tree.children()[0].children()[2].span),
         "second\ncontinued"
     );
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
+    for options in [
+        formatter_options(),
+        with_extensions(Extensions {
+            footnotes: true,
             ..Default::default()
-        };
-
+        }),
+    ] {
         let doc = parse_with_options("[^café]: -\tItem\n      > Quote", options);
         let [list, quote] = footnote_blocks(&doc, "café") else {
             panic!();
@@ -1353,7 +1363,7 @@ fn footnote_paragraphs() {
 #[test]
 fn footnote_references() {
     fn link_fields(source: &str) -> (&str, &str) {
-        let doc = parse_extended(source);
+        let doc = parse(source);
         let [_, node, _] = paragraph(&doc, &doc.blocks[0]) else {
             panic!()
         };
@@ -1385,7 +1395,7 @@ fn footnote_references() {
     let fields = link_fields("See [^1](#fn-1).\n\n[^2]: Another note.");
     assert_eq!(fields, ("^1", "#fn-1"));
 
-    let doc = parse_extended("[^TOP](#toc)\n\n[^top]: The note.");
+    let doc = parse("[^TOP](#toc)\n\n[^top]: The note.");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert!(matches!(
         nodes[0].kind,
@@ -1393,28 +1403,28 @@ fn footnote_references() {
     ));
     assert_eq!(doc.text(nodes[1].span), "(#toc)");
 
-    let doc = parse_extended("[^top]: The note.\n\n[^TOP](#toc)");
+    let doc = parse("[^top]: The note.\n\n[^TOP](#toc)");
     let nodes = paragraph(&doc, &doc.blocks[2]);
     assert!(matches!(
         nodes[0].kind,
         InlineKind::Extension(InlineExtension::Footnote { .. })
     ));
 
-    let doc = parse_extended("[^top](<unterminated)");
+    let doc = parse("[^top](<unterminated)");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert!(matches!(
         nodes[0].kind,
         InlineKind::Extension(InlineExtension::Footnote { .. })
     ));
 
-    let doc = parse_extended("[^top]");
+    let doc = parse("[^top]");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert!(matches!(
         nodes[0].kind,
         InlineKind::Extension(InlineExtension::Footnote { .. })
     ));
 
-    let doc = parse_extended("Read the note[^error\\]code].\n\n[^error\\]code]: A note.");
+    let doc = parse("Read the note[^error\\]code].\n\n[^error\\]code]: A note.");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     let InlineKind::Extension(InlineExtension::Footnote { label }) = nodes[1].kind else {
         panic!()
@@ -1429,7 +1439,13 @@ fn footnote_references() {
 
 #[test]
 fn description_paragraphs() {
-    let doc = parse_extended("Term\n: first\n\n    second\n\n  outside");
+    let doc = parse_with_options(
+        "Term\n: first\n\n    second\n\n  outside",
+        with_extensions(Extensions {
+            description_lists: true,
+            ..Default::default()
+        }),
+    );
     let tree = doc.syntax();
     let description = tree.children()[0].children()[1];
     assert_eq!(description.kind, SyntaxKind::Description);
@@ -1451,12 +1467,7 @@ fn html_blocks() {
         level: 1,
         setext: false,
     };
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
-
+    for options in [formatter_options(), ParseOptions::default()] {
         let doc = parse_with_options("<SCRIPT/>\n\n# Heading", options);
         assert_eq!(
             kinds(doc.syntax()),
@@ -1646,13 +1657,13 @@ fn table_boundaries() {
     assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
     assert!(matches!(doc.blocks[2].kind, BlockKind::List(_)));
 
-    let extended = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..Default::default()
-    };
-    for options in [ParseOptions::default(), extended] {
+    for options in [
+        formatter_options(),
+        with_extensions(Extensions {
+            tables: true,
+            ..Default::default()
+        }),
+    ] {
         let doc = parse_with_options("x\n    |a|b|\n|-|-|", options);
         assert_only_paragraph(&doc.blocks);
 
@@ -1842,7 +1853,7 @@ fn inline_math() {
         "Prices: {}see *details* at [rates](/rates).",
         "$5, $10, $20, ".repeat(20)
     );
-    let doc = parse_extended(&source);
+    let doc = parse_math(&source);
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert!(
         !nodes
@@ -1861,7 +1872,7 @@ fn inline_math() {
     );
 
     let source = "[$5](/prices), ".repeat(48);
-    let doc = parse_extended(&source);
+    let doc = parse_math(&source);
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert_eq!(
         nodes
@@ -1876,11 +1887,11 @@ fn inline_math() {
             .any(|node| matches!(node.kind, InlineKind::Recovery(_)))
     );
 
-    let doc = parse_extended("[$5](/prices) then $x$");
+    let doc = parse_math("[$5](/prices) then $x$");
     let last = paragraph(&doc, &doc.blocks[0]).last().unwrap();
     assert!(matches!(
         last.kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
     assert_eq!(doc.text(last.span), "$x$");
 
@@ -1890,7 +1901,7 @@ fn inline_math() {
         .join(", ");
     for tail in [String::new(), " and further details".repeat(256)] {
         let source = format!("{links}, then calculate $x$.{tail}");
-        let doc = parse_extended(&source);
+        let doc = parse_math(&source);
         let nodes = paragraph(&doc, &doc.blocks[0]);
         assert_eq!(
             nodes
@@ -1901,7 +1912,7 @@ fn inline_math() {
         );
         assert!(nodes.iter().any(|node| matches!(
             node.kind,
-            InlineKind::Extension(InlineExtension::Math { display: false })
+            InlineKind::Extension(InlineExtension::Math { width: 1 })
         ) && doc.text(node.span) == "$x$"));
         assert!(
             !nodes
@@ -1910,7 +1921,7 @@ fn inline_math() {
         );
     }
 
-    let doc = parse_extended("[$5](/a) [$x[$y](/b)");
+    let doc = parse_math("[$5](/a) [$x[$y](/b)");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     let InlineKind::Link(id) = nodes[2].kind else {
         panic!()
@@ -1918,15 +1929,15 @@ fn inline_math() {
     let math = &doc.inlines(doc.link(id).children)[0];
     assert!(matches!(
         math.kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
     assert_eq!(doc.text(math.span), "$x[$");
 
-    let doc = parse_extended(r"Costs $5 or \$10 with $$x$$.");
+    let doc = parse_math(r"Costs $5 or \$10 with $$x$$.");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     assert!(nodes.iter().any(|node| matches!(
         node.kind,
-        InlineKind::Extension(InlineExtension::Math { display: true })
+        InlineKind::Extension(InlineExtension::Math { width: 2 })
     )));
 }
 
@@ -1947,30 +1958,33 @@ fn extension_link_labels() {
 
     let doc = parse("[the interval $$[0,1)$$](/intervals)");
     let nodes = label(&doc, "/intervals");
-    assert!(matches!(nodes[1].kind, InlineKind::Raw));
+    assert!(matches!(
+        nodes[1].kind,
+        InlineKind::Extension(InlineExtension::Math { width: 2 })
+    ));
     assert_eq!(doc.text(nodes[1].span), "$$[0,1)$$");
 
-    let doc = parse_extended("[the interval $(0,1]$](/intervals)");
+    let doc = parse_math("[the interval $(0,1]$](/intervals)");
     let nodes = label(&doc, "/intervals");
     assert!(matches!(
         nodes[1].kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
     assert_eq!(doc.text(nodes[1].span), "$(0,1]$");
 
-    let doc = parse_extended("[$[0,1)$ costs $5](/prices) then $x$");
+    let doc = parse_math("[$[0,1)$ costs $5](/prices) then $x$");
     let nodes = label(&doc, "/prices");
     assert!(matches!(
         nodes[0].kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
     assert_eq!(doc.text(nodes[1].span), " costs $5");
     assert!(matches!(
         paragraph(&doc, &doc.blocks[0]).last().unwrap().kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
 
-    let doc = parse_extended("[Basic $5][PRICING] or use $n$ seats.\n\n[pricing]: /prices");
+    let doc = parse_math("[Basic $5][PRICING] or use $n$ seats.\n\n[pricing]: /prices");
     let nodes = paragraph(&doc, &doc.blocks[0]);
     let InlineKind::Link(id) = nodes[0].kind else {
         panic!()
@@ -1989,16 +2003,11 @@ fn extension_link_labels() {
     assert_eq!(doc.text(link.label), "Basic $5");
     assert!(matches!(
         nodes[2].kind,
-        InlineKind::Extension(InlineExtension::Math { display: false })
+        InlineKind::Extension(InlineExtension::Math { width: 1 })
     ));
     assert_eq!(doc.text(nodes[2].span), "$n$");
 
-    for dialect in [Dialect::Markdown, Dialect::Extended] {
-        let options = ParseOptions {
-            syntax: Syntax { dialect },
-            ..Default::default()
-        };
-
+    for options in [formatter_options(), math_options()] {
         let doc = parse_with_options(r#"[{{ name | replace: "[", "" }}](/guide)"#, options);
         let nodes = label(&doc, "/guide");
         assert!(matches!(
@@ -2042,7 +2051,10 @@ fn recovery() {
             max_inline_steps: Some(22),
             ..Default::default()
         },
-        ..Default::default()
+        ..with_extensions(Extensions {
+            autolink_literals: true,
+            ..Default::default()
+        })
     };
 
     let doc = parse_with_options("https://example.org/日本", limited);

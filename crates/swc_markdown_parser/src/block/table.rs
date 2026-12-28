@@ -1,7 +1,9 @@
 use smallvec::SmallVec;
 
 use super::{Parser, can_continue, complete_html_tag, list_marker, trim, visible};
-use crate::{Alignment, BlockEvent, SourceLine, Span, Table, TableCell, source::span_bytes};
+use crate::{
+    Alignment, BlockEvent, SourceLine, Span, Syntax, Table, TableCell, source::span_bytes,
+};
 
 impl Parser<'_> {
     pub(super) fn table(&mut self, lines: &[SourceLine], header: Header) -> (usize, BlockEvent) {
@@ -10,7 +12,7 @@ impl Parser<'_> {
         let mut cell_capacity = columns;
         let mut end = 2;
         for &line in &lines[2..] {
-            if !is_body_row(source, line) {
+            if !is_body_row(source, line, &self.options.syntax) {
                 break;
             }
             // A wide header may be followed by many short rows.
@@ -128,7 +130,7 @@ pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) ->
     (!cells.is_empty() && cells.len() == alignments.len()).then_some(Header { cells, alignments })
 }
 
-pub(super) fn is_body_row(source: &str, line: SourceLine) -> bool {
+pub(super) fn is_body_row(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     if line.lazy || line.indent(source) >= 4 {
         return false;
     }
@@ -136,7 +138,7 @@ pub(super) fn is_body_row(source: &str, line: SourceLine) -> bool {
     if line.content_bytes(source).starts_with(b"|") {
         return true;
     }
-    can_continue(source, line)
+    can_continue(source, line, syntax)
         && list_marker(source, line).is_none()
         && !complete_html_tag(source, line)
 }

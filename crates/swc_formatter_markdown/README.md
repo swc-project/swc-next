@@ -19,13 +19,15 @@ let formatted = document.print(session.print_options());
 
 The formatter explicitly enables the parser's `mdx` feature. Set `SyntaxOptions::dialect` to `Dialect::Mdx` for MDX source. The host can format import and export declarations and complete JSX blocks. Inline expressions, inline JSX tags and incomplete embedded code retain their source spelling.
 
-Use `parse_document` or `parse_document_with_options` to build a formatter tree from Markdown events, then pass the document to `ast_to_writer`. Print with `Writer::with_doc` or call `Writer::finish` to retain a `Doc`. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
+The formatter selects extensions for each dialect based on Prettier. To adjust one feature, set the dialect first, then change a field such as `options.extensions_mut().tables`. Set `options.extensions` to `Some(Extensions::default())` for plain syntax.
+
+Use `SyntaxOptions::parse` to build a document with the same grammar as source formatting. `parse_document` uses the formatter defaults. `parse_document_with_options` accepts explicit parser settings. A parsed document retains its grammar for both full and range formatting. Pass it to `ast_to_writer` and print with `Writer::with_doc` or call `Writer::finish` to retain a `Doc`.
 
 `FormatSession::produce_range` and `ast_range_to_doc` accept a single UTF-8 byte range and return a replacement Doc with its actual block boundaries.
 
 SWC intentionally preserves literal `*` and `_` where Prettier may add escapes. It changes the surrounding delimiters only when the emphasis spans and their nesting stay the same. For example, `*foo**bar*` formats as `_foo**bar_`, and `x*a**b*` keeps its original spelling.
 
-With `ProseWrap::Always`, SWC may exceed the print width to keep a literal backslash visible or a link destination such as `#` beside its definition label. It also keeps paragraph text together where a line break would introduce a GFM table, footnote definition, display math block, or Liquid block. Indented code at the start of a footnote stays on its own line. These line breaks can differ from Prettier.
+With `ProseWrap::Always`, SWC may exceed the print width to keep a literal backslash visible or a link destination such as `#` beside its definition label. It also keeps paragraph text together where a line break would introduce a GFM table, footnote definition, math block, or Liquid block. Indented code at the start of a footnote stays on its own line. These line breaks can differ from Prettier.
 
 Markdown prints the delimiters and indentation for code fences and front matter. The native host installs an `EmbeddedDispatcher` to select a formatter and supply the child Doc. For both kinds of block, the dispatcher receives the guest document with LF line endings, including its final line ending when present. The guest owns significant whitespace. Markdown places the closing delimiter on its own line.
 

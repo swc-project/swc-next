@@ -13,7 +13,8 @@ use super::{
     list_marker, paragraph_continuation, quote, table, visible,
 };
 use crate::{
-    Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Task, source::span_bytes,
+    Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Syntax, Task,
+    source::span_bytes,
 };
 
 impl Parser<'_> {
@@ -24,7 +25,7 @@ impl Parser<'_> {
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockEvent) {
-        let label = if self.options.syntax.dialect == Dialect::Extended {
+        let label = if self.options.syntax.extensions.alerts {
             alert_label_span(self.source, first)
         } else {
             None
@@ -135,7 +136,7 @@ impl Parser<'_> {
                 if parent.is_none() && body[i - 1].blank(source) {
                     break;
                 }
-                if byte != b'{' && interrupts(source, line, self.options.syntax.dialect) {
+                if byte != b'{' && interrupts(source, line, &self.options.syntax) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -150,7 +151,7 @@ impl Parser<'_> {
                 let accepted = shared.unwrap_or_else(|| {
                     local
                         .get_or_insert_with(|| {
-                            ContainerScan::new(depth, prefix, first, self.options.syntax.dialect)
+                            ContainerScan::new(depth, prefix, first, self.options.syntax)
                         })
                         .cursor(input.at(0))
                         .lazy_at(source, i, depth)
@@ -177,10 +178,7 @@ impl Parser<'_> {
         // underline, table delimiter or description marker can split the body.
         // Inline parsing still waits for definitions. MDX has other openers.
         if depth + 1 < self.options.limits.max_nesting
-            && matches!(
-                self.options.syntax.dialect,
-                Dialect::Markdown | Dialect::Extended
-            )
+            && self.options.syntax.dialect == Dialect::Markdown
             && first.starts_prose(source)
             && body[1..end].iter().all(|line| line.starts_prose(source))
         {
@@ -275,7 +273,7 @@ impl Parser<'_> {
             };
             // A tab's width depends on the original column. An alert consumes its label.
             if span_bytes(source, line.content.start..inner.content.start).contains(&b'\t')
-                || self.options.syntax.dialect == Dialect::Extended
+                || self.options.syntax.extensions.alerts
                     && alert_label_span(source, inner).is_some()
             {
                 break;
@@ -316,15 +314,9 @@ impl Parser<'_> {
         label: Span,
         depth: usize,
     ) -> (usize, BlockEvent) {
-        let indent = after.indent(self.source);
-        let first_body = after.strip(
-            self.source,
-            if self.options.syntax.dialect == Dialect::Extended {
-                indent.min(4)
-            } else {
-                indent
-            },
-        );
+        // Whitespace after the colon separates the label from its body.
+        // Only continuation lines use the four-column container prefix.
+        let first_body = after.strip(self.source, usize::MAX);
         self.reserve_container();
         let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, None);
         (
@@ -540,7 +532,7 @@ struct ContainerScan {
     depth: usize,
     root: ContainerPrefix,
     first: SourceLine,
-    dialect: Dialect,
+    syntax: Syntax,
     stack: Vec<ContainerPrefix>,
     leaf: OpenLeaf,
     records: Vec<ContainerLine>,
@@ -548,12 +540,12 @@ struct ContainerScan {
 }
 
 impl ContainerScan {
-    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine, dialect: Dialect) -> Self {
+    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine, syntax: Syntax) -> Self {
         Self {
             depth,
             root: prefix,
             first,
-            dialect,
+            syntax,
             stack: Vec::new(),
             leaf: OpenLeaf::None,
             records: Vec::new(),
@@ -581,8 +573,9 @@ impl ContainerScan {
         input: &mut ContainerInput<'_>,
     ) -> bool {
         if !matches!(self.leaf, OpenLeaf::Paragraph(_))
-            || !(lazy_candidate(source, line, self.dialect)
+            || !(lazy_candidate(source, line, &self.syntax)
                 || line.first_content_byte(source) == Some(b'{')
+                    && self.syntax.extensions.liquid
                     && self.lazy_liquid(source, line, input))
         {
             return false;
@@ -659,22 +652,26 @@ impl ContainerScan {
                 }
                 return ContainerLine::None;
             }
-            OpenLeaf::Table if table::is_body_row(source, line) => return ContainerLine::None,
-            OpenLeaf::Paragraph(previous) => match paragraph_continuation(source, previous, line) {
-                ParagraphContinuation::Text => {
-                    self.leaf = OpenLeaf::Paragraph(line);
-                    return ContainerLine::None;
+            OpenLeaf::Table if table::is_body_row(source, line, &self.syntax) => {
+                return ContainerLine::None;
+            }
+            OpenLeaf::Paragraph(previous) => {
+                match paragraph_continuation(source, previous, line, &self.syntax) {
+                    ParagraphContinuation::Text => {
+                        self.leaf = OpenLeaf::Paragraph(line);
+                        return ContainerLine::None;
+                    }
+                    ParagraphContinuation::Heading(..) => {
+                        self.leaf = OpenLeaf::None;
+                        return ContainerLine::None;
+                    }
+                    ParagraphContinuation::Table(..) => {
+                        self.leaf = OpenLeaf::Table;
+                        return ContainerLine::None;
+                    }
+                    ParagraphContinuation::End(_) => {}
                 }
-                ParagraphContinuation::Heading(..) => {
-                    self.leaf = OpenLeaf::None;
-                    return ContainerLine::None;
-                }
-                ParagraphContinuation::Table(..) => {
-                    self.leaf = OpenLeaf::Table;
-                    return ContainerLine::None;
-                }
-                ParagraphContinuation::End(_) => {}
-            },
+            }
             _ => {}
         }
         let matched = self.stack.len();
@@ -743,7 +740,7 @@ impl ContainerScan {
                 OpenLeaf::Delimited { end }
             };
         }
-        if can_continue(source, line) {
+        if can_continue(source, line, &self.syntax) {
             OpenLeaf::Paragraph(line)
         } else {
             OpenLeaf::None
@@ -762,7 +759,16 @@ impl ContainerScan {
         let text = first.content_text(source);
         let following = self.delimited_lines(source, &input.lines[1..]);
         if text.starts_with('$') {
-            return DelimitedBlock::math(source, first, input.start, following, self.dialect);
+            return DelimitedBlock::math(
+                source,
+                first,
+                input.start,
+                following,
+                self.syntax.extensions.block_math,
+            );
+        }
+        if !self.syntax.extensions.liquid {
+            return None;
         }
         let delimiter = liquid_block_delimiter(text)?;
         input.delimiters.liquid(self.root, &self.stack).liquid(
@@ -783,7 +789,7 @@ impl ContainerScan {
         following.iter().copied().map_while(move |mut line| {
             for prefix in prefixes.clone() {
                 let Some(child) = prefix.strip(source, line) else {
-                    return lazy_candidate(source, line, self.dialect)
+                    return lazy_candidate(source, line, &self.syntax)
                         .then_some(SourceLine { lazy: true, ..line });
                 };
                 line = child;

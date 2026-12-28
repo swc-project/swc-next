@@ -117,7 +117,11 @@ pub const JSON_FORMAT: Case = Case {
 pub const MARKDOWN_PARSE: Case = Case {
     input: markdown_links,
     run: |source| {
-        swc_next_markdown_parser::parse(source, Default::default(), |event| consume(event))
+        swc_next_markdown_parser::parse(
+            source,
+            markdown::SyntaxOptions::default().parse_options(),
+            |event| consume(event),
+        )
     },
 };
 

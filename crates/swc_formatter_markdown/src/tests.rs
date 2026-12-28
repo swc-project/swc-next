@@ -9,7 +9,10 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
-use swc_next_markdown_parser::{Dialect, Inline, InlineKind, Limits, ParseOptions, Syntax};
+use swc_next_markdown_parser::{
+    BlockMath, Dialect, Extensions, FrontMatterStyle, Inline, InlineKind, InlineMath, Limits,
+    ParseOptions, Strikethrough,
+};
 
 use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
@@ -19,7 +22,7 @@ fn format(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
         .produce(&MarkdownDocumentProducer, source, &syntax)
         .unwrap();
     let from_ast =
-        format_ast_with_layout(&parse(source), session.context(), syntax, layout).unwrap();
+        format_ast_with_layout(&syntax.parse(source), session.context(), syntax, layout).unwrap();
     let result = produced.print(layout);
     assert_eq!(from_ast, result);
     let repeated = session
@@ -51,12 +54,11 @@ fn format_ast_with_layout<'a>(
 fn range_context() {
     use crate::bridge::{deferred_range_document, deferred_source_range};
 
-    fn check(source: &str, selected: &str) -> Vec<crate::EmbeddedBlock> {
+    fn check(source: &str, selected: &str, options: SyntaxOptions) -> Vec<crate::EmbeddedBlock> {
         let start = source.find(selected).unwrap() as u32;
         let range = start..start + selected.len() as u32;
         let session = FormatSession::default();
         let context = session.context();
-        let options = SyntaxOptions::default();
         let ast = options.parse(source);
         let (expected, slots) = deferred_range_document(&ast, range.clone(), context, options)
             .unwrap()
@@ -77,18 +79,28 @@ fn range_context() {
         blocks
     }
 
+    let options = SyntaxOptions::default();
     let source = "---\ntitle: one\n---\n\n# Title\n\nText\n\n***\n\nAfter";
-    check(source, "***");
+    check(source, "***", options);
 
     let source = "---\n\n# Title\n\nText\n\n***\n\nAfter";
-    check(source, "***");
+    check(source, "***", options);
 
     let source = "Before\n\n1) [x][id]\n\n1. y\n\n     code\n\nAfter\n\n[id]: /u";
-    check(source, "y");
+    check(source, "y", options);
 
     let source = "~~~js\na\n~~~\n\n~~~js\nb\n~~~\n\n~~~js\nc\n~~~";
-    let blocks = check(source, "b");
+    let blocks = check(source, "b", options);
     assert_eq!(blocks.len(), 1);
+
+    let mut custom = options;
+    custom.extensions_mut().tables = false;
+    let source = "Before\n\nA|B\n---|---\n1|2\n\nAfter";
+    check(source, "1|2", custom);
+
+    custom.extensions_mut().description_lists = true;
+    let source = "Before\n\nTerm\n:   definition\n\nAfter";
+    check(source, "definition", custom);
 }
 
 #[test]
@@ -105,9 +117,6 @@ fn blocks() {
 
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
-
-    let source = "[^n]:\n        code\n";
-    assert_eq!(format(source, layout, syntax), source);
 
     let source = "#  heading  #\n";
     let result = format(source, layout, syntax);
@@ -367,7 +376,7 @@ fn list_items() {
     );
 
     let source = "-\n   > [!NOTE]\n  > Read this.\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, with_alerts(syntax)), source);
 
     let source = "1. - a\n2. - b\n3. done\n";
     assert_eq!(format(source, wider, syntax), "1.  - a\n2.  - b\n3. done\n");
@@ -837,6 +846,20 @@ fn definition_paragraphs() {
 fn footnote_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..syntax
+    };
+    for options in [syntax, mdx] {
+        let source = "[^n]:        text   *here*\n";
+        assert_eq!(format(source, layout, options), "[^n]: text _here_\n");
+
+        let source = "[^long]:\t\ttext   *here*\n";
+        assert_eq!(format(source, layout, options), "[^long]: text _here_\n");
+
+        let source = "[^n]:\n        text   *here*\n";
+        assert_eq!(format(source, layout, options), source);
+    }
 
     let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -1003,6 +1026,14 @@ fn prose() {
     assert_eq!(format(source, layout, preserve), source);
 
     let wide = PrintOptions::default();
+    let mut plain = never;
+    plain.extensions_mut().wiki_links = false;
+    let source = "[[hello\nworld]]\n\n[hello world]: target\n";
+    assert_eq!(
+        format(source, wide, plain),
+        "[[hello world]]\n\n[hello world]: target\n"
+    );
+
     for syntax in [always, never] {
         let source = "[[one\ntwo]]\n==\n";
         assert_eq!(format(source, wide, syntax), source);
@@ -1064,8 +1095,10 @@ fn preserve(source: &str) -> String {
     fn contents(source: &str) -> (Vec<EventKind>, Vec<&str>) {
         let mut events = Vec::new();
         let mut words = Vec::new();
-        swc_next_markdown_parser::parse(source, ParseOptions::default(), |event| {
-            match event.kind {
+        swc_next_markdown_parser::parse(
+            source,
+            SyntaxOptions::default().parse_options(),
+            |event| match event.kind {
                 EventKind::Token(SyntaxKind::Text) => {
                     words.extend(span_text(source, event.span).split_ascii_whitespace())
                 }
@@ -1074,8 +1107,8 @@ fn preserve(source: &str) -> String {
                 }
                 EventKind::Token(SyntaxKind::SoftBreak | SyntaxKind::Blank) => {}
                 kind => events.push(kind),
-            }
-        });
+            },
+        );
         (events, words)
     }
 
@@ -1332,6 +1365,9 @@ fn prose_wrap_boundaries() {
     assert_eq!(wrap(source), source);
 
     let source = "lengthy\\\na b c\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "https://example.org/docs\\\nnext\n";
     assert_eq!(wrap(source), source);
 
     let source = "a  \nword word\n";
@@ -2034,24 +2070,48 @@ fn verbatim() {
 }
 
 #[test]
-fn extended_dialect_and_recovery() {
-    let session = FormatSession::default();
-    let syntax = SyntaxOptions::default();
-    let print = |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
-    let markdown = ParseOptions::default();
-    let extended = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
+fn syntax_extensions() {
+    let layout = PrintOptions::default();
+    let markdown = SyntaxOptions::default();
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..markdown
+    };
+    let plain = SyntaxOptions {
+        extensions: Some(Extensions::default()),
         ..markdown
     };
 
+    let source = "a $*x*$ and $$*y*$$";
+    assert_eq!(format(source, layout, markdown), "a $_x_$ and $$*y*$$\n");
+    assert_eq!(format(source, layout, mdx), "a $*x*$ and $$*y*$$\n");
+    assert_eq!(format(source, layout, plain), "a $_x_$ and $$_y_$$\n");
+
+    let mut custom = mdx;
+    custom.extensions_mut().tables = false;
+    let source = "A|B\n---|---\n1|2";
+    assert_eq!(format(source, layout, custom), "A|B\n---|---\n1|2\n");
+
+    let source = "- [X]  $*x*$";
+    assert_eq!(format(source, layout, custom), "- [x] $*x*$\n");
+    assert_eq!(format(source, layout, plain), "- [X] $_x_$\n");
+}
+
+#[test]
+fn extensions_and_recovery() {
+    let session = FormatSession::default();
+    let syntax = SyntaxOptions::default();
+    let print = |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
+    let markdown = syntax.parse_options();
+    let mut custom = paired_math(syntax).parse_options();
+    custom.syntax.extensions.strikethrough = Strikethrough::SingleOrDouble;
+
     let source = "$$\na   +   b\n$$\n";
-    let parsed = parse_with_options(source, extended);
+    let parsed = parse_with_options(source, custom);
     assert!(matches!(parsed.blocks[0].kind, BlockKind::Extension(_)));
     assert_eq!(print(&parsed), source);
 
-    for options in [markdown, extended] {
+    for options in [markdown, custom] {
         let format = |source: &str| print(&parse_with_options(source, options));
 
         let source = "~~literal .~!struck?~. tail\n";
@@ -2079,48 +2139,53 @@ fn extended_dialect_and_recovery() {
     assert_eq!(format(&result), result);
 }
 
-fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
-    let session = FormatSession::new(layout);
-    let options = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..ParseOptions::default()
-    };
-    let print = |source: &str| {
-        format_ast_with_layout(
-            &parse_with_options(source, options),
-            session.context(),
-            syntax,
-            layout,
-        )
-        .unwrap()
-    };
-    let formatted = print(source);
-    assert_eq!(print(&formatted), formatted);
-    formatted
+fn with_alerts(mut options: SyntaxOptions) -> SyntaxOptions {
+    options.extensions_mut().alerts = true;
+    options
+}
+
+fn paired_math(mut options: SyntaxOptions) -> SyntaxOptions {
+    let extensions = options.extensions_mut();
+    extensions.inline_math = InlineMath::SingleOrMore;
+    extensions.block_math = BlockMath::Paired;
+    options
 }
 
 #[test]
 fn block_quotes() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+    let alerts = with_alerts(syntax);
+
+    let source = "> next words\n    <br>\n";
+    let expected = "> next words\n> <br>\n";
+    assert_eq!(format(source, layout, syntax), expected);
+
+    let narrow = PrintOptions {
+        line_width: 12,
+        ..layout
+    };
+    let wrap = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..syntax
+    };
+    assert_eq!(format(source, narrow, wrap), expected);
+
+    let source = "> next words\n    <div>\n";
+    assert_eq!(format(source, narrow, wrap), "> next\n> words <div>\n");
 
     let source = ">  [!NOTE] text\n";
-    assert_eq!(
-        format_extended(source, layout, syntax),
-        ">\n> [!NOTE] text\n"
-    );
+    assert_eq!(format(source, layout, alerts), ">\n> [!NOTE] text\n");
     assert_eq!(format(source, layout, syntax), "> [!NOTE] text\n");
 
     let source = ">\n> [!NOTE] explains the label.\n\n[!NOTE]: /docs\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, alerts), source);
 
     let source = "> [!NOTE] Text inside an alert.\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, alerts), source);
 
     let source = ">     [!NOTE] text in a code block\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, alerts), source);
 
     let source = "> {% assign\n> name = 'Guide' %}\nOutside.\n";
     assert_eq!(
@@ -2131,7 +2196,7 @@ fn block_quotes() {
     let source = "> The page is called\n{{ site.title\n| escape }} in the navigation.\n";
     let expected = "> The page is called\n> {{ site.title\n> | escape }} in the navigation.\n";
     assert_eq!(format(source, layout, syntax), expected);
-    assert_eq!(format_extended(source, layout, syntax), expected);
+    assert_eq!(format(source, layout, paired_math(syntax)), expected);
 
     let source = "> The page is called\n\n{{ site.title\n| escape }} in the navigation.\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -2139,7 +2204,7 @@ fn block_quotes() {
     let source = "> {{ page.title\n> | upcase\n| escape }}\n";
     let expected = "> {{ page.title\n> | upcase\n\n| escape }}\n";
     assert_eq!(format(source, layout, syntax), expected);
-    assert_eq!(format_extended(source, layout, syntax), expected);
+    assert_eq!(format(source, layout, paired_math(syntax)), expected);
 
     let source = "> $$\n> x^2\nOutside.\n";
     assert_eq!(
@@ -2149,12 +2214,12 @@ fn block_quotes() {
 
     let source = "> $$\n> x^2\nOutside.\n> $$\n";
     assert_eq!(
-        format_extended(source, layout, syntax),
+        format(source, layout, paired_math(syntax)),
         "> $$\n> x^2\n\nOutside.\n\n> $$\n"
     );
 
     let source = "- > a\n  $$\n  b\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, paired_math(syntax)), source);
 
     for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
         let reflow = SyntaxOptions {
@@ -2162,18 +2227,18 @@ fn block_quotes() {
             ..syntax
         };
         assert_eq!(
-            format_extended(source, layout, reflow),
+            format(source, layout, paired_math(reflow)),
             "- > a\n  >\n  $$ b\n"
         );
 
         let nested = "- - > [r]: /u\n  $$\n  b\n";
         assert_eq!(
-            format_extended(nested, layout, reflow),
+            format(nested, layout, paired_math(reflow)),
             "- - > [r]: /u\n    >\n  $$ b\n"
         );
 
         let math = "- > a\n  $$\n  b\n  $$\n";
-        assert_eq!(format_extended(math, layout, reflow), math);
+        assert_eq!(format(math, layout, paired_math(reflow)), math);
     }
 }
 
@@ -2183,45 +2248,41 @@ fn description_lists() {
         line_width: 7,
         ..PrintOptions::default()
     };
+    let mut preserve = SyntaxOptions::default();
+    preserve.extensions_mut().description_lists = true;
     let syntax = SyntaxOptions {
         prose_wrap: ProseWrap::Always,
-        ..SyntaxOptions::default()
+        ..preserve
     };
 
-    let preserve = SyntaxOptions::default();
     let source = "Term\n    : Definition\n";
-    assert_eq!(format_extended(source, layout, preserve), source);
+    assert_eq!(format(source, layout, preserve), source);
 
     let source = "> Term\n: Definition\n";
     assert_eq!(
-        format_extended(source, layout, preserve),
+        format(source, layout, preserve),
         "> Term\n>     : Definition\n"
     );
 
     let source = "Term\n    : Description\n";
-    assert_eq!(
-        format_extended(source, layout, syntax),
-        "Term :\nDescription\n"
-    );
+    assert_eq!(format(source, layout, syntax), "Term :\nDescription\n");
 
     let source = "Term  \n    : Description\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, syntax), source);
 
     let source = "Rapport : valider.\n";
-    assert_eq!(
-        format_extended(source, layout, syntax),
-        "Rapport :\nvalider.\n"
-    );
-    assert_eq!(format(source, layout, syntax), "Rapport\n:\nvalider.\n");
+    assert_eq!(format(source, layout, syntax), "Rapport :\nvalider.\n");
+    let plain = SyntaxOptions {
+        extensions: None,
+        ..syntax
+    };
+    assert_eq!(format(source, layout, plain), "Rapport\n:\nvalider.\n");
 
     let source = "Rapport :valider.\n";
-    assert_eq!(
-        format_extended(source, layout, syntax),
-        "Rapport\n:valider.\n"
-    );
+    assert_eq!(format(source, layout, syntax), "Rapport\n:valider.\n");
 
     let source = "Rapport\n: valider.\n";
-    assert_eq!(format_extended(source, layout, syntax), source);
+    assert_eq!(format(source, layout, syntax), source);
 }
 
 #[test]
@@ -2246,10 +2307,13 @@ fn inline_math() {
         let BlockKind::Paragraph(nodes) = paragraph.kind else {
             panic!("expected a paragraph");
         };
-        assert!(matches!(document.inlines(nodes)[1].kind, InlineKind::Raw));
+        assert!(matches!(
+            document.inlines(nodes)[1].kind,
+            InlineKind::Extension(swc_next_markdown_parser::InlineExtension::Math { width: 2 })
+        ));
 
         let source = "> Compute $$a\n\t- b$$.\n";
-        let result = format_extended(source, layout, syntax);
+        let result = format(source, layout, paired_math(syntax));
         assert_eq!(result, "> Compute $$a\n>     - b$$.\n");
 
         let source = "> > Compute $$a\n\t- b$$.\n";
@@ -2259,7 +2323,7 @@ fn inline_math() {
 }
 
 #[test]
-fn display_math() {
+fn block_math() {
     use crate::document::{Block, BlockExtension, Document};
     use swc_next_markdown_parser::SourceLine;
 
@@ -2280,7 +2344,7 @@ fn display_math() {
         }
 
         let mut text = String::new();
-        for line in math_lines(&document.blocks).expect("expected display math") {
+        for line in math_lines(&document.blocks).expect("expected math block") {
             line.append(document.source(), &mut text);
             text.push('\n');
         }
@@ -2350,63 +2414,71 @@ fn display_math() {
     }
 
     let layout = PrintOptions::default();
-    let extended = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..ParseOptions::default()
-    };
+    let paired = paired_math(SyntaxOptions::default()).parse_options();
+    let mut syntax = SyntaxOptions::default();
+    let extensions = syntax.extensions_mut();
+    extensions.block_math = BlockMath::Paired;
+    extensions.inline_math = InlineMath::Off;
+
+    let source = "- [x] a\n  $$\n";
+    assert_eq!(format(source, layout, syntax), "- [x] a\n      $$\n");
+
+    let source = "a\n$$\nb\n    $$\n";
+    assert_eq!(format(source, layout, syntax), "a\n$$\nb $$\n");
+
+    let source = "a\n    $$\nb\n$$\n";
+    assert_eq!(format(source, layout, syntax), "a $$\nb\n$$\n");
 
     let source = "$$\n$$$\n$$\n";
-    assert_eq!(round_trip(source, extended, layout), source);
+    assert_eq!(round_trip(source, paired, layout), source);
 
     let source = "  $$\n    $$ \t\n  $$\n";
-    assert_eq!(round_trip(source, extended, layout), source);
+    assert_eq!(round_trip(source, paired, layout), source);
 
     let source = "-\n    $$\n      $$\n    $$\n";
-    assert_eq!(round_trip(source, extended, layout), source);
+    assert_eq!(round_trip(source, paired, layout), source);
 
     let source = "  > $$\n  > \t$$\n  > $$\n";
-    let formatted = round_trip(source, extended, layout);
+    let formatted = round_trip(source, paired, layout);
     assert_eq!(formatted, ">    $$\n>    \t$$\n>    $$\n");
 
     let source = " $$\n    $$$\n $$\n";
-    let formatted = round_trip(source, ParseOptions::default(), layout);
+    let formatted = round_trip(source, SyntaxOptions::default().parse_options(), layout);
     assert_eq!(formatted, "$$$$\n   $$$\n$$$$\n");
 
     let source = "   09.\n         $$\n           $$\n         $$\n\n      outside\n";
-    assert_eq!(round_trip(source, extended, layout), source);
+    assert_eq!(round_trip(source, paired, layout), source);
 
     let source = " -    $$\n      \t\t$$\n      $$\n\n     code\n";
-    assert_eq!(list_and_code(source, extended, layout, &[" code"]), source);
+    assert_eq!(list_and_code(source, paired, layout, &[" code"]), source);
 
     let source = "   -\t$$\n\t\t\t$$\n\t\t$$\n\n     code\n";
-    let formatted = list_and_code(source, extended, layout, &[" code"]);
+    let formatted = list_and_code(source, paired, layout, &[" code"]);
     assert_eq!(
         formatted,
         "   -    $$\n        \t$$\n        $$\n\n     code\n"
     );
 
     let source = "8) first\n 009)    $$\n         \t\t$$\n         $$\n\n\t    code\n";
-    let formatted = list_and_code(source, extended, layout, &["    code"]);
+    let formatted = list_and_code(source, paired, layout, &["    code"]);
     assert_eq!(
         formatted,
         "   8.    first\n   9.    $$\n         \t\t$$\n         $$\n\n        code\n"
     );
 
     let source = "* first\n\n +    $$\n      \t\t$$\n      $$\n\n     code\n";
-    let formatted = round_trip(source, extended, layout);
+    let formatted = round_trip(source, paired, layout);
     assert_eq!(
         formatted,
         "- first\n\n *    $$\n      \t\t$$\n      $$\n\n     code\n"
     );
 
     let source = "  >    -    $$\n  >         \t$$\n  >         $$\n  >\n  >       code\n";
-    assert_eq!(list_and_code(source, extended, layout, &["  code"]), source);
+    assert_eq!(list_and_code(source, paired, layout, &["  code"]), source);
 
     let source = "  >    -    $$\n  >         \t$$\n  >         $$\n  >\n  >        code\n >\n >    1.    $$\n >          \t$$\n >          $$\n >\n >         code\n";
     assert_eq!(
-        list_and_code(source, extended, layout, &["   code", "    code"]),
+        list_and_code(source, paired, layout, &["   code", "    code"]),
         source
     );
 
@@ -2415,7 +2487,7 @@ fn display_math() {
         ..layout
     };
     let source = "- item\n\n    $$\n      $$\n    $$\n";
-    assert_eq!(round_trip(source, extended, layout), source);
+    assert_eq!(round_trip(source, paired, layout), source);
 }
 
 struct TestDispatcher {
@@ -2623,13 +2695,9 @@ fn front_matter_boundary() {
         output
     }
 
-    let markdown = ParseOptions::default();
-    let extended = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..markdown
-    };
+    let markdown = SyntaxOptions::default().parse_options();
+    let mut untagged = markdown;
+    untagged.syntax.extensions.front_matter = FrontMatterStyle::YamlAndToml;
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
@@ -2642,7 +2710,7 @@ fn front_matter_boundary() {
     assert!(output.starts_with("\n---yaml\n"));
 
     let source = "\n+++\n# Title\n+++\n";
-    let output = format_body(source, extended, layout, syntax);
+    let output = format_body(source, untagged, layout, syntax);
     assert!(output.starts_with("\n+++\n"));
 
     let source = "\n---yaml\n---\n";

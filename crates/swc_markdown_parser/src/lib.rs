@@ -1,4 +1,5 @@
 //! Parse Markdown with [`parse`] and a closure or [`parse_with`] and a custom [`Sink`].
+//! Extensions are opt-in. Start with [`Extensions::GFM`] or enable individual fields.
 //! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
 
@@ -17,15 +18,18 @@ pub mod syntax;
 
 pub use block::{
     alert_label, can_continue_link_definition, extent, front_matter_opener,
-    html_interrupts_paragraph, interrupts_paragraph, is_front_matter_closing_line,
-    is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
-    starts_footnote_definition, trim,
+    html_interrupts_paragraph, indent_protects_paragraph, interrupts_paragraph,
+    is_front_matter_closing_line, is_standalone_html_tag, is_table_delimiter_row,
+    liquid_block_delimiter, starts_block_math, starts_footnote_definition, trim,
 };
 pub use code::{CodeSource, CodeSpan, MappedCode};
 pub use inline::{delimiter_flanking, emphasis_runs_match};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
-pub use options::{Dialect, Limits, ParseOptions, Syntax};
+pub use options::{
+    BlockMath, Dialect, Extensions, FrontMatterStyle, InlineMath, Limits, ParseOptions,
+    Strikethrough, Syntax,
+};
 pub use reference::character_reference;
 pub use syntax::event::{
     BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
@@ -260,7 +264,6 @@ pub enum InlineKind {
     Html,
     SoftBreak,
     HardBreak,
-    Raw,
     Extension(InlineExtension),
     Recovery(RecoveryReason),
 }
@@ -275,7 +278,7 @@ pub enum InlineExtension {
         label: Span,
     },
     Math {
-        display: bool,
+        width: u32,
     },
     /// A JSX tag, including its attributes.
     MdxJsx,
@@ -359,16 +362,30 @@ mod tests {
         assert!(stack.is_empty());
     }
 
+    fn options(extensions: Extensions) -> ParseOptions {
+        ParseOptions {
+            syntax: Syntax {
+                extensions,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn gfm_with_notes() -> ParseOptions {
+        options(Extensions {
+            footnotes: true,
+            alerts: true,
+            description_lists: true,
+            ..Extensions::GFM
+        })
+    }
+
     #[test]
     fn events() {
         let markdown = ParseOptions::default();
-        let extended = ParseOptions {
-            syntax: Syntax {
-                dialect: Dialect::Extended,
-            },
-            ..markdown
-        };
-        for options in [markdown, extended] {
+        let notes = gfm_with_notes();
+        for options in [markdown, notes] {
             assert_events("", options);
             assert_events("> - [x] a\r\nlazy *続き*\r\n>   more", options);
             assert_events("before\na | [b][d]\n:- | -:\nα | `\\|`\n\n[d]: /u", options);
@@ -413,6 +430,7 @@ mod tests {
         ParseOptions {
             syntax: Syntax {
                 dialect: Dialect::Mdx,
+                ..Default::default()
             },
             ..Default::default()
         }
@@ -546,23 +564,18 @@ mod tests {
     #[test]
     fn event_ranges() {
         let markdown = ParseOptions::default();
-        let extended = ParseOptions {
-            syntax: Syntax {
-                dialect: Dialect::Extended,
-            },
-            ..markdown
-        };
+        let notes = gfm_with_notes();
         let limited = ParseOptions {
             limits: Limits {
                 max_inline_steps: Some(9),
                 max_nesting: 2,
                 ..Default::default()
             },
-            ..extended
+            ..notes
         };
         for options in [
             markdown,
-            extended,
+            notes,
             limited,
             #[cfg(feature = "mdx")]
             mdx_options(),
@@ -643,6 +656,209 @@ mod tests {
         record(source, options)
     }
 
+    fn spans(source: &str, options: ParseOptions, kind: SyntaxKind) -> Vec<&str> {
+        let mut matches = Vec::new();
+        parse(source, options, |event| {
+            if matches!(event.kind, EventKind::Start(k) | EventKind::Token(k) if k == kind) {
+                matches.push(span_text(source, event.span));
+            }
+        });
+        matches
+    }
+
+    #[test]
+    fn extensions() {
+        fn check(mut input: ParseOptions) {
+            let source = "> a | b\n> --- | ---\n> x | y";
+            assert!(spans(source, input, SyntaxKind::Table).is_empty());
+            assert!(spans("~x~ ~~y~~", input, SyntaxKind::Delete).is_empty());
+            assert!(spans("www.example.org", input, SyntaxKind::Autolink).is_empty());
+
+            input.syntax.extensions = Extensions::GFM;
+            assert_eq!(spans(source, input, SyntaxKind::Table).len(), 1);
+            assert_eq!(
+                spans("~x~ ~~y~~", input, SyntaxKind::Delete),
+                ["~x~", "~~y~~"]
+            );
+            assert_eq!(
+                spans("www.example.org", input, SyntaxKind::Autolink),
+                ["www.example.org"]
+            );
+            assert!(spans("[^a]", input, SyntaxKind::FootnoteReference).is_empty());
+            assert!(spans("> [!NOTE]\n> text", input, SyntaxKind::Alert).is_empty());
+
+            input.syntax.extensions = Extensions {
+                footnotes: true,
+                alerts: true,
+                description_lists: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                spans("[^a]", input, SyntaxKind::FootnoteReference),
+                ["[^a]"]
+            );
+            assert_eq!(
+                spans("> [!NOTE]\n> text", input, SyntaxKind::Alert).len(),
+                1
+            );
+            assert_eq!(
+                spans("Term\n: definition", input, SyntaxKind::DescriptionList).len(),
+                1
+            );
+            assert!(spans(source, input, SyntaxKind::Table).is_empty());
+        }
+
+        check(ParseOptions::default());
+        #[cfg(feature = "mdx")]
+        check(mdx_options());
+    }
+
+    #[test]
+    fn gfm() {
+        let plain = ParseOptions::default();
+        let gfm = options(Extensions::GFM);
+        let source = "- [x] task";
+        let normal = blocks(source, plain);
+        assert!(matches!(
+            normal.blocks[1],
+            BlockEvent::Item { task: None, .. }
+        ));
+
+        let checked = blocks(source, gfm);
+        assert!(matches!(
+            checked.blocks[1],
+            BlockEvent::Item {
+                task: Some(Task { checked: true, .. }),
+                ..
+            }
+        ));
+
+        let mut custom = gfm;
+        custom.syntax.extensions.strikethrough = Strikethrough::Double;
+        custom.syntax.extensions.autolink_literals = false;
+        assert_eq!(spans("~x~ ~~y~~", custom, SyntaxKind::Delete), ["~~y~~"]);
+        assert_eq!(
+            spans(
+                "www.example.org <https://example.org>",
+                custom,
+                SyntaxKind::Autolink
+            ),
+            ["<https://example.org>"]
+        );
+    }
+
+    #[test]
+    fn templates_and_wiki_links() {
+        let plain = ParseOptions::default();
+        let templates = options(Extensions {
+            liquid: true,
+            ..Default::default()
+        });
+        let wiki = options(Extensions {
+            wiki_links: true,
+            ..Default::default()
+        });
+        let source = "See [[page]] and {{ page.title }}";
+        assert!(spans(source, plain, SyntaxKind::Raw).is_empty());
+        assert_eq!(
+            spans(source, templates, SyntaxKind::Raw),
+            ["{{ page.title }}"]
+        );
+        assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[page]]"]);
+
+        let source = "> {% assign name = 'Guide' %}";
+        assert!(spans(source, plain, SyntaxKind::Raw).is_empty());
+        assert_eq!(
+            spans(source, templates, SyntaxKind::Raw),
+            ["{% assign name = 'Guide' %}"]
+        );
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_extensions() {
+        let mut mdx = mdx_options();
+        let source = "See $x^{a*b*c}$ and {value}";
+        assert!(spans(source, mdx, SyntaxKind::Math { display: false }).is_empty());
+
+        mdx.syntax.extensions.inline_math = InlineMath::SingleOrMore;
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Math { display: false }),
+            ["$x^{a*b*c}$"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxExpression), ["{value}"]);
+
+        mdx.syntax.extensions.liquid = true;
+        let source = "Use {{ label: '}' }} and {% include page %} next to {value}";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxExpression),
+            ["{{ label: '}' }}", "{value}"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::Raw), ["{% include page %}"]);
+    }
+
+    #[test]
+    fn math_delimiters() {
+        let mut options = ParseOptions::default();
+        let source = "a $x$ and $$y$$ and $$$x $$ y$$$";
+        let inline = SyntaxKind::Math { display: false };
+        let display = SyntaxKind::Math { display: true };
+        assert!(spans(source, options, inline).is_empty());
+        assert!(spans(source, options, display).is_empty());
+
+        options.syntax.extensions.inline_math = InlineMath::DoubleOrMore;
+        assert!(spans(source, options, inline).is_empty());
+        assert_eq!(spans(source, options, display), ["$$y$$", "$$$x $$ y$$$"]);
+
+        options.syntax.extensions.inline_math = InlineMath::SingleOrMore;
+        assert_eq!(spans(source, options, inline), ["$x$"]);
+        let mut markers = Vec::new();
+        parse("see $$$x$$$", options, |event| {
+            if event.kind == EventKind::Token(display) {
+                for part in event.parts(&mut Vec::new()) {
+                    markers.push(part.span);
+                }
+            }
+        });
+        assert_eq!(markers, [Span::from(4..7), Span::from(8..11)]);
+
+        let source = "$$\na\n$$";
+        let parsed = blocks(source, options);
+        assert!(matches!(parsed.blocks[0], BlockEvent::Paragraph));
+
+        options.syntax.extensions.inline_math = InlineMath::Off;
+        options.syntax.extensions.block_math = BlockMath::Paired;
+        assert_eq!(spans(source, options, display), [source]);
+        assert!(spans("a $$x$$", options, display).is_empty());
+        assert!(spans("$$ title\nx", options, display).is_empty());
+
+        options.syntax.extensions.block_math = BlockMath::Fenced;
+        assert_eq!(spans("$$ title\nx", options, display), ["$$ title\nx"]);
+    }
+
+    #[test]
+    fn front_matter() {
+        fn header(style: FrontMatterStyle, source: &str) -> bool {
+            let options = options(Extensions {
+                front_matter: style,
+                ..Default::default()
+            });
+            !spans(source, options, SyntaxKind::FrontMatter).is_empty()
+        }
+        let yaml = "---\na: 1\n...";
+        let toml = "+++\na = 1\n+++";
+        let tagged = "---json\n{}\n---";
+        assert!(!header(FrontMatterStyle::Off, yaml));
+        assert!(header(FrontMatterStyle::Yaml, yaml));
+        assert!(!header(FrontMatterStyle::Yaml, toml));
+        assert!(header(FrontMatterStyle::Toml, toml));
+        assert!(!header(FrontMatterStyle::Toml, yaml));
+        assert!(header(FrontMatterStyle::YamlAndToml, yaml));
+        assert!(header(FrontMatterStyle::YamlAndToml, toml));
+        assert!(!header(FrontMatterStyle::YamlAndToml, tagged));
+        assert!(header(FrontMatterStyle::Tagged, tagged));
+    }
+
     #[test]
     fn selected_blocks() {
         let source = "> - before\n\n# [see][id] ##\n\n[id]: /first\n[id]: /second";
@@ -713,7 +929,8 @@ mod tests {
             ]
         );
 
-        let result = tokens("Write to me@example.org", markdown);
+        let gfm = options(Extensions::GFM);
+        let result = tokens("Write to me@example.org", gfm);
         assert_eq!(
             result,
             [
@@ -722,7 +939,7 @@ mod tests {
             ]
         );
 
-        let result = tokens("See www.example.com", markdown);
+        let result = tokens("See www.example.com", gfm);
         assert_eq!(
             result,
             [
@@ -747,7 +964,7 @@ mod tests {
                 max_inline_steps: Some(8),
                 ..Default::default()
             },
-            ..markdown
+            ..gfm
         };
         let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
         let result = tokens("Send mail@example.org", limited);
@@ -764,7 +981,7 @@ mod tests {
         for len in 1..=32 {
             let prefix = format!("{} ", "文".repeat(len));
             let source = format!("{prefix}mail@example.org today");
-            let result = tokens(&source, markdown);
+            let result = tokens(&source, gfm);
             assert_eq!(
                 result,
                 [
@@ -779,7 +996,7 @@ mod tests {
                     max_inline_steps: Some(len + 1),
                     ..Default::default()
                 },
-                ..markdown
+                ..gfm
             };
             let result = tokens(&source, limited);
             assert_eq!(
@@ -808,7 +1025,7 @@ mod tests {
 
     #[test]
     fn inline_groups() {
-        let options = ParseOptions::default();
+        let options = options(Extensions::GFM);
         let source = "# *a*\n\n| b |\n| --- |\n| [c][d] |\n\n[d]: /url";
         let syntax = record::<true, false>(source, options);
         assert!(syntax.groups.is_empty());
@@ -847,7 +1064,7 @@ mod tests {
 
     #[test]
     fn block_parsing() {
-        let markdown = ParseOptions::default();
+        let markdown = options(Extensions::GFM);
         let source = "[x][d]\n\n[d]: /target";
         let output = blocks(source, markdown);
         assert!(output.events.is_empty());
@@ -894,13 +1111,8 @@ mod tests {
         assert_eq!(output.cells, 2);
         assert!(matches!(output.blocks.as_slice(), [BlockEvent::Table(_)]));
 
-        let extended = ParseOptions {
-            syntax: Syntax {
-                dialect: Dialect::Extended,
-            },
-            ..markdown
-        };
-        let output = blocks("Term\n: definition", extended);
+        let notes = gfm_with_notes();
+        let output = blocks("Term\n: definition", notes);
         assert!(matches!(output.blocks.first(), Some(BlockEvent::Term)));
 
         let limited = ParseOptions {

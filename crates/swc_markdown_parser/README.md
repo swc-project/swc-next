@@ -28,9 +28,9 @@ Disabling both skips inline parsing. The closure passed to `parse` receives no
 entity tokens. Set `Sink::ENTITY_EVENTS` to `true` on a custom sink to emit
 character references as separate tokens without splitting retained inline text.
 
-The default dialect supports tables, task lists, front matter and fenced code.
-The extended dialect adds alerts, description lists, footnote references and
-inline math.
+The parser starts with plain Markdown. Set `options.syntax.extensions` to
+`Extensions::GFM` for tables, task lists, bare links and strikethrough.
+Customize individual fields for either Markdown or MDX.
 
 Set `Syntax::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
 expressions, comments, and module declarations. MDX events retain their source
