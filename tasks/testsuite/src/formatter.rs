@@ -231,8 +231,15 @@ struct CaseResult {
 }
 
 impl CaseResult {
+    fn known_divergence(&self) -> Option<&'static str> {
+        match self.status {
+            CaseStatus::Mismatched(reason) if self.is_valid_output() => reason,
+            _ => None,
+        }
+    }
+
     fn is_valid_output(&self) -> bool {
-        matches!(self.status, CaseStatus::Matched | CaseStatus::Mismatched)
+        matches!(self.status, CaseStatus::Matched | CaseStatus::Mismatched(_))
             && self.ast_parity == Some(true)
             && self.ast_error.is_none()
             && self.replays.idempotent().unwrap_or(self.is_range)
@@ -241,7 +248,7 @@ impl CaseResult {
 
 enum CaseStatus {
     Matched,
-    Mismatched,
+    Mismatched(Option<&'static str>),
     FormatError(String),
     ParseError(String),
     ExpectedParserError(String),
@@ -698,7 +705,11 @@ fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
     let invariant_failed = output_invariants.is_err();
     let status = match output_invariants {
         Ok(()) if matched => CaseStatus::Matched,
-        Ok(()) => CaseStatus::Mismatched,
+        Ok(()) => CaseStatus::Mismatched(KNOWN_DIVERGENCES.reason_for_fixture(
+            &case.relative_path,
+            &options,
+            &actual,
+        )),
         Err(OutputInvariantError::Unparsable) => {
             CaseStatus::UnparsableOutput("formatted output does not parse")
         }
@@ -913,14 +924,14 @@ fn build_report(
     let mismatched = results
         .iter()
         .filter(|result| {
-            is_comparison_result(result) && matches!(result.status, CaseStatus::Mismatched)
+            is_comparison_result(result) && matches!(result.status, CaseStatus::Mismatched(_))
         })
         .count();
     let mut migration = Migration::default();
     let mut known_divergences = BTreeMap::<&str, Vec<&CaseResult>>::new();
     for result in results {
         migration.record(&result.replays);
-        if let Some(reason) = KNOWN_DIVERGENCES.reason_for(result) {
+        if let Some(reason) = result.known_divergence() {
             known_divergences.entry(reason).or_default().push(result);
         }
     }
@@ -1065,7 +1076,7 @@ fn build_report(
             continue;
         }
         if (matches!(result.status, CaseStatus::Matched) && result.is_valid_output())
-            || KNOWN_DIVERGENCES.reason_for(result).is_some()
+            || result.known_divergence().is_some()
         {
             continue;
         }
@@ -1073,7 +1084,7 @@ fn build_report(
         failure.total += 1;
         match result.status {
             CaseStatus::Matched => {}
-            CaseStatus::Mismatched => failure.mismatched += 1,
+            CaseStatus::Mismatched(_) => failure.mismatched += 1,
             CaseStatus::FormatError(_) => failure.format_errors += 1,
             CaseStatus::ParseError(_)
             | CaseStatus::ExpectedParserError(_)
@@ -1163,9 +1174,9 @@ fn print_debug_results(results: &[CaseResult]) {
         println!("Options: {}", result.options);
         match &result.status {
             CaseStatus::Matched => println!("Snapshot matched"),
-            CaseStatus::Mismatched => {
+            CaseStatus::Mismatched(_) => {
                 println!("Snapshot mismatch");
-                if let Some(reason) = KNOWN_DIVERGENCES.reason_for(result) {
+                if let Some(reason) = result.known_divergence() {
                     println!("Known divergence: {reason}");
                 }
                 let (expected, actual) = result.debug_diff.as_ref().unwrap();

@@ -3,14 +3,14 @@ formatter * prettier 3.10.2 * js
 Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Fixture files: 956
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1154/1262 (91.44%)
-Snapshot matched: 1154/1262
-Range snapshots matched: 46/49
+Passed: 1153/1262 (91.36%)
+Snapshot matched: 1153/1262
+Range snapshots matched: 45/49
 AST parity: 1262/1262
 AST mismatched: 0/1262
 AST format errors: 0/1262
-Mismatched: 108/1262
-Known mismatches: 77/1262
+Mismatched: 109/1262
+Known mismatches: 78/1262
 Unclassified mismatches: 31/1262
 Format errors: 0/1262
 Panicked: 0/1262
@@ -320,6 +320,10 @@ Unsupported option sets: 1
 
 - js/ignore/semi/class-property.js (default options)
 - js/ignore/semi/class-property.js (semi: false)
+
+## Print tabbed indentation with the selected JavaScript statement
+
+- js/range/ignore-indentation.js (rangeEnd: 225, rangeStart: 222)
 
 # Failed
 

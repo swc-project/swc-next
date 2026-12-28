@@ -546,6 +546,16 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         ],
     },
     Divergence {
+        reason: "Print tabbed indentation with the selected JavaScript statement",
+        fixtures: &[Fixture {
+            path: "js/range/ignore-indentation.js",
+            options: &["rangeEnd: 225, rangeStart: 222"],
+            output: Some(ExpectedOutput::Sha256(
+                "ab61468289ec772cff0dbf089dd01b4725b0151d230318909fc476aaf84537bd",
+            )),
+        }],
+    },
+    Divergence {
         reason: "Indent ternary branches one level to keep the Doc independent of print settings",
         fixtures: &[
             fixture("js/ternaries/indent.js", &["tabWidth: 4"]),
@@ -718,18 +728,11 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
 ]);
 
 impl Divergences {
-    pub(super) fn reason_for(&self, result: &CaseResult) -> Option<&'static str> {
-        if !matches!(result.status, CaseStatus::Mismatched) || !result.is_valid_output() {
-            return None;
-        }
-        self.reason_for_fixture(&result.path, &result.options, None)
-    }
-
     pub(super) fn reason_for_fixture(
         &self,
         path: &str,
         options: &str,
-        output: Option<&str>,
+        output: &str,
     ) -> Option<&'static str> {
         self.0
             .iter()
@@ -737,9 +740,10 @@ impl Divergences {
                 divergence.fixtures.iter().any(|fixture| {
                     fixture.path == path
                         && fixture.options.contains(&options)
-                        && fixture.output.as_ref().is_none_or(|expected| {
-                            output.is_some_and(|text| expected.matches(text))
-                        })
+                        && fixture
+                            .output
+                            .as_ref()
+                            .is_none_or(|expected| expected.matches(output))
                 })
             })
             .map(|divergence| divergence.reason)
@@ -752,7 +756,7 @@ impl Divergences {
     ) -> Vec<String> {
         let mismatches = results
             .iter()
-            .filter(|result| matches!(result.status, CaseStatus::Mismatched))
+            .filter(|result| matches!(result.status, CaseStatus::Mismatched(_)))
             .map(|result| (result.path.as_str(), result.options.as_str()));
         self.stale_fixtures(config.fixture_roots, mismatches)
     }
@@ -822,18 +826,20 @@ mod tests {
         }
     }
 
+    fn mismatch_result(options: &str) -> CaseResult {
+        let reason = DIVERGENCES.reason_for_fixture(PATH, options, "output");
+        case_result(options, CaseStatus::Mismatched(reason))
+    }
+
     #[test]
     fn divergence_options() {
-        let mismatch = case_result("", CaseStatus::Mismatched);
-        assert_eq!(
-            DIVERGENCES.reason_for(&mismatch),
-            Some("Example divergence")
-        );
+        let mismatch = mismatch_result("");
+        assert_eq!(mismatch.known_divergence(), Some("Example divergence"));
         assert!(DIVERGENCES.stale_errors(JAVASCRIPT, &[mismatch]).is_empty());
 
         let matched = case_result("", CaseStatus::Matched);
-        let other_option = case_result("semi: false", CaseStatus::Mismatched);
-        assert_eq!(DIVERGENCES.reason_for(&other_option), None);
+        let other_option = mismatch_result("semi: false");
+        assert_eq!(other_option.known_divergence(), None);
         assert_eq!(
             DIVERGENCES
                 .stale_errors(JAVASCRIPT, &[matched, other_option])
@@ -844,19 +850,19 @@ mod tests {
 
     #[test]
     fn divergence_output_checks() {
-        let mut ast_mismatch = case_result("", CaseStatus::Mismatched);
+        let mut ast_mismatch = mismatch_result("");
         ast_mismatch.ast_parity = Some(false);
-        assert_eq!(DIVERGENCES.reason_for(&ast_mismatch), None);
+        assert_eq!(ast_mismatch.known_divergence(), None);
 
-        let mut unstable = case_result("", CaseStatus::Mismatched);
+        let mut unstable = mismatch_result("");
         unstable.replays.swc = Some(Replay::Changed);
-        assert_eq!(DIVERGENCES.reason_for(&unstable), None);
+        assert_eq!(unstable.known_divergence(), None);
 
         let invalid = case_result("", CaseStatus::StructuralError(String::new()));
-        assert_eq!(DIVERGENCES.reason_for(&invalid), None);
+        assert_eq!(invalid.known_divergence(), None);
 
         let panic = case_result("", CaseStatus::Panic(String::new()));
-        assert_eq!(DIVERGENCES.reason_for(&panic), None);
+        assert_eq!(panic.known_divergence(), None);
     }
 
     #[test]
@@ -871,12 +877,11 @@ mod tests {
             )],
         }]);
 
-        let preserved = SPELLING.reason_for_fixture(PATH, "", Some("@size: 1X;\n"));
+        let preserved = SPELLING.reason_for_fixture(PATH, "", "@size: 1X;\n");
         assert_eq!(preserved, Some("Keep case in interpolated units"));
 
-        let changed = SPELLING.reason_for_fixture(PATH, "", Some("@size: 1x;\n"));
+        let changed = SPELLING.reason_for_fixture(PATH, "", "@size: 1x;\n");
         assert_eq!(changed, None);
-        assert_eq!(SPELLING.reason_for_fixture(PATH, "", None), None);
     }
 
     #[test]
@@ -888,10 +893,10 @@ mod tests {
             fixtures: &[markdown_fixture(PATH, "_a**b_\n")],
         }]);
 
-        let preserved = SPELLING.reason_for_fixture(PATH, OPTIONS, Some("_a**b_\n"));
+        let preserved = SPELLING.reason_for_fixture(PATH, OPTIONS, "_a**b_\n");
         assert_eq!(preserved, Some("Preserve literal emphasis markers"));
 
-        let escaped = SPELLING.reason_for_fixture(PATH, OPTIONS, Some("_a\\*\\*b_\n"));
+        let escaped = SPELLING.reason_for_fixture(PATH, OPTIONS, "_a\\*\\*b_\n");
         assert_eq!(escaped, None);
     }
 }

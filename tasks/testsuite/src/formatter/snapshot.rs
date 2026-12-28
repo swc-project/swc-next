@@ -238,8 +238,7 @@ impl Results {
             // a rejected or non-idempotent result as intentional.
             let (path, options) = snapshot_key(&id);
             if !unstable
-                && let Some(reason) =
-                    KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
+                && let Some(reason) = KNOWN_DIVERGENCES.reason_for_fixture(path, options, &actual)
             {
                 self.known.entry(reason).or_default().push(id);
                 return Ok(());
