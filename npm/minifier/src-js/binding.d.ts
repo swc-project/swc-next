@@ -308,7 +308,7 @@ export interface MinifyApiOptions {
   parser?: ParserConfig
   /** Minifier configuration. */
   minifier?: MinifierConfig
-  /** Generator configuration. */
+  /** Generator configuration. Defaults `minify` to `true`. */
   generator?: GeneratorConfig
 }
 

@@ -448,7 +448,7 @@ impl From<JsManglePropsConfig> for PropertyMangleOptions {
 /// Minify JavaScript source without lowering TypeScript or JSX syntax.
 ///
 /// Compression and mangling use the minifier configuration. Compact printing
-/// is controlled independently by `generator.minify` and defaults to false.
+/// defaults to true and can be disabled with `generator.minify = false`.
 pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     let mut output = JsOutput::default();
     fn has_errors(diagnostics: &[Diagnostic]) -> bool {
@@ -519,7 +519,9 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Generate =======================
     {
-        let mut generator = GeneratorOptions::from(options.generator.unwrap_or_default());
+        let generator_options = options.generator.unwrap_or_default();
+        let mut generator = GeneratorOptions::from(generator_options);
+        generator.minify = generator_options.minify.unwrap_or(true);
         let source_map = options.source_map.unwrap_or(false);
         let filename = options.filename.as_deref().unwrap_or("input.js");
         generator.source_map_path = source_map.then(|| filename.into());
@@ -1005,5 +1007,28 @@ mod tests {
         );
         assert!(!has_error(&output));
         assert_eq!(output.code, "foo();");
+    }
+
+    #[test]
+    fn generator_minify_default() {
+        let output = minify_js(
+            "export function add(first, second) { return first + second; }",
+            JsMinifyApiOptions::default(),
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "export function add(n,r){return n+r}");
+
+        let pretty = minify_js(
+            "export function add(first, second) { return first + second; }",
+            JsMinifyApiOptions {
+                generator: Some(crate::js::generator::JsGeneratorConfig {
+                    minify: Some(false),
+                    ..Default::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(!has_error(&pretty));
+        assert!(pretty.code.contains('\n'));
     }
 }

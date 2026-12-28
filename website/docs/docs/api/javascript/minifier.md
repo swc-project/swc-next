@@ -29,9 +29,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 ```js
 import { minifySync } from "@swc-next/minifier";
 
-const { code } = minifySync("export function add(first, second) { return first + second; }", {
-  generator: { minify: true },
-});
+const { code } = minifySync("export function add(first, second) { return first + second; }");
 // export function add(n,r){return n+r}
 ```
 
@@ -54,7 +52,7 @@ The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/d
 | `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. When `parser.comments` is omitted, `"all"` parses all comments and `"none"` still reads optimizer annotations such as `/*#__PURE__*/`. |
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser source type, language, comments, parentheses, or semantic checks. |
 | [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
-| `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
+| `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{ minify: true }` | Configure code generation formatting. Defaults `minify` to `true`; pass `generator: { minify: false }` for formatted output. |
 
 ### parser
 
@@ -125,7 +123,6 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
   minifier: {
     compress: { defines: { "process.env.NODE_ENV": "production" } },
   },
-  generator: { minify: true },
 });
 // ""
 ```

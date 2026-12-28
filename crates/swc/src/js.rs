@@ -89,7 +89,7 @@ pub struct JsMinifyApiOptions {
     /// Minifier configuration.
     #[cfg(feature = "js_minifier")]
     pub minifier: Option<minifier::JsMinifierConfig>,
-    /// Generator configuration.
+    /// Generator configuration. Defaults `minify` to `true`.
     #[cfg(feature = "js_generator")]
     pub generator: Option<generator::JsGeneratorConfig>,
 }

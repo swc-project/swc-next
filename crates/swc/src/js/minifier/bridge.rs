@@ -52,7 +52,7 @@ pub struct MinifyApiOptions {
     /// Minifier configuration.
     #[bridge(ts_type = "MinifierConfig")]
     pub minifier: Option<JsMinifierConfig>,
-    /// Generator configuration.
+    /// Generator configuration. Defaults `minify` to `true`.
     pub generator: Option<JsGeneratorConfig>,
 }
 
