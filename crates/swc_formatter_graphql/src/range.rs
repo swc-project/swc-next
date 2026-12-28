@@ -93,6 +93,6 @@ impl RangeDocumentProducer for GraphqlDocumentProducer {
         }
         .definitions(&mut w, &tokens[begin..finish], start, end);
         let doc = RangeDocument::from_source_line(source, start..end, w.finish());
-        Ok(Some(doc))
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }

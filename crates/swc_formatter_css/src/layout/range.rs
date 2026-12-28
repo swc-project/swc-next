@@ -84,7 +84,7 @@ impl RangeDocumentProducer for CssDocumentProducer {
             selection.items.finish_document(&mut writer, source);
         }
         let doc = RangeDocument::from_source_line(source, start..end, writer.finish());
-        Ok(Some(doc))
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }
 

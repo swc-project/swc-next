@@ -156,6 +156,48 @@ impl<'a> RangeDocument<'a> {
         self.source_range
     }
 
+    /// Include a tabbed indentation in the edit when the language owns the
+    /// entire gap before the selection. A line containing other text keeps
+    /// its original prefix. The printer resolves tab stops from the Doc.
+    pub fn with_leading_indent(self, allocator: &'a Allocator, source: &str) -> Self {
+        let indent = self.indent;
+        if !indent.contains('\t') || indent != self.line_prefix {
+            return self;
+        }
+        // Spaces after the last tab are fixed alignment, including when
+        // the rest of the indentation prints with tabs.
+        let prefix = indent.trim_end_matches(' ');
+        if !prefix.bytes().all(|byte| matches!(byte, b' ' | b'\t')) {
+            return self;
+        }
+        let Range { start, end } = self.source_range;
+        let Some(before) = source
+            .get(..start as usize)
+            .and_then(|s| s.strip_suffix(indent))
+        else {
+            return self;
+        };
+        if before.is_empty() {
+            return Self::new(0..end, "", "", self.document);
+        }
+        // A line break emits indentation on the first selected line. Keep
+        // CRLF together and preserve any trailing spaces on the previous line.
+        let Some(previous) = before
+            .strip_suffix("\r\n")
+            .or_else(|| before.strip_suffix(['\r', '\n']))
+        else {
+            return self;
+        };
+        let mut writer = Writer::new(allocator);
+        writer.absolute_indent_prefix(prefix, |w| {
+            w.align_spaces(indent.len() - prefix.len(), |w| {
+                w.literal_line_with_indent();
+                w.write_doc(&self.document);
+            });
+        });
+        Self::new(previous.len() as u32..end, "", "", writer.finish())
+    }
+
     /// Transform the selected Doc while retaining its original range and line context.
     pub fn try_map_document<E>(
         mut self,

@@ -260,12 +260,13 @@ impl<'ast> Formatter<'ast, '_> {
             - prefix
                 .trim_start_matches(is_source_horizontal_whitespace)
                 .len()];
-        Ok(Some(RangeDocument::new(
+        let selection = RangeDocument::new(
             span.start..span.end,
             prefix,
             indent.trim_start_matches('\u{feff}'),
             doc,
-        )))
+        );
+        Ok(Some(selection.with_leading_indent(self.allocator, source)))
     }
 
     pub(super) fn preserve_range_in(&mut self, span: Span) {

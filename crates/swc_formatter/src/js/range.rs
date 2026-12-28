@@ -16,7 +16,9 @@ use crate::{BuiltinFormatters, printed_edit};
 /// The edit covers the intersecting statements in the innermost statement list
 /// and their attached comments. If a leading annotation prevents inserting a
 /// required separator on the first selected line, the edit can start at the
-/// end of the preceding statement to add its terminator.
+/// end of the preceding statement to add its terminator. When the first
+/// statement follows only spaces and tabs on its line and the indentation
+/// contains a tab, the edit includes the indentation and preceding line break.
 ///
 /// A selection within a block expands to its braces if it touches either
 /// brace or covers only whitespace between statements. Selecting a brace of

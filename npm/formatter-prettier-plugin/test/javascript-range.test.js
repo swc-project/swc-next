@@ -219,7 +219,7 @@ describe("Prettier plugin range formatting", { skip }, () => {
     assert.equal(before.cursorOffset, 3);
   });
 
-  test("tab stops determine the available width without rewriting the source prefix", async () => {
+  test("the printer lays out the selected indentation and relocates the cursor", async () => {
     const source = "function f( ){\n \tcall(first,second);\n}";
     const start = source.indexOf("first");
     const options = {
@@ -236,12 +236,12 @@ describe("Prettier plugin range formatting", { skip }, () => {
     });
     assert.equal(
       narrow.formatted,
-      "function f( ){\n \tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}",
+      "function f( ){\n\tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}",
     );
     assert.equal(narrow.cursorOffset, narrow.formatted.indexOf("second") + 2);
     assert.equal(
       await prettier.format(source, { ...options, printWidth: 24 }),
-      source.replace("first,second", "first, second"),
+      "function f( ){\n\tcall(first, second);\n}",
     );
   });
 

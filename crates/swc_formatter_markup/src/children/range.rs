@@ -51,7 +51,14 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
             w.hard_line();
         }
         let doc = RangeDocument::from_source_line(source, start..end, w.finish());
-        Ok(Some(doc))
+        // Gaps in mixed or preserved content can be character data.
+        if f.dialect() == Dialect::Xml
+            || f.preserve_whitespace
+            || options.html_whitespace_sensitivity == HtmlWhitespaceSensitivity::Strict
+        {
+            return Ok(Some(doc));
+        }
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }
 
