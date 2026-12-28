@@ -1,9 +1,9 @@
 transform_v1 * typescript
 ========================
-Positive Passed: 14290/16213 (88.14%)
+Positive Passed: 14292/16215 (88.14%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/16213 (0.00%)
-Skipped: 1912/16213 (11.79%)
+Panicked: 0/16215 (0.00%)
+Skipped: 1912/16215 (11.79%)
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/constEnumErrors.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedModulesExportDeclarationType.ts - virtual: /test2.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/privacyGloImport.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent

@@ -1,9 +1,9 @@
 minifier_exec * test262
 ========================
-Positive Passed: 36367/37296 (97.51%)
+Positive Passed: 36371/37300 (97.51%)
 Negative Passed: 54/54 (100.00%)
-Panicked: 0/37350 (0.00%)
-Skipped: 835/37350 (2.24%)
+Panicked: 0/37354 (0.00%)
+Skipped: 835/37354 (2.24%)
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-block.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-for-in.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-for-of.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all

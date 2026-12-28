@@ -1,5 +1,21 @@
 parser * test262
 ========================
-Positive Passed: 92077/92077 (100.00%)
-Negative Passed: 8944/8944 (100.00%)
-Panicked: 0/101021 (0.00%)
+Positive Passed: 92269/92285 (99.98%)
+Negative Passed: 8954/8954 (100.00%)
+Panicked: 0/101239 (0.00%)
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-lower-case-z-matches-end-of-buffer-u-mode.js - sloppy: semantic: Invalid regular expression literal at 864..870
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-lower-case-z-matches-end-of-buffer-u-mode.js - strict: semantic: Invalid regular expression literal at 878..884
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-lower-case-z-matches-end-of-buffer-v-mode.js - sloppy: semantic: Invalid regular expression literal at 879..885
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-lower-case-z-matches-end-of-buffer-v-mode.js - strict: semantic: Invalid regular expression literal at 893..899
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-a-matches-start-of-buffer-u-mode.js - sloppy: semantic: Invalid regular expression literal at 736..742
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-a-matches-start-of-buffer-u-mode.js - strict: semantic: Invalid regular expression literal at 750..756
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-a-matches-start-of-buffer-v-mode.js - sloppy: semantic: Invalid regular expression literal at 751..757
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-a-matches-start-of-buffer-v-mode.js - strict: semantic: Invalid regular expression literal at 765..771
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-z-matches-lineterminatorsequence-end-of-buffer-u-mode.js - sloppy: semantic: Invalid regular expression literal at 1353..1359
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-z-matches-lineterminatorsequence-end-of-buffer-u-mode.js - strict: semantic: Invalid regular expression literal at 1367..1373
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-z-matches-lineterminatorsequence-end-of-buffer-v-mode.js - sloppy: semantic: Invalid regular expression literal at 1368..1374
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/slash-upper-case-z-matches-lineterminatorsequence-end-of-buffer-v-mode.js - strict: semantic: Invalid regular expression literal at 1382..1388
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/syntax/u-mode.js - sloppy: semantic: Invalid regular expression literal at 490..495
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/syntax/u-mode.js - strict: semantic: Invalid regular expression literal at 504..509
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/syntax/v-mode.js - sloppy: semantic: Invalid regular expression literal at 505..510
+Failed: fixtures/test262/test/built-ins/RegExp/buffer-boundaries/syntax/v-mode.js - strict: semantic: Invalid regular expression literal at 519..524
