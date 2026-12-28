@@ -4,9 +4,6 @@ export interface FormatRangeOptions {
   filepath?: string;
   singleQuote?: boolean;
   trailingCommas?: "all" | "es5" | "none";
-  lineWidth?: number;
-  indentWidth?: number;
-  indentStyle?: "space" | "tab";
   includeEmbeds?: boolean;
 }
 

@@ -83,10 +83,10 @@ export declare const enum SourceType {
 }
 
 /** Produces a stylesheet document. */
-export declare function formatCssDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, includeEmbeds: boolean, styleBlock: boolean): Uint8Array
+export declare function formatCssDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, includeEmbeds: boolean, styleBlock: boolean): Uint8Array
 
 /** Produces a stylesheet selection with its actual UTF-16 bounds. */
-export declare function formatCssRangeDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, includeEmbeds: boolean, start: number, end: number): Uint8Array
+export declare function formatCssRangeDocBufferSync(source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, includeEmbeds: boolean, start: number, end: number): Uint8Array
 
 /** Produces a GraphQL document. */
 export declare function formatGraphqlDocBufferSync(source: string, bracketSpacing: boolean): Uint8Array
@@ -113,10 +113,10 @@ export declare function formatJsRangeDocBufferSync(source: string, parser: numbe
 export declare function formatJsTemplateCallDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array, codeFence: boolean): Uint8Array
 
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
-export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean): Uint8Array
+export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, includeEmbeds: boolean, mdx: boolean): Uint8Array
 
 /** Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds. */
-export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array
+export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean, lineEnding: number): Uint8Array
 
 /** Produces a markup document. */
 export declare function formatMarkupDocBufferSync(source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, template: boolean): Uint8Array
@@ -125,7 +125,7 @@ export declare function formatMarkupDocBufferSync(source: string, dialect: numbe
 export declare function formatMarkupRangeDocBufferSync(source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, start: number, end: number): Uint8Array
 
 /** Produces a YAML document with space-only indentation. */
-export declare function formatYamlDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array
+export declare function formatYamlDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array
 
 /** Produces a YAML selection with its actual UTF-16 bounds. */
-export declare function formatYamlRangeDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean, start: number, end: number): Uint8Array
+export declare function formatYamlRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean, start: number, end: number): Uint8Array

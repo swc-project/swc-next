@@ -32,8 +32,9 @@ test("native replacement layout uses the original column and configured line end
   const source =
     "\uFEFFconst emoji='😀';\r\nfunction f( ){\r\n    call(first,second); // keep\r\n}\r\n\r\n";
   const start = source.indexOf("first");
-  const layout = { lineWidth: 21, lineEnding: "crlf" };
-  const document = formatRange(source, { start, end: start + 1 }, layout);
+  const syntax = { lineEnding: "crlf" };
+  const layout = { lineWidth: 21, ...syntax };
+  const document = formatRange(source, { start, end: start + 1 }, syntax);
   const edit = printRange(source, document, layout);
   assert.equal(
     source.slice(edit.start, edit.end),
@@ -44,7 +45,7 @@ test("native replacement layout uses the original column and configured line end
     "call(\r\n      first,\r\n      second,\r\n    ); // keep",
   );
   const whole = "\uFEFFlet a=1;";
-  const full = formatRange(whole, { start: 0, end: whole.length }, layout);
+  const full = formatRange(whole, { start: 0, end: whole.length }, syntax);
   assert.deepEqual(printRange(whole, full, layout), {
     start: 0,
     end: whole.length,

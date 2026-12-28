@@ -4,14 +4,11 @@ export const proseWrapModes = ["preserve", "always", "never"];
 
 export function formatYamlDoc(binding, source, options, range) {
   const {
-    indentWidth = 2,
     proseWrap = "preserve",
     singleQuote = false,
     bracketSpacing = true,
     trailingCommas = "all",
   } = options;
-  if (!Number.isInteger(indentWidth) || indentWidth < 0 || indentWidth > 64)
-    throw new RangeError("invalid YAML indentWidth");
   const mode = proseWrapModes.indexOf(proseWrap);
   if (mode < 0) throw new TypeError("invalid YAML proseWrap");
   if (typeof singleQuote !== "boolean")
@@ -23,7 +20,6 @@ export function formatYamlDoc(binding, source, options, range) {
 
   const args = [
     source,
-    indentWidth,
     mode,
     singleQuote,
     bracketSpacing,

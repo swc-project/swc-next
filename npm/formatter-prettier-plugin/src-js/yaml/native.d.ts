@@ -1,6 +1,4 @@
 export interface FormatRangeOptions {
-  /** YAML uses spaces for indentation. Defaults to 2. */
-  indentWidth?: number;
   proseWrap?: "preserve" | "always" | "never";
   singleQuote?: boolean;
   bracketSpacing?: boolean;

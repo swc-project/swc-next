@@ -5,10 +5,7 @@
 
 use swc_next::js::parser::JsParserConfig as ParserConfig;
 use swc_next_bridge::bridge;
-use swc_next_formatter::js::{
-    FormatOptions, JsFormatterConfig,
-    bridge::{FormatDocOutput, RangeHost, format_range_doc},
-};
+use swc_next_formatter::js::bridge::{FormatDocOutput, JsDocOptions, RangeHost, format_range_doc};
 use swc_next_formatter_host::InputOrigin;
 
 fn input_origin(code_fence: bool) -> InputOrigin {
@@ -27,7 +24,7 @@ fn input_origin(code_fence: bool) -> InputOrigin {
 pub fn format_js_doc_buffer_sync(
     source: String,
     parser: Option<ParserConfig>,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     include_embeds: bool,
     code_fence: bool,
 ) -> Result<FormatDocOutput, String> {
@@ -48,7 +45,7 @@ pub fn format_js_doc_buffer_sync(
 pub fn format_js_range_doc_buffer_sync(
     source: String,
     parser: Option<ParserConfig>,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     start: u32,
     end: u32,
     include_embeds: bool,
@@ -59,7 +56,6 @@ pub fn format_js_range_doc_buffer_sync(
         parser.map(Into::into),
         options,
         start..end,
-        FormatOptions::default(),
         RangeHost::Prettier {
             input_origin: input_origin(code_fence),
             formatted_arguments: include_embeds.then_some(&[]),
@@ -75,7 +71,7 @@ pub fn format_js_range_doc_buffer_sync(
 pub fn format_js_template_call_doc_buffer_sync(
     source: String,
     parser: Option<ParserConfig>,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     start: u32,
     end: u32,
     formatted_arguments: Vec<u8>,
@@ -92,7 +88,6 @@ pub fn format_js_template_call_doc_buffer_sync(
         parser.map(Into::into),
         options,
         start..end,
-        FormatOptions::default(),
         RangeHost::Prettier {
             input_origin: input_origin(code_fence),
             formatted_arguments: Some(&formatted),
@@ -108,7 +103,7 @@ pub fn format_js_template_call_doc_buffer_sync(
 pub fn format_js_native_range_doc_buffer_sync(
     source: String,
     parser: Option<ParserConfig>,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     start: u32,
     end: u32,
 ) -> Result<FormatDocOutput, String> {
@@ -117,7 +112,6 @@ pub fn format_js_native_range_doc_buffer_sync(
         parser.map(Into::into),
         options,
         start..end,
-        FormatOptions::from_parts(Default::default(), Default::default()),
         RangeHost::Native,
     )
 }

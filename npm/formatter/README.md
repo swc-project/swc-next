@@ -18,7 +18,7 @@ Document buffers require matching package versions. The document encoder can be 
 
 ### Range formatting
 
-Pass the complete source and a half-open UTF-16 selection to the language plugin. It returns the actual replacement bounds and an unprinted SWCD buffer. Pass that result and the same source to `printRange` to obtain a text edit. Use the same layout options for both calls.
+Pass the complete source and a half-open UTF-16 selection to the language plugin. It returns the actual replacement bounds and an unprinted SWCD buffer. Pass that result and the same source to `printRange` to obtain a text edit. Set line width and indentation on `printRange`. When JavaScript, markup, or Markdown can contain JSX, pass the same `lineEnding` to both calls to preserve literal newlines in attributes.
 
 ```js
 import { formatRange } from "@swc-next/formatter-prettier-plugin/javascript/native";
@@ -27,7 +27,6 @@ import { printRange } from "@swc-next/formatter";
 const source = "const xs=get();\n[0].forEach(log);";
 const layout = { lineWidth: 80, indentWidth: 2 };
 const document = formatRange(source, { start: 6, end: 8 }, {
-  ...layout,
   semicolons: "as-needed",
 });
 const edit = printRange(source, document, layout);

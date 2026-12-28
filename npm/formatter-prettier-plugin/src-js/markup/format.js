@@ -37,8 +37,6 @@ export function formatMarkupDoc(binding, source, options, range) {
     htmlWhitespaceSensitivity = "css",
     vueIndentScriptAndStyle = false,
     includeEmbeds = true,
-    lineWidth = 80,
-    indentStyle = "space",
   } = options;
   const mode = dialects.indexOf(dialect);
   const whitespace = whitespaceModes.indexOf(htmlWhitespaceSensitivity);
@@ -55,7 +53,7 @@ export function formatMarkupDoc(binding, source, options, range) {
     whitespace,
     vueIndentScriptAndStyle,
     includeEmbeds,
-    encodeFormatterConfig({ ...options, lineWidth, indentStyle }),
+    encodeFormatterConfig(options),
   ];
   const result = range
     ? binding.formatMarkupRangeDocBufferSync(...args, range.start, range.end)
