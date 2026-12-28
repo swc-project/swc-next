@@ -5257,6 +5257,16 @@ fn mdx_components() {
         "> <Box\n>   title=\"one\n> two\"\n> />\n",
     );
 
+    check_mdx(
+        "- item\n<Box title=\"one\n  two\"/>\nnext",
+        "- item\n  <Box\n    title=\"one\n  two\"\n  />\n\nnext\n",
+    );
+
+    check_mdx(
+        "> item\n> {value} <Icon\n> title=\"one\" />\nnext",
+        "> item\n> {value} <Icon\n> title=\"one\" />\n\nnext\n",
+    );
+
     let mut wide = mdx_options();
     wide.layout.indent_width = 4.try_into().unwrap();
     let source = "> - intro\n>   <Box title={`one\n>   \n>       two`}/>";

@@ -1262,6 +1262,10 @@ fn mdx_paragraphs() {
     let source = "> 1. a\n>    {foo}\n";
     assert_eq!(format(source, wide_indent, mdx), source);
 
+    let source = "- a\n  {{ value | upcase }} text\nnext\n";
+    let expected = "- a\n  {{ value | upcase }} text\n  next\n";
+    assert_eq!(format(source, layout, mdx), expected);
+
     let mut plain = mdx;
     plain.extensions_mut().liquid = false;
     for syntax in [mdx, plain] {

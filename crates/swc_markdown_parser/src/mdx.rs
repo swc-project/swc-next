@@ -29,6 +29,7 @@ impl Projection {
             || !lines[..lines.len() - 1]
                 .iter()
                 .any(|line| memchr::memchr2(b'<', b'{', line.content_bytes(source)).is_some())
+            || crate::source::contiguous_content(source, lines).is_some()
         {
             return None;
         }
@@ -108,6 +109,41 @@ pub(super) fn continues_on_line(source: &str, line: SourceLine, liquid: bool) ->
         }
     }
     continues_paragraph(source, std::slice::from_ref(&line))
+}
+
+/// An MDX flow run can start on a lazy continuation. Subsequent rows must
+/// carry the container prefix. Return the number of protected rows after
+/// the opener and whether prose resumes on the closing row.
+pub(super) fn container_flow(
+    source: &str,
+    text: &str,
+    following: impl Iterator<Item = SourceLine>,
+) -> (usize, bool) {
+    if let Some(run) = flow_run(text) {
+        return (0, run.prose);
+    }
+    let mut projected = text.to_owned();
+    let mut next_probe = 0;
+    let mut count = 0;
+    let mut rows = following.take_while(|line| !line.lazy).peekable();
+    while let Some(row) = rows.next() {
+        count += 1;
+        projected.push('\n');
+        projected.push_str(row.content_text(source));
+        // Grow the probe geometrically even when a long JS expression
+        // contains many potential tag closers.
+        if projected.len() < next_probe && rows.peek().is_some() {
+            continue;
+        }
+        if let Some(run) = flow_run(&projected) {
+            let rows = memchr::memchr_iter(b'\n', &projected.as_bytes()[..run.end]).count();
+            return (rows, run.prose);
+        }
+        next_probe = projected.len().saturating_mul(2);
+    }
+    // An unclosed run cannot accept a lazy row. Keep the projected suffix
+    // opaque so malformed openers in it do not rescan the same lines.
+    (count, false)
 }
 
 pub(super) fn continues_paragraph(source: &str, lines: &[SourceLine]) -> Option<bool> {
