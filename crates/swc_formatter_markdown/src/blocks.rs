@@ -741,8 +741,7 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
-            let placement = if self.prose_wrap == ProseWrap::Preserve
-                && let Some(before) = previous
+            let placement = if let Some(before) = previous
                 && matches!(before.kind, BlockKind::Definition(_))
                 && !has_blank_line(self.text(before.span().end..block.span().start))
             {
@@ -854,19 +853,17 @@ impl<'a> Formatter<'a, '_, '_> {
                     return source_blank();
                 }
                 BlockKind::Heading(heading) if heading.opening().is_none() => {
-                    if self.prose_wrap == ProseWrap::Preserve
-                        && self.setext_needs_definition(next, heading)
-                    {
+                    if self.setext_needs_definition(next, heading) {
                         return source_blank();
                     }
                     // Adjacent definitions at the start of a Setext paragraph share
-                    // its original source range. Keep a single-line definition separate.
+                    // its original source range. A single definition can itself reflow.
                     let previous_definition = siblings
                         .iter()
                         .rev()
                         .nth(1)
                         .is_some_and(|block| matches!(block.kind, BlockKind::Definition(_)));
-                    return source_blank() || (previous.lines.len() == 1 && !previous_definition);
+                    return source_blank() || !previous_definition;
                 }
                 _ => {}
             }

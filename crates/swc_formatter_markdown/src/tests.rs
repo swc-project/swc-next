@@ -804,12 +804,18 @@ fn definition_paragraphs() {
     let source = "[ref]: /manual\ntitle\n===\n";
     assert_eq!(preserve(source), "[ref]: /manual\n\ntitle\n===\n");
 
+    let source = "[ref]: /manual\n  \"Title\"\nGuide\n===\n";
+    assert_eq!(preserve(source), "[ref]: /manual \"Title\"\n\nGuide\n===\n");
+
     let layout = PrintOptions::default();
     for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
         let syntax = SyntaxOptions {
             prose_wrap,
             ..Default::default()
         };
+        let source = "[ref]: /manual\n2024. Release notes\n---\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "[//]: # \"x\"\n<img src=\"a\"/>\ntext **b**\n";
         let result = format(source, layout, syntax);
         let document = parse(&result);
@@ -1203,6 +1209,42 @@ fn mdx_paragraphs() {
         ..Default::default()
     };
 
+    let narrow = PrintOptions {
+        line_width: 18,
+        ..layout
+    };
+    let source = "<B /> version one to\n2. new entry\n";
+    let result = format(source, narrow, mdx);
+    assert_eq!(result, "<B /> version one\nto 2. new entry\n");
+    assert!(
+        matches!(mdx.parse(&result).blocks.as_slice(), [block] if matches!(block.kind, BlockKind::Paragraph(_)))
+    );
+
+    let source = "<B /> version one to\n2. new\n3. more\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one\nto 2. new 3. more\n"
+    );
+
+    let source = "<B /> version one to\n2. new\nkeep this line\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one to 2. new\nkeep this line\n"
+    );
+
+    let source = "<B /> version one to\n2. new  \n3. more\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one to 2. new  \n3. more\n"
+    );
+
+    let source = "<B /> version one to  \n2. new\n";
+    assert_eq!(format(source, narrow, mdx), source);
+
+    let source = "<B /> Read [the guide](\nurl) before you start.\n";
+    let result = format(source, narrow, mdx);
+    assert_eq!(result, "<B /> Read\n[the guide](url)\nbefore you start.\n");
+
     let source = "- <Button>Go</Button>\nmore\n";
     assert_eq!(
         format(source, layout, mdx),
@@ -1359,11 +1401,19 @@ fn nested_list_openings() {
         "- parent\n  02. `start\n     |---|\n      end`\n  3. next item\n"
     );
 
-    let source = "- parent\n  2. Key|Val\n     ---|---\n     a|b\n  3. created in\n     1991.\n";
-    assert_eq!(
-        preserve(source),
-        "- parent\n  2. Key   | Val |\n     | --- | --- |\n     | a   | b   |\n  3. created in 1991.\n"
-    );
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+        let source =
+            "- parent\n  2. Key|Val\n     ---|---\n     a|b\n  3. created in\n     1991.\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "- parent\n  2. Key   | Val |\n     | --- | --- |\n     | a   | b   |\n  3. created in 1991.\n"
+        );
+    }
 
     let source = "- parent\n  2. Key | Val\n     --- | ---\n  3. next\n\n     > one   two\n";
     assert_eq!(
@@ -1462,6 +1512,12 @@ fn prose_wrap_boundaries() {
 
     let source = "a bcd  \nx y\n";
     assert_eq!(wrap(source), "a\nbcd  \nx y\n");
+
+    let source = "Total  \n= $125.00 due\n";
+    assert_eq!(wrap(source), "Total  \n= $125.00\ndue\n");
+
+    let source = "a run:\n    ```sh\n    npm i\n    ```\n";
+    assert_eq!(wrap(source), "a run:\n`sh     npm i     `\n");
 
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");

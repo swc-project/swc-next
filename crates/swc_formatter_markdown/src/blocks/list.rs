@@ -368,7 +368,6 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let opening_bullets = opening_bullets.unwrap_or_default();
         let delimiter = if matches!(container, Container::Item(_))
-            && self.prose_wrap == ProseWrap::Preserve
             && let Some(before) = previous
             && matches!(before.kind, BlockKind::Paragraph(_))
         {
