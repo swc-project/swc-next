@@ -1191,6 +1191,7 @@ fn factor_call(
         || right.optional(ast)
         || left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
+        || !equiv::same_purity(ast, Expr::CallExpression(left), Expr::CallExpression(right))
         || annotated_test(ast, span)
     {
         return None;
@@ -1317,7 +1318,7 @@ fn factor_new(
 ) -> Option<Expr> {
     if left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
-        || left.pure(ast) != right.pure(ast)
+        || !equiv::same_purity(ast, Expr::NewExpression(left), Expr::NewExpression(right))
         || annotated_test(ast, span)
     {
         return None;

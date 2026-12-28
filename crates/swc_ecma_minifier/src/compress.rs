@@ -5324,6 +5324,7 @@ mod tests {
     fn script_options() -> Options {
         Options {
             source_type: swc_next_ecma_ast::SourceType::Script,
+            preserve_parens: false,
             ..Options::default()
         }
     }
@@ -5537,6 +5538,19 @@ mod tests {
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
         assert!(output.contains(":/* #__PURE__ */new "));
 
+        let output = minify_with_comments("function f(c,g){c ? /*#__PURE__*/g(1) : g(2)}");
+        assert_eq!(output, "function f(_,n){_||n(2)}");
+
+        let output = minify_with_comments("function f(c,g){return c ? /*#__PURE__*/g(1) : g(2)}");
+        assert_eq!(output, "function f(_,n){return _?/* #__PURE__ */n(1):n(2)}");
+
+        let output =
+            minify_with_comments("function f(c,G){return c ? /*#__PURE__*/new G(1) : new G(2)}");
+        assert_eq!(
+            output,
+            "function f(n,_){return n?/* #__PURE__ */new _(1):new _(2)}"
+        );
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */h()?"));
 
@@ -5573,21 +5587,12 @@ mod tests {
             minify_with_comments("function f(){var a=/*#__PURE__*/((g()).a(),1);return 1}");
         assert!(output.contains("g().a()"));
 
-        let options = Options {
-            preserve_parens: false,
-            ..script_options()
-        };
-        let output =
-            minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
-        let output = minify_parsed_with_comments(&output, options);
+        let output = minify_with_comments("function f(C){(/*#__PURE__*/new C()).m()}");
+        let output = minify_with_comments(&output);
         assert!(output.contains(".m()"));
 
-        let options = Options {
-            preserve_parens: false,
-            ..script_options()
-        };
-        let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
-        let output = minify_parsed_with_comments(&output, options);
+        let output = minify_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}");
+        let output = minify_with_comments(&output);
         assert!(output.contains(".h(1)"));
 
         let allocator = Allocator::new();

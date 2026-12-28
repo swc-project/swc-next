@@ -215,7 +215,7 @@ fn is_pure_expr(ast: &Ast<'_>, expr: Expr) -> bool {
 /// Whether both calls or both `new` expressions have a `/* #__PURE__ */`
 /// annotation, or neither has one. One copy can replace the other only then:
 /// an unused annotated call can be dropped.
-fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
+pub(super) fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
     is_pure_expr(ast, left) == is_pure_expr(ast, right)
 }
 

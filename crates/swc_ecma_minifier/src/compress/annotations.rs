@@ -50,14 +50,9 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
 /// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
 /// a marked call or `new` node before it, in parentheses when needed.
 pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
-    let source = ast.source().as_bytes();
-    let is_pure = |comment: &swc_next_ecma_ast::Comment| {
-        comment.kind == CommentKind::Block
-            && matches!(
-                ast.get_utf8(comment.value(source)).as_bytes().trim_ascii(),
-                b"@__PURE__" | b"#__PURE__"
-            )
-    };
+    let source_str = ast.source();
+    let source = source_str.as_bytes();
+    let is_pure = |comment: &swc_next_ecma_ast::Comment| comment.is_pure(source_str);
     if !ast.comments().iter().any(is_pure) {
         return;
     }

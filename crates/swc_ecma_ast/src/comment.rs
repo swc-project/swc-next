@@ -55,6 +55,33 @@ impl Comment {
     }
 
     /// Returns whether `body` (the text inside a `/* ... */` block comment,
+    /// excluding `/*` and `*/`) is a pure call annotation (`#__PURE__` or
+    /// `@__PURE__`).
+    #[inline]
+    pub fn is_pure_body(body: &[u8]) -> bool {
+        matches!(body.trim_ascii(), b"#__PURE__" | b"@__PURE__")
+    }
+
+    /// Returns whether this comment is a pure call annotation
+    /// (`/* #__PURE__ */` or `/* @__PURE__ */`).
+    #[inline]
+    pub fn is_pure(&self, source: &str) -> bool {
+        if self.kind != CommentKind::Block {
+            return false;
+        }
+        let Some(raw) = source
+            .as_bytes()
+            .get(self.span.start as usize..self.span.end as usize)
+        else {
+            return false;
+        };
+        let Some(body) = raw.strip_prefix(b"/*").and_then(|s| s.strip_suffix(b"*/")) else {
+            return false;
+        };
+        Self::is_pure_body(body)
+    }
+
+    /// Returns whether `body` (the text inside a `/* ... */` block comment,
     /// excluding `/*` and `*/`) is a compiler optimizer annotation:
     /// `#__PURE__`, `@__PURE__`, `#__NO_SIDE_EFFECTS__`, `@__NO_SIDE_EFFECTS__`,
     /// `#__NOINLINE__`, `@__NOINLINE__`, `#__INLINE__`, or `@__INLINE__`.
@@ -253,5 +280,20 @@ mod tests {
         assert!(!is_annotation("/* __PURE__ */", CommentKind::Block));
         assert!(!is_annotation("/* #__PURE__ extra */", CommentKind::Block));
         assert!(!is_annotation("/*! license */", CommentKind::Block));
+    }
+
+    #[test]
+    fn pure_comments() {
+        let is_pure = |source: &str, kind: CommentKind| {
+            Comment::new(Span::new(0, source.len() as u32), kind).is_pure(source)
+        };
+
+        assert!(is_pure("/*#__PURE__*/", CommentKind::Block));
+        assert!(is_pure("/* @__PURE__ */", CommentKind::Block));
+
+        assert!(!is_pure("/*#__NO_SIDE_EFFECTS__*/", CommentKind::Block));
+        assert!(!is_pure("/*#__NOINLINE__*/", CommentKind::Block));
+        assert!(!is_pure("// #__PURE__", CommentKind::Line));
+        assert!(!is_pure("/* #__PURE__ extra */", CommentKind::Block));
     }
 }
