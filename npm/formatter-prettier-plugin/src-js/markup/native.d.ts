@@ -17,4 +17,9 @@ export declare function formatRange(
   source: string,
   requested: { start: number; end: number },
   options?: FormatRangeOptions | null,
-): { start: number; end: number; docBuffer: Uint8Array } | null;
+): {
+  start: number;
+  end: number;
+  sourceWhitespace: "ascii";
+  docBuffer: Uint8Array;
+} | null;

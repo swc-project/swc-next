@@ -4,23 +4,26 @@ import { builders, printer, utils } from "prettier/doc";
 
 export const requestedRange = Symbol("SWCFMT requested range");
 
-export function getRangeNodes(
-  startNodeAndAncestors,
-  _endNodes,
-  options,
-  getPrintableEnd,
-) {
+export function sourceParser(fields) {
+  return {
+    locStart: () => 0,
+    locEnd: (node) => node.source.length,
+    parse: (source) => ({ ...fields, source }),
+  };
+}
+
+export function getRangeNodes(startNodeAndAncestors, _endNodes, options) {
   const root = startNodeAndAncestors.at(-1);
+  // Prettier trims its printed replacement and splices the original tail back.
+  const printable = root.source.trimEnd();
   // The inner format spreads these options and resets its own range to [0, Infinity).
-  const range = {
+  options[requestedRange] = {
+    source: root.source,
     start: options.rangeStart,
     end: Math.min(options.rangeEnd, root.source.length),
-    root,
+    printableEnd: printable.length,
   };
-  options[requestedRange] = range;
-  // Prettier trims its printed replacement and splices the original tail back.
-  const end = getPrintableEnd?.(range, options) ?? root.source.trimEnd().length;
-  const rangeRoot = { ...root, source: root.source.slice(0, end), end };
+  const rangeRoot = { ...root, source: printable };
   return { startNode: rangeRoot, endNode: rangeRoot };
 }
 
@@ -34,10 +37,18 @@ function columnWithTabs(text, tabWidth) {
   return column;
 }
 
-export function printRange(source, printableEnd, doc, range, options) {
+export function applyRange(doc, range, options) {
+  const requested = options[requestedRange];
+  if (!requested) return doc;
+  const { source, printableEnd } = requested;
   if (!range) return utils.replaceEndOfLine(source.slice(0, printableEnd));
   const { start, end } = range;
-  const { prefix, indent } = rangeLineContext(source, start);
+  if (start === 0 && end === source.length) return doc;
+  const { prefix, indent } = rangeLineContext(
+    source,
+    start,
+    range.sourceWhitespace,
+  );
   let selected = builders.align(indent, doc);
   if (prefix.includes("\t")) {
     // Prettier measures a raw tab as text. Lay out the selection at its visual

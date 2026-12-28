@@ -3,8 +3,14 @@ import { builders } from "prettier/doc";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
 import { formatJsonDoc } from "../json/format.js";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { withLocation } from "../result.js";
 import { formatYamlDoc, proseWrapModes } from "./format.js";
 
@@ -72,18 +78,13 @@ export const options = {
 export const parsers = {
   "swc-yaml": {
     astFormat,
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
-    parse: (source) => ({ type: astFormat, source }),
+    ...sourceParser({ type: astFormat }),
     ...parserPragmas("yaml"),
   },
 };
 
 export const printers = {
   [astFormat]: {
-    async preprocess(node) {
-      return { ...node, binding: await import("../binding.js") };
-    },
     getRangeNodes,
     getVisitorKeys: () => [],
     massageAstNode: () => true,
@@ -100,16 +101,15 @@ export const printers = {
       // Prettier's Markdown printers pass the logical code lines without
       // the LF before the closing fence. SWC Markdown sends the full body.
       const source =
-        range?.root.source ??
+        range?.source ??
         (prettierMarkdownParsers.has(options.parentParser)
           ? node.source + "\n"
           : node.source);
       try {
-        const buffer = formatDocument(node.binding, source, options, range);
+        const buffer = formatDocument(getBinding(), source, options, range);
         const { doc, labelData } = decodeDoc(buffer, options);
-        if (!range) return doc;
-        const bounds = decodeRangeRecord(labelData, source.length);
-        return printRange(source, node.source.length, doc, bounds, options);
+        const bounds = range && decodeRangeRecord(labelData, source.length);
+        return applyRange(doc, bounds, options);
       } catch (error) {
         throw withLocation(error, source, /\r\n?|\n/u);
       }

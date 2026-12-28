@@ -256,8 +256,7 @@ test("both Markdown parses wrap the source and the root embeds only selected blo
   };
   const inner = parser.parse(printable, innerOptions);
   assert.deepEqual(inner, { type: parser.astFormat, source: printable });
-  const node = await printer.preprocess(inner, innerOptions);
-  const embed = printer.embed({ node }, innerOptions);
+  const embed = printer.embed({ node: inner }, innerOptions);
   const guests = [];
   await embed((body, { parser }) => {
     guests.push([parser, body]);

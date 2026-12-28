@@ -102,7 +102,7 @@ test("reports native YAML range errors against the original source", () => {
   );
 });
 
-async function formatSelection(source, selected, overrides) {
+function formatSelection(source, selected, overrides) {
   const parser = yaml.parsers["swc-yaml"];
   const swcPrinter = yaml.printers[parser.astFormat];
   const start = source.indexOf(selected);
@@ -118,18 +118,15 @@ async function formatSelection(source, selected, overrides) {
   const { endNode } = swcPrinter.getRangeNodes([root], [root], options);
   const fragment = source.slice(0, parser.locEnd(endNode));
   const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
-  const node = await swcPrinter.preprocess(
-    parser.parse(fragment, inner),
-    inner,
-  );
+  const node = parser.parse(fragment, inner);
   assert.equal(swcPrinter.embed({ node }, inner), undefined);
   const doc = swcPrinter.print({ node }, inner);
   return printer.printDocToString(doc, inner).formatted;
 }
 
-test("the YAML range hook keeps the surrounding source and printer options", async () => {
+test("the YAML range hook keeps the surrounding source and printer options", () => {
   const source = 'first:   😀\nroot:\n  title:   "Hi"\n  last:   2\n';
-  const formatted = await formatSelection(source, "H", { singleQuote: true });
+  const formatted = formatSelection(source, "H", { singleQuote: true });
   assert.equal(formatted, "first:   😀\nroot:\n  title: 'Hi'\n  last:   2\n");
 });
 
@@ -140,7 +137,7 @@ test("YAML configuration ranges prefer JSON and preserve surrounding text", asyn
     await format(source, options),
     '{ "semi": false, "singleQuote": true }\n',
   );
-  assert.equal(await formatSelection(source, "false", options), source);
+  assert.equal(formatSelection(source, "false", options), source);
 
   const config = '{"rules":{\n"color":"red"},"other":  1}\n';
   for (const filepath of [
@@ -148,7 +145,7 @@ test("YAML configuration ranges prefer JSON and preserve surrounding text", asyn
     "dir/.stylelintrc",
     "dir\\.lintstagedrc",
   ]) {
-    const formatted = await formatSelection(config, '{\n"color":"red"}', {
+    const formatted = formatSelection(config, '{\n"color":"red"}', {
       filepath,
       singleQuote: true,
       objectWrap: "collapse",
@@ -157,15 +154,15 @@ test("YAML configuration ranges prefer JSON and preserve surrounding text", asyn
   }
 });
 
-test("YAML configuration ranges fall back to YAML only for JSON syntax errors", async () => {
+test("YAML configuration ranges fall back to YAML only for JSON syntax errors", () => {
   const options = { filepath: ".prettierrc", singleQuote: true };
   const source = 'semi:   false\nendOfLine:   "lf"\n';
-  const formatted = await formatSelection(source, "lf", options);
+  const formatted = formatSelection(source, "lf", options);
   assert.equal(formatted, "semi:   false\nendOfLine: 'lf'\n");
 
   const json = '{"semi":false}\n';
-  await assert.rejects(
-    formatSelection(json, "false", { ...options, objectWrap: "invalid" }),
+  assert.throws(
+    () => formatSelection(json, "false", { ...options, objectWrap: "invalid" }),
     TypeError,
   );
 });
@@ -179,7 +176,7 @@ test("YAML ranges respect the file type and embedded formatting option", async (
     embeddedLanguageFormatting: "off",
   };
   for (const options of [yamlFile, noEmbeds]) {
-    const formatted = await formatSelection(source, "false", options);
+    const formatted = formatSelection(source, "false", options);
     assert.equal(formatted, await format(source, options));
   }
 });

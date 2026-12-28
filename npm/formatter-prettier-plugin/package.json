@@ -2,6 +2,9 @@
   "name": "@swc-next/formatter-prettier-plugin",
   "version": "0.13.0",
   "type": "module",
+  "imports": {
+    "#formatter-binding": "./dist/binding.js"
+  },
   "exports": {
     "./css": {
       "types": "./dist/css/index.d.ts",

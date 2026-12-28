@@ -47,7 +47,11 @@ export function createApi(binding, { isWasm = true } = {}) {
         "replacement boundaries must not split a surrogate pair",
       );
     }
-    const { prefix, indent } = rangeLineContext(source, start);
+    const { prefix, indent } = rangeLineContext(
+      source,
+      start,
+      rangeDocument.sourceWhitespace,
+    );
     const replacement = printRangeBuffer(
       inputBuffer(rangeDocument.docBuffer),
       prefix,

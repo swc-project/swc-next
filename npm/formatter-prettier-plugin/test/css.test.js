@@ -140,6 +140,10 @@ test("native ranges retain UTF-16 boundaries and dialect options", () => {
     TypeError,
   );
 
+  const adjacent = "\u00a0a{}b{color:red}";
+  const rule = formatRange(adjacent, { start: 4, end: 5 });
+  assert.equal(printRange(adjacent, rule).replacement, "b {\n  color: red;\n}");
+
   const scss = "$sizes:(a:1,b:2);.x{}";
   const map = formatRange(
     scss,
@@ -156,11 +160,10 @@ test("native ranges retain UTF-16 boundaries and dialect options", () => {
   assert.equal(printRange(less, binding).replacement, "@n: 1;");
 });
 
-test("the range hook edits only the selected declaration", async () => {
-  const source = "/*😀*/\n.a{width:0;color:red} .b{}\n";
+function printSelection(source, target) {
   const parser = css.parsers["swc-css"];
   const plugin = css.printers[parser.astFormat];
-  const start = source.indexOf("red");
+  const start = source.indexOf(target);
   const options = {
     rangeStart: start,
     rangeEnd: start + 1,
@@ -170,14 +173,22 @@ test("the range hook edits only the selected declaration", async () => {
   const root = parser.parse(source, options);
   const { endNode } = plugin.getRangeNodes([root], [root], options);
   const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
-  const node = await plugin.preprocess(
-    parser.parse(source.slice(0, parser.locEnd(endNode)), inner),
-    inner,
-  );
+  const node = parser.parse(source.slice(0, parser.locEnd(endNode)), inner);
   const doc = plugin.print({ node }, inner);
+  return printer.printDocToString(doc, inner).formatted;
+}
+
+test("the range hook preserves unselected source and indentation", () => {
+  const source = "/*😀*/\n.a{width:0;color:red} .b{}\n";
   assert.equal(
-    printer.printDocToString(doc, inner).formatted,
+    printSelection(source, "red"),
     "/*😀*/\n.a{width:0;color: red;} .b{}\n",
+  );
+
+  const adjacent = "  /* note\u2028 */b{color:red}";
+  assert.equal(
+    printSelection(adjacent, "b{"),
+    "  /* note\u2028 */b {\n    color: red;\n  }\n",
   );
 });
 

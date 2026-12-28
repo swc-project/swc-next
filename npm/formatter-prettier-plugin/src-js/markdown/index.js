@@ -1,7 +1,13 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
-import { printer, utils } from "prettier/doc";
+import { utils } from "prettier/doc";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { decodeEmbeddedBlocks, formatMarkdownDocBuffer } from "./format.js";
 import { embedBlock } from "./fences.js";
@@ -9,17 +15,10 @@ import { embedBlock } from "./fences.js";
 const astFormat = "SWCFMT_MARKDOWN";
 const maxEmbedDepth = 8;
 
-async function loadBinding(root) {
-  root.binding = await import("../binding.js");
-  return root;
-}
-
-function documentFor(node, options, requested = options[requestedRange]) {
-  // Both print and embed use the same Doc. A range also spans two parser roots.
-  const owner = requested ?? node;
-  if (owner.document) return owner.document;
-  const { binding } = node;
-  const source = requested?.root.source ?? node.source;
+function printMarkdown(node, options, textToDoc) {
+  const binding = getBinding();
+  const requested = options[requestedRange];
+  const source = requested?.source ?? node.source;
   const config = {
     dialect: options.parser === "swc-mdx" ? "mdx" : "markdown",
     proseWrap: options.proseWrap,
@@ -51,49 +50,19 @@ function documentFor(node, options, requested = options[requestedRange]) {
   const range =
     requested && decodeRangeRecord(labelData.splice(-1), source.length);
   const embeds = decodeEmbeddedBlocks(labelData, source);
-  owner.document = { doc, range, embeds };
-  return owner.document;
+  if (!textToDoc || !embeds.length) return applyRange(doc, range, options);
+  return printWithEmbeds(doc, range, embeds, options, textToDoc);
 }
 
-function printableRangeEnd(requested, options) {
-  const { binding, source } = requested.root;
-  if (!binding) return;
-  const { doc, range } = documentFor(requested.root, options, requested);
-  const trimmed = source.trimEnd().length;
-  if (!range || range.end <= trimmed) return trimmed;
-
-  // Markdown treats Unicode spaces as content. Prettier can splice them
-  // back at EOF only if the formatted block still ends with those spaces.
-  // A table or an unclosed fence can print a closing delimiter after them.
-  const { formatted } = printer.printDocToString(doc, {
-    ...options,
-    endOfLine: "lf",
-  });
-  let end = range.end;
-  let i = formatted.length;
-  const printedEnd = formatted.trimEnd().length;
-  while (end > trimmed && i > printedEnd) {
-    if (source[end - 1] === formatted[i - 1]) {
-      end--;
-      i--;
-    } else if (/[ \t\r\n]/u.test(source[end - 1])) {
-      // Prettier can restore only a source suffix. Keep the original spacing
-      // between significant characters when Markdown has reflowed it.
-      end--;
-    } else if (/[ \t\r\n]/u.test(formatted[i - 1])) {
-      i--;
-    } else {
-      break;
-    }
+async function printWithEmbeds(doc, range, embeds, options, textToDoc) {
+  const embedded = [];
+  for (const block of embeds) {
+    embedded.push(await embedBlock(block, options, textToDoc));
   }
-  return end;
-}
-
-function printDocument(node, options, doc, range) {
-  const requested = options[requestedRange];
-  return requested
-    ? printRange(requested.root.source, node.source.length, doc, range, options)
-    : doc;
+  const withEmbeds = utils.mapDoc(doc, (part) =>
+    part.type === "label" ? (embedded[part.label] ?? part.contents) : part,
+  );
+  return applyRange(withEmbeds, range, options);
 }
 
 export const languages = [
@@ -122,18 +91,7 @@ export const languages = [
 
 const parser = {
   astFormat,
-  locStart: () => 0,
-  locEnd: (node) => node.source.length,
-  parse(source, options = {}) {
-    const root = { type: astFormat, source };
-    if (options.rangeStart > 0 || options.rangeEnd < source.length) {
-      // Markdown treats some trailing Unicode whitespace as content. Its
-      // synchronous range hook may need a Doc before printer.preprocess.
-      const tail = source.slice(source.trimEnd().length);
-      if (/[^ \t\r\n]/u.test(tail)) return loadBinding(root);
-    }
-    return root;
-  },
+  ...sourceParser({ type: astFormat }),
 };
 
 export const parsers = {
@@ -144,32 +102,16 @@ export const parsers = {
 export const printers = {
   [astFormat]: {
     insertPragma: pragmaInserter("markdown", "mdast"),
-    preprocess: loadBinding,
+    getRangeNodes,
     getVisitorKeys: () => [],
     // TODO: Return a normalized Markdown AST for Prettier's --debug-check.
     massageAstNode: () => true,
-    getRangeNodes(startNodes, endNodes, options) {
-      return getRangeNodes(startNodes, endNodes, options, printableRangeEnd);
-    },
     embed({ node }, options) {
-      const { doc, range, embeds } = documentFor(node, options);
-      if (!embeds.length) return;
-      return async (textToDoc) => {
-        const embedded = [];
-        for (const block of embeds) {
-          embedded.push(await embedBlock(block, options, textToDoc));
-        }
-        const withEmbeds = utils.mapDoc(doc, (part) =>
-          part.type === "label"
-            ? (embedded[part.label] ?? part.contents)
-            : part,
-        );
-        return printDocument(node, options, withEmbeds, range);
-      };
+      // Prettier calls this deferred printer instead of print when embedding is enabled.
+      return (textToDoc) => printMarkdown(node, options, textToDoc);
     },
     print({ node }, options) {
-      const { doc, range } = documentFor(node, options);
-      return printDocument(node, options, doc, range);
+      return printMarkdown(node, options);
     },
   },
 };

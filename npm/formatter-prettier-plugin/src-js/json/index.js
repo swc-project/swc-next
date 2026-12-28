@@ -4,8 +4,14 @@ import {
   printers as estreePrinters,
 } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { withLocation } from "../result.js";
 import { formatJsonDoc, stringifyFilenames } from "./format.js";
 
@@ -51,9 +57,7 @@ function parser(lang) {
   return {
     astFormat: lang === "json-stringify" ? stringifyFormat : astFormat,
     ...parserPragmas("babel", lang),
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
-    parse: (source) => ({ type: astFormat, source, lang }),
+    ...sourceParser({ type: astFormat, lang }),
   };
 }
 
@@ -64,10 +68,10 @@ export const parsers = {
 };
 
 const printer = {
-  async preprocess(node, options) {
-    const binding = await import("../binding.js");
+  print({ node }, options) {
     const requested = options[requestedRange];
-    const source = requested?.root.source ?? node.source;
+    const binding = getBinding();
+    const source = requested?.source ?? node.source;
     try {
       const buffer = formatJsonDoc(
         binding,
@@ -85,7 +89,7 @@ const printer = {
       );
       const { doc, labelData } = decodeDoc(buffer, options);
       const bounds = requested && decodeRangeRecord(labelData, source.length);
-      return { ...node, doc, bounds };
+      return applyRange(doc, bounds, options);
     } catch (error) {
       throw withLocation(error, source, /\r\n?|\n/u);
     }
@@ -93,19 +97,6 @@ const printer = {
   getRangeNodes,
   getVisitorKeys: () => [],
   massageAstNode: () => true,
-  print({ node }, options) {
-    const requested = options[requestedRange];
-    if (node.lang === "json-stringify" && node.bounds) return node.doc;
-    return requested
-      ? printRange(
-          requested.root.source,
-          node.source.length,
-          node.doc,
-          node.bounds,
-          options,
-        )
-      : node.doc;
-  },
 };
 
 // Prettier gives json-stringify a printer without an insertion hook.

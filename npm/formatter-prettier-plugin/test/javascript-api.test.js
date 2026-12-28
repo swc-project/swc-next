@@ -243,7 +243,7 @@ test("range records distinguish Markdown margins with the same prefix", async ()
 });
 
 test("both parser calls only wrap the source and print uses the requested range", async () => {
-  const source = 'const text="😀";\nconst  xs=get();\n[0].forEach(log);\n\n';
+  const source = 'const text="😀";\nconst  xs=get();\n\t[0].forEach(log);\n\n';
   const parser = javascript.parsers.swc;
   const swcPrinter = javascript.printers[parser.astFormat];
   const start = source.indexOf("xs");

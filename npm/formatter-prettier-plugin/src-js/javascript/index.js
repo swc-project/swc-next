@@ -1,7 +1,13 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { printers as estreePrinters } from "prettier/plugins/estree";
+import { getBinding } from "../load-binding.js";
 import { parserPragmas } from "../pragma.js";
-import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import {
+  applyRange,
+  getRangeNodes,
+  requestedRange,
+  sourceParser,
+} from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { withLocation } from "../result.js";
 import {
@@ -14,12 +20,11 @@ import { formatDocument, formatJsDoc } from "./format.js";
 import { toFormatterConfig, toParserConfig } from "./options.js";
 export { options } from "./options.js";
 
-async function preprocess(node, options) {
-  const binding = await import("../binding.js");
-  const { source: printableSource, lang } = node;
+function preprocess(node, options) {
   const range = options[requestedRange];
-  const source = range?.root.source ?? printableSource;
-  const parserOptions = toParserConfig(lang, options.filepath);
+  const binding = getBinding();
+  const source = range?.source ?? node.source;
+  const parserOptions = toParserConfig(node.lang, options.filepath);
   const config = toFormatterConfig(options);
   try {
     const includeEmbeds = options.embeddedLanguageFormatting !== "off";
@@ -85,9 +90,7 @@ function parser(lang) {
   return {
     astFormat: "SWCFMT",
     ...parserPragmas("babel"),
-    locStart: (node) => node.start ?? 0,
-    locEnd: (node) => node.end ?? node.source.length,
-    parse: (source) => ({ type: "SWCFMT", source, lang }),
+    ...sourceParser({ type: "SWCFMT", lang }),
   };
 }
 
@@ -100,6 +103,7 @@ export const parsers = {
 export const printers = {
   SWCFMT: {
     insertPragma: estreePrinters.estree.insertPragma,
+    // Prettier needs the template nodes before it visits embedded languages.
     preprocess,
     getVisitorKeys: (node) => (node.embeds?.length ? ["embeds"] : []),
     embed({ node }, options) {
@@ -130,16 +134,7 @@ export const printers = {
           options,
         );
       }
-      const requested = options[requestedRange];
-      return requested
-        ? printRange(
-            requested.root.source,
-            node.source.length,
-            doc,
-            node.bounds,
-            options,
-          )
-        : doc;
+      return applyRange(doc, node.bounds, options);
     },
     // TODO: Return a normalized ESTree program for Prettier's --debug-check.
     massageAstNode: () => true,

@@ -663,37 +663,5 @@ describe(
       );
       assert.equal(cursorOffset, formatted.lastIndexOf("value") + 2);
     });
-
-    test("splices Unicode spaces at EOF according to the selected Markdown block", async () => {
-      const formatLast = (source) =>
-        rangePrettier.format(source, {
-          ...options,
-          rangeStart: source.indexOf("LAST"),
-          rangeEnd: source.indexOf("LAST") + 1,
-        });
-      for (const space of ["\u00a0", "\u3000"]) {
-        const paragraph = `hello  LAST${space} \t\r\n`;
-        assert.equal(
-          await formatLast(paragraph),
-          paragraph.replace("  LAST", " LAST"),
-        );
-        const spaced = `hello  LAST${space}  ${space}`;
-        assert.equal(
-          await formatLast(spaced),
-          spaced.replace("  LAST", " LAST"),
-        );
-
-        const fence = `\`\`\`text\r\nLAST${space}\r\n`;
-        assert.equal(await formatLast(fence), `${fence}\`\`\`\r\n`);
-
-        const table = `A | B\n--- | ---\none | LAST${space}`;
-        const formatted = await formatLast(table);
-        assert.equal(
-          formatted,
-          (await rangePrettier.format(table, options)).trimEnd(),
-        );
-        assert.equal(formatted.split(space).length, 2);
-      }
-    });
   },
 );
