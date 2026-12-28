@@ -1,6 +1,5 @@
 use std::range::Range;
 
-use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     DocumentProducer, FormatContext, FormatEdit, FormatSession, RangeDocument,
     RangeDocumentProducer, selected_text,
@@ -47,6 +46,40 @@ impl<'a> Selection<'a> {
             position: Some(Position { prefix, indent }),
         }
     }
+
+    fn document(
+        self,
+        context: FormatContext<'a, '_>,
+        producer: &JsonDocumentProducer,
+        source: &'a str,
+        syntax: &SyntaxOptions,
+    ) -> Result<RangeDocument<'a>, Error> {
+        let Some(position) = self.position else {
+            let doc = producer.produce(context, source, syntax)?;
+            return Ok(RangeDocument::whole(context.allocator(), source, doc));
+        };
+        let value = span_text(source, self.range);
+        let writer = Formatter::write(
+            context,
+            value,
+            producer.kind,
+            producer.syntax(*syntax),
+            false,
+        )?;
+        let doc = RangeDocument::new(
+            self.range,
+            position.prefix,
+            position.indent,
+            writer.finish(),
+        );
+        // Only containers own line layout. Selecting just a key or scalar
+        // must leave the surrounding property's indentation alone.
+        if value.starts_with(['[', '{']) {
+            Ok(doc.with_leading_indent(context.allocator(), source))
+        } else {
+            Ok(doc)
+        }
+    }
 }
 
 /// Format the smallest complete value covering a half-open UTF-8 byte range.
@@ -65,20 +98,28 @@ pub fn format_range(
     kind: SourceKind,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    let Some(Selection { range, position }) = selection(source, requested.into(), kind)? else {
+    let Some(selected) = selection(source, requested.into(), kind)? else {
         return Ok(None);
     };
-    let replacement = match position {
-        None => format(source, kind, options)?,
-        Some(position) => {
-            let session = FormatSession::new(options.layout);
-            JsonDocumentProducer::new(kind).print(
+    let mut range = selected.range;
+    let replacement = if let Some(position) = selected.position {
+        let session = FormatSession::new(options.layout);
+        let producer = JsonDocumentProducer::new(kind);
+        // Only the general printer accounts for tab stops in the original line.
+        if position.prefix.contains('\t') {
+            let doc = selected.document(session.context(), &producer, source, &options.syntax)?;
+            range = doc.source_range();
+            doc.print(options.layout)
+        } else {
+            producer.print(
                 session.context(),
                 span_text(source, range),
                 options.syntax,
                 Some(position),
             )?
         }
+    } else {
+        format(source, kind, options)?
     };
     Ok(
         (span_text(source, range) != replacement).then_some(FormatEdit {
@@ -98,32 +139,10 @@ impl RangeDocumentProducer for JsonDocumentProducer {
         requested: Range<u32>,
         options: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
-        let Some(Selection { range, position }) = selection(source, requested, self.kind)? else {
-            return Ok(None);
-        };
-        if let Some(position) = position {
-            let doc = Formatter::write(
-                context,
-                span_text(source, range),
-                self.kind,
-                self.syntax(*options),
-                false,
-            )?;
-            return Ok(Some(RangeDocument::new(
-                range,
-                position.prefix,
-                position.indent,
-                doc.finish(),
-            )));
-        }
-        let mut doc = self.produce(context, source, options)?;
-        if source.starts_with('\u{feff}') {
-            let mut writer = Writer::new(context.allocator());
-            writer.text("\u{feff}");
-            writer.write_doc(&doc);
-            doc = writer.finish();
-        }
-        Ok(Some(RangeDocument::new(range, "", "", doc)))
+        selection(source, requested, self.kind)?
+            .map(|selected| selected.document(context, self, source, options))
+            .transpose()
+            .map_err(Into::into)
     }
 }
 

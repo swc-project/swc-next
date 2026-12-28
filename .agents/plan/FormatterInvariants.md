@@ -158,7 +158,11 @@ comments. They never insert markers or use them to skip formatting.
   tables out of production code.
 - **Width independence.** The same input and syntax options must produce
   the same document (Doc) for every print width and indentation setting.
-  Encode alternatives in the Doc. Only the printer may measure fit.
+  Encode layout alternatives and indentation scopes in the Doc. Only the
+  printer may measure fit and turn indentation levels into spaces or tabs.
+  Preserve literal whitespace when the language gives it meaning.
+  Syntax options can change the Doc. For example, check width independence
+  separately for each Markdown `proseWrap` mode.
 - **Lifetime.** All text referenced by a Doc must remain valid through
   printing. Formatting an existing AST must leave no formatter allocations
   in the caller's AST.

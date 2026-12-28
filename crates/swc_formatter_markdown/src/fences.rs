@@ -282,7 +282,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
     pub(super) fn indented_code(&mut self, code: &CodeBlock<CodeSource>, writer: &mut Writer<'a>) {
         writer.text("    ");
-        self.aligned(Prefix::Indent("    "), writer, |formatter, writer| {
+        self.aligned(Prefix::Columns(4), writer, |formatter, writer| {
             formatter.write_code_lines(writer, formatter.code_lines(code), CodeLayout::Indented);
         });
     }

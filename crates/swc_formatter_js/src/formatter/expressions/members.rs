@@ -1136,7 +1136,7 @@ mod tests {
                     .unwrap();
                 f.format_expression_tail(tail, &mut writer).unwrap();
                 assert!(f.comments.first().is_none());
-                let output = writer.finish().print(f.options.into());
+                let output = writer.finish().print(Default::default());
                 for comment in comments {
                     let text = f.source(comment.span);
                     let remaining = comments[claimed..]

@@ -59,8 +59,8 @@ fn selected_document<'a>(
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end == source.len() as u32 {
-        let writer = ast_to_writer(ast, context, syntax)?;
-        return Ok(Some(whole_range(source, context, writer)));
+        let doc = ast_to_writer(ast, context, syntax)?.finish();
+        return Ok(Some(RangeDocument::whole(context.allocator(), source, doc)));
     }
     prepare_range(
         ast,
@@ -139,21 +139,6 @@ impl<'a> PluginRangeDocument<'a> {
     }
 }
 
-fn whole_range<'a>(
-    source: &'a str,
-    context: FormatContext<'a, '_>,
-    writer: Writer<'a>,
-) -> RangeDocument<'a> {
-    let mut doc = writer.finish();
-    if source.starts_with('\u{feff}') {
-        let mut writer = Writer::new(context.allocator());
-        writer.text("\u{feff}");
-        writer.write_doc(&doc);
-        doc = writer.finish();
-    }
-    RangeDocument::new(0..source.len() as u32, "", "", doc)
-}
-
 fn prepare_range<'a>(
     ast: &'a AstCtx<'_>,
     span: Span,
@@ -166,7 +151,7 @@ fn prepare_range<'a>(
         let PluginDocument { writer, templates } =
             prepare_document(ast, context, syntax, formatted_arguments)?;
         return Ok(Some(PluginRangeDocument {
-            selection: whole_range(source, context, writer),
+            selection: RangeDocument::whole(context.allocator(), source, writer.finish()),
             templates,
         }));
     }

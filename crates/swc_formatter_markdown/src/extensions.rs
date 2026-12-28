@@ -134,7 +134,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
 
         writer.text(padding);
-        writer.align_text(padding, |writer| {
+        writer.align_spaces(padding.len(), |writer| {
             writer.text(marker);
             if let Some(meta) = meta {
                 writer.space();

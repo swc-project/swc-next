@@ -329,16 +329,25 @@ fn range_indentation() {
     let source = "function f( ){\n \tcall(first,second);\n}";
     let start = source.find("first").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, narrow).unwrap();
+    assert_eq!(edit.original_text(source), "\n \tcall(first,second);");
     assert_eq!(
         apply_edit(source, edit),
-        "function f( ){\n \tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}"
+        "function f( ){\n\tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}"
     );
 
     let edit = range_edit(source, start..start + 1, wide).unwrap();
     assert_eq!(
         apply_edit(source, edit),
-        source.replace("first,second", "first, second")
+        "function f( ){\n\tcall(first, second);\n}"
     );
+
+    let source = "  foo( );\tcall(first,second);";
+    let edit = range_edit(source, text_range(source, "first"), wide).unwrap();
+    assert_eq!(edit.original_text(source), "call(first,second);");
+
+    let source = "\tcall(first,second);\nother( );";
+    let edit = range_edit(source, text_range(source, "first"), wide).unwrap();
+    assert_eq!(apply_edit(source, edit), "call(first, second);\nother( );");
 }
 
 #[test]
@@ -3035,6 +3044,14 @@ fn json_range_layout() {
     assert_eq!(edit.original_text(source), "[1,2]");
     assert_eq!(edit.replacement, "[\r\n    1, 2,\r\n  ]");
 
+    let source = "[  \r\n \t[1,2],\r\n3]";
+    let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
+    assert_eq!(edit.original_text(source), "\r\n \t[1,2]");
+    assert_eq!(apply_edit(source, edit), "[  \r\n  [1, 2],\r\n3]");
+
+    let source = "{\n\t\"key\": 1\n}";
+    assert_eq!(json_edit(source, "key", jsonc, options), None);
+
     let source = "{\"a\":[1, // note\n2,],\"b\":3}";
     let edit = json_edit(source, "note", jsonc, options).unwrap();
     assert_eq!(edit.original_text(source), "[1, // note\n2,]");
@@ -4070,6 +4087,12 @@ fn markup_ranges() {
 
     let mut xml = html;
     xml.syntax.dialect = Dialect::Xml;
+    let source = "<r xml:space=\"preserve\">\n\t<b   id=\"x\"/>\n</r>";
+    let edit = format_range(source, text_range(source, "id"), xml)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "<b   id=\"x\"/>");
+
     let source = "<r xml:space=\"preserve\"> a<json   id=\"1\">{\"a\":1}</json> b</r>";
     let edit = format_range(source, text_range(source, "id"), xml)
         .unwrap()
@@ -4249,6 +4272,42 @@ fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -
     let output = format(source, options).unwrap();
     assert_eq!(format(&output, options).unwrap(), output);
     output
+}
+
+#[test]
+fn yaml_documents() {
+    use swc_next_formatter::yaml::{SyntaxOptions, YamlDocumentProducer};
+
+    let source = "items:\n  - key: |2\n      text\n  - |\n    note\n";
+    let syntax = SyntaxOptions::default();
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&YamlDocumentProducer, source, &syntax)
+            .unwrap()
+            .encode()
+    };
+    let bytes = encode(PrintOptions::default());
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    for layout in [tabs, zero] {
+        assert!(encode(layout) == bytes);
+    }
+    let session = FormatSession::default();
+    let output = session.decode(&bytes).unwrap().print(tabs);
+    assert_eq!(
+        output,
+        "items:\n    - key: |2\n        text\n    - |\n        note\n"
+    );
+
+    let output = session.decode(&bytes).unwrap().print(zero);
+    assert_eq!(output, "items:\n - key: |2\n     text\n - |\n  note\n");
 }
 
 #[test]

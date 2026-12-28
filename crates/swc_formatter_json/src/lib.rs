@@ -1,4 +1,5 @@
-//! Format JSON and JSONC events as text or reusable layout documents.
+//! Format JSON and JSONC events as text or a layout document.
+//! Document construction is independent of print width and indentation settings.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -346,30 +347,25 @@ impl<'a> Formatter<'a> {
         position: Option<Position<'a>>,
     ) -> Result<String, Error> {
         let layout = context.print_options();
-        // Only the general printer accounts for tab stops in the original line.
-        let writer = if position.is_some_and(|pos| pos.prefix.contains('\t')) {
-            Self::write(context, source, kind, syntax, false)?
-        } else {
-            let mut tree = layout::Builder::new(context, source, syntax);
-            let result = parse_with(source, ParseOptions::JSONC, &mut tree);
-            let Some(doc) = tree.doc else {
-                if let Err(error) = result {
-                    if tree.nodes.is_empty() && missing_value_at_eof(source, error) {
-                        return Ok(String::new());
-                    }
-                    return Err(error);
+        let mut tree = layout::Builder::new(context, source, syntax);
+        let result = parse_with(source, ParseOptions::JSONC, &mut tree);
+        let Some(doc) = tree.doc else {
+            if let Err(error) = result {
+                if tree.nodes.is_empty() && missing_value_at_eof(source, error) {
+                    return Ok(String::new());
                 }
-                return Ok(printer::print(
-                    &tree.nodes,
-                    source,
-                    layout,
-                    syntax.bracket_spacing,
-                    syntax.trailing_commas,
-                    position,
-                ));
-            };
-            doc.finish(result, kind, position.is_none())?
+                return Err(error);
+            }
+            return Ok(printer::print(
+                &tree.nodes,
+                source,
+                layout,
+                syntax.bracket_spacing,
+                syntax.trailing_commas,
+                position,
+            ));
         };
+        let writer = doc.finish(result, kind, position.is_none())?;
         Ok(match position {
             Some(position) => writer
                 .finish()

@@ -6,9 +6,10 @@ use crate::{Formatter, Node, ResultDoc, lines::starts_with_blank_line, mapping::
 #[derive(Clone, Copy)]
 pub(super) enum ValuePosition {
     Root,
-    Unaligned,
-    Aligned(usize),
+    Nested,
+    Indented,
     AfterColon,
+    AfterIndicator,
     AfterOpeningComment,
 }
 
@@ -49,14 +50,22 @@ impl<'a> Formatter<'a> {
             self.scalar(w, node, scalar);
             return Ok(());
         }
-        self.value_inner(w, nodes, ValuePosition::Unaligned)
+        self.value_inner(w, nodes, ValuePosition::Nested)
     }
 
     // Indicators such as "- " and "? " take two columns regardless of the
-    // configured indentation width. Numeric alignment emits spaces even in
-    // a tab-indented host because YAML uses no relative indent instructions.
+    // configured indentation width.
     pub(super) fn indicator_value(&self, w: &mut Writer<'a>, nodes: &[Node]) -> ResultDoc {
-        w.align(2, |w| self.value_inner(w, nodes, ValuePosition::Aligned(2)))
+        if let [node] = nodes {
+            if node.kind == Kind::BlockHeader {
+                self.block_scalar(w, node, ValuePosition::AfterIndicator);
+                return Ok(());
+            }
+            if self.single_line(node) {
+                return self.value(w, nodes);
+            }
+        }
+        w.align_spaces(2, |w| self.value(w, nodes))
     }
 
     pub(super) fn value_inner(
@@ -265,7 +274,7 @@ impl<'a> Formatter<'a> {
         };
         w.group(false, |w| {
             w.text(open);
-            let end = w.align(self.width, |w| {
+            let end = w.indent_spaces(|w| {
                 bracket(w);
                 self.flow_entries(w, nodes, kind)
             })?;

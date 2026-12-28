@@ -281,6 +281,59 @@ test("both parser calls only wrap the source and print uses the requested range"
   );
 });
 
+async function rangeLayout(source) {
+  const start = source.indexOf("first");
+  const parser = javascript.parsers.swc;
+  const plugin = javascript.printers[parser.astFormat];
+  const options = {
+    rangeStart: start,
+    rangeEnd: start + 1,
+    printWidth: 80,
+    tabWidth: 4,
+    useTabs: true,
+    semi: true,
+    trailingComma: "all",
+  };
+  const root = parser.parse(source, options);
+  const { startNode, endNode } = plugin.getRangeNodes([root], [root], options);
+  const from = parser.locStart(startNode);
+  const to = parser.locEnd(endNode);
+  assert.equal(from, 0);
+  assert.equal(to, source.trimEnd().length);
+  const inner = { ...options, rangeStart: 0, rangeEnd: Infinity };
+  const parsed = parser.parse(source.slice(from, to), inner);
+  const node = await plugin.preprocess(parsed, inner);
+  const doc = plugin.print({ node }, inner);
+  return (printWidth, useTabs = true) =>
+    printer
+      .printDocToString(doc, { ...inner, printWidth, useTabs })
+      .formatted.trimEnd();
+}
+
+test("range indentation follows the printer on the first and subsequent lines", async () => {
+  const indented = await rangeLayout(
+    "function f( ){  \n \tcall(first,second);\n}",
+  );
+  assert.equal(
+    indented(23),
+    "function f( ){  \n\tcall(\n\t\tfirst,\n\t\tsecond,\n\t);\n}",
+  );
+  assert.equal(indented(24), "function f( ){  \n\tcall(first, second);\n}");
+  assert.equal(
+    indented(24, false),
+    "function f( ){  \n    call(first, second);\n}",
+  );
+
+  const partial = await rangeLayout("function f(){\n\t call(first,second);\n}");
+  assert.equal(partial(25), "function f(){\n\t call(first, second);\n}");
+
+  const firstLine = await rangeLayout("\tcall(first,second);\nother( );");
+  assert.equal(firstLine(20), "call(first, second);\nother( );");
+
+  const inline = await rangeLayout("  foo( );\t\tcall(first,second);");
+  assert.equal(inline(80), "  foo( );\t\tcall(first, second);");
+});
+
 test("printing reports syntax errors at the original UTF-16 location", async () => {
   const source = 'const a=1;\n"😀"; const = 2;';
   assert.equal(javascript.parsers.swc.parse(source).source, source);

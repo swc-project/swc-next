@@ -633,7 +633,7 @@ mod tests {
     use swc_next_ecma_parser::Options;
 
     use super::*;
-    use crate::{EcmaDocumentProducer, FormatOptions};
+    use crate::{EcmaDocumentProducer, SyntaxOptions};
 
     fn with_class(
         source: &str,
@@ -656,7 +656,7 @@ mod tests {
             panic!("expected a class");
         };
         edit(ast, class);
-        let mut formatter = Formatter::new(ast, FormatOptions::prettier(), &allocator);
+        let mut formatter = Formatter::new(ast, SyntaxOptions::prettier(), &allocator);
         check(&mut formatter, class);
     }
 
@@ -773,7 +773,7 @@ mod tests {
                 formatter
                     .format_removed_decorator_head(head, &mut writer)
                     .unwrap();
-                let output = writer.finish().print(formatter.options.into());
+                let output = writer.finish().print(Default::default());
                 assert_eq!(
                     output.matches("/* first */").count(),
                     usize::from(claimed == 0)

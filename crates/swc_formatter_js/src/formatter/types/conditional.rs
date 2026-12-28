@@ -16,7 +16,7 @@ use crate::formatter::source::SourceKeywordSpacing;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout};
 use crate::{
-    FormatError, IndentStyle,
+    FormatError,
     document::{Writer, parentheses_on_break},
 };
 
@@ -400,13 +400,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let output = match layout {
                 _ if options.experimental_ternaries => branches(writer),
-                TypeLayout::ConditionalConsequent => match options.indent_style {
-                    IndentStyle::Space => writer.align(
-                        usize::from(options.indent_width.value()).saturating_sub(2),
-                        branches,
-                    ),
-                    IndentStyle::Tab => branches(writer),
-                },
+                // The parent already aligns the operand after the two-column "? ".
+                TypeLayout::ConditionalConsequent => writer.indent_remainder(2, branches),
                 TypeLayout::ConditionalAlternate => branches(writer),
                 _ => writer.indent(branches),
             }?;
@@ -706,7 +701,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
             }
         }
-        let options = self.options;
         let print = |writer: &mut Writer<'ast>| {
             let mut pending = PendingTypeHead::new(
                 self.comments.pending_suffix(leading),
@@ -762,15 +756,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(branch) = experimental {
             return branch.value(
                 operator_gap.map(|_| LineConstraint::Unconstrained),
-                options,
                 writer,
                 print,
             );
         }
-        match options.indent_style {
-            IndentStyle::Space => writer.align(2, print),
-            IndentStyle::Tab => writer.indent(print),
-        }
+        // Continue at the operand after "? " or ": ", or one tab deeper.
+        writer.indent_or_align(2, print)
     }
 
     fn format_conditional_type_extends(
@@ -938,7 +929,7 @@ mod tests {
                 f.format_expression_tail(output.pending, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 for comment in comments {
                     let text = f.source(comment.span);
                     let remaining = comments[claimed..]

@@ -63,7 +63,7 @@ fn check_type_operator(source: &str, copy_left: bool, copy_right: Option<&str>) 
             f.format_expression_tail(result.pending, &mut writer)
                 .unwrap();
             assert!(f.comments.first().is_none());
-            let printed = writer.finish().print(f.options.into());
+            let printed = writer.finish().print(Default::default());
             for comment in comments {
                 let text = f.source(comment.span);
                 let remaining = comments[claimed..]
@@ -158,7 +158,7 @@ fn expression_type_argument_comments() {
                 f.format_expression_type_arguments(&before, None, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 for (index, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         printed.matches(f.source(comment.span)).count(),
@@ -204,7 +204,7 @@ fn non_null_suffix_comments() {
             formatter
                 .format_source_non_null(suffix, None, &mut writer)
                 .unwrap();
-            writer.finish().print(formatter.options.into())
+            writer.finish().print(Default::default())
         })
     }
 
@@ -272,7 +272,7 @@ fn shift_type_assertion_boundaries() {
                 f.format_expression_tail(output.pending, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 for (index, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         printed

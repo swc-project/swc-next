@@ -64,7 +64,7 @@ impl JsxBraceEnd {
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn write_verbatim_jsx_source(&self, span: Span, writer: &mut Writer<'ast>) {
         let source = self.source(span);
-        let ending = self.options.line_ending;
+        let ending = self.line_ending;
         if jsx_attribute_lines_match(source, ending) {
             writer.literal_text(source);
             return;
@@ -826,7 +826,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             raw,
             &raw[1..raw.len() - 1],
             self.options.jsx_quote_style,
-            self.options.line_ending,
+            self.line_ending,
         ));
         Ok(())
     }
@@ -1322,7 +1322,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let mut writer = Writer::new(formatter.allocator);
                 f.format_program(&mut writer).unwrap();
-                let out = writer.finish().print(formatter.options.into());
+                let out = writer.finish().print(Default::default());
                 check(claimed, &out);
                 for (i, comment) in comments.iter().enumerate() {
                     assert_eq!(

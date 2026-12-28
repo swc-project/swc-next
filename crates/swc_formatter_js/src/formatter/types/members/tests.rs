@@ -53,7 +53,7 @@ fn print_member<'ast>(
         .unwrap();
     formatter.format_expression_tail(tail, &mut writer).unwrap();
     assert!(formatter.comments.first().is_none());
-    let output = writer.finish().print(formatter.options.into());
+    let output = writer.finish().print(Default::default());
     for (index, comment) in formatter.ast.comments().iter().enumerate() {
         assert_eq!(
             output.matches(formatter.source(comment.span)).count(),
@@ -264,7 +264,7 @@ fn check_ending(source: &str, expected: &str) {
             f.format_type_literal_body(literal, TypeLayout::Root, &mut writer)
                 .unwrap();
             assert!(f.comments.first().is_none());
-            let printed = writer.finish().print(f.options.into());
+            let printed = writer.finish().print(Default::default());
             for (index, comment) in comments.iter().enumerate() {
                 assert_eq!(
                     printed.matches(f.source(comment.span)).count(),
@@ -302,7 +302,7 @@ fn member_endings() {
             f.comments.claim(&ast.comments()[..claimed]).unwrap();
             let mut writer = Writer::new(f.allocator);
             f.format_program(&mut writer).unwrap();
-            let printed = writer.finish().print(formatter.options.into());
+            let printed = writer.finish().print(Default::default());
             assert!(printed.contains("N . T"));
             assert_eq!(
                 printed.matches("/* prettier-ignore */").count(),
@@ -338,7 +338,7 @@ fn check(source: &str, copy_parameter: bool, copy_return: bool) {
             let tail = f.format_index_signature(prepared, &mut writer).unwrap();
             f.format_expression_tail(tail, &mut writer).unwrap();
             assert!(f.comments.first().is_none());
-            let printed = writer.finish().print(f.options.into());
+            let printed = writer.finish().print(Default::default());
             for (i, c) in comments.iter().enumerate() {
                 assert_eq!(
                     printed.matches(f.source(c.span)).count(),

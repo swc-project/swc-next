@@ -511,7 +511,6 @@ fn program_formatter<'a, 'host>(
     syntax: SyntaxOptions,
     formatted_arguments: Option<&'a [u32]>,
 ) -> Formatter<'a, 'host> {
-    let options = FormatOptions::from_parts(context.print_options(), syntax);
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let templates = formatted_arguments
@@ -519,8 +518,9 @@ fn program_formatter<'a, 'host>(
         .map(EmbeddedTemplates::new);
     Formatter::for_program(
         ast,
-        options,
+        syntax,
         context.allocator(),
+        context.print_options().line_ending,
         context.input_origin(),
         context.is_embedded(),
         templates,
@@ -544,6 +544,54 @@ pub fn format_to_doc_buffer_with_embeds(
 mod tests {
     use super::*;
     use swc_next_ecma_ast::Lang;
+
+    fn reprint(source: &str, options: FormatOptions) -> String {
+        let parser = ParserOptions {
+            lang: Lang::Ts,
+            ..Default::default()
+        };
+        let base = FormatOptions {
+            experimental_ternaries: options.experimental_ternaries,
+            ..FormatOptions::prettier()
+        };
+        let encoded = format_to_doc_buffer(source, parser, base).unwrap();
+        let direct = format_to_doc_buffer(source, parser, options).unwrap();
+        assert_eq!(encoded, direct);
+        let session = FormatSession::new(options.into());
+        session.decode(&encoded).unwrap().print(options.into())
+    }
+
+    #[test]
+    fn indentation() {
+        let spaces = FormatOptions {
+            line_width: 19,
+            indent_width: 4.try_into().unwrap(),
+            ..FormatOptions::prettier()
+        };
+        let tabs = FormatOptions {
+            indent_style: crate::IndentStyle::Tab,
+            ..spaces
+        };
+        let experimental = FormatOptions {
+            experimental_ternaries: true,
+            ..tabs
+        };
+
+        let nested = "type X = A extends B ? C extends D ? E : F : G;";
+        let output = reprint(nested, spaces);
+        assert!(output.contains("\n            ? E"));
+
+        let output = reprint(nested, tabs);
+        assert!(output.contains("\n\t\t\t? E"));
+
+        let ternary = "const x = condition ? consequent : alternate;";
+        let output = reprint(ternary, experimental);
+        assert!(output.contains("\n\t:\talternate;"));
+
+        let template = "const x = `\n\t${\n  call(first, second, third)\n}`;";
+        let output = reprint(template, spaces);
+        assert!(output.contains("\n        first,"));
+    }
 
     fn collects_templates(producer: &EcmaDocumentProducer, source: &str) -> bool {
         let session = FormatSession::default();

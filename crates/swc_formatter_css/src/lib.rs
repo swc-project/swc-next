@@ -1,4 +1,5 @@
-//! Format CSS, SCSS or Less, or produce a reusable layout document.
+//! Format CSS, SCSS or Less as text or a layout document.
+//! The document describes legal layouts independently of print width and indentation settings.
 //!
 //! The parser reports recoverable syntax errors to event consumers. Formatting
 //! fails on the first diagnostic so a caller can keep the original source.

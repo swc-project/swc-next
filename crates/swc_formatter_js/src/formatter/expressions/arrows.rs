@@ -1872,7 +1872,7 @@ mod tests {
             .unwrap();
         f.format_expression_tail(tail, &mut writer).unwrap();
         assert!(f.comments.first().is_none());
-        let output = writer.finish().print(f.options.into());
+        let output = writer.finish().print(Default::default());
         for (i, comment) in f.ast.comments().iter().enumerate() {
             assert_eq!(
                 output.matches(f.source(comment.span)).count(),

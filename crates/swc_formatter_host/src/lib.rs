@@ -34,6 +34,10 @@ pub use range::{
 
 /// A language-specific source-to-document implementation.
 ///
+/// Describe legal layouts from the input and syntax options. Changing the
+/// print width, indentation width, or indentation style must leave the Doc
+/// unchanged. The printer resolves line breaks and indentation.
+///
 /// The output may borrow the source and session storage. It must remain usable
 /// after the producer, its syntax options and the context's dispatcher are
 /// dropped. Temporary parsed state must either live in the session or be

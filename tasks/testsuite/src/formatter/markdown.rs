@@ -238,7 +238,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             if actual != expected || unstable {
                 let (path, options) = snapshot_key(&id);
                 let reason = if !unstable {
-                    KNOWN_DIVERGENCES.reason_for_fixture(path, options, Some(&actual))
+                    KNOWN_DIVERGENCES.reason_for_fixture(path, options, &actual)
                 } else {
                     None
                 };

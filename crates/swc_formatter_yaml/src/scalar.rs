@@ -130,20 +130,19 @@ impl<'a> Formatter<'a> {
         };
         // Only the header and its comment determine whether the pair fits.
         // Keep the body outside the group so it can be written directly.
-        let position = if matches!(position, ValuePosition::AfterColon) {
-            w.group(false, |w| {
-                w.line();
-                write_header(w);
+        if matches!(position, ValuePosition::AfterColon) {
+            w.indent_spaces(|w| {
+                w.group(false, |w| {
+                    w.line();
+                    write_header(w);
+                });
             });
-            ValuePosition::Aligned(self.width)
         } else {
             write_header(w);
-            position
-        };
+        }
         if body.span.is_empty() || node.span.end < body.span.start {
             return;
         }
-        let width = digit.map_or(self.width, |n| usize::from(n - b'0'));
         let write = |w: &mut Writer<'a>| {
             let mut lines = split_lines(span_text(self.source, body.span.start..node.span.end))
                 .map(|line| line.get(info.content_indent as usize..).unwrap_or(""));
@@ -181,12 +180,18 @@ impl<'a> Formatter<'a> {
                 }
             }
         };
-        // At the YAML root any enclosing alignment belongs to the host.
-        // Nested scalars can replace the alignment of their YAML parent.
+        // A scalar body is relative to the parent, even when its header
+        // follows an indicator or has its own indentation digit.
+        let indent = |w: &mut Writer<'a>| match digit {
+            Some(n) => w.align_spaces(usize::from(n - b'0'), write),
+            None => w.indent_spaces(write),
+        };
         match position {
-            ValuePosition::Root => w.align(width, write),
-            ValuePosition::Aligned(current) if current == width => write(w),
-            _ => w.dedent(|w| w.align(width, write)),
+            ValuePosition::Root | ValuePosition::AfterColon | ValuePosition::AfterIndicator => {
+                indent(w)
+            }
+            ValuePosition::Indented if digit.is_none() => write(w),
+            _ => w.dedent(indent),
         }
     }
 

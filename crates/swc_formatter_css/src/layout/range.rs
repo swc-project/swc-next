@@ -83,18 +83,8 @@ impl RangeDocumentProducer for CssDocumentProducer {
         if start == 0 && end as usize == source.len() && !context.is_embedded() {
             selection.items.finish_document(&mut writer, source);
         }
-        let prefix = source[..start as usize]
-            .rsplit(['\r', '\n'])
-            .next()
-            .unwrap();
-        let line = prefix.trim_start_matches('\u{feff}');
-        let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
-        Ok(Some(RangeDocument::new(
-            start..end,
-            prefix,
-            indent,
-            writer.finish(),
-        )))
+        let doc = RangeDocument::from_source_line(source, start..end, writer.finish());
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }
 

@@ -2660,7 +2660,7 @@ mod tests {
                 f.format_expression_tail(output.pending, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let printed = writer.finish().print(f.options.into());
+                let printed = writer.finish().print(Default::default());
                 for (index, comment) in comments.iter().enumerate() {
                     assert_eq!(
                         printed.matches(f.source(comment.span)).count(),
@@ -2707,7 +2707,7 @@ mod tests {
                 f.format_expression_tail(output.pending, &mut writer)
                     .unwrap();
                 assert!(f.comments.first().is_none());
-                let mut printed = writer.finish().print(f.options.into());
+                let mut printed = writer.finish().print(Default::default());
                 for (index, comment) in comments.iter().enumerate() {
                     let text = f.source(comment.span);
                     assert_eq!(printed.matches(text).count(), usize::from(index >= claimed));

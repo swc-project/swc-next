@@ -1736,7 +1736,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if nested_consequent {
             writer.if_flat("(");
         }
-        let options = self.options;
         let after_operator = boundary.after_operator;
         // A generated pair already supplies the branch's opening break.
         let write_gap = experimental.is_none() && !jsx_pair;
@@ -1774,7 +1773,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             finish(self, tail, jsx_pair, writer)
         };
         if let Some(branch) = experimental {
-            return branch.value(Some(after_operator), options, writer, write);
+            return branch.value(Some(after_operator), writer, write);
         }
         if jsx_pair {
             return parentheses_on_break(writer, write);

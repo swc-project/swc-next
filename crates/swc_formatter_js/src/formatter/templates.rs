@@ -19,22 +19,16 @@ struct TemplateQuasi<'ast> {
     tail: bool,
 }
 
-impl TemplateQuasi<'_> {
-    fn indentation(&self, previous: usize, tab_width: usize) -> usize {
+impl<'ast> TemplateQuasi<'ast> {
+    fn indentation(&self, previous: &'ast str) -> &'ast str {
         // Match Prettier's LF-only indentation boundaries. The parser already
         // normalizes CR/CRLF; LS/PS remain literal text.
         let Some((_, line)) = self.raw.rsplit_once('\n') else {
             return previous;
         };
-        let mut width = 0;
-        for byte in line.bytes() {
-            match byte {
-                b' ' => width += 1,
-                b'\t' => width += tab_width - width % tab_width,
-                _ => break,
-            }
-        }
-        width
+        // Keep tab stops in source form until the printer knows the tab width.
+        let rest = line.trim_start_matches([' ', '\t']);
+        &line[..line.len() - rest.len()]
     }
 }
 
@@ -351,16 +345,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ));
         }
         writer.literal_text(current.raw);
-        let tab_width = usize::from(self.options.indent_width.value().max(1));
-        let mut indentation = 0;
+        let mut indentation = "";
         for slot in slots.iter().map(|id| ast.get_node_in_sub_range(id)) {
             let Some(next) = quasis.next() else {
                 return Err(FormatError::unsupported("template quasi count", None, span));
             };
             let next = self.template_quasi(next);
             let geometry = self.template_slot_between(span, &current, &next, slot.span(ast))?;
-            indentation = current.indentation(indentation, tab_width);
-            let absolute = indentation > 0 || current.raw.ends_with('\n');
+            indentation = current.indentation(indentation);
+            let absolute = !indentation.is_empty() || current.raw.ends_with('\n');
             let indent = absolute.then_some(indentation);
             let format = |writer: &mut Writer<'ast>| format_slot(self, slot, geometry, writer);
             if let Some(holes) = embedded_holes.as_deref_mut() {
@@ -413,12 +406,12 @@ fn write_inline_slot<'a>(writer: &mut Writer<'a>, content: Fragment<'a>) -> bool
 
 fn write_interpolation<'a, T>(
     writer: &mut Writer<'a>,
-    source_indent: Option<usize>,
+    source_indent: Option<&'a str>,
     write: impl FnOnce(&mut Writer<'a>) -> T,
 ) -> T {
     writer.text("${");
     let result = match source_indent {
-        Some(width) => writer.absolute_indent(width, write),
+        Some(prefix) => writer.absolute_indent_prefix(prefix, write),
         None => write(writer),
     };
     writer.line_suffix_boundary();
@@ -440,7 +433,7 @@ mod tests {
                 f.comments.claim(&comments[..claimed]).unwrap();
                 let mut writer = Writer::new(formatter.allocator);
                 f.format_program(&mut writer).unwrap();
-                let output = writer.finish().print(formatter.options.into());
+                let output = writer.finish().print(Default::default());
                 assert!(output.contains(operand));
                 for (index, comment) in comments.iter().enumerate() {
                     assert_eq!(

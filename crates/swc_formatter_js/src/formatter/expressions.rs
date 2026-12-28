@@ -2390,7 +2390,7 @@ fn assert_statement_head(source: &str, expected_guard: bool, expected_token: &st
         Formatter::new(formatter.ast, options, formatter.allocator)
             .format_program(&mut writer)
             .unwrap();
-        let output = writer.finish().print(options.into());
+        let output = writer.finish().print(Default::default());
         let mut tokens =
             TokenReader::new(formatter.allocator, &output, formatter.ast.source_type());
         let first = tokens.read(0).unwrap();

@@ -1,4 +1,5 @@
-//! Format GraphQL parser events as source text or reusable layout documents.
+//! Format GraphQL parser events as text or a layout document.
+//! The printer resolves line breaks and indentation from the document.
 
 #![deny(clippy::all)]
 #![deny(unused)]

@@ -1,7 +1,9 @@
 # Formatter design
 
-A language formatter builds a document (Doc) describing legal layouts.
-A printer chooses a layout and produces text.
+Document construction is decoupled from printing. A language formatter
+describes legal line breaks, indentation scopes, and layout alternatives
+in a document (Doc). The printer uses the line width and indentation
+settings to choose a layout and produce text.
 
 - [Formatter invariants] define the contract across languages.
 - The [JavaScript and TypeScript] guide covers JS, JSX, TS, and TSX.

@@ -139,13 +139,13 @@ impl<'a> Formatter<'a> {
         {
             self.value(w, key)?;
             w.text(separator);
-            return w.align(self.width, |w| {
-                if first.kind == Kind::BlockHeader {
-                    self.block_scalar(w, first, ValuePosition::AfterColon);
-                    return Ok(());
-                }
+            if first.kind == Kind::BlockHeader {
+                self.block_scalar(w, first, ValuePosition::AfterColon);
+                return Ok(());
+            }
+            return w.indent_spaces(|w| {
                 self.value_gap(w, &layout);
-                self.value_inner(w, value, ValuePosition::Aligned(self.width))
+                self.value_inner(w, value, ValuePosition::Indented)
             });
         }
 
@@ -184,9 +184,9 @@ impl<'a> Formatter<'a> {
                 ": "
             });
             self.comment(w, comment);
-            return w.align(self.width, |w| {
+            return w.indent_spaces(|w| {
                 w.hard_line();
-                self.value_inner(w, value, ValuePosition::Aligned(self.width))
+                self.value_inner(w, value, ValuePosition::Indented)
             });
         }
         // An own-line comment between an explicit key and its separator
@@ -320,7 +320,7 @@ impl<'a> Formatter<'a> {
         })?;
         let implicit = |w: &mut Writer<'a>| {
             w.text(layout.separator);
-            w.align(self.width, |w| {
+            w.indent_spaces(|w| {
                 if opening_comment.is_none() {
                     self.value_gap(w, &layout);
                 }
@@ -333,7 +333,7 @@ impl<'a> Formatter<'a> {
             let (broken, ()) = w.record_with_value(|w| {
                 w.hard_line();
                 w.text(": ");
-                w.align(2, |w| w.write_fragment(contents));
+                w.align_spaces(2, |w| w.write_fragment(contents));
                 Ok::<_, crate::Error>(())
             })?;
             w.if_break_doc(ConditionTarget::Group(id), broken, flat);

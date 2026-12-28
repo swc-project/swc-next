@@ -18,17 +18,9 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
         if selected_text::<EmbeddedError>(source, requested)?.is_empty() {
             return Ok(None);
         }
-        let mut w = Writer::new(context.allocator());
         if requested.start == 0 && requested.end as usize == source.len() {
             let doc = self.write(context, source, *options)?.finish();
-            let doc = if source.starts_with('\u{feff}') {
-                w.text("\u{feff}");
-                w.write_doc(&doc);
-                w.finish()
-            } else {
-                doc
-            };
-            return Ok(Some(RangeDocument::new(requested, "", "", doc)));
+            return Ok(Some(RangeDocument::whole(context.allocator(), source, doc)));
         }
 
         let (mut f, _) = Formatter::from_source(context, source, *options, context.input_kind());
@@ -49,6 +41,7 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
         let Some(root) = f.prepare(&entries, context.input_kind()) else {
             return Ok(None);
         };
+        let mut w = Writer::new(context.allocator());
         let Some(bounds) = f.selection(root, range, &mut w)? else {
             return Ok(None);
         };
@@ -57,18 +50,15 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
         if start == 0 && end as usize == source.len() && !fragment && !f.verbatim_tail(root) {
             w.hard_line();
         }
-        let prefix = source[..start as usize]
-            .rsplit(['\r', '\n'])
-            .next()
-            .unwrap();
-        let line = prefix.trim_start_matches('\u{feff}');
-        let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
-        Ok(Some(RangeDocument::new(
-            start..end,
-            prefix,
-            indent,
-            w.finish(),
-        )))
+        let doc = RangeDocument::from_source_line(source, start..end, w.finish());
+        // Gaps in mixed or preserved content can be character data.
+        if f.dialect() == Dialect::Xml
+            || f.preserve_whitespace
+            || options.html_whitespace_sensitivity == HtmlWhitespaceSensitivity::Strict
+        {
+            return Ok(Some(doc));
+        }
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }
 

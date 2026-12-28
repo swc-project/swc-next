@@ -84,12 +84,6 @@ impl RangeDocumentProducer for GraphqlDocumentProducer {
         let Some(Range { start, end }) = selected else {
             return Ok(None);
         };
-        let prefix = source[..start as usize]
-            .rsplit(['\r', '\n'])
-            .next()
-            .unwrap();
-        let line = prefix.trim_start_matches('\u{feff}');
-        let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
         let begin = tokens.partition_point(|t| t.span.start < start);
         let finish = tokens.partition_point(|t| t.span.end <= end);
         Formatter {
@@ -98,11 +92,7 @@ impl RangeDocumentProducer for GraphqlDocumentProducer {
             ignore_markers,
         }
         .definitions(&mut w, &tokens[begin..finish], start, end);
-        Ok(Some(RangeDocument::new(
-            start..end,
-            prefix,
-            indent,
-            w.finish(),
-        )))
+        let doc = RangeDocument::from_source_line(source, start..end, w.finish());
+        Ok(Some(doc.with_leading_indent(context.allocator(), source)))
     }
 }

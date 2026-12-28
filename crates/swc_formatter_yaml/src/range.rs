@@ -62,14 +62,8 @@ impl RangeDocumentProducer for YamlDocumentProducer {
             return Ok(None);
         }
         if text.len() == source.len() {
-            let mut doc = self.write(context, source, *options)?.finish();
-            if source.starts_with('\u{feff}') {
-                let mut writer = Writer::new(context.allocator());
-                writer.text("\u{feff}");
-                writer.write_doc(&doc);
-                doc = writer.finish();
-            }
-            return Ok(Some(RangeDocument::new(requested, "", "", doc)));
+            let doc = self.write(context, source, *options)?.finish();
+            return Ok(Some(RangeDocument::whole(context.allocator(), source, doc)));
         }
 
         let content = text.trim_ascii_start();
@@ -153,7 +147,7 @@ impl<'a> Formatter<'a> {
         if let Some(block) = block {
             // The host supplies leading spaces. In a compact block such as
             // "- key: value", also align under the key after "- ".
-            w.align(prefix.len() - indent.len(), |w| {
+            w.align_spaces(prefix.len() - indent.len(), |w| {
                 self.block(w, block.node, block.kind, block.context, entries)
             })?;
         } else {

@@ -2,7 +2,8 @@
 
 Experimental markup formatting for HTML, Vue, Angular, Astro, Svelte and XML.
 `MarkupDocumentProducer` reads events from `swc_next_markup_parser` and
-builds a reusable Doc in the host session. The printer chooses line breaks.
+describes legal line breaks and indentation in a Doc. The printer chooses
+a layout using the configured width and indentation settings.
 
 Use `swc_next_formatter::markup::format` to format a whole file with the
 built-in guest formatters. Select a dialect for component files.
