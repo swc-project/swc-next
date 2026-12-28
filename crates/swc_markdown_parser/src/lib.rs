@@ -28,6 +28,8 @@ pub use inline::{
 };
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
+#[cfg(feature = "mdx")]
+pub use mdx::starts_mdx_esm;
 pub use options::{
     BlockMath, Dialect, Extensions, FrontMatterStyle, InlineMath, Limits, ParseOptions,
     Strikethrough, Syntax,
@@ -531,19 +533,126 @@ mod tests {
         let source = "import A from 'a'\n{/* prettier-ignore */}\n<A  />";
         assert_eq!(modules(source), ["import A from 'a'"]);
 
-        let items = "  1,\n\n".repeat(80);
-        let source = format!("export const items = [\n{items}]\n\n- first");
-        assert_events(&source, mdx_options());
-        let mut recovery = None;
-        parse(&source, mdx_options(), |event| {
-            if let EventKind::Token(SyntaxKind::Recovery(why)) = event.kind {
-                recovery = Some((why, span_text(&source, event.span)));
-            }
-        });
+        let source = "export\tconst x = 1";
+        assert!(modules(source).is_empty());
+
+        let source = "  import A from 'a'";
+        assert!(modules(source).is_empty());
+
+        let source = "export const x\n\n= 1\n\n# Title";
+        assert_eq!(modules(source), ["export const x\n\n= 1"]);
+
+        let source = "export const x = 1,\n\ny = 2\n\n# Title";
+        assert_eq!(modules(source), ["export const x = 1,\n\ny = 2"]);
+
+        let source = "export const data = [\n\n  /]/,\n\n  `a\n\nb`\n]\n\n[link](url)";
         assert_eq!(
-            recovery,
-            Some((RecoveryReason::EmbeddedWork, source.as_str()))
+            modules(source),
+            ["export const data = [\n\n  /]/,\n\n  `a\n\nb`\n]"]
         );
+
+        let source = "export {a as b}\n\n/* source */\n\nfrom 'lib'\n\n# Title";
+        assert_eq!(
+            modules(source),
+            ["export {a as b}\n\n/* source */\n\nfrom 'lib'"]
+        );
+
+        let source = "import {a as b} from 'lib'\n\nexport {b}\n\nfrom 'docs'";
+        assert_events(source, mdx_options());
+        assert_eq!(
+            modules(source),
+            ["import {a as b} from 'lib'", "export {b}"]
+        );
+
+        let headings = "# Heading\n".repeat(1024);
+        let first = "import a from 'lib'";
+        let local = "export {a}";
+        let second = "import b from 'pkg'";
+        let both = "export {a as c, b}";
+        let source = format!("{first}\n\n{headings}\n{local}\n\n{second}\n\n{both}\n\nfrom 'docs'");
+        assert_eq!(modules(&source), [first, local, second, both]);
+
+        let source = "import a from 'lib'\n\nexport {a, b}\n\nfrom 'other'";
+        assert_eq!(
+            modules(source),
+            ["import a from 'lib'", "export {a, b}\n\nfrom 'other'"]
+        );
+
+        let source = "export const a = 1\n\nexport {a as b}\n\nfrom 'pkg'";
+        assert_eq!(
+            modules(source),
+            ["export const a = 1", "export {a as b}\n\nfrom 'pkg'"]
+        );
+
+        let source = "export const {id: a} = data\nexport {\n\n a\n\n as b\n\n}\n\nfrom 'docs'";
+        assert_eq!(
+            modules(source),
+            ["export const {id: a} = data\nexport {\n\n a\n\n as b\n\n}"]
+        );
+
+        let source = "export {a as b}\n\nimport a from 'lib'";
+        assert_eq!(modules(source), [source]);
+
+        let source = "export {a}\n\n# Title";
+        assert_eq!(modules(source), ["export {a}"]);
+
+        let source = "import {\n\n A,\n\n B\n} from 'lib'\n\n{/* prettier-ignore */}";
+        assert_eq!(modules(source), ["import {\n\n A,\n\n B\n} from 'lib'"]);
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_module_work() {
+        let mdx = mdx_options();
+        let items = "  1,\n\n".repeat(80);
+        let module = format!("export const items = [\n{items}]");
+        let source = format!("{module}\n\n# Title\n\n[link][id]\n\n[id]: /ok");
+        assert_events(&source, mdx);
+        assert_eq!(spans(&source, mdx, SyntaxKind::MdxEsm), [module]);
+        let output = record::<true, false>(&source, mdx);
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::MdxEsm,
+                BlockEvent::Blank,
+                BlockEvent::Heading(_),
+                BlockEvent::Blank,
+                BlockEvent::Paragraph,
+                BlockEvent::Blank,
+                BlockEvent::Definition(_),
+            ]
+        ));
+        assert!(output.events.iter().any(|e| matches!(
+            e,
+            EventKind::Start(SyntaxKind::Link {
+                reference: Some(_),
+                ..
+            })
+        )));
+
+        let names = (0..40)
+            .map(|i| format!("  name{i},\n\n"))
+            .collect::<String>();
+        let module = format!("import {{\n{names}}} from 'lib'");
+        let source = format!("{module}\n\n# Title");
+        assert_eq!(spans(&source, mdx, SyntaxKind::MdxEsm), [module]);
+
+        let lines = "  * note\r\n\r\n".repeat(80);
+        let module = format!("export const n = 1 /*\r\n{lines}*/");
+        let source = format!("{module}\r\n\r\n- item");
+        assert_eq!(spans(&source, mdx, SyntaxKind::MdxEsm), [module]);
+
+        // Each '[' may continue an expression at the top level. Here the
+        // conditional expression is never completed, even at the last one.
+        let accesses = "\n\n[key]".repeat(80);
+        let source = format!("export const x = enabled ? data{accesses}\n\n# Next");
+        let recovery = SyntaxKind::Recovery(RecoveryReason::EmbeddedWork);
+        assert_eq!(spans(&source, mdx, recovery), [source.as_str()]);
+
+        let mut limited = mdx;
+        limited.limits.max_input_bytes = Some(64);
+        let recovery = SyntaxKind::Recovery(RecoveryReason::InputSize);
+        assert_eq!(spans(&source, limited, recovery), [source.as_str()]);
     }
 
     #[test]

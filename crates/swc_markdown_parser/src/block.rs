@@ -36,6 +36,33 @@ const CHUNK_SIZE: usize = 512;
 // Leave room for a container's children before the next split point.
 const SPLIT_AT: usize = CHUNK_SIZE - CHUNK_SIZE / 8;
 
+// Resolve imports only at the document margin, where all preceding blocks
+// (including container records) are complete.
+#[cfg(feature = "mdx")]
+#[derive(Clone, Copy)]
+pub(super) struct PreviousModules<'a>(&'a Parser<'a>);
+
+#[cfg(feature = "mdx")]
+impl<'a> PreviousModules<'a> {
+    pub(super) fn since(self, start: u32) -> impl Iterator<Item = &'a str> {
+        let parser = self.0;
+        parser
+            .chunks
+            .iter()
+            .chain([&parser.records])
+            .flatten()
+            .rev()
+            .take_while(move |block| {
+                block
+                    .lines
+                    .first()
+                    .is_none_or(|line| line.content.start >= start)
+            })
+            .filter(|block| matches!(block.kind, BlockEvent::MdxEsm))
+            .map(move |block| crate::span_text(parser.source, crate::extent(&block.lines)))
+    }
+}
+
 // Lookahead belongs to one container, including its projected logical lines.
 #[derive(Default)]
 struct BlockLookahead {
@@ -124,6 +151,8 @@ impl<'a> Parser<'a> {
             BlockScope::Footnote { end } => (end, None),
             BlockScope::Document | BlockScope::Nested => (lines.len(), None),
         };
+        #[cfg(feature = "mdx")]
+        let mut imports = None;
         let mut lookahead = BlockLookahead::default();
         #[cfg(feature = "mdx")]
         if MDX && !root {
@@ -139,7 +168,8 @@ impl<'a> Parser<'a> {
             let rest = &lines[p..end];
             let line = lines[p];
             let first = line.first_content_byte(source);
-            let opening = || {
+            #[cfg_attr(not(feature = "mdx"), allow(unused_mut))]
+            let mut opening = || {
                 if root
                     && p == 0
                     && let Some(front) =
@@ -153,7 +183,11 @@ impl<'a> Parser<'a> {
                         .projected
                         .as_ref()
                         .map_or((source, rest), |view| view.from(p));
-                    return crate::mdx::block(text, rows, root);
+                    return crate::mdx::block(
+                        text,
+                        rows,
+                        root.then_some((PreviousModules(self), &mut imports)),
+                    );
                 }
                 None
             };

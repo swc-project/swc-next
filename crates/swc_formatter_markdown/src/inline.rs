@@ -11,7 +11,7 @@ use swc_next_markdown_parser::{
     ReferenceKind, SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
     indent_protects_paragraph, interrupts_paragraph, is_standalone_html_tag,
     is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-    starts_block_math, starts_footnote_definition,
+    starts_block_math, starts_footnote_definition, starts_mdx_esm,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -801,6 +801,20 @@ impl<'a> Prose<'a> {
         }
     }
 
+    // A breakable space may stay flat. A two-space hard break also places
+    // an ASCII space after the first word, unlike an ordinary line ending.
+    fn opening_text(&self) -> &str {
+        match self.words.as_slice() {
+            [first, next, ..]
+                if matches!(next.before, Separation::Space | Separation::SpaceHardBreak) =>
+            {
+                &self.buffer[first.start..next.start]
+            }
+            [first, ..] => first.text(&self.buffer),
+            [] => "",
+        }
+    }
+
     fn write_definition_prefix(&self, blank: bool, writer: &mut Writer<'_>) {
         let Some(first) = self.words.first() else {
             return;
@@ -1095,11 +1109,18 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
+        // MDX ESM can open a block at column one, but never interrupts prose.
+        // A container or an ATX marker already keeps the text off that margin.
+        let mdx_margin = self.document.dialect() == Dialect::Mdx
+            && self.prefix_columns == 0
+            && !matches!(&block.kind, BlockKind::Heading(heading) if heading.opening().is_some());
         if !matches!(placement, InlinePlacement::AfterDefinition { .. })
             && wrap != ProseWrap::Always
             && let Some(text) = self.source_inline_line(block, nodes)
         {
-            if at_document_start {
+            if mdx_margin && starts_mdx_esm(text) {
+                writer.space();
+            } else if at_document_start {
                 self.preserve_prose_start(block, text, false, writer);
             }
             writer.text(text);
@@ -1178,6 +1199,9 @@ impl<'a> Formatter<'a, '_, '_> {
         prose.finish(placement, join_markers);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
+        }
+        if mdx_margin && starts_mdx_esm(prose.opening_text()) {
+            writer.space();
         } else if at_document_start
             && let Some(first) = prose.words.first()
             && first.prefix == LinePrefix::None
