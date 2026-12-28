@@ -109,6 +109,15 @@ const HTTP: &[u8] = b"http://";
 const WWW: &[u8] = b"www.";
 pub(super) const MAX_PREFIX: usize = HTTPS.len();
 
+/// Whether a word contains a literal URL prefix or begins with a literal
+/// email address. A following delimiter can still affect host validation.
+pub fn has_literal_autolink_prefix(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let mut work = bytes.len();
+    memchr::memchr2_iter(b'.', b':', bytes).any(|pos| url_start(bytes, pos).is_some())
+        || bytes.contains(&b'@') && bare_email(word, &mut work).is_some()
+}
+
 /// Locate a possible literal URL from the punctuation in its prefix.
 /// The regular link parser checks the boundary and host.
 #[inline]

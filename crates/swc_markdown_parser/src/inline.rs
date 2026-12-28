@@ -1,4 +1,5 @@
 mod autolink;
+pub use autolink::has_literal_autolink_prefix;
 
 use std::{
     borrow::Cow,
@@ -1942,6 +1943,41 @@ fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
 
 pub(crate) fn starts_html_declaration(source: &str) -> bool {
     matches!(source.as_bytes(), [b'<', b'!', byte, ..] if byte.is_ascii_alphabetic())
+}
+
+/// Source offsets of asterisks that prevent an opening tag from parsing.
+/// Changing one to an underscore can turn it into an attribute name.
+/// Pass the lines and span containing the inline content.
+pub fn html_attribute_markers(source: &str, lines: &[SourceLine], span: Span) -> Vec<u32> {
+    let mut stops = Vec::new();
+    let text = span_text(source, span);
+    if !text.contains('<') || !text.contains('>') {
+        return stops;
+    }
+    let input = if text.contains(['\r', '\n']) {
+        let first = lines.partition_point(|line| line.raw.end < span.start);
+        let last = lines.partition_point(|line| line.raw.start < span.end);
+        Input::for_inlines(source, &lines[first..last], &mut Projection::default())
+    } else {
+        Input::direct(text, span.start)
+    };
+    let Some(end) = input.text.rfind('>') else {
+        return stops;
+    };
+    // Scan disjoint prefixes even when many tags are incomplete.
+    let bytes = input.text.as_bytes();
+    let mut openers = memchr::memchr_iter(b'<', &bytes[..end]).peekable();
+    while let Some(start) = openers.next() {
+        let limit = openers.peek().copied().unwrap_or(end);
+        let tag = &bytes[start..limit];
+        if let Err(stop) = html_tag(tag)
+            && tag.get(stop) == Some(&b'*')
+        {
+            let offset = start + stop;
+            stops.push(input.span(offset, offset + 1).start);
+        }
+    }
+    stops
 }
 
 /// Scan one ordinary HTML tag and report its byte length or the inspected prefix.

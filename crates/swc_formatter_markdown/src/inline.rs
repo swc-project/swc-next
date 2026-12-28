@@ -1150,7 +1150,7 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             prose.reserve_text();
         }
-        let emphasis = EmphasisScope::new(self.document, nodes);
+        let emphasis = EmphasisScope::new(&source, nodes);
         self.collect_inlines(
             block,
             nodes,
@@ -1302,7 +1302,7 @@ impl<'a> Formatter<'a, '_, '_> {
         // and materialize their prefix only if normalization changes it.
         let mut prose = Prose::new(&source, ProseWrap::Preserve, "", ProseBuffers::default());
         prose.borrow_line(cell.span, Separation::None);
-        let scope = EmphasisScope::new(self.document, nodes);
+        let scope = EmphasisScope::new(&source, nodes);
         let context = scope.context();
         self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
         if prose.remaining.is_some() {
@@ -1615,7 +1615,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 },
             );
             label.atom("[");
-            let scope = EmphasisScope::new(self.document, children);
+            let scope = EmphasisScope::link_label(prose.source, link);
             let context = if unresolved() {
                 context.inside_unresolved_reference()
             } else {

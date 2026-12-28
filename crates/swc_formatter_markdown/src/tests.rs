@@ -1624,6 +1624,12 @@ fn inline_links() {
         let source = "[a](<b c>)\n";
         assert_eq!(format(source, layout, syntax), source);
 
+        let source = "[**Read __the docs.__**](/docs)\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[__Read **the docs.**__][d]\n\n[d]: /docs\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "a[  text  ](u)b\n";
         assert_eq!(format(source, layout, syntax), "a[ text ](u)b\n");
 
@@ -1786,10 +1792,46 @@ fn inline_markers() {
     let source = "*Tip*。Feedback\n";
     assert_eq!(format(source, layout, syntax), "_Tip_。Feedback\n");
 
+    let source = "*Tip*\u{10100}Feedback\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "__https://a.b__\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "__http://ci__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "Visit www.__Example__ today.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "Visit www. __Example__ today.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "Visit www. **Example** today.\n"
+    );
+
+    let source = "Email __me@example.org for help__ today.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Send _me@example.org a note_ today*\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Write to me@example.org*\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "www.example.org\\*.*\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "a <widget *x* foo> and *y*\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "a <widget *x* foo> and _y_\n"
+    );
+
+    let source = "a < b *x* d > e\n";
+    assert_eq!(format(source, layout, syntax), "a < b _x_ d > e\n");
+
+    let source = "> a <widget\n> *x* foo> b\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "*See www.example.com* for details.\n";

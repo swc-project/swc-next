@@ -23,7 +23,9 @@ pub use block::{
     liquid_block_delimiter, starts_block_math, starts_footnote_definition, trim,
 };
 pub use code::{CodeSource, CodeSpan, MappedCode};
-pub use inline::{delimiter_flanking, emphasis_runs_match};
+pub use inline::{
+    delimiter_flanking, emphasis_runs_match, has_literal_autolink_prefix, html_attribute_markers,
+};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
 pub use options::{

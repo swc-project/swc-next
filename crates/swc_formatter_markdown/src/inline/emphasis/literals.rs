@@ -111,7 +111,7 @@ impl LiteralRuns {
 fn marker_runs(source: &str, span: Span) -> impl Iterator<Item = (char, (bool, bool))> + '_ {
     let mut rest = span_text(source, span);
     std::iter::from_fn(move || {
-        let run = &rest[rest.find(['*', '_'])?..];
+        let run = &rest[memchr::memchr2(b'*', b'_', rest.as_bytes())?..];
         let mark = char::from(run.as_bytes()[0]);
         rest = run.trim_start_matches(mark);
         let run = Span::from(span.end - run.len() as u32..span.end - rest.len() as u32);
