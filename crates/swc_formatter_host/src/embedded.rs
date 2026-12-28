@@ -168,8 +168,8 @@ pub struct TemplateDocument<'a> {
 
 /// Application-provided routing between language producers.
 ///
-/// The host supplies a child context with shared storage and services, inherited
-/// layout and one additional depth level. Invoke child producers through that
+/// The host supplies a child context with shared storage and services, the output
+/// line ending and one additional depth level. Invoke child producers through that
 /// context. Use [`FormatContext::embed_text`] or [`FormatContext::embed_template`]
 /// for further embedded calls.
 /// Returning Docs permits structural composition before the final print; use
@@ -212,7 +212,7 @@ pub struct TemplateDocument<'a> {
 /// let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
 /// let outcome = context.embed_text("text", InputKind::Fragment, String::from("embedded λ"))?;
 /// if let DispatchOutcome::Formatted(document) = outcome {
-///     assert_eq!(document.print(context.print_options()), "embedded λ");
+///     assert_eq!(document.print(session.print_options()), "embedded λ");
 /// }
 /// # Ok::<(), EmbeddedError>(())
 /// ```

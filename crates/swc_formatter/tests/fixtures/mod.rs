@@ -108,7 +108,8 @@ fn format_pass(
 }
 
 fn format_document(input: &str, parser_options: ParserOptions, options: FormatOptions) -> String {
-    let bytes = format_to_doc_buffer(input, parser_options, options).unwrap();
+    let bytes =
+        format_to_doc_buffer(input, parser_options, options.into(), options.line_ending).unwrap();
     let session = FormatSession::new(options.into());
     let document = session.decode(&bytes).unwrap();
     let mut output = document.print(session.print_options());

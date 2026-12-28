@@ -128,7 +128,8 @@ fn jsx_text_entities() {
             assert_eq!(result.unwrap(), source);
         }
 
-        let bytes = format_to_doc_buffer(source, parser, options).unwrap();
+        let bytes =
+            format_to_doc_buffer(source, parser, options.into(), options.line_ending).unwrap();
         let session = FormatSession::new(options.into());
         let document = session.decode(&bytes).unwrap();
         assert_eq!(document.print(session.print_options()), source);
@@ -863,7 +864,7 @@ fn host_documents() {
     assert_eq!(next.print(layout), "const value = 1;\r\n");
 }
 
-fn assert_reusable_document(source: &str) {
+fn assert_layout_independent_document(source: &str) {
     let parser = ParserOptions::default();
     let standard = FormatOptions::prettier();
     let narrow = FormatOptions {
@@ -882,11 +883,14 @@ fn assert_reusable_document(source: &str) {
         indent_style: IndentStyle::Tab,
         ..indented
     };
-    let bytes = format_to_doc_buffer(source, parser, standard).unwrap();
+    let bytes =
+        format_to_doc_buffer(source, parser, standard.into(), standard.line_ending).unwrap();
     for options in [narrow, wide, indented, tabs] {
-        let rebuilt = format_to_doc_buffer(source, parser, options).unwrap();
-        assert!(rebuilt == bytes);
         let session = FormatSession::new(options.into());
+        let rebuilt = session
+            .produce(&EcmaDocumentProducer::new(parser), source, &options.into())
+            .unwrap();
+        assert_eq!(rebuilt.encode(), bytes);
         let reprinted = session
             .decode(&bytes)
             .unwrap()
@@ -897,13 +901,17 @@ fn assert_reusable_document(source: &str) {
 
 #[test]
 fn chain_documents() {
-    assert_reusable_document("app.use(router).configure([{ cache: value }]);");
+    assert_layout_independent_document("app.use(router).configure([{ cache: value }]);");
 
-    assert_reusable_document("service.get(key).set({ cache: value, retry: retryCount });");
+    assert_layout_independent_document(
+        "service.get(key).set({ cache: value, retry: retryCount });",
+    );
 
-    assert_reusable_document("config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);");
+    assert_layout_independent_document(
+        "config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);",
+    );
 
-    assert_reusable_document("config.plugin(name).use({ value: enabled ? on : off });");
+    assert_layout_independent_document("config.plugin(name).use({ value: enabled ? on : off });");
 }
 
 struct EcmaDispatcher {
