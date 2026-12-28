@@ -24,9 +24,9 @@ export interface DiagnosticError extends SyntaxError {
 
 /** Minify JavaScript source synchronously without lowering TypeScript or JSX
  * syntax. Compact printing is controlled by `generator.minify` and defaults to
- * true. Error diagnostics (including syntax errors and an invalid
- * `minifier.mangle.props.regex`) throw a `DiagnosticError` (`SyntaxError` with
- * `diagnostics` attached).
+ * true. Error diagnostics (including syntax errors, invalid `minifier.define`
+ * entries, and an invalid `minifier.mangle.props.regex`) throw a
+ * `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this minifySync again while it is encoding options.
  */

@@ -3,7 +3,7 @@
 //!
 //! The fuzzer never enables options that change the observable behavior by
 //! design: `dropConsole` removes the output that the oracle compares,
-//! `pureFuncs` and `defines` change the program, and property mangling
+//! `pureFuncs` and `define` change the program, and property mangling
 //! requires programs that never compute property names.
 
 use anyhow::{Context, Result};
@@ -74,7 +74,9 @@ const TARGETS: &[&str] = &["es5", "es2015", "es2017", "es2020", "es2022", "esnex
 pub fn minifier_options(minify: &Value) -> Result<MinifierOptions> {
     let config: JsMinifierConfig =
         serde_json::from_value(minify.clone()).context("invalid minifier configuration")?;
-    Ok(config.into())
+    config
+        .try_into()
+        .map_err(|errors| anyhow::anyhow!("invalid minifier configuration: {errors:?}"))
 }
 
 /// The content of a fixture `options.json` file.

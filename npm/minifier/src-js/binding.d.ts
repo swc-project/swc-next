@@ -39,12 +39,6 @@ export interface CompressConfig {
    * hoisted `var` names stay.
    */
   deadCode?: boolean
-  /**
-   * Constants that replace reads of global names and property chains,
-   * such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
-   * booleans, numbers, or strings. Defaults to none.
-   */
-  defines?: Record<string, null | boolean | number | string>
   /** Remove `"use strict"` directives that have no effect. */
   directives?: boolean
   /**
@@ -229,6 +223,15 @@ export interface MinifierConfig {
    * @default "es2019"
    */
   target?: MinifyTarget
+  /**
+   * Replace unshadowed global identifiers, static property chains (including
+   * `import.meta.*`), and `typeof` expressions with parsed JavaScript
+   * expressions before compression and mangling.
+   *
+   * Values are parsed as JavaScript expressions, so string literal
+   * replacements must be quoted (for example `JSON.stringify("production")`).
+   */
+  define?: Record<string, string>
   /**
    * Keep class names during compression and mangling.
    *

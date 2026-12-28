@@ -3988,6 +3988,7 @@ mod tests {
             Minifier::minify(
                 &mut ast,
                 MinifierOptions {
+                    define: None,
                     compress: compress.then(Default::default),
                     mangle: Some(mangle),
                 },

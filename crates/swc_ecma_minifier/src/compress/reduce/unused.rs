@@ -1088,14 +1088,10 @@ pub(super) fn members_without_keys<'a>(
 /// The object whose keys the unused initializer `init` lists, when the
 /// traversal drops the call; see `listed_object`.
 fn unused_listed_object(ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) -> Option<Expr> {
-    let options = context.options;
-    if !options.side_effects {
+    if !context.options.side_effects {
         return None;
     }
-    let object = listed_object(ast, init, context.namespaces)?;
-    // A define replaces the function.
-    (!options.defines.contains_key("Object") && !options.defines.contains_key("Object.keys"))
-        .then_some(object)
+    listed_object(ast, init, context.namespaces)
 }
 
 /// Finds the references in the parts of `expr` that

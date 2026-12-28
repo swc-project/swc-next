@@ -1,8 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    hash::{Hash, Hasher},
-    mem::discriminant,
-};
+use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
@@ -12,7 +8,7 @@ use swc_next_bridge::napi;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity, SourceType};
 use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
-    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
+    CompressOptions, DefineOptions, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
 };
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
@@ -83,6 +79,14 @@ pub struct JsMinifierConfig {
     ///
     /// @default "es2019"
     pub target: Option<JsMinifyTarget>,
+    /// Replace unshadowed global identifiers, static property chains (including
+    /// `import.meta.*`), and `typeof` expressions with parsed JavaScript
+    /// expressions before compression and mangling.
+    ///
+    /// Values are parsed as JavaScript expressions, so string literal
+    /// replacements must be quoted (for example `JSON.stringify("production")`).
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "Record<string, string>"))]
+    pub define: Option<BTreeMap<String, String>>,
     /// Keep class names during compression and mangling.
     ///
     /// @default false
@@ -108,9 +112,15 @@ pub struct JsMinifierConfig {
     pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
-impl From<JsMinifierConfig> for MinifierOptions {
-    fn from(options: JsMinifierConfig) -> Self {
+impl TryFrom<JsMinifierConfig> for MinifierOptions {
+    type Error = Vec<Diagnostic>;
+
+    fn try_from(options: JsMinifierConfig) -> Result<Self, Self::Error> {
         let defaults = Self::default();
+        let define = match options.define {
+            Some(define) if !define.is_empty() => Some(DefineOptions::new(define)?),
+            _ => None,
+        };
         let mut compress = match options.compress {
             None => defaults.compress,
             Some(BoolOr::Bool(false)) => None,
@@ -148,65 +158,11 @@ impl From<JsMinifierConfig> for MinifierOptions {
                 mangle.top_level = top_level;
             }
         }
-        Self { compress, mangle }
-    }
-}
-
-/// Constant value for `JsCompressConfig::defines`, written in JSON as `null`,
-/// a boolean, a number, or a string.
-#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(untagged))]
-#[derive(Clone, Debug)]
-pub enum JsDefineValue {
-    Null,
-    Boolean(bool),
-    Number(f64),
-    String(String),
-}
-
-impl PartialEq for JsDefineValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Null, Self::Null) => true,
-            (Self::Boolean(a), Self::Boolean(b)) => a == b,
-            (Self::Number(a), Self::Number(b)) => {
-                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
-            }
-            (Self::String(a), Self::String(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for JsDefineValue {}
-
-impl Hash for JsDefineValue {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        discriminant(self).hash(state);
-        match self {
-            Self::Null => {}
-            Self::Boolean(value) => value.hash(state),
-            Self::Number(value) => {
-                let bits = if value.is_nan() {
-                    f64::NAN.to_bits()
-                } else {
-                    value.to_bits()
-                };
-                bits.hash(state);
-            }
-            Self::String(value) => value.hash(state),
-        }
-    }
-}
-
-impl From<JsDefineValue> for DefineValue {
-    fn from(value: JsDefineValue) -> Self {
-        match value {
-            JsDefineValue::Null => Self::Null,
-            JsDefineValue::Boolean(value) => Self::Boolean(value),
-            JsDefineValue::Number(value) => Self::Number(value),
-            JsDefineValue::String(value) => Self::String(value),
-        }
+        Ok(Self {
+            define,
+            compress,
+            mangle,
+        })
     }
 }
 
@@ -242,14 +198,6 @@ pub struct JsCompressConfig {
     /// statements after jumps. The side effects of a removed condition and
     /// hoisted `var` names stay.
     pub dead_code: Option<bool>,
-    /// Constants that replace reads of global names and property chains,
-    /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
-    /// booleans, numbers, or strings. Defaults to none.
-    #[cfg_attr(
-        feature = "bridge",
-        bridge(ts_type = "Record<string, null | boolean | number | string>")
-    )]
-    pub defines: Option<BTreeMap<String, JsDefineValue>>,
     /// Remove `"use strict"` directives that have no effect.
     pub directives: Option<bool>,
     /// Replace calls of global `console` methods with `undefined`, without
@@ -334,15 +282,6 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
-            defines: options
-                .defines
-                .map(|defines| {
-                    defines
-                        .into_iter()
-                        .map(|(key, value)| (key, value.into()))
-                        .collect()
-                })
-                .unwrap_or(defaults.defines),
             directives: options.directives.unwrap_or(defaults.directives),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
@@ -502,7 +441,13 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     // ======================= Minify =======================
     {
         let config = options.minifier.unwrap_or_default();
-        let minifier: MinifierOptions = config.into();
+        let minifier: MinifierOptions = match config.try_into() {
+            Ok(minifier) => minifier,
+            Err(diagnostics) => {
+                output.diagnostics.extend(diagnostics);
+                return output;
+            }
+        };
         let regex_error = minifier
             .mangle
             .as_ref()
@@ -1010,7 +955,7 @@ mod tests {
     }
 
     #[test]
-    fn generator_minify_default() {
+    fn generator_minify_default_and_define() {
         let output = minify_js(
             "export function add(first, second) { return first + second; }",
             JsMinifyApiOptions::default(),
@@ -1030,5 +975,34 @@ mod tests {
         );
         assert!(!has_error(&pretty));
         assert!(pretty.code.contains('\n'));
+
+        let defined = minify_js(
+            "if (process.env.NODE_ENV !== 'production') debug(); export const t = typeof window;",
+            JsMinifyApiOptions {
+                minifier: Some(JsMinifierConfig {
+                    define: Some(BTreeMap::from([
+                        ("process.env.NODE_ENV".into(), "\"production\"".into()),
+                        ("typeof window".into(), "\"object\"".into()),
+                    ])),
+                    ..JsMinifierConfig::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(!has_error(&defined));
+        assert_eq!(defined.code, "export const t=\"object\";");
+
+        let invalid = minify_js(
+            "const x = 1;",
+            JsMinifyApiOptions {
+                minifier: Some(JsMinifierConfig {
+                    define: Some(BTreeMap::from([("__DEV__".into(), "const x = 1".into())])),
+                    ..JsMinifierConfig::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(has_error(&invalid));
+        assert!(invalid.code.is_empty());
     }
 }

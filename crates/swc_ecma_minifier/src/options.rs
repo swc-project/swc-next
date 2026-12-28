@@ -1,14 +1,13 @@
 //! Public configuration types for compression and name mangling.
 
-use std::{
-    collections::BTreeMap,
-    hash::{Hash, Hasher},
-    mem::discriminant,
-};
+use crate::DefineOptions;
 
 /// AST optimization options (does not control code generation).
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct MinifierOptions {
+    /// Global expression replacements applied before compression and mangling.
+    /// Disabled by default.
+    pub define: Option<DefineOptions>,
     /// Compression settings. `None` disables compression. Enabled by default.
     pub compress: Option<CompressOptions>,
     /// Name mangling settings. `None` disables mangling. Enabled by default.
@@ -18,6 +17,7 @@ pub struct MinifierOptions {
 impl Default for MinifierOptions {
     fn default() -> Self {
         Self {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: Some(MangleOptions::default()),
         }
@@ -154,10 +154,6 @@ pub struct CompressOptions {
     /// statements after jumps. The side effects of a removed condition and
     /// hoisted `var` names stay. Enabled by default.
     pub dead_code: bool,
-    /// Global constants to substitute before folding (e.g. `DEBUG`,
-    /// `process.env.NODE_ENV`). Takes precedence over `global_defs`. Empty by
-    /// default.
-    pub defines: BTreeMap<String, DefineValue>,
     /// Remove redundant `"use strict"` directives in already-strict code.
     /// Enabled by default.
     pub directives: bool,
@@ -284,7 +280,6 @@ impl Default for CompressOptions {
             conditionals: true,
             const_to_let: true,
             dead_code: true,
-            defines: BTreeMap::new(),
             directives: true,
             drop_console: false,
             drop_debugger: true,
@@ -328,7 +323,6 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
-            defines: BTreeMap::new(),
             directives: false,
             drop_console: false,
             drop_debugger: false,
@@ -355,50 +349,6 @@ impl CompressOptions {
             typeofs: false,
             top_level: false,
             unused: false,
-        }
-    }
-}
-
-/// A constant value for [`CompressOptions::defines`].
-#[derive(Clone, Debug)]
-pub enum DefineValue {
-    Null,
-    Boolean(bool),
-    Number(f64),
-    String(String),
-}
-
-impl PartialEq for DefineValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Null, Self::Null) => true,
-            (Self::Boolean(a), Self::Boolean(b)) => a == b,
-            (Self::Number(a), Self::Number(b)) => {
-                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
-            }
-            (Self::String(a), Self::String(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for DefineValue {}
-
-impl Hash for DefineValue {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        discriminant(self).hash(state);
-        match self {
-            Self::Null => {}
-            Self::Boolean(value) => value.hash(state),
-            Self::Number(value) => {
-                let bits = if value.is_nan() {
-                    f64::NAN.to_bits()
-                } else {
-                    value.to_bits()
-                };
-                bits.hash(state);
-            }
-            Self::String(value) => value.hash(state),
         }
     }
 }

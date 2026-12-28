@@ -1172,10 +1172,12 @@ mod tests {
     #[test]
     fn constant_record_propagation() {
         let no_mangle = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: None,
         };
         let no_reduce_vars = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 reduce_vars: false,
                 ..CompressOptions::default()
@@ -1183,6 +1185,7 @@ mod tests {
             mangle: None,
         };
         let mangle_props = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: Some(MangleOptions {
                 props: Some(PropertyMangleOptions {
@@ -1329,6 +1332,7 @@ mod tests {
     #[test]
     fn constant_record_soundness_guards() {
         let no_mangle = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions::default()),
             mangle: None,
         };

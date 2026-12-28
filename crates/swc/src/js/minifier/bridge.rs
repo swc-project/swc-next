@@ -15,8 +15,8 @@ use swc_next_bridge::napi;
 use swc_next_bridge::{BridgeDecode, bridge};
 
 use super::{
-    JsCompressConfig, JsDefineValue, JsMangleConfig, JsManglePropsConfig, JsMinifierConfig,
-    JsMinifyTarget, minify_js,
+    JsCompressConfig, JsMangleConfig, JsManglePropsConfig, JsMinifierConfig, JsMinifyTarget,
+    minify_js,
 };
 use crate::{
     BoolOr,
@@ -92,22 +92,15 @@ fn decode_strings(reader: &mut Reader<'_>) -> Option<Vec<String>> {
     Some(values)
 }
 
-fn decode_defines(reader: &mut Reader<'_>) -> Option<BTreeMap<String, JsDefineValue>> {
+fn decode_define(reader: &mut Reader<'_>) -> Option<BTreeMap<String, String>> {
     let count = reader.read_u32()? as usize;
-    let mut defines = BTreeMap::new();
+    let mut define = BTreeMap::new();
     for _ in 0..count {
         let key = reader.read_string()?;
-        let value = match reader.read_u8()? {
-            0 => JsDefineValue::Null,
-            1 => JsDefineValue::Boolean(false),
-            2 => JsDefineValue::Boolean(true),
-            3 => JsDefineValue::Number(reader.read_f64()?),
-            4 => JsDefineValue::String(reader.read_string()?),
-            _ => return None,
-        };
-        defines.insert(key, value);
+        let value = reader.read_string()?;
+        define.insert(key, value);
     }
-    Some(defines)
+    Some(define)
 }
 
 fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
@@ -122,15 +115,10 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         }
     }
     let presence = reader.read_u8()?;
-    if presence & !0x3 != 0 {
+    if presence & !0x1 != 0 {
         return None;
     }
-    let defines = if presence & 0x1 != 0 {
-        Some(decode_defines(reader)?)
-    } else {
-        None
-    };
-    let pure_funcs = if presence & 0x2 != 0 {
+    let pure_funcs = if presence & 0x1 != 0 {
         Some(decode_strings(reader)?)
     } else {
         None
@@ -176,7 +164,6 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         conditionals,
         const_to_let,
         dead_code,
-        defines,
         directives,
         drop_console,
         drop_debugger,
@@ -261,17 +248,23 @@ fn decode_target(index: u32) -> Option<Option<JsMinifyTarget>> {
 
 fn decode_minifier(reader: &mut Reader<'_>) -> Option<JsMinifierConfig> {
     let flags = u32::from(reader.read_u16()?);
-    if flags & !0x3ff != 0 {
+    if flags & !0x7ff != 0 {
         return None;
     }
     let target = decode_target(u32::from(reader.read_u8()?))?;
     let keep_class_names = decode_opt_bool(flags >> 4)?;
     let keep_fn_names = decode_opt_bool(flags >> 6)?;
     let top_level = decode_opt_bool(flags >> 8)?;
+    let define = if flags & 0x400 != 0 {
+        Some(decode_define(reader)?)
+    } else {
+        None
+    };
     let compress = decode_bool_or(flags, || decode_compress(reader))?;
     let mangle = decode_bool_or(flags >> 2, || decode_mangle(reader))?;
     Some(JsMinifierConfig {
         target,
+        define,
         keep_class_names,
         keep_fn_names,
         top_level,

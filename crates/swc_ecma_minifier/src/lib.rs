@@ -20,7 +20,7 @@
 //! ```
 //!
 //! See [`Minifier::minify`] to run the minifier, and [`MinifierOptions`],
-//! [`CompressOptions`], [`DefineValue`], [`MangleOptions`], and
+//! [`CompressOptions`], [`DefineOptions`], [`MangleOptions`], and
 //! [`PropertyMangleOptions`] for configuration.
 
 #![deny(clippy::all)]
@@ -29,6 +29,7 @@
 use swc_next_ecma_ast::{AstCtx, SourceType};
 
 mod compress;
+mod define;
 mod dynamic;
 mod id_set;
 mod mangle;
@@ -37,9 +38,8 @@ mod mangle_props;
 mod node_flags;
 mod options;
 
-pub use options::{
-    CompressOptions, DefineValue, MangleOptions, MinifierOptions, PropertyMangleOptions,
-};
+pub use define::DefineOptions;
+pub use options::{CompressOptions, MangleOptions, MinifierOptions, PropertyMangleOptions};
 
 /// Optimizes a JavaScript program in place.
 pub struct Minifier;
@@ -64,14 +64,19 @@ impl Minifier {
     /// `top_level` options are enabled for a module AST, as Terser's `module`
     /// option does.
     ///
-    /// With `compress: None` and `mangle: None`, the AST is left unchanged and
-    /// analysis is skipped.
+    /// With `define: None`, `compress: None`, and `mangle: None`, the AST is
+    /// left unchanged and analysis is skipped.
     ///
     /// # Panics
     ///
     /// Panics if compression or mangling is enabled and the AST root is not a
     /// program.
     pub fn minify(ast: &mut AstCtx<'_>, mut options: MinifierOptions) {
+        if let Some(define) = &options.define
+            && !define.is_empty()
+        {
+            define::inline_globals(ast, define);
+        }
         if options.compress.is_none() && options.mangle.is_none() {
             return;
         }

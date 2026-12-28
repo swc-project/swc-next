@@ -355,6 +355,7 @@ mod tests {
     fn arrow_iife_conversion() {
         let opts = no_mangle();
         let es5 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 5,
                 ..CompressOptions::default()
@@ -362,6 +363,7 @@ mod tests {
             mangle: None,
         };
         let es2016 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 2016,
                 ..CompressOptions::default()
@@ -369,6 +371,7 @@ mod tests {
             mangle: None,
         };
         let es2017 = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 target: 2017,
                 ..CompressOptions::default()

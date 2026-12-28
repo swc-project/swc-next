@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use serde::Deserialize;
 use serde_json::Value;
 use swc_core::ecma::minifier::option::terser::{
     TerserCompressorOptions, TerserInlineOption, TerserSequenceOptions, TerserTopLevelOptions,
 };
-use swc_next_ecma_minifier::{CompressOptions, DefineValue, MangleOptions, MinifierOptions};
+use swc_next_ecma_minifier::{CompressOptions, DefineOptions, MangleOptions, MinifierOptions};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -68,6 +66,7 @@ pub(super) fn minifier_options(config: TerserCompressorOptions) -> MinifierOptio
     let expression = config.expression;
 
     MinifierOptions {
+        define: defines(config.global_defs),
         compress: Some(CompressOptions {
             target: CompressOptions::default().target,
             arrows: config.arrows.unwrap_or(defaults),
@@ -78,7 +77,6 @@ pub(super) fn minifier_options(config: TerserCompressorOptions) -> MinifierOptio
             conditionals: config.conditionals.unwrap_or(defaults) && !expression,
             const_to_let: config.const_to_let.unwrap_or(defaults),
             dead_code: config.dead_code.unwrap_or(defaults),
-            defines: defines(config.global_defs),
             directives: config.directives.unwrap_or(defaults),
             drop_console: config.drop_console,
             drop_debugger: config.drop_debugger.unwrap_or(defaults),
@@ -121,23 +119,25 @@ pub(super) fn minifier_options(config: TerserCompressorOptions) -> MinifierOptio
 
 /// SWC's `global_defs` entries whose values are primitive constants.
 /// Entries that define code, written with an `@` prefix, are skipped.
-fn defines<K: AsRef<str>>(
-    entries: impl IntoIterator<Item = (K, Value)>,
-) -> BTreeMap<String, DefineValue> {
-    entries
+fn defines<K: AsRef<str>>(entries: impl IntoIterator<Item = (K, Value)>) -> Option<DefineOptions> {
+    let entries: Vec<(String, String)> = entries
         .into_iter()
         .filter(|(key, _)| !key.as_ref().starts_with('@'))
         .filter_map(|(key, value)| {
             let value = match value {
-                Value::Null => DefineValue::Null,
-                Value::Bool(value) => DefineValue::Boolean(value),
-                Value::Number(value) => DefineValue::Number(value.as_f64()?),
-                Value::String(value) => DefineValue::String(value),
+                Value::Null => "null".to_owned(),
+                Value::Bool(value) => value.to_string(),
+                Value::Number(value) => value.as_f64()?.to_string(),
+                Value::String(value) => serde_json::to_string(&value).ok()?,
                 _ => return None,
             };
             Some((key.as_ref().to_owned(), value))
         })
-        .collect()
+        .collect();
+    if entries.is_empty() {
+        return None;
+    }
+    DefineOptions::new(entries).ok()
 }
 
 pub(super) fn has_purity_annotation(source: &str) -> bool {

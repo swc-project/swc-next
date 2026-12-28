@@ -68,10 +68,22 @@ test("minify forwards minifier options", () => {
     });
     assert.equal(unused.code, "export function f(){let value=1}");
 
-    const defines = minify("export const a = A, b = B, c = C, d = D;", {
-      minifier: { compress: { defines: { A: "雪", B: false, C: 1.5, D: null } } },
-    });
-    assert.equal(defines.code, 'export const a="雪",b=!1,c=1.5,d=null;');
+    const defined = minify(
+      "export const a = A, b = B, c = C, d = D, e = typeof window, f = import.meta.env.MODE;",
+      {
+        minifier: {
+          define: {
+            A: JSON.stringify("雪"),
+            B: "false",
+            C: "1.5",
+            D: "null",
+            "typeof window": JSON.stringify("object"),
+            "import.meta.env.MODE": JSON.stringify("prod"),
+          },
+        },
+      },
+    );
+    assert.equal(defined.code, 'export const a="雪",b=!1,c=1.5,d=null,e="object",f="prod";');
 
     const pureFuncs = minify("pure(1); other(2);", {
       minifier: { compress: { pureFuncs: ["pure"] } },
@@ -195,6 +207,19 @@ test("minify transports source maps and diagnostics", () => {
 
     assert.throws(
       () =>
+        minify("const x = 1;", {
+          minifier: { define: { __DEV__: "const x = 1" } },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(typeof error.diagnostics[0].help, "string");
+        return true;
+      },
+    );
+
+    assert.throws(
+      () =>
         minify("export const a = { _b: 1 };", {
           minifier: { mangle: { props: { regex: "(?=_)" } } },
         }),
@@ -233,6 +258,10 @@ test("minify validates configuration values", () => {
 
     assert.throws(() => minify("", { minifier: { unknownOption: true } }), TypeError);
 
+    assert.throws(() => minify("", { minifier: { define: false } }), TypeError);
+
+    assert.throws(() => minify("", { minifier: { define: { A: true } } }), TypeError);
+
     assert.throws(() => minify("", { minifier: { keepFnNames: 1 } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { keepClassNames: 1 } }), TypeError);
@@ -243,13 +272,13 @@ test("minify validates configuration values", () => {
 
     assert.throws(() => minify("", { minifier: { compress: { unknownOption: true } } }), TypeError);
 
+    assert.throws(() => minify("", { minifier: { compress: { defines: { A: "1" } } } }), TypeError);
+
     assert.throws(() => minify("", { minifier: { compress: { keepFnNames: true } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { topLevel: true } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { unused: 1 } } }), TypeError);
-
-    assert.throws(() => minify("", { minifier: { compress: { defines: { A: {} } } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { pureFuncs: [1] } } }), TypeError);
 

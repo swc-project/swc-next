@@ -3454,6 +3454,7 @@ mod tests {
     #[test]
     fn move_top_level_function_declarations() {
         let top_level = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 top_level: true,
                 ..CompressOptions::default()
@@ -3555,6 +3556,7 @@ mod tests {
     fn move_recursive_function_declaration_guards() {
         let opts = no_mangle();
         let no_reduce_funcs = MinifierOptions {
+            define: None,
             compress: Some(CompressOptions {
                 reduce_funcs: false,
                 ..CompressOptions::default()

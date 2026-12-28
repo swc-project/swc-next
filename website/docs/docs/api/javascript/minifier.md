@@ -71,11 +71,36 @@ Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapiop
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `target` | `MinifyTarget` | `"es2019"` | Limit the syntax compression can introduce. Accepts `"es5"`, `"es2015"` through `"es2026"`, and `"esnext"`. Existing input syntax can require a newer target. |
+| [`define`](#define) | `Record<string, string>` | `{}` | Replace unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads), and `typeof` expressions with parsed JavaScript expressions before compression and mangling. |
 | `keepClassNames` | `boolean` | `false` | Keep class names during compression and mangling. |
 | `keepFnNames` | `boolean` | `false` | Keep function and method names during compression and mangling. |
 | `topLevel` | `boolean` | `false` | Optimize and mangle top-level bindings too. Exported names are kept. Always on when parsed as `"module"`. |
 | [`compress`](#compress) | `boolean \| CompressConfig` | `true` | `false` disables compression. `true` uses the default options. |
 | [`mangle`](#mangle) | `boolean \| MangleConfig` | `true` | `false` disables name mangling. `true` uses the default options. |
+
+### define
+
+Type: `Record<string, string>`
+
+Default: `{}`
+
+Replaces unshadowed global identifiers, static property chains (including `import.meta.*` and computed string reads such as `process.env["NODE_ENV"]`), and `typeof` expressions with parsed JavaScript expressions before compression and mangling. Matches [`transformer.define`](/api/javascript/transformer#define).
+
+Values are parsed as JavaScript expressions rather than raw strings, so string literal replacements must be quoted (for example `JSON.stringify("production")`). Invalid define keys or unparseable expression values throw a `DiagnosticError`.
+
+```js
+import { minifySync } from "@swc-next/minifier";
+
+const { code } = minifySync(
+  "if (process.env.NODE_ENV !== 'production') console.log('debug');",
+  {
+    minifier: {
+      define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    },
+  },
+);
+// ""
+```
 
 ### compress
 
@@ -91,7 +116,6 @@ Boolean options default to `true` unless noted.
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that never runs: branches whose condition is known to be truthy or falsy, loops whose condition is a falsy constant, and statements after jumps. The side effects of a removed condition stay. |
-| `defines` | `Record<string, null \| boolean \| number \| string>` | Replace reads of global names and property chains, such as `process.env.NODE_ENV`, with constants. Defaults to none. |
 | `directives` | `boolean` | Remove `"use strict"` directives that have no effect. |
 | `dropConsole` | `boolean` | Replace calls of global `console` methods with `undefined`, without evaluating their arguments. Defaults to `false`. |
 | `dropDebugger` | `boolean` | Remove `debugger` statements. |
@@ -115,17 +139,6 @@ Boolean options default to `true` unless noted.
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
 | `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
-
-```js
-import { minifySync } from "@swc-next/minifier";
-
-const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.log('debug');", {
-  minifier: {
-    compress: { defines: { "process.env.NODE_ENV": "production" } },
-  },
-});
-// ""
-```
 
 ### mangle
 
