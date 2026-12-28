@@ -47,7 +47,7 @@ export interface ParserConfig {
    */
   preserveParens?: boolean
   /**
-   * Comment policy. Overrides the shared `comments` option when used in `transformSync`.
+   * Comment policy. Overrides the shared `comments` option when used in `transformSync` or `minifySync`.
    *
    * @default "all"
    */
