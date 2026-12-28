@@ -137,7 +137,12 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 | I::LiteralLine
                 | I::LiteralLineOnly
                 | I::LiteralLineAtCurrentIndent => Runs::default(),
-                I::NormalLine | I::NormalLiteralLine | I::IndentedLineGroup(_) if !trims => {
+                I::NormalLine
+                | I::NormalLiteralLine
+                | I::IndentedLineGroup(_)
+                | I::IndentPadding(_)
+                    if !trims =>
+                {
                     Runs::default()
                 }
                 I::StartAlignText(prefix) => {
@@ -165,9 +170,7 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                 _ => {
                     // A named conditional with no binding can omit both arms.
                     let mut alternatives = match item {
-                        I::IfBreak(c) | I::FlatIfBreak(c)
-                            if matches!(c.target, super::super::ConditionTarget::Group(_)) =>
-                        {
+                        I::Conditional(c) | I::FlatConditional(c) if c.test.is_named() => {
                             Some(Runs::EMPTY)
                         }
                         _ => None,

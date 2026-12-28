@@ -182,6 +182,8 @@ export function encodeDoc(doc) {
         case "align": {
           const alignment = value.n;
           if (typeof alignment === "string") {
+            // Prettier string alignments are literal. Preserve empty strings
+            // too, since zero in a native space-only scope means one level.
             scope(23, value.contents, () => text(ops, alignment));
           } else if (alignment === -Infinity) {
             scope(26, value.contents);

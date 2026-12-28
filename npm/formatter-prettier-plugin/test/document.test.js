@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { encodeDoc, readDocument } from "@swc-next/protocol/document";
+import { builders, printer } from "prettier/doc";
+import { decodeDoc } from "../src-js/decode.js";
+
+function alignment(width) {
+  const nested = builders.indent([builders.line, "child"]);
+  const group = builders.group(["parent", nested]);
+  return encodeDoc(builders.align(width, group)).buffer;
+}
+
+// Native space-only scopes have the same payload as numeric alignments.
+function spaces(width) {
+  const buffer = alignment(width);
+  readDocument(buffer, (view, start, end) => {
+    if (view.getUint8(start) !== 6) return;
+    view.setUint8(start, 30);
+    view.setUint8(end - 1, 30);
+  });
+  return buffer;
+}
+
+function print(buffer, tabWidth) {
+  const options = { tabWidth, useTabs: true };
+  const { doc } = decodeDoc(buffer, options);
+  const printAt = (printWidth) =>
+    printer.printDocToString(doc, { ...options, printWidth }).formatted;
+  assert.equal(printAt(80), "parent child");
+  return printAt(8);
+}
+
+test("space-only scopes preserve their columns before a tab indent", () => {
+  const level = spaces(0);
+  assert.equal(print(level, 0), "parent\n \tchild");
+  assert.equal(print(level, 2), "parent\n  \tchild");
+  assert.equal(print(level, 4), "parent\n    \tchild");
+
+  const fixed = spaces(3);
+  assert.equal(print(fixed, 2), "parent\n   \tchild");
+  assert.equal(print(fixed, 4), "parent\n   \tchild");
+
+  assert.equal(print(alignment(3), 2), "parent\n\t\tchild");
+  assert.throws(() => decodeDoc(spaces(65536)));
+});
+
+// Build native-only instructions without requiring a version-matched binding.
+const word = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
+const text = (start) => [0, ...word(start), ...word(1)];
+
+function document(pool, ...fragments) {
+  const utf8 = new TextEncoder();
+  const strings = utf8.encode(pool);
+  return Uint8Array.of(
+    ...utf8.encode("SWCD"),
+    ...word(0),
+    ...word(fragments.length),
+    ...word(strings.length),
+    ...fragments.flatMap((ops) => [...word(ops.length), ...ops]),
+    ...strings,
+  );
+}
+
+function choice(min, max) {
+  const branch = [31, min, max, ...word(1), ...word(2)];
+  return document("yn", branch, text(0), text(1));
+}
+
+test("indentation choices select one branch at the Prettier boundary", () => {
+  const width = choice(2, 4);
+  assert.equal(decodeDoc(width, { tabWidth: 1 }).doc, "n");
+  assert.equal(decodeDoc(width, { tabWidth: 2 }).doc, "y");
+  assert.equal(decodeDoc(width, { tabWidth: 4 }).doc, "y");
+  assert.equal(decodeDoc(width, { tabWidth: 5 }).doc, "n");
+  assert.equal(decodeDoc(choice(0, 0), { tabWidth: 0 }).doc, "y");
+
+  // Only the wider indent requests a break in the enclosing group.
+  const branch = [31, 0, 2, ...word(1), ...word(2)];
+  const group = [3, 0, ...word(0), ...text(0), 2, 0, ...branch, 17, 3];
+  const buffer = document("xy", group, text(1), [16, ...text(1)]);
+  assert.equal(render(buffer, 2), "x y");
+  assert.equal(render(buffer, 4), "x\ny");
+});
+
+test("both indentation branches must be valid even when one is unused", () => {
+  assert.throws(() => decodeDoc(choice(3, 2)));
+  assert.throws(() => decodeDoc(choice(0, 65)));
+
+  const cycle = document("x", [31, 0, 64, ...word(1), ...word(0)], text(0));
+  assert.throws(() => decodeDoc(cycle));
+  const missing = document("x", [31, 0, 64, ...word(1), ...word(2)], text(0));
+  assert.throws(() => decodeDoc(missing));
+});
+
+function render(buffer, tabWidth, useTabs = false) {
+  const options = { tabWidth, useTabs, printWidth: 80 };
+  const { doc } = decodeDoc(buffer, options);
+  return printer.printDocToString(doc, options).formatted;
+}
+
+test("template prefixes count tab stops from the marked root", () => {
+  const prefix = [32, ...word(0), ...word(3)];
+  const body = [2, 2, ...text(3)];
+  const scope = [4, ...prefix, ...body, 17, 4, 17, 4];
+  const buffer = document("\t \tx", scope);
+  assert.equal(render(buffer, 0), "\n   x");
+  assert.equal(render(buffer, 2), "\n    x");
+  assert.equal(render(buffer, 4), "\n        x");
+  assert.equal(render(buffer, 4, true), "\n\t\tx");
+  assert.throws(() => decodeDoc(document("\t!\tx", scope)));
+  assert.throws(() => decodeDoc(document("", scope)));
+  assert.throws(() => decodeDoc(document("   ", [...prefix, 17, 33])));
+});
+
+test("a partial indent aligns continuations and pads inline text independently", () => {
+  const remaining = document("x", [33, ...word(2), 2, 2, ...text(0), 17, 4]);
+  assert.equal(render(remaining, 1), "\nx");
+  assert.equal(render(remaining, 4), "\n  x");
+  assert.equal(render(remaining, 4, true), "\nx");
+
+  const padding = document("x", [34, ...word(1), ...text(0)]);
+  assert.equal(render(padding, 0), " x");
+  assert.equal(render(padding, 4), "   x");
+  assert.equal(render(padding, 4, true), "\tx");
+});
+
+test("fixed alignment becomes one indent under tabs", () => {
+  const buffer = document("x", [35, ...word(2), 2, 2, ...text(0), 17, 4]);
+  assert.equal(render(buffer, 4), "\n  x");
+  assert.equal(render(buffer, 4, true), "\n\tx");
+
+  const zero = document("x", [35, ...word(0), 2, 2, ...text(0), 17, 35]);
+  assert.equal(render(zero, 4), "\nx");
+  assert.equal(render(zero, 4, true), "\n\tx");
+});

@@ -42,7 +42,7 @@ use std::num::NonZeroU32;
 
 use crate::PrintOptions;
 use group::Group;
-use instruction::{AlignText, IfBreak, Instruction, RichIndentKind};
+use instruction::{AlignText, Condition, Conditional, IndentRange, Instruction, RichIndentKind};
 use text::Text;
 use thin::ThinSlice;
 
@@ -154,6 +154,7 @@ impl FragmentSummary {
     const HAS_LABELS: u16 = 1 << 8;
     const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
     const MULTILINE_TEXT: u16 = 1 << 10;
+    const SPACE_INDENT: u16 = 1 << 11;
 
     // Structural transforms visit even the inactive states of a source group.
     const STRUCTURAL: u16 = Self::HAS_LABELS | Self::MULTILINE_TEXT;
@@ -174,10 +175,6 @@ impl FragmentSummary {
 
     fn conditional_lines(self) -> bool {
         self.0 & Self::CONDITIONAL_LINES != 0
-    }
-
-    fn rich_indent(self) -> bool {
-        self.0 & Self::RICH_INDENT != 0
     }
 
     fn has_source_groups(self) -> bool {
@@ -288,7 +285,11 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             | Instruction::TextIfBreak { .. }
             | Instruction::StartIndent
             | Instruction::StartAbsoluteIndent { .. }
+            | Instruction::StartAbsoluteIndentPrefix(_)
+            | Instruction::StartIndentPart(_)
             | Instruction::EndIndent
+            | Instruction::StartSpaceIndent(_)
+            | Instruction::EndRichIndent(RichIndentKind::SpaceIndent(_))
             | Instruction::StartAlign { .. }
             | Instruction::EndAlign { .. } => continue,
             _ => return None,
@@ -321,8 +322,11 @@ impl<'a> Fragment<'a> {
         self.elements.get()
     }
 
-    fn rich_indent(self) -> bool {
-        self.summary.rich_indent()
+    fn rich_indent(self, style: crate::IndentStyle) -> bool {
+        // Only mixed indentation needs to remember the order of spaces and tabs.
+        self.summary.0 & FragmentSummary::RICH_INDENT != 0
+            || (style == crate::IndentStyle::Tab
+                && self.summary.0 & FragmentSummary::SPACE_INDENT != 0)
     }
 
     fn has_source_groups(self) -> bool {
@@ -504,7 +508,7 @@ impl<'a> Doc<'a> {
     }
 
     /// Whether the Doc contains an explicit line instruction, independent of
-    /// print width. Visits both IfBreak branches and line suffixes, follows
+    /// print width. Visits both conditional branches and line suffixes, follows
     /// only the primary contents of conditional groups, and respects flat
     /// projections. Ignores newlines in Text and requests to expand a group.
     pub fn can_break(&self) -> bool {
@@ -562,7 +566,8 @@ impl<'a> Doc<'a> {
     }
 
     /// Replaces ordinary lines with spaces and removes soft lines.
-    /// Selects the flat branch of IfBreak and retains hard lines and groups.
+    /// Selects the flat branch of `ifBreak` and retains hard lines and groups.
+    /// Indentation conditions keep both branches until printing.
     pub fn remove_lines(mut self) -> Self {
         self.root = transform::remove_lines(self.allocator, self.root);
         self

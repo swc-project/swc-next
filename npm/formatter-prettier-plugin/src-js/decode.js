@@ -34,6 +34,7 @@ function readFragment(view, offset, end, count, emit, visitReference) {
     switch (op) {
       case 0:
       case 23:
+      case 32:
         emit(op, integer(), integer());
         break;
       case 2:
@@ -61,6 +62,10 @@ function readFragment(view, offset, end, count, emit, visitReference) {
       case 6:
       case 19:
       case 29:
+      case 30:
+      case 33:
+      case 34:
+      case 35:
         emit(op, integer());
         break;
       case 9:
@@ -70,6 +75,13 @@ function readFragment(view, offset, end, count, emit, visitReference) {
         const length = integer();
         if (length < 1 || length > (end - offset) / 4) throw invalid();
         emit(op, Array.from({ length }, reference));
+        break;
+      }
+      case 31: {
+        const min = byte();
+        const max = byte();
+        if (min > max || max > 64) throw invalid();
+        emit(op, min, max, reference(), reference());
         break;
       }
       case 21:
@@ -124,8 +136,12 @@ function indexDocument(buffer) {
   };
 }
 
-// Fragments are complete scopes, so their Docs can share caller-independent state.
-export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
+// Project native indentation choices using Prettier's tab width and style.
+// Prettier's printer decides which layouts fit the available line width.
+export function decodeDoc(buffer, options = {}, labels = []) {
+  const { tabWidth = 2, useTabs = false } = options;
+  if (!Number.isInteger(tabWidth) || tabWidth < 0 || tabWidth > 64)
+    throw new RangeError("Invalid tab width");
   const { view, fragments, order, stringPool, labelData } =
     indexDocument(buffer);
   const strings = new Map();
@@ -153,7 +169,15 @@ export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
   const docs = new Array(fragments.length);
   const entryLists = new WeakSet();
   const hasEntries = (doc) => doc instanceof FillEntry || entryLists.has(doc);
-  const context = { text, group, options, label, entryLists, hasEntries };
+  const context = {
+    text,
+    group,
+    tabWidth,
+    useTabs,
+    label,
+    entryLists,
+    hasEntries,
+  };
   for (const id of order) {
     docs[id] = build(view, fragments[id], docs, context);
   }
@@ -202,11 +226,30 @@ function fillParts(parts, entryLists) {
   return output;
 }
 
+// A template prefix records literal source indentation. Tabs advance to
+// the next stop even when the host prints indentation with spaces.
+function prefixWidth(prefix, tabWidth) {
+  const unit = Math.max(1, tabWidth);
+  let column = 0;
+  for (const char of prefix) {
+    if (char === " ") column++;
+    else if (char === "\t") column += unit - (column % unit);
+    else throw invalid();
+  }
+  return column;
+}
+
+function absoluteIndent(doc, width, tabWidth) {
+  return width > 0 && tabWidth > 0
+    ? b.addAlignmentToDoc(doc, width, tabWidth)
+    : b.dedentToRoot(b.align(width, doc));
+}
+
 function build(
   view,
   { start, end },
   docs,
-  { text, group, options, label, entryLists, hasEntries },
+  { text, group, tabWidth, useTabs, label, entryLists, hasEntries },
 ) {
   const stack = [{ op: -1, parts: [] }];
   const append = (doc) => stack.at(-1).parts.push(doc);
@@ -247,6 +290,10 @@ function build(
       case 25:
       case 26:
       case 29:
+      case 30:
+      case 32:
+      case 33:
+      case 35:
         if ((op === 3 || op === 7 || op === 8) && first > 1) throw invalid();
         if (op === 12 && stack.length !== 1 && stack.at(-1).op !== 11)
           throw invalid();
@@ -270,6 +317,17 @@ function build(
         break;
       case 28:
         append(b.cursor);
+        break;
+      case 31: {
+        if (hasEntries(docs[third]) || hasEntries(docs[fourth]))
+          throw invalid();
+        // Only the selected branch participates in breakParent propagation.
+        const matches = first <= tabWidth && tabWidth <= second;
+        append(docs[matches ? third : fourth]);
+        break;
+      }
+      case 34:
+        append(useTabs ? "\t" : " ".repeat(Math.max(1, tabWidth - first)));
         break;
       case 21:
         if (hasEntries(docs[second]) || hasEntries(docs[third]))
@@ -296,7 +354,10 @@ function build(
       case 17: {
         if (stack.length === 1) throw invalid();
         const frame = stack.pop();
-        if (frame.op !== first && !(first === 4 && [7, 19].includes(frame.op)))
+        if (
+          frame.op !== first &&
+          !(first === 4 && [7, 19, 32, 33, 35].includes(frame.op))
+        )
           throw invalid();
         if (frame.op !== 11 && frame.parts.some(hasEntries)) throw invalid();
         const doc = contents(frame.parts);
@@ -340,11 +401,28 @@ function build(
             append(b.lineSuffix(doc));
             break;
           case 19:
+            append(absoluteIndent(doc, frame.first, tabWidth));
+            break;
+          case 32: {
+            const prefix = text(frame.first, frame.second);
             append(
-              frame.first > 0 && options.tabWidth > 0
-                ? b.addAlignmentToDoc(doc, frame.first, options.tabWidth)
-                : b.dedentToRoot(b.align(frame.first, doc)),
+              absoluteIndent(doc, prefixWidth(prefix, tabWidth), tabWidth),
             );
+            break;
+          }
+          case 33:
+            append(
+              !useTabs && tabWidth > frame.first
+                ? b.align(tabWidth - frame.first, doc)
+                : doc,
+            );
+            break;
+          case 35:
+            // Express a whole level as an indent so the printer controls
+            // whether it becomes spaces or a tab.
+            if (useTabs || (frame.first && tabWidth === frame.first))
+              append(b.indent(doc));
+            else append(frame.first ? b.align(frame.first, doc) : doc);
             break;
           case 23:
             append(b.align(text(frame.first, frame.second), doc));
@@ -365,6 +443,14 @@ function build(
               contents: doc,
             });
             break;
+          case 30: {
+            // Zero requests one indent level. Keep syntax-required spaces
+            // literal so Prettier cannot merge them into a following tab.
+            const width = frame.first || Math.max(1, tabWidth);
+            if (width > 65535) throw invalid();
+            append(b.align(" ".repeat(width), doc));
+            break;
+          }
           default:
             throw invalid();
         }

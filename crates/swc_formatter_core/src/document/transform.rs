@@ -4,8 +4,8 @@ use rustc_hash::FxHashMap;
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    ConditionTarget, Doc, FlatFragment, Fragment, FragmentSummary, Group, GroupId, GroupRequest,
-    IfBreak, Instruction, Text,
+    Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment, FragmentSummary, Group,
+    GroupId, GroupRequest, Instruction, Text,
     facts::{Facts, GroupBoundary, ScopeFacts},
     flat_summary,
 };
@@ -132,10 +132,10 @@ pub(super) fn children<'a>(
     match element {
         Instruction::Fragment { elements, summary }
         | Instruction::FlatFragment { elements, summary } => push(Fragment { elements, summary }),
-        Instruction::IfBreak(c) | Instruction::FlatIfBreak(c) => {
-            push(c.flat);
-            if !operation.removes_lines() {
-                push(c.broken);
+        Instruction::Conditional(c) | Instruction::FlatConditional(c) => {
+            push(c.no);
+            if !operation.removes_lines() || matches!(c.test, Condition::IndentWidth(_)) {
+                push(c.yes);
             }
         }
         Instruction::CompactGroup(group) if matches!(operation, Operation::Inline) => {
@@ -443,8 +443,12 @@ pub(super) fn map_element<'a>(
                 )));
             }
             I::TextIfFlat { source, width } => return Some(I::Text { source, width }),
-            I::IfBreak(c) => return Some(I::fragment(lookup(c.flat))),
-            I::FlatIfBreak(c) => return Some(I::flat_fragment(FlatFragment(lookup(c.flat)))),
+            I::Conditional(c) if matches!(c.test, Condition::Break(_)) => {
+                return Some(I::fragment(lookup(c.no)));
+            }
+            I::FlatConditional(c) if matches!(c.test, Condition::Break(_)) => {
+                return Some(I::flat_fragment(FlatFragment(lookup(c.no))));
+            }
             _ => {}
         }
     }
@@ -523,10 +527,10 @@ pub(super) fn map_element<'a>(
             } else {
                 (empty, fragment)
             };
-            Some(I::IfBreak(allocator.alloc(IfBreak {
-                target: ConditionTarget::Current,
-                broken,
-                flat,
+            Some(I::Conditional(allocator.alloc(Conditional {
+                test: Condition::Break(ConditionTarget::Current),
+                yes: broken,
+                no: flat,
             })))
         }
         I::Fragment { elements, summary } | I::FlatFragment { elements, summary } => {
@@ -540,28 +544,31 @@ pub(super) fn map_element<'a>(
                 Some(I::fragment(updated))
             }
         }
-        I::IfBreak(c) | I::FlatIfBreak(c) => {
-            let broken = lookup(c.broken);
-            let flat = lookup(c.flat);
+        I::Conditional(c) | I::FlatConditional(c) => {
+            let yes = lookup(c.yes);
+            let no = lookup(c.no);
             if matches!(operation, Operation::Clean)
-                && broken.elements().is_empty()
-                && flat.elements().is_empty()
+                && yes.elements().is_empty()
+                && no.elements().is_empty()
             {
                 return Some(I::text(Text::new("")));
             }
-            let target = remap_target(c.target);
-            if target.is_none() && same(c.broken, broken) && same(c.flat, flat) {
+            let test = match c.test {
+                Condition::Break(target) => remap_target(target).map(Condition::Break),
+                Condition::IndentWidth(_) => None,
+            };
+            if test.is_none() && same(c.yes, yes) && same(c.no, no) {
                 return None;
             }
-            let updated = allocator.alloc(IfBreak {
-                target: target.unwrap_or(c.target),
-                broken,
-                flat,
+            let updated = allocator.alloc(Conditional {
+                test: test.unwrap_or(c.test),
+                yes,
+                no,
             });
-            Some(if matches!(element, I::FlatIfBreak(_)) {
-                I::FlatIfBreak(updated)
+            Some(if matches!(element, I::FlatConditional(_)) {
+                I::FlatConditional(updated)
             } else {
-                I::IfBreak(updated)
+                I::Conditional(updated)
             })
         }
         I::CompactGroup(group) => group.map_sources(allocator, lookup, remap_id),

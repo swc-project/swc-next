@@ -1475,6 +1475,279 @@ fn rich_indentation_document(options: PrintOptions, write: impl FnOnce(&mut Writ
 }
 
 #[test]
+fn indentation_choices() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions {
+        line_width: 5,
+        ..PrintOptions::default()
+    };
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 1.try_into().unwrap(),
+        ..spaces
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..tabs
+    };
+    let wide = PrintOptions {
+        line_width: 20,
+        indent_width: 64.try_into().unwrap(),
+        ..spaces
+    };
+
+    let document = doc(&allocator, |w| {
+        let short = record(w, |w| w.text("x"));
+        let long = record(w, |w| w.text("value"));
+        let line = record(w, |w| {
+            w.break_parent();
+            w.text("!");
+        });
+        let choice = record(w, |w| w.if_indent_width(0..=0, line, short));
+        w.group(false, |w| {
+            w.text("a");
+            w.line();
+            w.if_indent_width(0..=1, choice, long);
+        });
+    });
+    assert!(document.will_break());
+    assert!(document.any_text(|text| text == "x"));
+    assert!(document.any_text(|text| text == "value"));
+    for options in [spaces, tabs, zero, wide] {
+        assert_decoded_prints(Doc { ..document }, options);
+    }
+    assert_eq!(Doc { ..document }.print(spaces), "a\nvalue");
+    assert_eq!(Doc { ..document }.print(tabs), "a x");
+    assert_eq!(Doc { ..document }.print(zero), "a\n!");
+    assert_eq!(document.print(wide), "a value");
+
+    let projected = doc(&allocator, |w| {
+        let first = record(w, |w| {
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+        let other = record(w, |w| w.text("other"));
+        write_flat(w, |w| w.if_indent_width(2..=63, first, other));
+    });
+    assert!(!projected.can_break());
+    assert_decoded_prints(Doc { ..projected }, spaces);
+    assert_decoded_prints(Doc { ..projected }, wide);
+    assert_eq!(Doc { ..projected }.print(spaces), "a b");
+    assert_eq!(projected.print(wide), "other");
+}
+
+#[test]
+fn indentation_choice_rewrites() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 1.try_into().unwrap(),
+        ..spaces
+    };
+
+    let shared = doc(&allocator, |w| {
+        let slot = w.interpolation_slot(0);
+        let left = record(w, |w| {
+            w.text("left");
+            w.line();
+            w.write_fragment(slot);
+        });
+        let right = record(w, |w| {
+            w.text("right");
+            w.line();
+            w.write_fragment(slot);
+        });
+        write_flat(w, |w| w.if_indent_width(2..=4, left, right));
+    });
+    assert!(shared.has_interpolation_slots(1));
+    let resolved = doc(&allocator, |w| {
+        let value = record(w, |w| w.text("x"));
+        let contents = w.interpolate(&shared, &[value]).unwrap();
+        w.write_fragment(contents);
+    })
+    .clean();
+    assert_eq!(Doc { ..resolved }.print(spaces), "left x");
+    assert_eq!(resolved.print(tabs), "right x");
+
+    let guest = doc(&allocator, |w| {
+        let id = w.named_group(false, |w| w.text("x"));
+        let yes = record(w, |w| w.if_flat_for(ConditionTarget::Group(id), "!"));
+        let no = record(w, |w| w.text("?"));
+        w.if_indent_width(2..=4, yes, no);
+    });
+    let imported = doc(&allocator, |w| {
+        let outer = w.named_group(true, |_| {});
+        w.write_doc(&guest);
+        w.if_break_for(ConditionTarget::Group(outer), ".");
+    });
+    assert_decoded_prints(Doc { ..imported }, spaces);
+    assert_eq!(Doc { ..imported }.print(spaces), "x!.");
+    assert_eq!(imported.print(tabs), "x?.");
+
+    let removed = doc(&allocator, |w| {
+        let yes = record(w, |w| {
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+        let no = record(w, |w| w.text("c"));
+        w.if_indent_width(2..=4, yes, no);
+    })
+    .remove_lines();
+    assert_eq!(Doc { ..removed }.print(spaces), "a b");
+    assert_eq!(removed.print(tabs), "c");
+}
+
+#[test]
+fn space_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..spaces
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..tabs
+    };
+
+    let nested = doc(&allocator, |w| {
+        w.indent_spaces(|w| {
+            w.align_spaces(2, |w| {
+                w.indent(|w| {
+                    w.hard_line();
+                    w.text("x");
+                });
+            });
+            w.hard_line();
+            w.text("y");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n      x\n  y");
+    assert_eq!(Doc { ..nested }.print(tabs), "\n      \tx\n    y");
+    assert_eq!(nested.print(zero), "\n   \tx\n y");
+
+    let prefix = rich_indentation_document(tabs, |w| {
+        w.align_spaces(3, |w| {
+            w.align_text("> ", |w| {
+                w.hard_line();
+                w.text("x");
+            });
+        });
+    });
+    assert_eq!(prefix, "\n   > x");
+
+    let unaligned = rich_indentation_document(tabs, |w| w.align_spaces(0, Writer::hard_line));
+    assert_eq!(unaligned, "\n");
+
+    let limit = usize::from(u16::MAX);
+    let compact = doc(&allocator, |w| w.align_spaces(limit, Writer::hard_line));
+    let encoded = Doc { ..compact }.encode();
+    assert!(encoded.len() < limit);
+    let decoded = Doc::decode(&allocator, &encoded).unwrap();
+    assert_eq!(decoded.print(tabs).len(), 1 + limit);
+
+    let wide = doc(&allocator, |w| w.align_spaces(limit + 1, Writer::hard_line));
+    assert_decoded_prints(Doc { ..wide }, tabs);
+    assert_eq!(wide.print(tabs).len(), 2 + limit);
+}
+
+#[test]
+fn responsive_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        line_width: 5,
+        ..PrintOptions::default()
+    };
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..spaces
+    };
+    let zero = PrintOptions {
+        indent_width: 0.try_into().unwrap(),
+        ..spaces
+    };
+
+    let absolute = doc(&allocator, |w| {
+        w.indent(|w| {
+            w.absolute_indent_prefix(" \t", |w| {
+                w.hard_line();
+                w.text("x");
+            });
+            w.absolute_indent_prefix("", |w| {
+                w.hard_line();
+                w.text("y");
+            });
+        });
+    });
+    assert!(absolute.any_text(|s| s == " \t"));
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..absolute }, options);
+    }
+    assert_eq!(Doc { ..absolute }.print(spaces), "\n    x\ny");
+    assert_eq!(Doc { ..absolute }.print(tabs), "\n\tx\ny");
+    assert_eq!(absolute.clean().print(zero), "\n  x\ny");
+
+    let aligned = doc(&allocator, |w| {
+        w.indent_or_align(2, |w| {
+            w.hard_line();
+            w.text("x");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..aligned }, options);
+    }
+    assert_eq!(Doc { ..aligned }.print(spaces), "\n  x");
+    assert_eq!(Doc { ..aligned }.print(tabs), "\n\tx");
+    assert_eq!(aligned.clean().print(zero), "\n  x");
+
+    let nested = doc(&allocator, |w| {
+        w.indent_remainder(2, |w| {
+            w.indent(|w| {
+                w.hard_line();
+                w.text("x");
+            });
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n      x");
+    assert_eq!(Doc { ..nested }.print(tabs), "\n\tx");
+    assert_eq!(nested.clean().print(zero), "\nx");
+
+    let padded = doc(&allocator, |w| {
+        w.group(false, |w| {
+            w.text("?");
+            w.indent_padding(1);
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+    });
+    for options in [spaces, tabs, zero] {
+        assert_decoded_prints(Doc { ..padded }, options);
+    }
+    assert_eq!(Doc { ..padded }.print(spaces), "?   a\nb");
+    assert_eq!(Doc { ..padded }.print(tabs), "?\ta b");
+    assert_eq!(Doc { ..padded }.print(zero), "? a b");
+
+    let projected = doc(&allocator, |w| {
+        w.write_flat_fragment(padded.root.try_flat().unwrap())
+    });
+    assert_decoded_prints(Doc { ..projected }, spaces);
+    assert_eq!(Doc { ..projected }.print(spaces), "?   a b");
+    assert_eq!(projected.clean().print(tabs), "?\ta b");
+}
+
+#[test]
 fn rich_indentation() {
     let spaces = PrintOptions::default();
     let tabs = PrintOptions {
@@ -1493,7 +1766,7 @@ fn rich_indentation() {
             w.text("outer");
         });
     });
-    assert!(!reset.root.rich_indent());
+    assert!(!reset.root.rich_indent(IndentStyle::Tab));
     assert_decoded_prints(Doc { ..reset }, tabs);
     assert_eq!(reset.print(tabs), "\nroot\n\touter");
 
@@ -5770,8 +6043,26 @@ fn decode_invalid_wire_scopes() {
     let bytes = document_buffer(&[&[2, 9]], &[]);
     assert!(Doc::decode(&allocator, &bytes).is_err());
 
+    let bytes = document_buffer(&[&[32, 0, 0, 0, 0, 1, 0, 0, 0, 17, 4]], b"x");
+    assert!(Doc::decode(&allocator, &bytes).is_err());
+
     let bytes = document_buffer(&[&[4, 17, 3]], &[]);
     assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[31, 2, 1, 1, 0, 0, 0, 1, 0, 0, 0], &[]], &[]);
+    assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[31, 0, 65, 1, 0, 0, 0, 1, 0, 0, 0], &[]], &[]);
+    assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[31, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], &[]], &[]);
+    assert!(Doc::decode(&allocator, &bytes).is_err());
+
+    let bytes = document_buffer(&[&[30, 0, 0, 1, 0, 17, 30]], &[]);
+    assert!(matches!(
+        Doc::decode(&allocator, &bytes),
+        Err(super::DocumentBufferError::LimitExceeded)
+    ));
 
     let bytes = document_buffer(&[&[], &[9, 1, 0, 0, 0]], &[]);
     assert!(Doc::decode(&allocator, &bytes).is_err());

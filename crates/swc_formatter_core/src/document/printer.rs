@@ -3,7 +3,9 @@
 use std::{fmt, range::Range};
 
 use super::{
-    AlignText, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction, indent,
+    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction,
+    indent,
+    instruction::IndentPart,
     layout::Mode,
     text::{Text, Width},
 };
@@ -445,6 +447,20 @@ impl ConditionTarget {
     }
 }
 
+impl Condition {
+    fn matches(
+        self,
+        current: Mode,
+        groups: &[Option<Mode>],
+        options: PrintOptions,
+    ) -> Option<bool> {
+        match self {
+            Self::Break(target) => target.mode(current, groups).map(|mode| mode == Mode::Break),
+            Self::IndentWidth(range) => Some(range.contains(options.indent_width)),
+        }
+    }
+}
+
 /// Reuses print scopes without copying unrelated ancestors into each fit probe.
 struct BorrowedStack<'parents, 'scratch, P, T> {
     parents: &'parents [P],
@@ -566,6 +582,7 @@ trait IndentModel<'a>: Default {
     fn align(&mut self, state: Self::State, width: usize) -> Self::State;
     fn unalign(&mut self, state: Self::State, width: usize) -> Self::State;
     fn absolute(&mut self, state: Self::State, width: usize, options: PrintOptions) -> Self::State;
+    fn spaces(&mut self, state: Self::State, width: usize, options: PrintOptions) -> Self::State;
     fn align_text(
         &mut self,
         state: Self::State,
@@ -608,6 +625,11 @@ impl<'a> IndentModel<'a> for SimpleIndent {
     }
     fn absolute(&mut self, _: Indentation, width: usize, o: PrintOptions) -> Indentation {
         Indentation::absolute(width, o)
+    }
+    fn spaces(&mut self, mut s: Indentation, width: usize, o: PrintOptions) -> Indentation {
+        debug_assert_eq!(o.indent_style, IndentStyle::Space);
+        s.alignment += width;
+        s
     }
     fn align_text(&mut self, _: Indentation, _: &'a AlignText<'a>, _: PrintOptions) -> Indentation {
         unreachable!("rich indent flag is required")
@@ -658,6 +680,9 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
     }
     fn absolute(&mut self, s: Self::State, width: usize, o: PrintOptions) -> Self::State {
         self.absolute(s, width, o)
+    }
+    fn spaces(&mut self, s: Self::State, width: usize, o: PrintOptions) -> Self::State {
+        self.spaces(s, width, o)
     }
     fn align_text(&mut self, s: Self::State, t: &'a AlignText<'a>, o: PrintOptions) -> Self::State {
         self.text(s, t, o)
@@ -711,7 +736,10 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
 ) -> Result<PrintResult, CursorError> {
     let mut text = String::new();
     let _ = text.try_reserve_exact(capacity);
-    match (doc.root.has_source_groups(), doc.root.rich_indent()) {
+    match (
+        doc.root.has_source_groups() || doc.root.requires_group_analysis(),
+        doc.root.rich_indent(options.indent_style),
+    ) {
         (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
             doc,
             options,
@@ -788,12 +816,13 @@ fn print_impl<
     let group_modes = group_modes.into_bump_slice_mut();
     let mut mode = Mode::Break;
     let mut probe = Probe::<SOURCE, EXTENDED> {
+        options,
         modes: Vec::new(),
         frames: Vec::new(),
         fills: Vec::new(),
         entries: Vec::new(),
         group_effects: (SOURCE && root.requires_group_analysis())
-            .then(|| super::breaks::analyze(elements)),
+            .then(|| super::breaks::analyze(elements, options)),
     };
     let mut cursor = Cursor {
         current: Frame::new(elements),
@@ -924,6 +953,9 @@ fn print_impl<
             Instruction::Text { source, width } => {
                 output.write(Text::from_parts(source, width), options)
             }
+            Instruction::IndentPadding(used) => {
+                output.write(indent::padding(used, options), options)
+            }
             Instruction::SoftLine
             | Instruction::NormalLine
             | Instruction::SoftLiteralLine
@@ -981,15 +1013,14 @@ fn print_impl<
                     output.write(Text::from_parts(source, width), options);
                 }
             }
-            Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                let fragment = match conditional.target.mode(mode, group_modes) {
-                    Some(Mode::Break) => conditional.broken,
-                    Some(Mode::Flat) => conditional.flat,
-                    None => continue,
+            Instruction::Conditional(conditional) | Instruction::FlatConditional(conditional) => {
+                let Some(selected) = conditional.test.matches(mode, group_modes, options) else {
+                    continue;
                 };
+                let fragment = conditional.branch(selected);
                 cursor.enter(
                     fragment.elements(),
-                    matches!(element, Instruction::FlatIfBreak(_)),
+                    matches!(element, Instruction::FlatConditional(_)),
                     None,
                 );
             }
@@ -1150,6 +1181,25 @@ fn print_impl<
                 indents.push(indent);
                 indent = output.model.absolute(indent, width as usize, options);
             }
+            Instruction::StartAbsoluteIndentPrefix(prefix) => {
+                indents.push(indent);
+                let width = indent::prefix_width(prefix.as_str(), options);
+                indent = output.model.absolute(indent, width, options);
+            }
+            Instruction::StartIndentPart(part) => {
+                indents.push(indent);
+                let width = match part {
+                    IndentPart::Prefix(_) if options.indent_style == IndentStyle::Tab => {
+                        indent = output.model.indent(indent, options);
+                        continue;
+                    }
+                    IndentPart::Prefix(columns) => columns as usize,
+                    IndentPart::Remainder(used) => indent::remainder(used, options),
+                };
+                if width != 0 {
+                    indent = output.model.align(indent, width);
+                }
+            }
             Instruction::StartIndentIfBreak {
                 target,
                 negate,
@@ -1196,6 +1246,13 @@ fn print_impl<
                 } else {
                     indent = output.model.unalign(indent, width as usize);
                 }
+            }
+            Instruction::StartSpaceIndent(width) => {
+                indents.push(indent);
+                let width = width.map_or(usize::from(options.indent_width.value().max(1)), |n| {
+                    n.get() as usize
+                });
+                indent = output.model.spaces(indent, width, options);
             }
             Instruction::StartAlignText(text) => {
                 indents.push(indent);
@@ -1483,8 +1540,8 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     }
 }
 
-// Source-free printers use cached effects directly. A source-bearing document
-// consults graph facts only when qualification required that analysis.
+// Use cached effects unless source group states or indentation choices
+// require a graph traversal for this print configuration.
 #[inline(always)]
 fn group_expands<const SOURCE: bool>(
     effects: &Option<rustc_hash::FxHashMap<usize, bool>>,
@@ -1563,6 +1620,7 @@ impl ProbeKind for PreparedGroup {
 
 #[derive(Default)]
 struct Probe<'a, const SOURCE: bool, const EXTENDED: bool> {
+    options: PrintOptions,
     modes: Vec<GroupState>,
     frames: Vec<Frame<'a>>,
     fills: Vec<FillContext>,
@@ -1590,6 +1648,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             entries: parent_entries,
         } = request;
         let Self {
+            options,
             modes,
             frames,
             fills,
@@ -1645,18 +1704,22 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 element
             };
             match *element {
-                Instruction::Text { source, width }
-                | Instruction::TextIfBreak { source, width }
-                | Instruction::TextIfFlat { source, width } => {
-                    let active = match element {
-                        Instruction::Text { .. } => true,
-                        Instruction::TextIfFlat { .. } => mode == Mode::Flat,
-                        _ => mode == Mode::Break,
+                Instruction::Text { .. }
+                | Instruction::TextIfBreak { .. }
+                | Instruction::TextIfFlat { .. }
+                | Instruction::IndentPadding(_) => {
+                    let text = match *element {
+                        Instruction::TextIfBreak { .. } if mode == Mode::Flat => continue,
+                        Instruction::TextIfFlat { .. } if mode == Mode::Break => continue,
+                        Instruction::Text { source, width }
+                        | Instruction::TextIfBreak { source, width }
+                        | Instruction::TextIfFlat { source, width } => {
+                            Text::from_parts(source, width)
+                        }
+                        Instruction::IndentPadding(used) => indent::padding(used, *options),
+                        _ => unreachable!(),
                     };
-                    if !active {
-                        continue;
-                    }
-                    let source = source.as_str();
+                    let source = text.source();
                     if EXTENDED && source.is_empty() {
                         continue;
                     }
@@ -1677,7 +1740,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                             source.len() - trimmed
                         };
                     }
-                    column = Text::from_source_parts(source, width).advance_column(column);
+                    column = text.advance_column(column);
                     if column > line_width {
                         return false;
                     }
@@ -1778,21 +1841,19 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         mode = Mode::Flat;
                     }
                 }
-                Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                    if matches!(conditional.target, ConditionTarget::Group(_))
-                        && kind.layout_dependency()
-                    {
+                Instruction::Conditional(conditional)
+                | Instruction::FlatConditional(conditional) => {
+                    if conditional.test.is_named() && kind.layout_dependency() {
                         return true;
                     }
-                    let fragment =
-                        if conditional.target.mode(mode, committed_groups) == Some(Mode::Break) {
-                            conditional.broken
-                        } else {
-                            conditional.flat
-                        };
+                    let selected = conditional
+                        .test
+                        .matches(mode, committed_groups, *options)
+                        .unwrap_or(false);
+                    let fragment = conditional.branch(selected);
                     cursor.enter(
                         fragment.elements(),
-                        matches!(element, Instruction::FlatIfBreak(_)),
+                        matches!(element, Instruction::FlatConditional(_)),
                         None,
                     );
                 }
@@ -1914,9 +1975,12 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 }
                 Instruction::StartIndent
                 | Instruction::StartAbsoluteIndent { .. }
+                | Instruction::StartAbsoluteIndentPrefix(_)
+                | Instruction::StartIndentPart(_)
                 | Instruction::EndIndent
                 | Instruction::StartAlign { .. }
                 | Instruction::EndAlign { .. }
+                | Instruction::StartSpaceIndent(_)
                 | Instruction::StartAlignText(_)
                 | Instruction::StartDedent
                 | Instruction::StartMarkRoot

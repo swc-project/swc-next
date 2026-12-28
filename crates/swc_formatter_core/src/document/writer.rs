@@ -1,19 +1,21 @@
 //! Direct instruction construction with stable borrowed and generated text.
 
-use std::{borrow::Cow, mem};
+use std::{borrow::Cow, mem, num::NonZeroU32};
 
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, Fragment, FragmentCapabilities,
-    FragmentSummary, Group, GroupId, GroupRequest, IfBreak, IndentIfBreakOptions, Instruction,
-    LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
+    AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment,
+    FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IndentIfBreakOptions,
+    IndentRange, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
     facts::{Facts, ScopeFacts},
+    instruction::IndentPart,
     query,
     text::Text,
+    thin::ThinStr,
     transform,
 };
-use crate::{LineEnding, PrintOptions};
+use crate::{IndentWidth, LineEnding, PrintOptions};
 
 pub struct Writer<'a> {
     allocator: &'a Allocator,
@@ -344,13 +346,32 @@ impl<'a> Writer<'a> {
         broken: Fragment<'a>,
         flat: Fragment<'a>,
     ) {
-        let conditional = self.allocator.alloc(IfBreak {
-            target,
-            broken,
-            flat,
-        });
-        self.facts.if_break(conditional, false);
-        self.elements.push(Instruction::IfBreak(conditional));
+        self.conditional(Condition::Break(target), broken, flat);
+    }
+
+    /// Prints `yes` when the configured indentation width falls in `range`.
+    /// Zero is a distinct width. Both endpoints are inclusive.
+    pub fn if_indent_width(
+        &mut self,
+        range: std::ops::RangeInclusive<u8>,
+        yes: Fragment<'a>,
+        no: Fragment<'a>,
+    ) {
+        let min = *range.start();
+        let max = (*range.end()).min(IndentWidth::MAX);
+        if range.is_empty() || min > max {
+            self.write_fragment(no);
+        } else if min == 0 && max == IndentWidth::MAX {
+            self.write_fragment(yes);
+        } else {
+            self.conditional(Condition::IndentWidth(IndentRange { min, max }), yes, no);
+        }
+    }
+
+    fn conditional(&mut self, test: Condition, yes: Fragment<'a>, no: Fragment<'a>) {
+        let conditional = self.allocator.alloc(Conditional { test, yes, no });
+        self.facts.conditional(conditional, false);
+        self.elements.push(Instruction::Conditional(conditional));
     }
 
     /// Defers content until the next line break, suffix boundary, or end of the Doc.
@@ -540,11 +561,52 @@ impl<'a> Writer<'a> {
     /// Gives a complete scope its own root-relative indentation.
     pub fn absolute_indent<T>(&mut self, width: usize, write: impl FnOnce(&mut Self) -> T) -> T {
         let width = indentation_width(width);
-        self.elements
-            .push(Instruction::StartAbsoluteIndent { width });
+        self.indent_scope(Instruction::StartAbsoluteIndent { width }, write)
+    }
+
+    /// Uses the column after a prefix of spaces and tabs as an absolute indent.
+    /// Tab stops are resolved when printing. An empty prefix restores the root.
+    pub fn absolute_indent_prefix<T>(
+        &mut self,
+        prefix: &'a str,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        assert!(
+            super::indent::valid_prefix(prefix),
+            "indentation must contain only spaces and tabs"
+        );
+        self.indent_scope(
+            Instruction::StartAbsoluteIndentPrefix(ThinStr::new(prefix)),
+            write,
+        )
+    }
+
+    /// Aligns continuations by the spaces left in one level after `used`
+    /// columns. Tab indentation adds no alignment.
+    pub fn indent_remainder<T>(&mut self, used: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let part = IndentPart::Remainder(indentation_width(used));
+        self.indent_scope(Instruction::StartIndentPart(part), write)
+    }
+
+    /// Uses a single indent in tab mode and a fixed alignment in space mode.
+    /// Both layouts share the same contents.
+    pub fn indent_or_align<T>(&mut self, columns: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let part = IndentPart::Prefix(indentation_width(columns));
+        self.indent_scope(Instruction::StartIndentPart(part), write)
+    }
+
+    fn indent_scope<T>(&mut self, start: Instruction<'a>, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.elements.push(start);
         let result = write(self);
         self.elements.push(Instruction::EndIndent);
         result
+    }
+
+    /// Writes one tab or the spaces left in a level after `used` columns,
+    /// with at least one space between adjacent tokens.
+    pub fn indent_padding(&mut self, used: usize) {
+        self.elements
+            .push(Instruction::IndentPadding(indentation_width(used)));
     }
 
     pub fn indent_if_break<T>(&mut self, group: GroupId, write: impl FnOnce(&mut Self) -> T) -> T {
@@ -588,6 +650,33 @@ impl<'a> Writer<'a> {
         self.elements.push(Instruction::StartAlign { width });
         let result = write(self);
         self.elements.push(Instruction::EndAlign { width });
+        result
+    }
+
+    /// Indents by one printed level, always using at least one space.
+    /// Nested indentation cannot turn these spaces into tabs.
+    pub fn indent_spaces<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.space_indent(None, write)
+    }
+
+    /// Aligns the scope by a fixed number of spaces, even under tab indentation.
+    pub fn align_spaces<T>(&mut self, width: usize, write: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(width) = NonZeroU32::new(indentation_width(width)) else {
+            return write(self);
+        };
+        self.space_indent(Some(width), write)
+    }
+
+    fn space_indent<T>(
+        &mut self,
+        width: Option<NonZeroU32>,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.facts.space_indent();
+        self.elements.push(Instruction::StartSpaceIndent(width));
+        let result = write(self);
+        let kind = RichIndentKind::SpaceIndent(width);
+        self.elements.push(Instruction::EndRichIndent(kind));
         result
     }
 

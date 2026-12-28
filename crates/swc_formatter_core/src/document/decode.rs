@@ -3,12 +3,15 @@ use std::{collections::HashMap, fmt, num::NonZeroU32};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
-    AlignText, BreakEffect, ConditionTarget, Doc, Fragment, Group, GroupId, GroupRequest, IfBreak,
-    Instruction, LabelId, RichIndentKind,
+    AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, Fragment, Group, GroupId,
+    GroupRequest, IndentRange, Instruction, LabelId, RichIndentKind,
     facts::{Facts, ScopeFacts},
+    instruction::IndentPart,
     text::Text,
+    thin::ThinStr,
     wire,
 };
+use crate::IndentWidth;
 
 /// An invalid, unsupported, or resource-limited document buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,7 @@ type Result<T> = std::result::Result<T, DocumentBufferError>;
 #[derive(Debug)]
 enum Op {
     Text(u32, u32),
+    IndentPadding(u32),
     Line(u8),
     Start(ScopeStart),
     End,
@@ -52,6 +56,7 @@ enum Op {
         states: Option<Vec<usize>>,
     },
     IfBreak(u32, usize, usize),
+    IfIndentWidth(IndentRange, usize, usize),
     Simple(u8),
 }
 
@@ -66,6 +71,8 @@ enum ScopeStart {
     FillPart,
     Suffix,
     AbsoluteIndent(u32),
+    AbsoluteIndentPrefix(u32, u32),
+    IndentPart(IndentPart),
     AlignText(u32, u32),
     RichIndent(RichIndentKind),
     Label(LabelId),
@@ -203,12 +210,20 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     negate: flags != 0,
                 })
             }
-            6 | 19 => {
+            6 | 19 | 30 | 33 | 35 => {
                 let value = r.word()?;
                 stack.push(tag);
                 Op::Start(match tag {
                     6 => ScopeStart::Align(value),
                     19 => ScopeStart::AbsoluteIndent(value),
+                    33 => ScopeStart::IndentPart(IndentPart::Remainder(value)),
+                    35 => ScopeStart::IndentPart(IndentPart::Prefix(value)),
+                    30 if value > wire::MAX_SPACE_INDENT => {
+                        return Err(DocumentBufferError::LimitExceeded);
+                    }
+                    30 => {
+                        ScopeStart::RichIndent(RichIndentKind::SpaceIndent(NonZeroU32::new(value)))
+                    }
                     _ => unreachable!(),
                 })
             }
@@ -251,11 +266,15 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     states,
                 }
             }
-            23 => {
+            23 | 32 => {
                 let start = r.word()?;
                 let len = r.word()?;
                 stack.push(tag);
-                Op::Start(ScopeStart::AlignText(start, len))
+                Op::Start(if tag == 23 {
+                    ScopeStart::AlignText(start, len)
+                } else {
+                    ScopeStart::AbsoluteIndentPrefix(start, len)
+                })
             }
             24..=26 => {
                 stack.push(tag);
@@ -263,6 +282,7 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
                     wire::rich_indent_kind(tag).ok_or(DocumentBufferError::InvalidDocument)?,
                 ))
             }
+            34 => Op::IndentPadding(r.word()?),
             15 | 16 | 27 | 28 => Op::Simple(tag),
             29 => {
                 stack.push(tag);
@@ -271,10 +291,22 @@ fn parse_fragment(bytes: &[u8], count: usize) -> Result<Vec<Op>> {
             17 => {
                 let end = r.byte()?;
                 let start = stack.pop().ok_or(DocumentBufferError::InvalidDocument)?;
-                if start != end && !(end == 4 && matches!(start, 7 | 19)) {
+                if start != end && !(end == 4 && matches!(start, 7 | 19 | 32 | 33 | 35)) {
                     return Err(DocumentBufferError::InvalidDocument);
                 }
                 Op::End
+            }
+            31 => {
+                let min = r.byte()?;
+                let max = r.byte()?;
+                if min > max || max > IndentWidth::MAX {
+                    return Err(DocumentBufferError::InvalidDocument);
+                }
+                Op::IfIndentWidth(
+                    IndentRange { min, max },
+                    reference(&mut r, count)?,
+                    reference(&mut r, count)?,
+                )
             }
             21 => Op::IfBreak(
                 r.word()?,
@@ -299,7 +331,9 @@ fn order(fragments: &[Vec<Op>]) -> Result<Vec<usize>> {
             match op {
                 Op::Ref(id) => children.push(*id),
                 Op::Choices(ids) => children.extend_from_slice(ids),
-                Op::IfBreak(_, first, second) => children.extend([*first, *second]),
+                Op::IfBreak(_, first, second) | Op::IfIndentWidth(_, first, second) => {
+                    children.extend([*first, *second])
+                }
                 Op::Group {
                     contents, states, ..
                 } => {
@@ -467,13 +501,13 @@ fn offset(n: usize) -> Result<u32> {
 fn make_conditional<'a>(
     allocator: &'a Allocator,
     context: &mut Context<'a>,
-    target: ConditionTarget,
-    broken: (Fragment<'a>, bool),
-    flat: (Fragment<'a>, bool),
+    test: Condition,
+    yes: (Fragment<'a>, bool),
+    no: (Fragment<'a>, bool),
 ) -> Result<()> {
-    context.require_fill_body(broken.1 || flat.1)?;
-    if matches!(target, ConditionTarget::Current) {
-        let text = match (broken.0.elements(), flat.0.elements()) {
+    context.require_fill_body(yes.1 || no.1)?;
+    if matches!(test, Condition::Break(ConditionTarget::Current)) {
+        let text = match (yes.0.elements(), no.0.elements()) {
             ([Instruction::Text { source, width }], []) => Some(Instruction::text_if_break(
                 Text::from_parts(*source, *width),
             )),
@@ -488,19 +522,35 @@ fn make_conditional<'a>(
             return Ok(());
         }
     }
-    let conditional = allocator.alloc(IfBreak {
-        target,
-        broken: broken.0,
-        flat: flat.0,
+    let conditional = allocator.alloc(Conditional {
+        test,
+        yes: yes.0,
+        no: no.0,
     });
-    context.push(Instruction::IfBreak(conditional));
+    context.push(Instruction::Conditional(conditional));
     Ok(())
 }
 
 struct StringCache<'a> {
     texts: HashMap<(u32, u32), Text<'a>>,
     prefixes: HashMap<(u32, u32), &'a AlignText<'a>>,
+    indent_prefixes: HashMap<(u32, u32), ThinStr<'a>>,
     budget: usize,
+}
+
+// Charge distinct pool ranges before validating UTF-8 or measuring a prefix.
+fn pool_string<'a>(pool: &'a [u8], budget: &mut usize, start: u32, len: u32) -> Result<&'a str> {
+    let start = start as usize;
+    let end = start
+        .checked_add(len as usize)
+        .ok_or(DocumentBufferError::InvalidDocument)?;
+    let bytes = pool
+        .get(start..end)
+        .ok_or(DocumentBufferError::InvalidDocument)?;
+    *budget = budget
+        .checked_sub(len as usize)
+        .ok_or(DocumentBufferError::LimitExceeded)?;
+    std::str::from_utf8(bytes).map_err(|_| DocumentBufferError::InvalidDocument)
 }
 
 fn build<'a>(
@@ -518,6 +568,7 @@ fn build<'a>(
     let StringCache {
         texts,
         prefixes,
+        indent_prefixes,
         budget: text_budget,
     } = strings;
     let mut context = Context::new(allocator);
@@ -530,26 +581,14 @@ fn build<'a>(
                 let text = if let Some(text) = texts.get(&key) {
                     *text
                 } else {
-                    let start = *start as usize;
-                    let end = start
-                        .checked_add(*len as usize)
-                        .ok_or(DocumentBufferError::InvalidDocument)?;
-                    let source_bytes = pool
-                        .get(start..end)
-                        .ok_or(DocumentBufferError::InvalidDocument)?;
-                    // Each distinct range is measured once. Charge its byte length
-                    // before UTF-8 validation or width computation.
-                    *text_budget = text_budget
-                        .checked_sub(*len as usize)
-                        .ok_or(DocumentBufferError::LimitExceeded)?;
-                    let source = std::str::from_utf8(source_bytes)
-                        .map_err(|_| DocumentBufferError::InvalidDocument)?;
+                    let source = pool_string(pool, text_budget, *start, *len)?;
                     let text = Text::new(source);
                     texts.insert(key, text);
                     text
                 };
                 context.push(Instruction::text(text));
             }
+            Op::IndentPadding(used) => context.push(Instruction::IndentPadding(*used)),
             Op::Line(kind) => {
                 let element = match kind {
                     0 => Instruction::NormalLine,
@@ -632,17 +671,7 @@ fn build<'a>(
                         let text = if let Some(text) = prefixes.get(&key) {
                             *text
                         } else {
-                            let end = (start as usize)
-                                .checked_add(len as usize)
-                                .ok_or(DocumentBufferError::InvalidDocument)?;
-                            let bytes = pool
-                                .get(start as usize..end)
-                                .ok_or(DocumentBufferError::InvalidDocument)?;
-                            *text_budget = text_budget
-                                .checked_sub(len as usize)
-                                .ok_or(DocumentBufferError::LimitExceeded)?;
-                            let source = std::str::from_utf8(bytes)
-                                .map_err(|_| DocumentBufferError::InvalidDocument)?;
+                            let source = pool_string(pool, text_budget, start, len)?;
                             let text = &*allocator.alloc(AlignText {
                                 source,
                                 width: crate::measure_text_width(source),
@@ -658,11 +687,34 @@ fn build<'a>(
                             RichIndentKind::Dedent => Instruction::StartDedent,
                             RichIndentKind::MarkRoot => Instruction::StartMarkRoot,
                             RichIndentKind::DedentToRoot => Instruction::StartDedentToRoot,
+                            RichIndentKind::SpaceIndent(width) => {
+                                Instruction::StartSpaceIndent(width)
+                            }
                             RichIndentKind::AlignText => {
                                 return Err(DocumentBufferError::InvalidDocument);
                             }
                         });
                         ScopeFrame::RichIndent(kind)
+                    }
+                    ScopeStart::AbsoluteIndentPrefix(start, len) => {
+                        let key = (start, len);
+                        let prefix = if let Some(prefix) = indent_prefixes.get(&key) {
+                            *prefix
+                        } else {
+                            let source = pool_string(pool, text_budget, start, len)?;
+                            if !super::indent::valid_prefix(source) {
+                                return Err(DocumentBufferError::InvalidDocument);
+                            }
+                            let prefix = ThinStr::new(source);
+                            indent_prefixes.insert(key, prefix);
+                            prefix
+                        };
+                        context.push(Instruction::StartAbsoluteIndentPrefix(prefix));
+                        ScopeFrame::Indent
+                    }
+                    ScopeStart::IndentPart(part) => {
+                        context.push(Instruction::StartIndentPart(part));
+                        ScopeFrame::Indent
                     }
                     ScopeStart::AbsoluteIndent(width) => {
                         context.push(Instruction::StartAbsoluteIndent { width });
@@ -730,7 +782,7 @@ fn build<'a>(
                     ScopeFrame::IfBreak { broken, id, outer } => {
                         let fragment = context.finish();
                         context = outer;
-                        let condition = target(ids, id)?;
+                        let condition = Condition::Break(target(ids, id)?);
                         let (broken, flat) = if broken {
                             (fragment, empty)
                         } else {
@@ -779,10 +831,21 @@ fn build<'a>(
                     built[*id].ok_or(DocumentBufferError::InvalidDocument)?;
                 context.append_fragment(fragment, requires_fill)?;
             }
+            Op::IfIndentWidth(test, yes, no) => {
+                let yes = built[*yes].ok_or(DocumentBufferError::InvalidDocument)?;
+                let no = built[*no].ok_or(DocumentBufferError::InvalidDocument)?;
+                make_conditional(
+                    allocator,
+                    &mut context,
+                    Condition::IndentWidth(*test),
+                    yes,
+                    no,
+                )?;
+            }
             Op::IfBreak(id, broken, flat) => {
                 let broken = built[*broken].ok_or(DocumentBufferError::InvalidDocument)?;
                 let flat = built[*flat].ok_or(DocumentBufferError::InvalidDocument)?;
-                let condition = target(ids, *id)?;
+                let condition = Condition::Break(target(ids, *id)?);
                 make_conditional(allocator, &mut context, condition, broken, flat)?;
             }
             Op::Choices(ids) => {
@@ -907,6 +970,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
     let mut strings = StringCache {
         texts: HashMap::default(),
         prefixes: HashMap::default(),
+        indent_prefixes: HashMap::default(),
         budget: reader
             .at
             .checked_mul(8)

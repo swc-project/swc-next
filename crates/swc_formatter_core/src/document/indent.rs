@@ -1,6 +1,43 @@
 //! Indentation emission and persistent queues for root and dedent scopes.
-use super::AlignText;
-use crate::{IndentStyle, PrintOptions};
+use super::{AlignText, Text};
+use crate::{IndentStyle, IndentWidth, PrintOptions};
+
+pub(super) fn valid_prefix(prefix: &str) -> bool {
+    prefix.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
+}
+
+pub(super) fn prefix_width(prefix: &str, options: PrintOptions) -> usize {
+    let stop = usize::from(options.indent_width.value().max(1));
+    let mut column = 0;
+    for byte in prefix.bytes() {
+        column += if byte == b'\t' {
+            stop - column % stop
+        } else {
+            1
+        };
+    }
+    column
+}
+
+pub(super) fn remainder(used: u32, options: PrintOptions) -> usize {
+    match options.indent_style {
+        IndentStyle::Space => {
+            usize::from(options.indent_width.value()).saturating_sub(used as usize)
+        }
+        IndentStyle::Tab => 0,
+    }
+}
+
+pub(super) fn padding(used: u32, options: PrintOptions) -> Text<'static> {
+    const SPACES: &str = match str::from_utf8(&[b' '; IndentWidth::MAX as usize]) {
+        Ok(spaces) => spaces,
+        Err(_) => unreachable!(),
+    };
+    Text::new(match options.indent_style {
+        IndentStyle::Tab => "\t",
+        IndentStyle::Space => &SPACES[..remainder(used, options).max(1)],
+    })
+}
 
 pub(super) fn append_whitespace(output: &mut String, style: IndentStyle, count: usize) {
     let byte = match style {
@@ -167,6 +204,14 @@ impl<'a> Rich<'a> {
         let mut queue = self.queue[state.queue];
         queue.spaces += width;
         queue.aligns += 1;
+        queue.width += width;
+        self.push(state, queue)
+    }
+
+    pub(super) fn spaces(&mut self, state: State, width: usize, options: PrintOptions) -> State {
+        let mut queue = self.queue[state.queue];
+        self.flush(&mut queue, options);
+        queue.prefix = self.part(queue.prefix, Part::Spaces(width));
         queue.width += width;
         self.push(state, queue)
     }

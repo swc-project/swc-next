@@ -4,8 +4,8 @@
 //! capabilities are classified only when a scope becomes a fragment.
 
 use super::{
-    BreakEffect, Fragment, FragmentCapabilities, FragmentSummary, Group, GroupRequest, IfBreak,
-    Instruction, Text,
+    BreakEffect, Condition, Conditional, Fragment, FragmentCapabilities, FragmentSummary, Group,
+    GroupRequest, Instruction, Text,
 };
 
 pub(super) enum GroupBoundary {
@@ -29,6 +29,7 @@ impl Facts {
     const LAYOUT: u16 = FragmentSummary::SOURCE_GROUPS
         | FragmentSummary::NEEDS_GROUP_ANALYSIS
         | FragmentSummary::RICH_INDENT
+        | FragmentSummary::SPACE_INDENT
         | FragmentSummary::EXTENDED_PRINT
         | FragmentSummary::STRUCTURAL;
     const STATE: u16 = Self::LAYOUT | FragmentSummary::CONDITIONAL_LINES;
@@ -79,6 +80,11 @@ impl Facts {
     }
 
     #[inline]
+    pub(super) fn space_indent(&mut self) {
+        self.scope.0 |= FragmentSummary::SPACE_INDENT;
+    }
+
+    #[inline]
     pub(super) fn require_rich_indent(&mut self) {
         self.scope.0 |= FragmentSummary::RICH_INDENT;
     }
@@ -111,12 +117,19 @@ impl Facts {
     }
 
     #[inline(always)]
-    pub(super) fn if_break(&mut self, conditional: &IfBreak<'_>, flat: bool) {
-        let flags = conditional.broken.summary.0 | conditional.flat.summary.0;
+    pub(super) fn conditional(&mut self, conditional: &Conditional<'_>, flat: bool) {
+        let flags = conditional.yes.summary.0 | conditional.no.summary.0;
         if flat {
             self.scope.0 |= flags & Self::LAYOUT;
         } else {
             self.include_fragment(flags);
+            // A print-time choice propagates breaks from the selected branch only.
+            // If the effects agree, the cached group decisions remain exact.
+            if matches!(conditional.test, Condition::IndentWidth(_))
+                && conditional.yes.preferred_breaks() != conditional.no.preferred_breaks()
+            {
+                self.scope.0 |= FragmentSummary::NEEDS_GROUP_ANALYSIS;
+            }
         }
     }
 
@@ -158,6 +171,7 @@ impl Facts {
             }
             I::Trim => self.require_extended_print(),
             I::SoftLineIfGroupBreaks(_) => self.conditional_line(),
+            I::StartSpaceIndent(_) => self.space_indent(),
             I::StartAlignText(_) | I::StartDedent | I::StartMarkRoot => {
                 self.require_rich_indent();
             }
@@ -165,8 +179,8 @@ impl Facts {
             I::FlatFragment { elements, summary } => {
                 self.flat_fragment(Fragment { elements, summary })
             }
-            I::IfBreak(c) => self.if_break(c, false),
-            I::FlatIfBreak(c) => self.if_break(c, true),
+            I::Conditional(c) => self.conditional(c, false),
+            I::FlatConditional(c) => self.conditional(c, true),
             I::CompactGroup(group) => self.group(group),
             I::SourceGroup(group) => self.group(group),
             _ => {}

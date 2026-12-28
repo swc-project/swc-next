@@ -7,7 +7,10 @@
 //! opaque records in label ID order. Integers are little endian.
 use rustc_hash::FxHashMap;
 
-use super::{ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, Instruction};
+use super::{
+    Condition, ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, IndentRange,
+    Instruction, instruction::IndentPart,
+};
 
 pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
     let (mut output, _) = encode_layout(&document, &[]);
@@ -262,24 +265,29 @@ impl<'a> Encoder<'a> {
                     self.text(&mut output, source.as_str());
                     output.extend([17, 8]);
                 }
-                Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                    output.push(21);
-                    group(
-                        &mut output,
-                        match conditional.target {
-                            ConditionTarget::Current => None,
-                            ConditionTarget::Group(id) => Some(id),
-                        },
-                    );
-                    let flat = matches!(element, Instruction::FlatIfBreak(_));
+                Instruction::Conditional(conditional)
+                | Instruction::FlatConditional(conditional) => {
+                    match conditional.test {
+                        Condition::Break(target) => {
+                            output.push(21);
+                            group(
+                                &mut output,
+                                match target {
+                                    ConditionTarget::Current => None,
+                                    ConditionTarget::Group(id) => Some(id),
+                                },
+                            );
+                        }
+                        Condition::IndentWidth(IndentRange { min, max }) => {
+                            output.extend([31, min, max])
+                        }
+                    }
+                    let flat = matches!(element, Instruction::FlatConditional(_));
                     word(
                         &mut output,
-                        self.reference(conditional.broken.elements(), flat),
+                        self.reference(conditional.yes.elements(), flat),
                     );
-                    word(
-                        &mut output,
-                        self.reference(conditional.flat.elements(), flat),
-                    );
+                    word(&mut output, self.reference(conditional.no.elements(), flat));
                 }
                 Instruction::LineSuffixBoundary => output.push(15),
                 Instruction::IndentedLineGroup(id) => {
@@ -307,10 +315,41 @@ impl<'a> Encoder<'a> {
                     output.push(19);
                     word(&mut output, width as usize);
                 }
+                Instruction::StartAbsoluteIndentPrefix(prefix) => {
+                    let (start, length) = self.string(prefix.as_str());
+                    output.push(32);
+                    word(&mut output, start);
+                    word(&mut output, length);
+                }
+                Instruction::StartIndentPart(part) => {
+                    let (tag, count) = match part {
+                        IndentPart::Remainder(used) => (33, used),
+                        IndentPart::Prefix(columns) => (35, columns),
+                    };
+                    output.push(tag);
+                    word(&mut output, count as usize);
+                }
+                Instruction::IndentPadding(used) => {
+                    output.push(34);
+                    word(&mut output, used as usize);
+                }
                 Instruction::StartIndentIfBreak { .. } => {
                     unreachable!("named indent scopes are encoded before projection")
                 }
                 Instruction::EndIndent => output.extend([17, 4]),
+                Instruction::StartSpaceIndent(width) => {
+                    let kind = super::RichIndentKind::SpaceIndent(width);
+                    let tag = super::wire::rich_indent_tag(kind);
+                    output.push(tag);
+                    let count = width.map_or(0, |n| n.get() as usize);
+                    if tag == 23 {
+                        // Very long range prefixes use the ordinary string alignment.
+                        // Only export needs to materialize these spaces.
+                        word(&mut output, self.strings.len());
+                        self.strings.extend(std::iter::repeat_n(b' ', count));
+                    }
+                    word(&mut output, count);
+                }
                 Instruction::StartAlignText(prefix) => {
                     let (start, length) = self.string(prefix.source);
                     output.push(23);

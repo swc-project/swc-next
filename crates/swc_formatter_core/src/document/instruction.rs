@@ -13,6 +13,8 @@
 //! Skip offsets, cached measurements, and construction summaries are native
 //! execution metadata. The codec maps these instructions to version-0 transport.
 
+use std::num::NonZeroU32;
+
 use super::{
     BreakEffect, ConditionTarget, FlatFragment, FlatSummary, Fragment, FragmentSummary, GroupId,
     GroupRequest, LabelId, LineMode, LineOptions,
@@ -20,13 +22,23 @@ use super::{
     text::{Text, Width},
     thin::{ThinSlice, ThinStr},
 };
+use crate::IndentWidth;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum RichIndentKind {
+    SpaceIndent(Option<NonZeroU32>),
     AlignText,
     Dedent,
     MarkRoot,
     DedentToRoot,
+}
+
+/// Split a printed indentation level at the columns occupied by a prefix.
+/// In tab mode the prefix gets the entire level.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum IndentPart {
+    Prefix(u32),
+    Remainder(u32),
 }
 
 /// Flat storage for Prettier Doc semantics and specialized standard Doc compositions.
@@ -39,8 +51,8 @@ pub(super) enum RichIndentKind {
 /// trailing whitespace and restore the marked root. `AtCurrentIndent` additionally
 /// marks the current indentation as that root. `IfGroupBreaks` reads a named group.
 ///
-/// `TextIfBreak` / `TextIfFlat` specialize `IfBreak` for current-mode string branches.
-/// `FlatIfBreak` and `FlatFragment` retain a flat projection without rewriting source
+/// `TextIfBreak` / `TextIfFlat` specialize `Conditional` for current-mode string branches.
+/// `FlatConditional` and `FlatFragment` retain a flat projection without rewriting source
 /// storage. Groups keep their inline, measured, compact, or source-preserving forms.
 /// These specializations are sibling variants with one execution discriminant.
 #[derive(Debug, Clone, Copy)]
@@ -86,11 +98,12 @@ pub(super) enum Instruction<'a> {
         /// Cached text measurement; no Prettier `if-break` field.
         width: Width,
     },
-    /// Prettier `ifBreak(breakContents, flatContents, { groupId })`; payload holds both branches.
-    IfBreak(&'a IfBreak<'a>),
-    /// Internal flat projection of a named `ifBreak`; the condition still reads its group.
+    /// A choice based on a group mode or indentation settings.
+    Conditional(&'a Conditional<'a>),
+    /// A flat projection retains the condition when it still depends on a named
+    /// group or indentation settings.
     /// Export projects both branch Docs instead of introducing a new Prettier node type.
-    FlatIfBreak(&'a IfBreak<'a>),
+    FlatConditional(&'a Conditional<'a>),
     /// Opens Prettier `lineSuffix(contents)`; even empty contents register a pending suffix.
     StartLineSuffix {
         /// Distance to `EndLineSuffix`; an internal skip offset, not a Doc field.
@@ -128,6 +141,12 @@ pub(super) enum Instruction<'a> {
         /// Root-relative indentation width; distinct from relative `align(n, contents)`.
         width: u32,
     },
+    /// Root-relative offset measured at the active tab stops.
+    StartAbsoluteIndentPrefix(ThinStr<'a>),
+    /// Align by the leading or remaining columns of one indentation level.
+    StartIndentPart(IndentPart),
+    /// Inline separator spanning the rest of one indentation level.
+    IndentPadding(u32),
     /// Opens Prettier `indentIfBreak(contents, { groupId, negate })`.
     StartIndentIfBreak {
         /// Prettier `groupId`; `Current` corresponds to an omitted group ID.
@@ -143,6 +162,9 @@ pub(super) enum Instruction<'a> {
         /// Prettier `align`'s numeric `n`, interpreted under the indentation options.
         width: u32,
     },
+    /// A string alignment of spaces. `None` resolves to one printed level
+    /// with a minimum of one space. A fixed column count ignores tab width.
+    StartSpaceIndent(Option<NonZeroU32>),
     /// Opens string Prettier `align(prefix, contents)`; payload holds `n` and its cached width.
     StartAlignText(&'a AlignText<'a>),
     /// Opens Prettier `dedent(contents)`, i.e. `align(-1, contents)`.
@@ -211,14 +233,41 @@ pub(super) struct AlignText<'a> {
     pub(super) width: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct IndentRange {
+    pub(super) min: u8,
+    pub(super) max: u8,
+}
+
+impl IndentRange {
+    pub(super) fn contains(self, width: IndentWidth) -> bool {
+        (self.min..=self.max).contains(&width.value())
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Condition {
+    Break(ConditionTarget),
+    IndentWidth(IndentRange),
+}
+
+impl Condition {
+    pub(super) fn is_named(self) -> bool {
+        matches!(self, Self::Break(ConditionTarget::Group(_)))
+    }
+}
+
 #[derive(Debug)]
-pub(super) struct IfBreak<'a> {
-    /// Prettier `groupId`; `Current` corresponds to an omitted group ID.
-    pub(super) target: ConditionTarget,
-    /// Prettier `if-break.breakContents`.
-    pub(super) broken: Fragment<'a>,
-    /// Prettier `if-break.flatContents`.
-    pub(super) flat: Fragment<'a>,
+pub(super) struct Conditional<'a> {
+    pub(super) test: Condition,
+    pub(super) yes: Fragment<'a>,
+    pub(super) no: Fragment<'a>,
+}
+
+impl<'a> Conditional<'a> {
+    pub(super) fn branch(&self, matches: bool) -> Fragment<'a> {
+        if matches { self.yes } else { self.no }
+    }
 }
 
 impl<'a> Instruction<'a> {
@@ -297,9 +346,9 @@ impl<'a> Instruction<'a> {
             // decision cannot be expressed by a flat view of standard Doc.
             | Self::StartGroup { id: Some(_), .. }
             | Self::IndentedLineGroup(_) => false,
-            Self::IfBreak(conditional) | Self::FlatIfBreak(conditional) => {
-                conditional.broken.capabilities().permits_flat()
-                    && conditional.flat.capabilities().permits_flat()
+            Self::Conditional(conditional) | Self::FlatConditional(conditional) => {
+                conditional.yes.capabilities().permits_flat()
+                    && conditional.no.capabilities().permits_flat()
             }
             Self::Text { source, width } | Self::TextIfFlat { source, width } => Text::from_parts(source, width).is_single_line(),
             Self::Fragment { summary, .. } => summary.capabilities().permits_flat(),
@@ -320,10 +369,12 @@ impl<'a> Instruction<'a> {
                 Some(Self::text(Text::new(" ")))
             }
             Self::TextIfFlat { source, width } => Some(Self::Text { source, width }),
-            Self::IfBreak(conditional) | Self::FlatIfBreak(conditional) => {
-                Some(match conditional.target {
-                    ConditionTarget::Current => Self::flat_fragment(FlatFragment(conditional.flat)),
-                    ConditionTarget::Group(_) => Self::FlatIfBreak(conditional),
+            Self::Conditional(conditional) | Self::FlatConditional(conditional) => {
+                Some(match conditional.test {
+                    Condition::Break(ConditionTarget::Current) => {
+                        Self::flat_fragment(FlatFragment(conditional.no))
+                    }
+                    _ => Self::FlatConditional(conditional),
                 })
             }
             Self::Fragment { elements, summary } => Some(Self::FlatFragment { elements, summary }),
@@ -334,6 +385,7 @@ impl<'a> Instruction<'a> {
                 ..
             } => None,
             element @ (Self::Text { .. }
+            | Self::IndentPadding(_)
             | Self::Trim
             | Self::Cursor
             | Self::StartLabel(_)

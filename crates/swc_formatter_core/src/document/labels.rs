@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use swc_next_allocator::Allocator;
 
 use super::{
-    FlatFragment, Fragment, Group, IfBreak, Instruction as I,
+    Conditional, FlatFragment, Fragment, Group, Instruction as I,
     transform::{Operation, children, key, summarize, summarize_array},
 };
 
@@ -61,10 +61,10 @@ pub(super) fn project<'a>(arena: &'a Allocator, root: FlatFragment<'a>) -> Fragm
                 I::FlatFragment { elements, summary } => {
                     I::fragment(lookup(Fragment { elements, summary }))
                 }
-                I::FlatIfBreak(c) => I::IfBreak(arena.alloc(IfBreak {
-                    target: c.target,
-                    broken: lookup(c.broken),
-                    flat: lookup(c.flat),
+                I::FlatConditional(c) => I::Conditional(arena.alloc(Conditional {
+                    test: c.test,
+                    yes: lookup(c.yes),
+                    no: lookup(c.no),
                 })),
                 I::StartIndentIfBreak { end_offset, .. } => {
                     indents.push((index + end_offset as usize, output.len()));
@@ -130,9 +130,9 @@ pub(super) fn in_order(root: Fragment<'_>, count: usize) -> bool {
                 I::Fragment { elements, summary } | I::FlatFragment { elements, summary } => {
                     lookup(Fragment { elements, summary })
                 }
-                I::IfBreak(c) | I::FlatIfBreak(c) => {
-                    let value = lookup(c.flat);
-                    if value != lookup(c.broken) {
+                I::Conditional(c) | I::FlatConditional(c) => {
+                    let value = lookup(c.no);
+                    if value != lookup(c.yes) {
                         return false;
                     }
                     value
