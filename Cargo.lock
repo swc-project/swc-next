@@ -2838,9 +2838,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "swc"
-version = "84.0.0"
+version = "85.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23e11047c5a0e9530e02933a6f39f550f0f0733dcfa5d9094eb5f1c032c327da"
+checksum = "8fe6d32b30a2836cbe128552ac8f135d1e0553bb761e4435578b5591ed1cde21"
 dependencies = [
  "anyhow",
  "base64",
@@ -2932,9 +2932,9 @@ dependencies = [
 
 [[package]]
 name = "swc_compiler_base"
-version = "68.0.1"
+version = "68.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6482ee2ea8b218d2f870caf5a6d496b3fcd3f61a2950a840b3a00c36a1804913"
+checksum = "147a604161f9e63bedde0e0de842aac0a1bd123352b561adbaf0be6af8e3f1f0"
 dependencies = [
  "anyhow",
  "base64",
@@ -2990,9 +2990,9 @@ dependencies = [
 
 [[package]]
 name = "swc_core"
-version = "87.0.1"
+version = "88.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84f362629532c726e1ab5466a3c1881fa322a1482f5eaf1dccb183bab40d78b0"
+checksum = "70de2c07866b24b09087c3da4435830c3f4dc66ff615dcc0bb4a533aa3bf7c69"
 dependencies = [
  "swc",
  "swc_allocator",
@@ -3339,9 +3339,9 @@ dependencies = [
 
 [[package]]
 name = "swc_ecma_preset_env"
-version = "69.0.4"
+version = "70.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec93f55a134e7027071ad765e0ce20437627e58be8118e322e9d02649defa912"
+checksum = "5e6fd8aa95faadd8de525281216a599291d20ddf7de3563939f3107fb233dc09"
 dependencies = [
  "anyhow",
  "indexmap",
@@ -3429,9 +3429,9 @@ dependencies = [
 
 [[package]]
 name = "swc_ecma_transforms"
-version = "66.0.3"
+version = "67.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea942bf03e5204a419d9624281c15c53f03c05bd34ce9d51dba1cec8fd78e724"
+checksum = "bf90b30b1434560350186cb0ae2020a8506ad6b28dd580f5ef2f91470a3a7ef3"
 dependencies = [
  "par-core",
  "swc_common",
@@ -3565,9 +3565,9 @@ dependencies = [
 
 [[package]]
 name = "swc_ecma_transforms_react"
-version = "58.0.1"
+version = "59.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81e904e9e75708fb511ac8612d308e98ef125ab47040b0429cc84acc3de7befd"
+checksum = "7779097016d4e6c5dedee58dca10916db7505ccdb08a1fb3dbd87a8a0e555873"
 dependencies = [
  "base64",
  "bytes-str",
@@ -3590,9 +3590,9 @@ dependencies = [
 
 [[package]]
 name = "swc_ecma_transforms_typescript"
-version = "58.0.0"
+version = "59.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f11ef8893bad1cabd307e03bae3bbdc943b390b26fa100f8cf4ba2c562138d0"
+checksum = "bf4822b8ea9e776965847031fd5adb4c394888b15607da7287c56a91033b63a5"
 dependencies = [
  "bytes-str",
  "rustc-hash",
