@@ -1708,6 +1708,15 @@ fn inline_links() {
             ..options
         };
 
+        let source = "[guide](/guide \"Setup:\n\\- Linux\")\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "> ![preview](/image 'Render:\n> &gt; result')\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[guide]: /guide (Setup:\n1\\. Linux)\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "[a](<\nb>)\n";
         assert_eq!(format(source, layout, syntax), source);
 

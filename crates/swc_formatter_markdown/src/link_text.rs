@@ -170,6 +170,13 @@ pub(super) fn title<'a>(
     {
         return Some(raw);
     }
+    // Block parsing runs before title decoding. Keep escapes and character
+    // references on continuation lines so they cannot expose a block marker.
+    if let Some((_, rest)) = content.split_once('\n')
+        && memchr::memchr2(b'\\', b'&', rest.as_bytes()).is_some()
+    {
+        return Some(raw);
+    }
     let decoded = decoded(content);
     if decoded.keep_source_spelling(block) {
         return Some(raw);
