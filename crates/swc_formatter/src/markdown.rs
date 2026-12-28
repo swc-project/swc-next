@@ -11,8 +11,8 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
 use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
-    BlockKind, Dialect, Document, FormatRangeError, MarkdownDocumentProducer, ParseOptions,
-    ProseWrap, SyntaxOptions, parse_document, parse_document_with_options,
+    BlockKind, Dialect, Document, FormatRangeError, Limits, MarkdownDocumentProducer, ParseOptions,
+    ProseWrap, Syntax, SyntaxOptions, parse_document, parse_document_with_options,
 };
 
 pub use crate::FormatEdit;

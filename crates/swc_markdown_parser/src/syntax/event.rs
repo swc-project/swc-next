@@ -269,7 +269,7 @@ fn parse_blocks<S: Sink>(
     select: impl FnOnce(TopLevelBlocks<'_>) -> Option<Range<usize>>,
 ) {
     let span = source::full_span(source);
-    options.max_nesting = options.max_nesting.min(crate::MAX_DEPTH);
+    options.limits.max_nesting = options.limits.max_nesting.min(crate::MAX_DEPTH);
     let lines = source::lines(source);
     let mut parser = block::Parser::new(source, options);
     let blocks = parser.blocks(lines.clone());

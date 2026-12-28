@@ -4,7 +4,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap};
+use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap, Syntax};
 use swc_next_markdown_parser::{Event, Sink, parse, parse_with};
 
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
@@ -29,7 +29,9 @@ impl Sink for EntityEvents {
 
 fn bench_documents(c: &mut Criterion) {
     let parse_options = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..ParseOptions::default()
     };
     let default_options = FormatOptions::default();

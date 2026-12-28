@@ -32,7 +32,7 @@ The default dialect supports tables, task lists, front matter and fenced code.
 The extended dialect adds alerts, description lists, footnote references and
 inline math.
 
-Set `ParseOptions::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
+Set `Syntax::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
 expressions, comments, and module declarations. MDX events retain their source
 ranges and leave embedded code available to the host. The `mdx` Cargo feature
 is enabled by default. Set `default-features = false` on the parser dependency

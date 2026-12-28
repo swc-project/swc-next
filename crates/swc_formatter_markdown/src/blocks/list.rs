@@ -368,7 +368,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let opening_bullets = opening_bullets.unwrap_or_default();
         let delimiter = if matches!(container, Container::Item(_))
-            && self.options.prose_wrap == ProseWrap::Preserve
+            && self.prose_wrap == ProseWrap::Preserve
             && let Some(before) = previous
             && matches!(before.kind, BlockKind::Paragraph(_))
         {
@@ -538,7 +538,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         formatter.inlines(
                             paragraph,
                             formatter.document.inlines(nodes),
-                            formatter.options.prose_wrap,
+                            formatter.prose_wrap,
                             InlinePlacement::Body,
                             writer,
                         );
@@ -746,7 +746,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer.text(marker_text(marker.width));
                 // A single unbreakable paragraph needs only the marker gap.
                 if inherited.is_none()
-                    && self.options.prose_wrap != ProseWrap::Always
+                    && self.prose_wrap != ProseWrap::Always
                     && let Some((paragraph, nodes)) = item_paragraph(item)
                     && let Some(text) =
                         self.source_inline_line(paragraph, self.document.inlines(nodes))

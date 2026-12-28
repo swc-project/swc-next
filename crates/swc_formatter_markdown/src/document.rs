@@ -3,7 +3,7 @@ use std::{borrow::Cow, sync::Arc};
 use swc_next_markdown_parser::{
     self as md, Alignment, CodeSource, Definition, DefinitionEntry, Definitions, Dialect, Fence,
     FrontMatter, Ignore, Inline, InlineNodes, InlineStore, InlineText, Link, LinkId, ParseOptions,
-    RecoveryReason, SourceLine, SourceLines, Span, Task, extent, span_text, trim,
+    RecoveryReason, SourceLine, SourceLines, Span, Syntax, Task, extent, span_text, trim,
 };
 
 mod builder;
@@ -23,16 +23,20 @@ pub struct Document<'a> {
     /// Every occurrence in document order, including duplicate definitions.
     pub definitions: Vec<DefinitionEntry>,
     first_definitions: Definitions,
-    dialect: Dialect,
+    syntax: Syntax,
 }
 
 impl<'a> Document<'a> {
     pub fn source(&self) -> &'a str {
         self.source
     }
+    /// The grammar used to parse this document, including on a second pass.
+    pub fn syntax(&self) -> Syntax {
+        self.syntax
+    }
     /// The dialect used to parse this document.
     pub fn dialect(&self) -> Dialect {
-        self.dialect
+        self.syntax.dialect
     }
     /// Read the original UTF-8 bytes covered by a span or a range literal.
     pub fn text(&self, span: impl Into<Span>) -> &'a str {

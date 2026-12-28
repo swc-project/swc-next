@@ -145,9 +145,7 @@ impl<'a> Formatter<'a, '_, '_> {
     fn quote_end_before(&self, next: &Block, selected: bool) -> QuoteEnd {
         match &next.kind {
             BlockKind::Paragraph(_)
-                if selected
-                    && next.lines.len() > 1
-                    && self.options.prose_wrap != ProseWrap::Preserve =>
+                if selected && next.lines.len() > 1 && self.prose_wrap != ProseWrap::Preserve =>
             {
                 QuoteEnd::BeforeReflow
             }
@@ -441,7 +439,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
                     formatter.raw_block(block, container, writer);
                     if matches!(container, Container::Quote { .. })
-                        && formatter.options.prose_wrap == ProseWrap::Always
+                        && formatter.prose_wrap == ProseWrap::Always
                         && matches!(block.kind, BlockKind::List(_))
                         && matches!(&blocks[index + 1..], [last] if matches!(last.kind, BlockKind::Blank))
                     {
@@ -590,7 +588,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         alignment,
                     )
                 };
-                self.inlines(block, nodes, self.options.prose_wrap, placement, writer);
+                self.inlines(block, nodes, self.prose_wrap, placement, writer);
             }
             BlockKind::Heading(heading) => self.heading(
                 block,
@@ -727,7 +725,7 @@ impl<'a> Formatter<'a, '_, '_> {
     ) {
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
-            let placement = if self.options.prose_wrap == ProseWrap::Preserve
+            let placement = if self.prose_wrap == ProseWrap::Preserve
                 && let Some(before) = previous
                 && matches!(before.kind, BlockKind::Definition(_))
                 && !has_blank_line(self.text(before.span().end..block.span().start))
@@ -739,7 +737,7 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 InlinePlacement::for_prose(at_document_start, alignment)
             };
-            self.inlines(block, children, self.options.prose_wrap, placement, writer);
+            self.inlines(block, children, self.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
                 writer.hard_line();
                 writer.text(self.text(underline));
@@ -840,7 +838,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     return source_blank();
                 }
                 BlockKind::Heading(heading) if heading.opening().is_none() => {
-                    if self.options.prose_wrap == ProseWrap::Preserve
+                    if self.prose_wrap == ProseWrap::Preserve
                         && self.setext_needs_definition(next, heading)
                     {
                         return source_blank();

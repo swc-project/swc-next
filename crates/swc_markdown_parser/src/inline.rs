@@ -346,9 +346,10 @@ pub(crate) fn parse<'s>(
     let mut prefix = 0;
     if let [line] = lines
         && line.virtual_spaces == 0
-        && options.parse.max_nesting > 0
+        && options.parse.limits.max_nesting > 0
         && options
             .parse
+            .limits
             .max_inline_steps
             .is_none_or(|limit| limit >= line.content_len())
     {
@@ -366,8 +367,8 @@ pub(crate) fn parse<'s>(
             return nodes;
         }
     } else if lines.len() > 1
-        && options.parse.max_nesting > 0
-        && options.parse.max_inline_steps.is_none()
+        && options.parse.limits.max_nesting > 0
+        && options.parse.limits.max_inline_steps.is_none()
     {
         for line in lines {
             if line.virtual_spaces != 0 {
@@ -395,7 +396,7 @@ pub(crate) fn parse<'s>(
         .len()
         .saturating_mul(24)
         .saturating_add(128)
-        .min(options.parse.max_inline_steps.unwrap_or(usize::MAX));
+        .min(options.parse.limits.max_inline_steps.unwrap_or(usize::MAX));
     // An email can begin before the first '@'. Its lookahead also consumes work.
     if autolinks.emails {
         complete = 0;
@@ -736,7 +737,7 @@ impl<'a> Parser<'a> {
         if start == end {
             return SmallVec::new();
         }
-        if depth >= self.options.max_nesting || self.work == 0 {
+        if depth >= self.options.limits.max_nesting || self.work == 0 {
             nodes.push(Inline {
                 span: self.input.span(start, end),
                 kind: InlineKind::Recovery(if self.work == 0 {
@@ -860,7 +861,7 @@ impl<'a> Parser<'a> {
                     self.link(p, range.reborrow(), depth, true, &openings, autolinks)
                 }
                 b'[' => match bytes[..end].get(p + 1) {
-                    Some(b'^') if self.options.dialect == Dialect::Extended => {
+                    Some(b'^') if self.options.syntax.dialect == Dialect::Extended => {
                         self.footnote_or_link(p, range.reborrow(), depth, &openings, autolinks)
                     }
                     Some(b'[') if let Some(wiki) = self.wiki_link(p, end) => Some(wiki),
@@ -878,7 +879,7 @@ impl<'a> Parser<'a> {
                 b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
                     &self.input.text[p..end],
                     (p > start).then(|| bytes[p - 1]),
-                    self.options.dialect,
+                    self.options.syntax.dialect,
                     autolinks,
                     || {
                         nodes.last().and_then(|node| {
@@ -1024,12 +1025,12 @@ impl<'a> Parser<'a> {
         let end = range.end;
         let bytes = self.input.text.as_bytes();
         #[cfg(feature = "mdx")]
-        if bytes[p] == b'{' && self.options.dialect == Dialect::Mdx {
+        if bytes[p] == b'{' && self.options.syntax.dialect == Dialect::Mdx {
             let (size, kind) = crate::mdx::expression(&self.input.text[p..end]);
             self.work = self.work.saturating_sub(size);
             return (p + size, Some(InlineKind::Extension(kind)));
         }
-        if bytes[p] == b'$' && self.options.dialect == Dialect::Extended {
+        if bytes[p] == b'$' && self.options.syntax.dialect == Dialect::Extended {
             let width = run(bytes, p, end);
             return match self.math(p, width, range) {
                 Some(next) => (
@@ -1168,7 +1169,7 @@ impl<'a> Parser<'a> {
 
         let limit = src.len().min(self.work.saturating_add(1));
         #[cfg(feature = "mdx")]
-        if self.options.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
+        if self.options.syntax.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
             let size = crate::mdx::tag_end(src).unwrap_or(src.len());
             self.work = self.work.saturating_sub(size);
             return Some((p + size, AngleKind::Jsx));
@@ -1213,9 +1214,9 @@ impl<'a> Parser<'a> {
             right += count;
             let span = self.input.span(opening.start + opening.remaining, right);
             let first_child = opening.node + 1;
-            let too_deep = nodes[first_child..]
-                .iter()
-                .any(|node| inline_depth(self.store, node) + depth >= self.options.max_nesting);
+            let too_deep = nodes[first_child..].iter().any(|node| {
+                inline_depth(self.store, node) + depth >= self.options.limits.max_nesting
+            });
             let kind = if too_deep {
                 self.store.rewind(opening.checkpoint);
                 InlineKind::Recovery(RecoveryReason::Nesting)
@@ -1264,7 +1265,7 @@ impl<'a> Parser<'a> {
     }
 
     fn can_delimit(&self, mark: u8, width: usize) -> bool {
-        mark != b'~' || width == 2 || self.options.dialect == Dialect::Extended && width == 1
+        mark != b'~' || width == 2 || self.options.syntax.dialect == Dialect::Extended && width == 1
     }
 
     fn delimiter_flanks(&self, start: usize, width: usize, mark: u8) -> (bool, bool) {
@@ -1609,7 +1610,7 @@ impl<'a> Parser<'a> {
         };
         let (label_openers, checkpoint) = if plain_label
             && !raw.is_empty()
-            && depth + 1 < self.options.max_nesting
+            && depth + 1 < self.options.limits.max_nesting
             && self.work >= raw.len()
         {
             // The label scan already mapped the source span. Plain text charges

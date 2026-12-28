@@ -63,7 +63,7 @@ impl<'a> Formatter<'a, '_, '_> {
             }
         }
         let aligned_width = widths.iter().map(|width| width + 3).sum::<usize>() + 1;
-        let responsive = self.options.prose_wrap == ProseWrap::Never;
+        let responsive = self.prose_wrap == ProseWrap::Never;
         let scope = responsive.then(|| {
             // Break the parent, but let the header choose one padding mode for
             // the whole table. The other line breaks must not force that group.

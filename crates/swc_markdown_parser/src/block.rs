@@ -72,6 +72,7 @@ impl<'a> Parser<'a> {
     pub fn blocks(&mut self, lines: SourceLines) -> usize {
         if self
             .options
+            .limits
             .max_input_bytes
             .is_some_and(|limit| self.source.len() > limit)
         {
@@ -102,7 +103,7 @@ impl<'a> Parser<'a> {
         containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         #[cfg(feature = "mdx")]
-        if self.options.dialect == Dialect::Mdx {
+        if self.options.syntax.dialect == Dialect::Mdx {
             return self.blocks_for::<true>(lines, depth, scope, containers);
         }
         self.blocks_for::<false>(lines, depth, scope, containers)
@@ -141,7 +142,7 @@ impl<'a> Parser<'a> {
             let opening = || {
                 if root
                     && p == 0
-                    && let Some(front) = frontmatter(source, rest, self.options.dialect)
+                    && let Some(front) = frontmatter(source, rest, self.options.syntax.dialect)
                 {
                     return Some(front);
                 }
@@ -155,7 +156,7 @@ impl<'a> Parser<'a> {
                 }
                 None
             };
-            let (n, kind) = if depth >= self.options.max_nesting {
+            let (n, kind) = if depth >= self.options.limits.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
             } else if definition_paragraph && continues_paragraph(source, line) {
                 // Leading definitions are removed from the open paragraph. Its
@@ -209,7 +210,7 @@ impl<'a> Parser<'a> {
             } else if matches!(first, Some(b'{' | b'$'))
                 && let Some(block) = lookahead
                     .delimited
-                    .at(source, rest, p, self.options.dialect)
+                    .at(source, rest, p, self.options.syntax.dialect)
                     .and_then(|block| block.finish(source, rest, p))
             {
                 block
@@ -221,7 +222,7 @@ impl<'a> Parser<'a> {
                 && let Some(special) = html_block::<MDX>(source, rest)
             {
                 special
-            } else if self.options.dialect == Dialect::Extended
+            } else if self.options.syntax.dialect == Dialect::Extended
                 && p < *last_description.get_or_insert_with(|| {
                     p + rest
                         .iter()
@@ -408,7 +409,7 @@ impl<'a> Parser<'a> {
                 ParagraphContinuation::End(Some(b'{' | b'$'))
                     if lookahead
                         .delimited
-                        .at(source, &lines[n..], start + n, self.options.dialect)
+                        .at(source, &lines[n..], start + n, self.options.syntax.dialect)
                         .is_none_or(|block| !block.interrupts_paragraph()) => {}
                 ParagraphContinuation::End(_) => break,
                 ParagraphContinuation::Heading(level, closing) => {
@@ -1055,7 +1056,7 @@ impl Parser<'_> {
     ) -> Option<(usize, BlockEvent)> {
         let first = visible(self.source, input.lines[0])?;
         let label = footnote_label(first.content_text(self.source))?;
-        if self.options.dialect == Dialect::Extended {
+        if self.options.syntax.dialect == Dialect::Extended {
             self.definition_index
                 .footnotes
                 .insert(link::identifier(label));

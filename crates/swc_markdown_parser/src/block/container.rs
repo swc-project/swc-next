@@ -24,7 +24,7 @@ impl Parser<'_> {
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockEvent) {
-        let label = if self.options.dialect == Dialect::Extended {
+        let label = if self.options.syntax.dialect == Dialect::Extended {
             alert_label_span(self.source, first)
         } else {
             None
@@ -135,7 +135,7 @@ impl Parser<'_> {
                 if parent.is_none() && body[i - 1].blank(source) {
                     break;
                 }
-                if byte != b'{' && interrupts(source, line, self.options.dialect) {
+                if byte != b'{' && interrupts(source, line, self.options.syntax.dialect) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -150,7 +150,7 @@ impl Parser<'_> {
                 let accepted = shared.unwrap_or_else(|| {
                     local
                         .get_or_insert_with(|| {
-                            ContainerScan::new(depth, prefix, first, self.options.dialect)
+                            ContainerScan::new(depth, prefix, first, self.options.syntax.dialect)
                         })
                         .cursor(input.at(0))
                         .lazy_at(source, i, depth)
@@ -176,8 +176,11 @@ impl Parser<'_> {
         // If every row starts with ordinary prose, no block opener, setext
         // underline, table delimiter or description marker can split the body.
         // Inline parsing still waits for definitions. MDX has other openers.
-        if depth + 1 < self.options.max_nesting
-            && matches!(self.options.dialect, Dialect::Markdown | Dialect::Extended)
+        if depth + 1 < self.options.limits.max_nesting
+            && matches!(
+                self.options.syntax.dialect,
+                Dialect::Markdown | Dialect::Extended
+            )
             && first.starts_prose(source)
             && body[1..end].iter().all(|line| line.starts_prose(source))
         {
@@ -266,13 +269,13 @@ impl Parser<'_> {
         }
         let spelling = first.content_bytes(source);
         let mut line = first;
-        while depth + ends.len() < self.options.max_nesting {
+        while depth + ends.len() < self.options.limits.max_nesting {
             let Some(inner) = quote(source, line) else {
                 break;
             };
             // A tab's width depends on the original column. An alert consumes its label.
             if span_bytes(source, line.content.start..inner.content.start).contains(&b'\t')
-                || self.options.dialect == Dialect::Extended
+                || self.options.syntax.dialect == Dialect::Extended
                     && alert_label_span(source, inner).is_some()
             {
                 break;
@@ -316,7 +319,7 @@ impl Parser<'_> {
         let indent = after.indent(self.source);
         let first_body = after.strip(
             self.source,
-            if self.options.dialect == Dialect::Extended {
+            if self.options.syntax.dialect == Dialect::Extended {
                 indent.min(4)
             } else {
                 indent

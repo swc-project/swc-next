@@ -9,7 +9,7 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
-use swc_next_markdown_parser::{Dialect, Inline, InlineKind, ParseOptions};
+use swc_next_markdown_parser::{Dialect, Inline, InlineKind, Limits, ParseOptions, Syntax};
 
 use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
@@ -2040,7 +2040,9 @@ fn extended_dialect_and_recovery() {
     let print = |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
     let markdown = ParseOptions::default();
     let extended = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..markdown
     };
 
@@ -2060,7 +2062,10 @@ fn extended_dialect_and_recovery() {
     }
 
     let recovery = ParseOptions {
-        max_input_bytes: Some(1),
+        limits: Limits {
+            max_input_bytes: Some(1),
+            ..Default::default()
+        },
         ..markdown
     };
     let format = |source: &str| print(&parse_with_options(source, recovery));
@@ -2077,7 +2082,9 @@ fn extended_dialect_and_recovery() {
 fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
     let session = FormatSession::new(layout);
     let options = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..ParseOptions::default()
     };
     let print = |source: &str| {
@@ -2344,7 +2351,9 @@ fn display_math() {
 
     let layout = PrintOptions::default();
     let extended = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..ParseOptions::default()
     };
 
@@ -2616,7 +2625,9 @@ fn front_matter_boundary() {
 
     let markdown = ParseOptions::default();
     let extended = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..markdown
     };
     let layout = PrintOptions::default();
