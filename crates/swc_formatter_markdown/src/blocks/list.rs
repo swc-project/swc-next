@@ -973,7 +973,8 @@ pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
             | BlockKind::Ignore(_)
             | BlockKind::Recovery(_)
             | BlockKind::Extension(
-                BlockExtension::Liquid { .. }
+                BlockExtension::MdxExpression
+                    | BlockExtension::Liquid { .. }
                     | BlockExtension::Alert { .. }
                     | BlockExtension::DescriptionList { .. }
             )

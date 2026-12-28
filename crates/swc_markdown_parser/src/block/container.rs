@@ -136,7 +136,7 @@ impl Parser<'_> {
                 if parent.is_none() && body[i - 1].blank(source) {
                     break;
                 }
-                if byte != b'{' && interrupts(source, line, &self.options.syntax) {
+                if !matches!(byte, b'{' | b'<') && interrupts(source, line, &self.options.syntax) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -710,6 +710,19 @@ impl ContainerScan {
             return OpenLeaf::None;
         };
         let text = visible.content_text(source);
+        // MDX tags and expressions take priority over HTML and Liquid.
+        #[cfg(feature = "mdx")]
+        if matches!(text.as_bytes().first(), Some(b'<' | b'{'))
+            && self.syntax.dialect == Dialect::Mdx
+            && let Some(inline) =
+                crate::mdx::continues_on_line(source, visible, self.syntax.extensions.liquid)
+        {
+            return if inline {
+                OpenLeaf::Paragraph(line)
+            } else {
+                OpenLeaf::None
+            };
+        }
         if let Some(mode) = html_mode(text) {
             if mode.closes_on(source, line) {
                 return OpenLeaf::None;

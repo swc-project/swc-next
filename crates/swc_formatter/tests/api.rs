@@ -5188,6 +5188,11 @@ fn mdx_modules() {
 #[test]
 fn mdx_components() {
     check_mdx(
+        "> <strong>Read\n</strong>more",
+        "> <strong>Read\n> </strong>more\n",
+    );
+
+    check_mdx(
         "<Card>**title**</Card>\nmore",
         "<Card>**title**</Card>\nmore\n",
     );

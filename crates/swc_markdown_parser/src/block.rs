@@ -883,6 +883,14 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
         return false;
     };
     match b {
+        #[cfg(feature = "mdx")]
+        b'<' | b'{'
+            if syntax.dialect == crate::Dialect::Mdx
+                && let Some(inline) =
+                    crate::mdx::continues_on_line(source, v, syntax.extensions.liquid) =>
+        {
+            !inline
+        }
         b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some(),
         b'[' => syntax.extensions.footnotes && starts_footnote_definition(s),
         b'$' => math_open(s, syntax.extensions.block_math).is_some(),
@@ -900,8 +908,6 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
                 || list_marker(source, line)
                     .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
         }
-        #[cfg(feature = "mdx")]
-        b'<' if syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(s) => true,
         b'<' => html_interrupts_paragraph(s),
         _ => false,
     }

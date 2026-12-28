@@ -63,39 +63,67 @@ pub(super) fn starts_tag(text: &str) -> bool {
         || name.starts_with(|ch: char| ch.is_alphabetic() || matches!(ch, '_' | '$'))
 }
 
-/// A run of adjacent tags and expressions is flow content only if the
-/// closing line has no trailing prose. Do not trim past its line ending.
-fn jsx_run(text: &str) -> Option<(usize, bool)> {
+struct FlowRun {
+    end: usize,
+    prose: bool,
+}
+
+/// A flow tag can be followed by another tag or an expression. After an
+/// expression only a tag can continue the run on the same line.
+fn flow_run(text: &str) -> Option<FlowRun> {
     let mut rest = text;
     loop {
-        let end = if starts_tag(rest) {
-            tag_end(rest)?
-        } else if rest.starts_with('{') {
-            expression_end(rest)?
-        } else {
+        if rest.starts_with('{') {
+            rest = rest[expression_end(rest)?..].trim_start_matches([' ', '\t']);
+        }
+        if !starts_tag(rest) {
             break;
-        };
-        rest = rest[end..].trim_start_matches([' ', '\t']);
+        }
+        rest = rest[tag_end(rest)?..].trim_start_matches([' ', '\t']);
     }
-    Some((
-        text.len() - rest.len(),
-        !rest.is_empty() && !rest.starts_with(['\r', '\n']),
-    ))
+    Some(FlowRun {
+        end: text.len() - rest.len(),
+        prose: !rest.is_empty() && !rest.starts_with(['\r', '\n']),
+    })
+}
+
+/// A container can inspect a single projected row before it has the whole
+/// paragraph. Avoid parsing JavaScript when the row is unambiguous.
+pub(super) fn continues_on_line(source: &str, line: SourceLine, liquid: bool) -> Option<bool> {
+    let text = line.content_text(source);
+    if text.starts_with('{') {
+        let text = text.trim_end_matches([' ', '\t']);
+        if !text.ends_with(['}', '>']) {
+            // No complete flow run. Liquid can still span rows.
+            return None;
+        }
+        // When the first closing brace is the final Liquid delimiter, both
+        // grammars agree on the boundary, even if the JavaScript is invalid.
+        if liquid
+            && text.starts_with("{{")
+            && let Some(body) = text.strip_suffix("}}")
+            && !body.contains('}')
+        {
+            return Some(false);
+        }
+    }
+    continues_paragraph(source, std::slice::from_ref(&line))
 }
 
 pub(super) fn continues_paragraph(source: &str, lines: &[SourceLine]) -> Option<bool> {
     let text = lines[0]
         .content_text(source)
         .trim_start_matches([' ', '\t']);
-    if starts_tag(text) {
-        let start = lines[0].content.end as usize - text.len();
-        let tail = &source[start..lines.last()?.content.end as usize];
-        return Some(jsx_run(tail).is_some_and(|(_, prose)| prose));
+    let tag = starts_tag(text);
+    if !tag && !text.starts_with('{') {
+        return None;
     }
-    if text.starts_with('{') {
-        return Some(expression_lines(source, lines).is_none());
+    let start = lines[0].content.end as usize - text.len();
+    let tail = &source[start..lines.last()?.content.end as usize];
+    match flow_run(tail) {
+        Some(run) => Some(run.prose),
+        None => tag.then_some(false),
     }
-    None
 }
 
 fn comment(text: &str) -> Option<&str> {
@@ -425,7 +453,7 @@ fn jsx_lines(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> 
         let start = line.content.end as usize - text.len();
         let tail = &source[start..lines.last()?.content.end as usize];
         let run = if starts_tag(text) || text.starts_with('{') && ignore(text).is_none() {
-            jsx_run(tail)
+            flow_run(tail)
         } else if let Some((words, tag)) = text.split_once('<')
             && words
                 .chars()
@@ -437,11 +465,14 @@ fn jsx_lines(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> 
                 .all(|ch| ch.is_alphanumeric() || ch.is_whitespace())
         {
             // Keep an isolated JSX child between plain words in its parent.
-            Some((text.len(), true))
+            Some(FlowRun {
+                end: text.len(),
+                prose: true,
+            })
         } else {
             break;
         };
-        let Some((end, prose)) = run else {
+        let Some(FlowRun { end, prose }) = run else {
             n += 1;
             break;
         };
@@ -453,10 +484,15 @@ fn jsx_lines(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> 
             if next > n + 1 || text.starts_with('{') {
                 break;
             }
+            // A closing tag followed by prose continues the paragraph.
+            // Recover split JSX only when the closing tag stands alone.
             if n == 0
-                && !lines
-                    .get(next)
-                    .is_some_and(|line| line.content_text(source).trim_start().starts_with("</"))
+                && !lines.get(next).is_some_and(|line| {
+                    let closing = line.content_text(source).trim_matches([' ', '\t']);
+                    closing.starts_with("</")
+                        && closing.ends_with('>')
+                        && tag_end(closing) == Some(closing.len())
+                })
             {
                 return None;
             }
@@ -491,28 +527,18 @@ pub(super) fn block(
     if let Some(ignore) = ignore(text) {
         return Some((1, BlockEvent::Ignore(ignore)));
     }
-    let (n, is_comment) = expression_lines(source, lines)?;
-    Some((
-        n,
-        if is_comment {
-            BlockEvent::Paragraph
-        } else {
-            BlockEvent::MdxExpression
-        },
-    ))
-}
-
-fn expression_lines(source: &str, lines: &[SourceLine]) -> Option<(usize, bool)> {
-    let raw = lines[0].content_text(source);
-    let start =
-        lines[0].content.start as usize + raw.len() - raw.trim_start_matches([' ', '\t']).len();
-    let end = start + expression_end(&source[start..lines.last()?.content.end as usize])?;
-    let n = through(lines, end);
-    if !source[end..lines[n - 1].content.end as usize]
-        .trim()
-        .is_empty()
-    {
+    let start = line.content.end as usize - text.len();
+    let tail = &source[start..lines.last()?.content.end as usize];
+    let run = flow_run(tail)?;
+    if run.prose {
         return None;
     }
-    Some((n, comment(&source[start..end]).is_some()))
+    // A following tag can close a component opened before this block.
+    // Preserve the run as MDX instead of treating it as standalone JSX.
+    let kind = if comment(tail[..run.end].trim_end()).is_some() {
+        BlockEvent::Paragraph
+    } else {
+        BlockEvent::MdxExpression
+    };
+    Some((through(lines, start + run.end), kind))
 }
