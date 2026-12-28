@@ -1,14 +1,44 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, convert::Infallible};
 
 use crate::document::{Block, Table, TableCell};
-use swc_next_formatter_core::{Writer, measure_text_width};
+use swc_next_formatter_core::{Fragment, GroupRequest, Writer, measure_text_width};
 use swc_next_markdown_parser::Alignment;
 
 use crate::{Formatter, ProseWrap};
 
+const MIN_COLUMN_WIDTH: usize = 3;
+
 struct Cell<'a> {
     text: Cow<'a, str>,
     width: usize,
+}
+
+struct ConditionalPadding<'a> {
+    spaces: &'a str,
+    runs: Vec<Option<Fragment<'a>>>,
+}
+
+impl<'a> ConditionalPadding<'a> {
+    // A single wide cell should not make every short row measure and
+    // serialize a long span of padding. Share whole chunks across rows.
+    const CHUNK: usize = 256;
+
+    fn write(&mut self, writer: &mut Writer<'a>, count: usize) {
+        if count >= Self::CHUNK {
+            let chunks = count / Self::CHUNK;
+            let part = self.runs[chunks - 1].get_or_insert_with(|| {
+                writer
+                    .record_with_value(|w| {
+                        w.if_flat(&self.spaces[..chunks * Self::CHUNK]);
+                        Ok::<_, Infallible>(())
+                    })
+                    .unwrap()
+                    .0
+            });
+            writer.write_fragment(*part);
+        }
+        writer.if_flat(&self.spaces[..count % Self::CHUNK]);
+    }
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -20,10 +50,10 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let header = table.header();
-        let mut widths = vec![3; header.len()];
-        let mut measure = |row: &[TableCell]| {
+        let mut widths = vec![MIN_COLUMN_WIDTH; header.len()];
+        let measure = |row: &[TableCell]| {
             if widths.len() < row.len() {
-                widths.resize(row.len(), 3);
+                widths.resize(row.len(), MIN_COLUMN_WIDTH);
             }
             row.iter()
                 .zip(&mut widths)
@@ -35,30 +65,72 @@ impl<'a> Formatter<'a, '_, '_> {
                 })
                 .collect::<Vec<_>>()
         };
-        let header = measure(header);
-        let rows = table.body().map(measure).collect::<Vec<_>>();
+        let measured = table.rows().map(measure).collect::<Vec<_>>();
         let aligned_width = widths.iter().map(|width| width + 3).sum::<usize>() + 1;
-        let print_width = usize::from(self.context.print_options().line_width);
-        let compact = self.options.prose_wrap == ProseWrap::Never
-            && self.prefix_columns + aligned_width > print_width;
-        let max_padding = if compact {
-            0
+        let responsive = self.options.prose_wrap == ProseWrap::Never;
+        let scope = responsive.then(|| {
+            // Break the parent, but let the header choose one padding mode for
+            // the whole table. The other line breaks must not force that group.
+            writer.break_parent();
+            writer.begin_group(GroupRequest::Auto, None)
+        });
+        let mut buffer = String::with_capacity(aligned_width);
+        let widest = widths.iter().copied().max().unwrap_or(0);
+        let padding = " ".repeat(1 + widest);
+        // The compact and aligned delimiters coincide at the minimum width.
+        // Wider columns keep their padding separate so that one long cell
+        // cannot expand every other row in the document.
+        let minimum_widths = responsive && widest == MIN_COLUMN_WIDTH;
+        let mut conditional = responsive.then(|| ConditionalPadding {
+            spaces: self.context.allocator().alloc_str(&padding),
+            runs: vec![None; padding.len() / ConditionalPadding::CHUNK],
+        });
+        let line = if responsive {
+            Writer::hard_line_without_break_parent
         } else {
-            widths.iter().copied().max().unwrap_or(0)
+            Writer::hard_line
         };
-        let padding = " ".repeat(1 + max_padding);
-        let mut buffer = String::new();
-        let mut write_row = |writer: &mut Writer<'a>, row: &[Cell<'_>], omit_pipe: bool| {
+        // Reserve a text and a break per row, then allow for the alternate
+        // row text or the splits around individual conditional spaces.
+        let rows = table.rows().len();
+        let extra = if minimum_widths {
+            rows + 2 * table.header().len()
+        } else if responsive {
+            2 * measured.iter().map(Vec::len).sum::<usize>()
+        } else {
+            0
+        };
+        writer.reserve_instructions(2 * rows + extra + 6);
+        for (index, row) in measured.iter().enumerate() {
+            let header = index == 0;
+            if !header {
+                line(writer);
+            }
+            // If every cell would split, choose the entire row at once.
+            // The header still measures the full table, including missing columns.
+            let whole_row = minimum_widths
+                && !header
+                && row.len() > 1
+                && row.iter().all(|cell| cell.width < MIN_COLUMN_WIDTH);
+            let mut pad = |buffer: &mut String, extra: usize| {
+                if extra == 0 {
+                    buffer.push(' ');
+                } else if !whole_row && let Some(padding) = &mut conditional {
+                    buffer.push(' ');
+                    writer.text_copied(buffer);
+                    buffer.clear();
+                    padding.write(writer, extra);
+                } else {
+                    buffer.push_str(&padding[..1 + extra]);
+                }
+            };
+            let omit_pipe = header && omit_header_pipe;
             buffer.clear();
             if !omit_pipe {
                 buffer.push('|');
             }
             for (column, cell) in row.iter().enumerate() {
-                let extra = if compact {
-                    0
-                } else {
-                    widths[column] - cell.width
-                };
+                let extra = widths[column] - cell.width;
                 let before = match table.alignment(column) {
                     Alignment::Right => extra,
                     Alignment::Center => extra / 2,
@@ -70,32 +142,70 @@ impl<'a> Formatter<'a, '_, '_> {
                 if omit_pipe && column == 0 {
                     buffer.push_str(&cell.text);
                     buffer.push_str("  ");
-                    buffer.push_str(&padding[..1 + extra]);
+                    pad(&mut buffer, extra);
                 } else {
-                    buffer.push_str(&padding[..1 + before]);
+                    pad(&mut buffer, before);
                     buffer.push_str(&cell.text);
-                    buffer.push_str(&padding[..1 + extra - before]);
+                    pad(&mut buffer, extra - before);
                 }
                 buffer.push('|');
             }
-            writer.text_copied(&buffer);
+            if responsive && header && row.len() < widths.len() {
+                // The first line determines the group mode. Account for columns
+                // found only in the body. The following hard line trims the spaces.
+                let tail = widths[row.len()..].iter().map(|w| w + 3).sum::<usize>();
+                buffer.extend(std::iter::repeat_n(' ', tail));
+            }
+            if whole_row {
+                writer.if_flat(self.context.allocator().alloc_str(&buffer));
+                compact_row(&mut buffer, row);
+                writer.if_break(self.context.allocator().alloc_str(&buffer));
+            } else {
+                writer.text_copied(&buffer);
+            }
+            if header {
+                line(writer);
+                delimiter_row(&mut buffer, table, &widths, false);
+                if responsive && !minimum_widths {
+                    writer.if_flat(self.context.allocator().alloc_str(&buffer));
+                    delimiter_row(&mut buffer, table, &widths, true);
+                    writer.if_break(self.context.allocator().alloc_str(&buffer));
+                } else {
+                    writer.text_copied(&buffer);
+                }
+            }
+        }
+        if let Some(scope) = scope {
+            writer.end_group(scope);
+        }
+    }
+}
+
+fn compact_row(buffer: &mut String, row: &[Cell<'_>]) {
+    buffer.clear();
+    buffer.push('|');
+    for cell in row {
+        buffer.push(' ');
+        buffer.push_str(&cell.text);
+        buffer.push_str(" |");
+    }
+}
+
+fn delimiter_row(buffer: &mut String, table: &Table, widths: &[usize], compact: bool) {
+    buffer.clear();
+    buffer.push('|');
+    for (alignment, &width) in table.alignments().zip(widths) {
+        let (left, right) = match alignment {
+            Alignment::None => ('-', '-'),
+            Alignment::Left => (':', '-'),
+            Alignment::Right => ('-', ':'),
+            Alignment::Center => (':', ':'),
         };
-        write_row(writer, &header, omit_header_pipe);
-        writer.hard_line();
-        writer.text("|");
-        for (alignment, &width) in table.alignments().zip(&widths) {
-            let (left, right) = match alignment {
-                Alignment::None => ('-', '-'),
-                Alignment::Left => (':', '-'),
-                Alignment::Right => ('-', ':'),
-                Alignment::Center => (':', ':'),
-            };
-            let middle = if compact { 1 } else { width - 2 };
-            writer.text(format!(" {left}{}{right} |", "-".repeat(middle)));
-        }
-        for row in rows {
-            writer.hard_line();
-            write_row(writer, &row, false);
-        }
+        let middle = if compact { 1 } else { width - 2 };
+        buffer.push(' ');
+        buffer.push(left);
+        buffer.extend(std::iter::repeat_n('-', middle));
+        buffer.push(right);
+        buffer.push_str(" |");
     }
 }

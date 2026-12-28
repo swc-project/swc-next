@@ -1805,6 +1805,49 @@ fn tables() {
     let source = "1. [r]: /u \"t\"\n   :---:\n";
     let result = format(source, narrow, wrap);
     assert_eq!(result, "1. | [r]: /u \"t\" |\n   | :---------: |\n");
+
+    let compact = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..syntax
+    };
+    let source = "A | B\n:-- | --:\nx | y\n";
+    let result = format(source, layout, compact);
+    assert_eq!(result, "| A   |   B |\n| :-- | --: |\n| x   |   y |\n");
+
+    let result = format(source, narrow, compact);
+    assert_eq!(result, "| A | B |\n| :-- | --: |\n| x | y |\n");
+
+    let source = "name | id\n:--- | ---:\na\nb | | c\n";
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&MarkdownDocumentProducer, source, &compact)
+            .unwrap()
+            .encode()
+    };
+    let bytes = encode(layout);
+    assert_eq!(bytes, encode(narrow));
+    let session = FormatSession::default();
+    let print = |layout| {
+        Doc::decode(session.allocator(), &bytes)
+            .unwrap()
+            .print(layout)
+    };
+
+    let result = format(source, narrow, compact);
+    assert_eq!(
+        result,
+        "| name | id |\n| :-- | --: |\n| a |\n| b |  | c |\n"
+    );
+    // At 14 columns the header fits, but the body has an extra column.
+    let header_width = PrintOptions {
+        line_width: 14,
+        ..layout
+    };
+    assert_eq!(print(header_width), result);
+    assert_eq!(
+        print(layout),
+        "| name |  id |\n| :--- | --: |\n| a    |\n| b    |     | c   |\n"
+    );
 }
 
 #[test]
@@ -2362,46 +2405,53 @@ fn fence_dispatch() {
 
 #[test]
 fn embedded_fence_layout() {
-    fn print(source: &str, line_width: u16, final_width: u16) -> String {
-        let session = FormatSession::new(PrintOptions {
-            line_width,
-            ..PrintOptions::default()
-        });
+    fn print(source: &str, line_width: u16) -> String {
         let dispatcher = TestDispatcher {
             calls: Cell::new(0),
         };
-        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
-        let doc = context
-            .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
-            .unwrap();
+        let encode = |width| {
+            let session = FormatSession::new(PrintOptions {
+                line_width: width,
+                ..PrintOptions::default()
+            });
+            let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+            context
+                .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
+                .unwrap()
+                .encode()
+        };
+        let bytes = encode(80);
+        assert_eq!(bytes, encode(10));
+        let session = FormatSession::default();
+        let doc = Doc::decode(session.allocator(), &bytes).unwrap();
         doc.print(PrintOptions {
-            line_width: final_width,
-            ..session.print_options()
+            line_width,
+            ..PrintOptions::default()
         })
     }
 
     let source = "~~~plain\ninput\n~~~\n";
-    assert_eq!(print(source, 80, 10), "```plain\nbefore\nafter\n```\n");
+    assert_eq!(print(source, 10), "```plain\nbefore\nafter\n```\n");
 
     let source = "~~~conditional\ninput\n~~~\n";
     assert_eq!(
-        print(source, 16, 10),
-        "```conditional\nbefore ok after\n```\n"
+        print(source, 16),
+        "`````conditional\nbefore ok after\n`````\n"
     );
     assert_eq!(
-        print(source, 10, 80),
+        print(source, 10),
         "`````conditional\nbefore\n````\nafter\n`````\n"
     );
 
     let source = "> ~~~conditional\n> input\n> ~~~\n";
     assert_eq!(
-        print(source, 16, 80),
+        print(source, 16),
         "> `````conditional\n> before\n> ````\n> after\n> `````\n"
     );
 
     let source = "~~~unbound `flag`\ninput\n~~~\n";
     assert_eq!(
-        print(source, 80, 80),
+        print(source, 80),
         "~~~~~unbound `flag`\n~~~~\nafter\n~~~~~\n"
     );
 }

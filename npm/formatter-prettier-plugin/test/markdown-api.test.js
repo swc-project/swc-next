@@ -50,7 +50,6 @@ test("returns labeled documents and UTF-16 fence spans", () => {
         language: "ts",
         meta: "example",
         body: "const café=1\n",
-        bodyWidth: 31,
         blankLines: "unindented",
       },
       {
@@ -59,7 +58,6 @@ test("returns labeled documents and UTF-16 fence spans", () => {
         language: "text",
         meta: undefined,
         body: "λ\n",
-        bodyWidth: 31,
         blankLines: "unindented",
       },
     ],
@@ -69,7 +67,11 @@ test("returns labeled documents and UTF-16 fence spans", () => {
 test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges", () => {
   const source = "😀\r\n\r\n<My.View n={a+b}/>\r\n";
   const options = { dialect: "mdx", lineWidth: 32 };
-  const { embeds } = formatDocSync(source, options);
+  const { doc, embeds } = formatDocSync(source, options);
+  assert.deepEqual(
+    doc,
+    formatDocSync(source, { ...options, lineWidth: 80 }).doc,
+  );
   const start = source.indexOf("<");
   const end = source.indexOf(">") + 1;
   assert.deepEqual(embeds, [
@@ -79,7 +81,6 @@ test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges"
       language: "mdx-jsx",
       mdx: true,
       body: source.slice(start, end),
-      bodyWidth: 32,
     },
   ]);
   assert.deepEqual(formatDocSync(source).embeds, []);
@@ -97,13 +98,12 @@ test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges"
   });
 });
 
-test("passes the available width and blank prefix policy to deferred fences", () => {
+test("preserves blank line policy independently of fence width", () => {
   const source =
     "> [^x]:\n>     ```js\n>     first\n>     ```\n\n> ```js\n> second\n> ```\n";
-  const { embeds } = formatDocSync(source, { lineWidth: 20 });
-  assert.equal(embeds[0].bodyWidth, 14);
+  const { doc, embeds } = formatDocSync(source, { lineWidth: 20 });
+  assert.deepEqual(doc, formatDocSync(source, { lineWidth: 80 }).doc);
   assert.equal(embeds[0].blankLines, "preserve");
-  assert.equal(embeds[1].bodyWidth, 18);
   assert.equal(embeds[1].blankLines, "trim");
 });
 

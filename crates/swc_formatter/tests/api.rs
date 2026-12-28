@@ -4721,9 +4721,37 @@ fn mdx_components() {
     let text = swc_next_formatter::markdown::format("{ok && <X/>} next", options).unwrap();
     assert_eq!(text, "{ok && <X/>} next\n");
 
-    let text =
-        swc_next_formatter::markdown::format("<A>\n<B>hello world</B>\n</A>", options).unwrap();
+    let source = "<A>\n<B>hello world</B>\n</A>";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
     assert_eq!(text, "<A>\n  <B>hello world</B>\n</A>\n");
+
+    let source = "<C/> <A>\n<B>hello world</B>\n</A> <D/>";
+    let dispatcher = swc_next_formatter::BuiltinFormatters::for_markdown(options.syntax);
+    let encode = |layout| {
+        let session = FormatSession::new(layout);
+        let context = session.context_with_dispatcher(&dispatcher, options.embedded);
+        context
+            .produce(
+                &swc_next_formatter::markdown::MarkdownDocumentProducer,
+                source,
+                &options.syntax,
+            )
+            .unwrap()
+            .encode()
+    };
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..PrintOptions::default()
+    };
+    let bytes = encode(options.layout);
+    assert_eq!(bytes, encode(tabs));
+    let arena = Allocator::new();
+    let doc = Doc::decode(&arena, &bytes).unwrap();
+    assert_eq!(
+        doc.print(tabs),
+        "<C />\n<A>\n\t<B>hello world</B>\n</A>\n<D />\n"
+    );
 
     options.embedded.enabled = false;
     let text = swc_next_formatter::markdown::format("<A n={1+2}/>", options).unwrap();
@@ -5008,6 +5036,17 @@ fn markdown_fence_dispatch() {
         result,
         "> [^x]: first\n>\n>     ```js\n>     const a = 1;\n>     ```\n"
     );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source =
+        "> [^x]:\n>     ```js\n>     function f(){const a=1;\n>\n>     const b=2;}\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("const a = 1;\n>     \n>       const b = 2;"));
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]:\n>     ```yaml\n>     message: |+\n>       value\n>     \n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert!(result.contains("value\n>     \n>     ```"));
     assert_eq!(format(&result, options).unwrap(), result);
 
     let unknown = "```example extra\n  x    =1\n```\n";

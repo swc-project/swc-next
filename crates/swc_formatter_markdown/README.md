@@ -31,7 +31,7 @@ Markdown prints the delimiters and indentation for code fences and front matter.
 
 Markdown prints the fence metadata and retains the source spelling of the info string when printing the decoded text would change how it parses. The deferred Prettier path exposes the decoded metadata as `FenceSlot::meta`. When embedding is disabled or the host declines a language, Markdown preserves the body and reapplies the surrounding indentation. Ignored blocks and opaque syntax retain their source content.
 
-The native formatter and the Prettier plugin share the same fence layout. If a guest Doc contains the fence marker, SWC prints it once at the width available inside the Markdown container. The fence uses at least three markers and is longer than the longest run in that output. Quoted footnotes also use a fixed layout to preserve indentation on blank lines. Other guest Docs can reflow when the parent is printed at a different width.
+The native formatter and the Prettier plugin choose a fence that works for every layout of the guest Doc. The fence uses at least three markers and exceeds the longest possible run of that marker in the guest. The printer chooses line breaks and indentation for the combined document. Quoted footnotes preserve the container prefix on blank lines.
 
 ## Testing
 

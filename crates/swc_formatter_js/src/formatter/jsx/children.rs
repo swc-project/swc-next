@@ -113,6 +113,7 @@ enum JsxContentEdge {
         self_closing: bool,
         nested_jsx: bool,
     },
+    MdxBlock,
     WhitespaceLiteral {
         leading: bool,
     },
@@ -157,6 +158,7 @@ impl JsxContentEdge {
                     ..
                 },
             ) => (single_utf16_unit, self_closing, before_self_closing),
+            (Self::MdxBlock, _) | (_, Self::MdxBlock) => return Hard,
             _ if text_line => return Hard,
             (Self::WhitespaceLiteral { leading }, Self::NonText { nested_jsx, .. })
                 if leading || !nested_jsx =>
@@ -321,7 +323,13 @@ impl JsxChildrenStream {
         writer.fill_entry(|writer| match pending {
             Some((JsxSeparator::Space, space)) => {
                 if self.mdx_root {
-                    writer.line();
+                    if matches!(previous, JsxContentEdge::MdxBlock)
+                        || matches!(next, JsxContentEdge::MdxBlock)
+                    {
+                        writer.hard_line();
+                    } else {
+                        writer.line();
+                    }
                     return;
                 }
                 let before = jsx_line_constraint(
@@ -506,6 +514,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         let ast = self.ast;
+        let mdx_siblings = mdx_root && children.len() > 1;
         let mut stream = JsxChildrenStream {
             mdx_root,
             ..Default::default()
@@ -625,12 +634,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     data,
                     JsxChildData::JsxElement(_) | JsxChildData::JsxFragment(_)
                 ) && !self_closing;
-                let edge = JsxContentEdge::NonText {
+                let mut edge = JsxContentEdge::NonText {
                     self_closing,
                     nested_jsx,
                 };
                 let source = child.span(ast);
-                stream.boundary(edge, source, self, writer);
+                if !mdx_siblings {
+                    stream.boundary(edge, source, self, writer);
+                }
                 let ignored = previous_ignore
                     && matches!(
                         data,
@@ -650,7 +661,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     false
                 };
-                let (entry, result) = writer.fill_entry_with_handle(|writer| {
+                let write = |writer: &mut Writer<'ast>| {
                     if ignored {
                         return self.format_verbatim_with_comments(
                             source,
@@ -690,8 +701,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             self.format_jsx_fragment(fragment, writer)
                         }
                     }
-                });
-                result?;
+                };
+                let entry = if mdx_siblings {
+                    // At the host boundary, a forced expansion also separates this
+                    // child from neighbouring prose even without optional wrapping.
+                    let (child, ()) = writer.record_with_value(write)?;
+                    if child.preferred_breaks() {
+                        edge = JsxContentEdge::MdxBlock;
+                    }
+                    stream.boundary(edge, source, self, writer);
+                    writer.fill_entry_with_handle(|w| w.write_fragment(child)).0
+                } else {
+                    let (entry, result) = writer.fill_entry_with_handle(write);
+                    result?;
+                    entry
+                };
                 previous_ignore = next_ignore;
                 stream.after(edge, source, entry);
             }

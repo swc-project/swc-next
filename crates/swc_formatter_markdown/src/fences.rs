@@ -1,14 +1,11 @@
 use std::borrow::Cow;
 
 use crate::document::{Block, CodeBlock};
-use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
+use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{CodeSource, Fence, SourceLine};
 
-use crate::{
-    BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix,
-    blocks::write_source_lines, link_text,
-};
+use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
 
 #[derive(Clone, Copy)]
 struct FenceInfo<'source> {
@@ -57,8 +54,6 @@ pub enum FenceBlankLines {
 #[derive(Clone, Copy)]
 pub struct FenceLayout<'a> {
     info: FenceInfo<'a>,
-    /// Available columns after the Markdown container prefixes.
-    pub body_width: u16,
     pub blank_lines: FenceBlankLines,
 }
 
@@ -87,30 +82,6 @@ impl<'a> FenceLayout<'a> {
                 writer.literal_line_with_indent();
             });
         });
-    }
-
-    fn write_printed_body(self, writer: &mut Writer<'a>, mut body: &str) {
-        if self.blank_lines != FenceBlankLines::Trim {
-            write_source_lines(writer, body);
-            return;
-        }
-        // The printer trimmed the temporary space only on ordinary blank
-        // lines. The parent Doc will supply the real container prefix.
-        while let Some((line, rest)) = body.split_once('\n') {
-            if line.is_empty() {
-                writer.hard_line();
-            } else {
-                writer.text_copied(line.strip_prefix(' ').unwrap_or(line));
-                writer.literal_line_with_indent();
-            }
-            body = rest;
-        }
-        let last = body.strip_prefix(' ').unwrap_or(body);
-        if last.is_empty() {
-            writer.trim();
-        } else {
-            writer.text_copied(last);
-        }
     }
 }
 
@@ -222,9 +193,6 @@ impl<'a> Formatter<'a, '_, '_> {
         let body = fence_document(self.document.source, code);
         let layout = FenceLayout {
             info,
-            body_width: usize::from(self.context.print_options().line_width)
-                .saturating_sub(self.prefix_columns)
-                .max(1) as u16,
             blank_lines: match self.blank_prefix {
                 BlankPrefix::QuotedFootnote => FenceBlankLines::Preserve,
                 _ if self.prefix_columns > 0 => FenceBlankLines::Trim,
@@ -248,60 +216,33 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         }
 
-        let mut child_options = self.context.print_options();
-        child_options.line_width = layout.body_width;
-        let child = self.context.with_print_options(child_options);
-        match child.embed_code_fence(language, body)? {
+        match self.context.embed_code_fence(language, body)? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.replace_end_of_line();
-                // Measure and emit the same layout when the guest can produce
-                // a delimiter. Literal lines also keep required blank prefixes.
-                if layout.blank_lines == FenceBlankLines::Preserve
-                    || guest.any_text(|text| text.as_bytes().contains(&info.marker))
-                {
-                    self.printed_fence(writer, layout, guest);
-                } else {
-                    layout.write(
-                        writer,
-                        |writer| writer.text(info.short()),
-                        |writer| {
-                            if guest.is_empty() && layout.blank_lines == FenceBlankLines::Trim {
-                                writer.trim();
-                            } else {
-                                writer.write_doc(&guest);
-                            }
-                        },
-                    );
+                // The same delimiters must enclose every layout of the guest.
+                let longest = guest.max_text_run(info.marker);
+                // Shared fragments can describe much more text than the input.
+                // Keep a pathological estimate from expanding the host syntax.
+                if longest > self.text(block.span()).len().saturating_add(1024) {
+                    self.source_fence(writer, info, code);
+                    return Ok(());
                 }
+                let delimiter = self.delimiter(info, longest);
+                layout.write(
+                    writer,
+                    |writer| writer.text(delimiter),
+                    |writer| match layout.blank_lines {
+                        FenceBlankLines::Trim if guest.is_empty() => writer.trim(),
+                        FenceBlankLines::Preserve => {
+                            writer.write_doc(&guest.preserve_blank_indent())
+                        }
+                        _ => writer.write_doc(&guest),
+                    },
+                );
             }
-            DispatchOutcome::Fallback(_) => {
-                self.source_fence(writer, info, code);
-            }
+            DispatchOutcome::Fallback(_) => self.source_fence(writer, info, code),
         }
         Ok(())
-    }
-
-    fn printed_fence(&self, writer: &mut Writer<'a>, layout: FenceLayout<'a>, guest: Doc<'a>) {
-        let mut options = self.context.print_options();
-        options.line_ending = LineEnding::Lf;
-        options.line_width = layout.body_width;
-        let body = if layout.blank_lines == FenceBlankLines::Trim {
-            // A single space records whether the guest trims a blank line.
-            // Give that space its own column, even in very narrow containers.
-            options.line_width += 1;
-            let mut projected = Writer::new(self.context.allocator());
-            projected.text(" ");
-            projected.align_text(" ", |w| w.mark_as_root(|w| w.write_doc(&guest)));
-            projected.with_doc(|doc| doc.print(options))
-        } else {
-            guest.print(options)
-        };
-        let delimiter = self.delimiter(layout.info, maximum_run(&body, layout.info.marker));
-        layout.write(
-            writer,
-            |writer| writer.text(delimiter),
-            |writer| layout.write_printed_body(writer, &body),
-        );
     }
 
     fn code_lines<'b, T: AsRef<CodeSource>>(&self, code: &'b CodeBlock<T>) -> CodeLines<'a, 'b> {

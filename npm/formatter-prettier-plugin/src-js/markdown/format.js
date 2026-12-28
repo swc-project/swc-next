@@ -99,10 +99,8 @@ export function decodeEmbeddedBlocks(records, source) {
       block.meta = text() || undefined;
       const sourceInfo = text();
       if (sourceInfo) block.sourceInfo = sourceInfo;
-      block.bodyWidth = word();
       block.blankLines = fenceBlankLines[word()];
-      if (!block.bodyWidth || block.bodyWidth > 65535 || !block.blankLines)
-        throw invalidBlock();
+      if (!block.blankLines) throw invalidBlock();
       const start = take(word());
       if (start === offset) throw invalidBlock();
       block.template = bytes.subarray(start, offset);
@@ -113,8 +111,6 @@ export function decodeEmbeddedBlocks(records, source) {
       if (!["mdx-jsx", "mdx-jsx-text", "mdx-esm"].includes(block.language))
         throw invalidBlock();
       block.mdx = true;
-      block.bodyWidth = word();
-      if (!block.bodyWidth || block.bodyWidth > 65535) throw invalidBlock();
     } else throw invalidBlock();
     if (offset !== bytes.length) throw invalidBlock();
     return block;

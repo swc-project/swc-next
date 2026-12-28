@@ -1,5 +1,7 @@
 //! Width-independent logical queries over a flat DAG.
 
+pub(super) mod runs;
+
 use rustc_hash::FxHashSet;
 
 use super::{
@@ -8,27 +10,28 @@ use super::{
 };
 
 pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> bool {
+    any(root, |element| match element {
+        I::Text { source, .. } | I::TextIfBreak { source, .. } | I::TextIfFlat { source, .. } => {
+            predicate(source.as_str())
+        }
+        I::StartAlignText(align) => predicate(align.source),
+        _ => false,
+    })
+}
+
+fn any(root: Fragment<'_>, predicate: impl Fn(I<'_>) -> bool) -> bool {
     let mut visited = FxHashSet::default();
     let mut pending = vec![root];
     while let Some(fragment) = pending.pop() {
         for &element in fragment.elements() {
-            let text = match element {
-                I::Text { source, .. }
-                | I::TextIfBreak { source, .. }
-                | I::TextIfFlat { source, .. } => source.as_str(),
-                I::StartAlignText(align) => align.source,
-                _ => {
-                    children(element, Operation::Clean, |child| {
-                        if visited.insert(key(child.elements())) {
-                            pending.push(child);
-                        }
-                    });
-                    continue;
-                }
-            };
-            if predicate(text) {
+            if predicate(element) {
                 return true;
             }
+            children(element, Operation::Clean, |child| {
+                if visited.insert(key(child.elements())) {
+                    pending.push(child);
+                }
+            });
         }
     }
     false

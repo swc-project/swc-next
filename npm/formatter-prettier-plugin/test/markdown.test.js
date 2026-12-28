@@ -5,6 +5,7 @@ import { printers as builtinPrinters } from "prettier/plugins/estree";
 import { builders, printer } from "prettier/doc";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
+import * as yaml from "@swc-next/formatter-prettier-plugin/yaml";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
 import { decodeDoc } from "../src-js/decode.js";
 
@@ -240,6 +241,19 @@ test("passes Markdown and MDX context to the SWC JavaScript printer", async () =
   assert.equal(standalone, "<Button />;\n");
 });
 
+test("keeps MDX block boundaries when flattening embedded JSX", async () => {
+  const options = {
+    parser: "swc-mdx",
+    printWidth: 10,
+    useTabs: true,
+    tabWidth: 4,
+  };
+  const source = "<A>\n<B>hello world</B>\n</A>next";
+  const output = await formatWithPlugin(source, options);
+  assert.equal(output, "<A>\n\t<B>hello world</B>\n</A>\nnext\n");
+  assert.equal(await formatWithPlugin(output, options), output);
+});
+
 test("MDX delegates JSX fences to the registered guest", async () => {
   const child = probe(undefined, () => "custom");
   child.languages[0].extensions = [".jsx"];
@@ -303,6 +317,12 @@ test("passes a complete front matter document to the guest", async () => {
 
   const scalar = "---\nmessage: |+\n  value  \n\n---\n";
   assert.equal(await formatWithPrettierGuests(scalar), scalar);
+  const options = { plugins: [markdown, yaml] };
+  assert.equal(await formatWithPlugin(scalar, options), scalar);
+
+  const quoted =
+    "> [^n]:\n>     ```yaml\n>     message: |+\n>       value  \n>     \n>     ```\n";
+  assert.equal(await formatWithPlugin(quoted, options), quoted);
 });
 
 test("resolves Angular fences and honors explicitly registered languages", async () => {
@@ -464,7 +484,7 @@ test("keeps an asynchronous guest reflowable when it has no fence marker", async
   assert.equal(print(10), "```probe\nbefore\nafter\n```\n");
 });
 
-test("sizes the fence from the asynchronous guest's chosen layout", async () => {
+test("sizes both delimiters for every guest layout", async () => {
   const widths = [];
   const child = probe(
     (_, options) => widths.push(options.printWidth),
@@ -479,18 +499,79 @@ test("sizes the fence from the asynchronous guest's chosen layout", async () => 
       ]),
   );
   const wide = await renderProbe(child, 16);
-  assert.equal(wide(10), "```probe\nbefore ok after\n```\n");
-
   const narrow = await renderProbe(child, 10);
-  assert.equal(narrow(80), "`````probe\nbefore\n````\nafter\n`````\n");
+  for (const print of [wide, narrow]) {
+    assert.equal(print(80), "`````probe\nbefore ok after\n`````\n");
+    assert.equal(print(10), "`````probe\nbefore\n````\nafter\n`````\n");
+  }
 
   const quote = "> ```probe\n> old\n> ```\n";
   const quoted = await renderProbe(child, 16, quote);
   assert.equal(
-    quoted(80),
+    quoted(16),
     "> `````probe\n> before\n> ````\n> after\n> `````\n",
   );
-  assert.deepEqual(widths, [16, 10, 14]);
+  assert.equal(quoted(80), "> `````probe\n> before ok after\n> `````\n");
+  assert.deepEqual(widths, [16, 10, 16]);
+});
+
+test("retains responsive front matter and guards every closing delimiter", async () => {
+  const child = probe(undefined, () =>
+    builders.group(["first", builders.line, "second"]),
+  );
+  child.languages[0].name = "toml";
+  const matter = await renderProbe(child, 80, "+++\nbody\n+++\n");
+  assert.equal(matter(80), "+++\nfirst second\n+++\n");
+  assert.equal(matter(7), "+++\nfirst\nsecond\n+++\n");
+
+  const unsafe = probe(undefined, () =>
+    builders.group([
+      "first",
+      builders.line,
+      builders.ifBreak(["+", "++"], "ok"),
+    ]),
+  );
+  unsafe.languages[0].name = "toml";
+  const source = "+++\nbody\n+++\n";
+  const fallback = await renderProbe(unsafe, 80, source);
+  assert.equal(fallback(80), source);
+  assert.equal(fallback(7), source);
+
+  const quoted = probe(undefined, () => [
+    "x = ",
+    "+",
+    "1",
+    builders.hardline,
+    "y = '+++'",
+  ]);
+  quoted.languages[0].name = "toml";
+  const safe = await renderProbe(quoted, 80, source);
+  assert.equal(safe(80), "+++\nx = +1\ny = '+++'\n+++\n");
+});
+
+test("preserves blank footnote prefixes within nested guest indentation", async () => {
+  const nested = probe(undefined, () => [
+    builders.group(["first", builders.line, "second"]),
+    builders.indent([builders.hardline, builders.hardline, "last"]),
+  ]);
+  const quote = "> [^n]:\n>     ```probe\n>     old\n>     ```\n";
+  const footnote = await renderProbe(nested, 80, quote);
+  assert.equal(
+    footnote(80),
+    "> [^n]:\n>     ```probe\n>     first second\n>     \n>       last\n>     ```\n",
+  );
+  assert.equal(
+    footnote(12),
+    "> [^n]:\n>     ```probe\n>     first\n>     second\n>     \n>       last\n>     ```\n",
+  );
+});
+
+test("measures runs across shared fragments and empty soft lines", async () => {
+  const fragment = ["`", builders.softline, "`"];
+  const child = probe(undefined, () => builders.group([fragment, fragment]));
+  const print = await renderProbe(child, 80);
+  assert.equal(print(80), "`````probe\n````\n`````\n");
+  assert.equal(print(3), "`````probe\n`\n``\n`\n`````\n");
 });
 
 test("protects adjacent markers when a guest skips a named condition", async () => {

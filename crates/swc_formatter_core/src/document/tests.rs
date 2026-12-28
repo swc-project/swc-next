@@ -3173,6 +3173,45 @@ fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> s
 fn text_queries() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
+    let markers = record(&mut writer, |writer| writer.text("~~"));
+    writer.write_fragment(markers);
+    writer.soft_line();
+    writer.write_fragment(markers);
+    writer.line();
+    writer.write_fragment(markers);
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 4);
+    assert_eq!(doc.max_text_run(b'-'), 0);
+
+    let mut writer = Writer::new(&allocator);
+    let unbound = writer.next_group_id();
+    let a = record(&mut writer, |writer| writer.text("a"));
+    let b = record(&mut writer, |writer| writer.text("b"));
+    writer.text("~~ ");
+    writer.trim();
+    writer.if_break_doc(ConditionTarget::Group(unbound), a, b);
+    writer.text("~");
+    writer.line_suffix(|writer| writer.text("~~"));
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 5);
+
+    let mut writer = Writer::new(&allocator);
+    writer.align_text("~~ \t", |w| {
+        w.hard_line();
+        w.trim();
+        w.text("~");
+    });
+    let doc = writer.finish();
+    assert_eq!(doc.max_text_run(b'~'), 3);
+    assert_eq!(doc.print(PrintOptions::default()), "\n~~~");
+
+    let mut writer = Writer::new(&allocator);
+    writer.text("value");
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s == "value"));
+    assert!(!doc.any_text(|s| s.contains('"')));
+
+    let mut writer = Writer::new(&allocator);
     let primary = record(&mut writer, |writer| writer.text("primary"));
     let fallback = record(&mut writer, |writer| {
         writer.if_break("broken");
@@ -3183,6 +3222,20 @@ fn text_queries() {
     assert!(doc.any_text(|s| s == "primary"));
     assert!(doc.any_text(|s| s == "broken"));
     assert!(doc.any_text(|s| s == "flat"));
+    assert!(!doc.any_text(|s| s == "missing"));
+
+    let mut writer = Writer::new(&allocator);
+    let broken = record(&mut writer, |w| w.text("broken"));
+    let flat = record(&mut writer, |w| w.text("flat"));
+    let choice = record(&mut writer, |w| {
+        w.if_break_doc(ConditionTarget::Current, broken, flat)
+    });
+    let last = record(&mut writer, |w| w.text("last"));
+    writer.write_alternatives(&[choice], last);
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s == "broken"));
+    assert!(doc.any_text(|s| s == "flat"));
+    assert!(doc.any_text(|s| s == "last"));
     assert!(!doc.any_text(|s| s == "missing"));
 
     let mut writer = Writer::new(&allocator);
