@@ -42,7 +42,8 @@ pub struct BuiltinFormatters {
     pub graphql: GraphqlSyntaxOptions,
     /// Options used when the selected producer is JSON or JSONC.
     pub json: JsonSyntaxOptions,
-    /// Options used when the selected producer is Markdown.
+    /// Markdown and MDX share prose and quote settings. Extension overrides
+    /// apply only to the configured dialect, including in nested documents.
     pub markdown: MarkdownSyntaxOptions,
     /// Markup options for embedded documents and templates.
     pub markup: MarkupSyntaxOptions,
@@ -72,6 +73,15 @@ impl BuiltinFormatters {
             .produce(&producer, source, &self.js)
             .map(DispatchOutcome::Formatted)
             .or_else(js_fallback)
+    }
+
+    fn markdown_syntax(&self, dialect: Dialect) -> MarkdownSyntaxOptions {
+        let mut syntax = self.markdown;
+        if syntax.dialect != dialect {
+            syntax.dialect = dialect;
+            syntax.extensions = None;
+        }
+        syntax
     }
 
     /// Share quote and prose options with embedded YAML documents.
@@ -167,12 +177,12 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                     .map_or(unsupported, DispatchOutcome::Formatted));
             }
             language @ ("md" | "markdown" | "mdx") => {
-                let mut syntax = self.markdown;
-                syntax.dialect = if language == "mdx" {
+                let dialect = if language == "mdx" {
                     Dialect::Mdx
                 } else {
                     Dialect::Markdown
                 };
+                let syntax = self.markdown_syntax(dialect);
                 return context
                     .produce(&MarkdownDocumentProducer, request.source, &syntax)
                     .map(DispatchOutcome::Formatted);
@@ -202,7 +212,9 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         match (request.language, request.quasis) {
             ("css", quasis) => css_template::format(context, quasis, self.css),
             ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
-            ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
+            ("markdown", [quasi]) => {
+                markdown_template::format(context, *quasi, self.markdown_syntax(Dialect::Markdown))
+            }
             ("html" | "angular", quasis) => {
                 let dialect = if request.language == "angular" {
                     MarkupDialect::Angular
