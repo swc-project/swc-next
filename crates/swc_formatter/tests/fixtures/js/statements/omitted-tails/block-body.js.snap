@@ -13,6 +13,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   a; /* tail */
+
   b;
 }
 
@@ -21,5 +22,6 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   a /* tail */
+
   b
 }

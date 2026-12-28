@@ -8,12 +8,12 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 +(
-  (++item) // tail
+  ++item // tail
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 ;+(
-  (++item) // tail
+  ++item // tail
 )

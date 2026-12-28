@@ -6,9 +6,13 @@ first, /* ordinary */ /* @__PURE__ */
 (second + third);---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-(first /* ordinary */ /* @__PURE__ */, second + third);
+(first /* ordinary */,
+  /* @__PURE__ */
+  (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-;(first /* ordinary */ /* @__PURE__ */, second + third)
+;(first /* ordinary */,
+  /* @__PURE__ */
+  (second + third))

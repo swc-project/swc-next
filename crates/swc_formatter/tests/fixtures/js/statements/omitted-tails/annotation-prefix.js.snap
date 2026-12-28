@@ -8,13 +8,13 @@ b (  );
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-a(); // prettier-ignore
-/* next */
+a() // prettier-ignore
+; /* next */
 b();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a(); // prettier-ignore
-/* next */
+a() // prettier-ignore
+; /* next */
 b()

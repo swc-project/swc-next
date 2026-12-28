@@ -7,16 +7,16 @@ f(/** @class */ function () { return 1; }());
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  /** @class */ (function () {
+  /** @class */ function () {
     return 1;
-  })(),
+  }(),
 );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 f(
-  /** @class */ (function () {
+  /** @class */ function () {
     return 1
-  })(),
+  }(),
 )

@@ -14,5 +14,4 @@ invoke();
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 invoke()
-;
-/** @typedef {number} N */ (first)
+;/** @typedef {number} N */ (first)

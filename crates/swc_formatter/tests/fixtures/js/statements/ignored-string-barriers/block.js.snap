@@ -10,7 +10,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 ---------- Output ----------
 {
   // prettier-ignore
-  ;"use strict"
+  "use strict"
   call()
 }
 

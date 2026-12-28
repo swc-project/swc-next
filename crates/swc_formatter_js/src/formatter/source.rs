@@ -191,6 +191,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn next_line_is_empty(&self, start: u32, end: u32) -> bool {
         let source = &self.ast.source().as_bytes()[start as usize..end as usize];
+        if source.len() < 2 {
+            return false;
+        }
         let Some(ending) = layout_line_ending(source) else {
             return false;
         };

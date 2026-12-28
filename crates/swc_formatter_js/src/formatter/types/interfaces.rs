@@ -8,11 +8,11 @@ use swc_next_ecma_ast::{
 use super::generics::TypeParameterContext;
 use super::members::{IncomingTypeMember, TypeMemberBodyKind};
 use super::{Formatter, TypeGap};
-use crate::formatter::comments::{CommentBinding, CommentBoundary, CommentGap};
+use crate::formatter::comments::{CommentBinding, CommentBoundary, CommentGap, InputPlacement};
 use crate::formatter::heritage::{HeritageItem, HeritageLayout, HeritageOwners, HeritagePrefix};
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::DeclarationKeyword;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 struct InterfaceParameters<'ast> {
@@ -180,7 +180,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let mut mode = ContentMode::Formatted;
             if source {
                 for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
-                    if matches!(position, SuppressionPosition::EndOfLine) {
+                    if matches!(position, InputPlacement::Trailing) {
                         name_mode = ContentMode::Verbatim;
                     } else {
                         mode = ContentMode::Verbatim;
@@ -271,7 +271,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if source {
             let mut selected = None;
             for (_, position) in self.suppressed_comment_runs(comments, body_gap.end) {
-                if matches!(position, SuppressionPosition::Inline) {
+                if matches!(position, InputPlacement::Inline) {
                     body_mode = ContentMode::Verbatim;
                 } else {
                     let owner = *selected.get_or_insert_with(|| {

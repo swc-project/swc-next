@@ -7,7 +7,9 @@ const value = ! /* #__PURE__ */ (read() satisfies number);
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 const value = !(
-  /* #__PURE__ */ (read() satisfies number)
+  /* #__PURE__ */ (
+    read() satisfies number
+  )
 )
 
 ---------- Options ----------

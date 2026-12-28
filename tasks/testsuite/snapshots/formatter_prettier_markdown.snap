@@ -1,6 +1,6 @@
-formatter * prettier 3.10.1 * markdown
+formatter * prettier 3.10.2 * markdown
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
 Scope: physical Markdown and MDX files and snapshot snippets
 Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
 Passed: 1496/1513 (98.88%)

@@ -14,7 +14,7 @@ use super::{
 };
 use crate::formatter::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
-    PreparedBoundaryComments,
+    InputPlacement, PreparedBoundaryComments,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{
@@ -22,7 +22,7 @@ use crate::formatter::lists::{
     TrailingCommaPolicy,
 };
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{
     FormatError, TrailingCommas,
     document::{GroupId, GroupRequest, GroupScope, IndentScope, Writer},
@@ -307,7 +307,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TypeListKind::Parameters {
                             has_left_owner: true
                         }
-                    ) && matches!(position, SuppressionPosition::EndOfLine)
+                    ) && matches!(position, InputPlacement::Trailing)
                         && comment.kind == CommentKind::Line
                     {
                         left_mode = ContentMode::Verbatim;
@@ -767,9 +767,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let retention = self.prepare_type_suppression_head(attachment, comments);
         let candidate = self.prepare_type(node.node, ContentMode::Formatted);
         for position in [
-            SuppressionPosition::Inline,
-            SuppressionPosition::EndOfLine,
-            SuppressionPosition::OwnLine,
+            InputPlacement::Inline,
+            InputPlacement::Trailing,
+            InputPlacement::Leading,
         ] {
             let mut moved = candidate;
             self.select_type_head_with_retention(&mut moved, attachment, retention, position);
@@ -873,7 +873,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.select_type_head_with_attachment(
                         &mut moved,
                         &attachment,
-                        SuppressionPosition::OwnLine,
+                        InputPlacement::Leading,
                     );
                     moved.source_owner != node.source_owner
                 };
@@ -891,7 +891,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.select_type_head_with_attachment(
                         &mut moved,
                         &attachment,
-                        SuppressionPosition::Inline,
+                        InputPlacement::Inline,
                     );
                     moved.source_owner != node.source_owner
                 } else {

@@ -1,0 +1,20 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+before();
+// prettier-ignore
+/*#__PURE__*/ (() => make(  1 ))();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+before()
+// prettier-ignore
+;/*#__PURE__*/ (() => make(  1 ))()
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+before();
+// prettier-ignore
+/*#__PURE__*/ (() => make(  1 ))();

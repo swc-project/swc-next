@@ -18,12 +18,12 @@ use super::{
 };
 use crate::formatter::Formatter;
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBinding, CommentBoundary, CommentRunLayout, ExpressionTail, InputPlacement, NodeHead,
 };
 use crate::formatter::es5_identifier::is_es5_identifier_name;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::{SourceKeywordSpacing, is_source_whitespace};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::{TypeAnglePacket, TypeArgumentOwner};
 use crate::formatter::types::{
     BinaryTypeHead, PreparedDelimitedType, PreparedDelimitedTypeHead, PreparedPrecedingTypePacket,
@@ -247,7 +247,7 @@ impl<'ast> TypeOperatorComments<'ast> {
 
 struct TypeOperatorRun<'a> {
     comments: &'a [Comment],
-    position: SuppressionPosition,
+    position: InputPlacement,
     target: TypeSuppressionTarget,
     resolved: ResolvedTypeSuppressionRun,
 }
@@ -408,7 +408,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut mode = ContentMode::Formatted;
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
-                if matches!(position, SuppressionPosition::EndOfLine) {
+                if matches!(position, InputPlacement::Trailing) {
                     callee_mode = ContentMode::Verbatim;
                 } else {
                     mode = ContentMode::Verbatim;
@@ -712,7 +712,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         TypeSuppressionContext::ExpressionBoundary,
                     );
                     let target = match side {
-                        OperandSide::Left if matches!(position, SuppressionPosition::OwnLine) => {
+                        OperandSide::Left if matches!(position, InputPlacement::Leading) => {
                             TypeSuppressionTarget::FOLLOWING
                         }
                         OperandSide::Left => TypeSuppressionTarget::PRECEDING,
@@ -1264,7 +1264,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.select_type_head_with_attachment(
                 &mut type_node,
                 attachment,
-                SuppressionPosition::Inline,
+                InputPlacement::Inline,
             );
         }
         if let Some(attachment) = &attachment {
@@ -1865,7 +1865,6 @@ pub(super) fn type_expression_needs_parentheses(
         ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_) => Some(matches!(
             position,
             ExpressionPosition::UnaryArgument(_)
-                | ExpressionPosition::ParenthesizedUnaryArgument(_)
                 | ExpressionPosition::AwaitArgument
                 | ExpressionPosition::SpreadArgument
                 | ExpressionPosition::BinaryOperand { .. }

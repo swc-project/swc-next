@@ -43,9 +43,11 @@ The [comment cursor] tracks which comments remain to be printed. A parent
 can inspect the next separator before its child has emitted all its
 comments. Claim each comment once, in source order.
 
-Resolve [ignore targets] at their owning syntax boundary. Copy the target's
-source interval verbatim. Preserving a gap or a pair of parentheses leaves
-the child's choice of raw or formatted content intact.
+[Directive lookup] derives [ignore targets](#ignore-targets) from the
+owners already determined at the enclosing syntax boundary. The cursor
+and output placement cannot change those targets. Preserving a gap or
+a pair of parentheses leaves the child's choice of raw or formatted
+content intact.
 
 ### Embedded templates
 
@@ -69,6 +71,22 @@ Use ECMAScript source lines for automatic semicolon insertion (ASI).
 `return /* comment */` followed by a newline and `value`, the return
 statement has no argument. Joining the lines would change the program.
 
+At either edge of an ignored statement or field, the surrounding
+statement list or class applies the usual ASI rules and the
+`semicolons` option (Prettier's `semi`). It may add, remove, or move a
+leading guard or trailing terminator it owns, subject to the
+[comment ownership rules](#statement-lists).
+
+For example, when `prettier-ignore` targets the declaration
+`const f = () => { a(); b() };`, the semicolon after `a()` belongs to
+the [protected content]. The statement list controls the semicolon
+after `}`.
+
+Place a leading guard on the expression's line, before any inline PURE
+or JSDoc annotation bound to that expression. If the annotation starts
+on an earlier line, put any required separator on the preceding statement
+so the annotation stays with the expression.
+
 ### Directive prologues
 
 Keep directives such as `"use strict"` in effect without turning ordinary
@@ -79,7 +97,7 @@ and quotes or escapes that affect activation.
 
 Apply the shared [ownership model]. Honor language bindings such as
 [JSDoc](#jsdoc) first. Then consider the syntactic slot, the enclosing
-container, and the comment's placement.
+container, and the comment's input placement.
 
 #### Syntactic slots
 
@@ -166,6 +184,76 @@ type GenericLookup = <T>(
 ) => T;
 ```
 
+#### Statement lists
+
+A semicolon never owns a comment. Skip standalone empty statements when
+finding the preceding and following statements. In `/** Run. */; g()`,
+`g()` is the only candidate. The empty body in `if (x) ;` occupies a
+required [slot](#syntactic-slots) and must stay there.
+
+When both statements can own a comment, use the original semicolons and
+line breaks to determine input placement. This choice is independent of
+the `semicolons` option. Treat adjacent comments separated only by
+horizontal whitespace as a group unless a syntax binding splits them.
+
+- A comment starting a line leads the next statement, even if a
+  semicolon separates the comment from that statement.
+- A comment ending a line after code trails the preceding statement.
+  A semicolon counts as code even when it starts the line.
+- Inline block comments lead the next statement. If a semicolon comes
+  between them and that statement, they trail the preceding one.
+
+In both examples, `A` belongs to `f()` and `B` belongs to `g()`.
+
+<!-- prettier-ignore -->
+```js
+f()
+; // A
+/* B */
+;g()
+
+f(); /* A */; /* B */ g();
+```
+
+Keep comments in source order. When a leading comment precedes a
+trailing one, keep enough punctuation and line breaks to preserve both
+owners on the next pass.
+
+#### Ignore targets
+
+Apply the [shared target rules] to the owner. When a statement owns a
+directive, it is also the target. In the examples below, the first
+comment belongs to `f( 1 )` and the second to `g( 2 )`. Replacing
+`prettier-ignore` with `note` in either comment leaves its owner
+unchanged and removes the protection.
+
+<!-- prettier-ignore -->
+```js
+f( 1 ); // prettier-ignore
+g( 2 );
+
+f( 1 ); /* prettier-ignore */ g( 2 );
+```
+
+In `const x = /* prettier-ignore */ f( 1 );`, the initializer slot owns
+the comment. The target is the call `f( 1 )`. The declaration still
+controls the spacing around `=`.
+
+Some constructs select a target through the surrounding syntax.
+
+- **Files and blocks.** A blank line can detach an opening directive
+  from the first statement. The container owns the comment and keeps
+  the blank line. The directive targets the first nonempty statement
+  in that list. An empty list supplies no target.
+- **JSX.** In `{/* prettier-ignore */}<Item />`, the empty expression
+  owns the comment. The directive targets the following element.
+  Skip intervening JSX whitespace only if it renders no text.
+- **TypeScript unions.** An own-line directive introducing a union
+  protects the first member. Between members, an own-line directive
+  before the next `|` protects the member that follows it.
+- **TypeScript mapped types.** An own-line directive between the opening
+  `{` and the key's `[` protects the entire mapped type.
+
 #### Punctuation
 
 Look past a separator comma, statement terminator, or case colon when
@@ -183,11 +271,11 @@ work()
 ;[a, b].forEach(f)
 ```
 
-- **Statement terminators and optional trailing commas.** Ignore them
-  when determining placement and ownership. Where syntax permits, they
-  may be added, removed, or moved across leading or trailing comments.
-  This includes semicolons at the start of a statement. The semicolon
-  in `if (x) ;` is itself the body and must stay in its slot.
+- **Statement terminators and leading ASI guards.** After resolving
+  [statement ownership](#statement-lists), move these across comments
+  only if the grammar, owners, and directive targets stay intact.
+- **Optional trailing commas.** Ignore them when determining placement
+  and ownership. They may cross a comment where syntax permits.
 - **Line boundaries.** A separator comma or case colon may cross a comment
   to end the preceding item. A member access dot may do so to start the
   next member. Keep punctuation already in place while the break remains.
@@ -204,7 +292,7 @@ work()
 #### List items
 
 The second argument, `b`, owns the comment in all three calls. The
-placements are leading, inline, and trailing, respectively.
+input placements are leading, inline, and trailing, respectively.
 
 <!-- prettier-ignore -->
 ```js
@@ -224,8 +312,9 @@ foo(
 );
 ```
 
-The second call may wrap into the third layout and flatten back.
-Flattening to `foo(a, b, /* comment */ c)` could attach the comment to `c`.
+The second call may wrap into the third layout. Its output placement
+then becomes trailing, and reparsing still gives the comment to `b`.
+Flattening to `foo(a, b, /* comment */ c)` could attach it to `c`.
 
 #### Array holes
 
@@ -262,14 +351,9 @@ binding can silently change the types consumers see.
 
 Apply the same [slot rules](#syntactic-slots) to JSDoc. A line break
 may change around a comment that stays bound to the same expression.
-Check for newly introduced bindings too. In `const C = /** description */`
-followed by `class A {}`, moving the comment to its own line can attach
-it to the class.
 
 Keep the parentheses and assertion scope in `/** @type {T} */ (value)`
-and the equivalent `@satisfies` form. Avoid introducing an assertion.
-Inside a comma expression, `/** @type {T} */ x = y` must never become
-`/** @type {T} */ (x = y)`.
+and the equivalent `@satisfies` form.
 
 ### Template literals
 
@@ -296,7 +380,9 @@ strings such as `{"  "}`.
 [statement boundary]: ../../crates/swc_formatter_js/src/formatter/statements/boundary.rs
 [JSX formatter]: ../../crates/swc_formatter_js/src/formatter/jsx.rs
 [comment cursor]: ../../crates/swc_formatter_js/src/formatter/comments/cursor.rs
-[ignore targets]: ../../crates/swc_formatter_js/src/formatter/suppression.rs
+[Directive lookup]: ../../crates/swc_formatter_js/src/formatter/suppression.rs
+[protected content]: FormatterInvariants.md#protected-content
+[shared target rules]: FormatterInvariants.md#prettier-ignore
 [native dispatcher]: Formatter.md#embedded-languages
 [Prettier plugin]: PrettierPlugin.md#embedded-languages
 [Visual lines]: FormatterInvariants.md#source-and-visual-lines

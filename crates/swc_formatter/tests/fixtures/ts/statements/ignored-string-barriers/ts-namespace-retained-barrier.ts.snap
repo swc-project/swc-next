@@ -9,16 +9,16 @@ namespace N { "custom" /* prettier-ignore */; ;
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 namespace N {
-  "custom" /* prettier-ignore */; ;
-// prettier-ignore
-  "use strict"
+  "custom" /* prettier-ignore */
+  // prettier-ignore
+  ;;"use strict"
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 namespace N {
-  "custom" /* prettier-ignore */; ;
-// prettier-ignore
-  "use strict";
+  "custom"; /* prettier-ignore */
+  // prettier-ignore
+  ;"use strict";
 }

@@ -10,12 +10,14 @@ next();
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 while (condition); // first
-// second
+; // second
+
 next();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 while (condition); // first
-// second
+; // second
+
 next()

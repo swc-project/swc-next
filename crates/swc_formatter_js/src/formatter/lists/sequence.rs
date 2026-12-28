@@ -185,6 +185,7 @@ impl DelimitedSequence {
         self.verbatim_source_head(formatter, start)
     }
 
+    #[cold]
     fn verbatim_source_head<'ast>(
         &self,
         formatter: &Formatter<'ast, '_>,

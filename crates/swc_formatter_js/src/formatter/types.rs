@@ -26,7 +26,7 @@ pub(super) use self::output::TypeOutput;
 use super::Formatter;
 use super::comments::{
     CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, ExpressionTail,
-    PreparedTrailingRun, SourceCommentText,
+    InputPlacement, PreparedTrailingRun, SourceCommentText,
 };
 use super::expressions::assignment::RhsLayout;
 use super::line_layout::{FlatSeparator, LineConstraint};
@@ -34,9 +34,7 @@ use super::lists::SequenceHead;
 use super::literals::StringContext;
 use super::source::is_source_whitespace;
 use super::statements::DeclarationKeyword;
-use super::suppression::{
-    ContentMode, DelimitedFollowing, DelimitedSourceGap, SuppressionPosition,
-};
+use super::suppression::{ContentMode, DelimitedFollowing, DelimitedSourceGap};
 use crate::{
     FormatError,
     document::{Fragment, Writer},
@@ -1956,7 +1954,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 {
                     selection.retain_source_head(node, self.ast);
                 }
-                if !matches!(position, SuppressionPosition::OwnLine)
+                if !matches!(position, InputPlacement::Leading)
                     && let Some(owner) = packet_owner
                     && let Some(selection) = &selection
                     && let TypeBoundaryTarget::Constraint { node, .. }
@@ -1979,15 +1977,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         continue;
                     }
                     let preceding = match role {
-                        TypeBoundaryRole::Qualified => {
-                            !matches!(position, SuppressionPosition::OwnLine)
-                        }
+                        TypeBoundaryRole::Qualified => !matches!(position, InputPlacement::Leading),
                         TypeBoundaryRole::Constraint(_) | TypeBoundaryRole::Default => {
-                            !matches!(position, SuppressionPosition::OwnLine)
+                            !matches!(position, InputPlacement::Leading)
                         }
                         TypeBoundaryRole::Alias => {
-                            matches!(position, SuppressionPosition::Inline)
-                                || matches!(position, SuppressionPosition::EndOfLine)
+                            matches!(position, InputPlacement::Inline)
+                                || matches!(position, InputPlacement::Trailing)
                                     && comment.kind == CommentKind::Line
                         }
                     };
@@ -2055,7 +2051,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         selected
                     }
                     (_, TypeBoundaryTarget::Qualified)
-                        if matches!(position, SuppressionPosition::EndOfLine) =>
+                        if matches!(position, InputPlacement::Trailing) =>
                     {
                         TypeSuppressionTarget::PRECEDING
                     }
@@ -2200,8 +2196,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut attachment = None;
         for (run, position) in self.suppressed_comment_runs(comments, leading.source_gap.end) {
             let preceding = !leading.at_opening
-                && !matches!(position, SuppressionPosition::OwnLine)
-                && (matches!(position, SuppressionPosition::EndOfLine)
+                && !matches!(position, InputPlacement::Leading)
+                && (matches!(position, InputPlacement::Trailing)
                     || leading.comma.is_some_and(|comma| {
                         run.last().is_some_and(|last| last.span.end <= comma)
                     }));
@@ -3045,7 +3041,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let last = run[run.len() - 1];
             let tied = matches!(
                 self.source_comment_run_position(first, last, following_start),
-                SuppressionPosition::Inline
+                InputPlacement::Inline
             );
             for &comment in run.iter().rev() {
                 self.advance_type_comment_prefix(&mut prefix, comment, tied);
@@ -3133,7 +3129,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         attachment: &TypeAttachmentHead,
         head: TypeHeadRetention,
         comments: &[Comment],
-        position: SuppressionPosition,
+        position: InputPlacement,
         context: TypeSuppressionContext,
     ) -> TypeSuppressionRun {
         self.resolve_type_suppression_run(attachment, head, comments, position, context)
@@ -3145,10 +3141,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         attachment: &TypeAttachmentHead,
         head: TypeHeadRetention,
         comments: &[Comment],
-        position: SuppressionPosition,
+        position: InputPlacement,
         context: TypeSuppressionContext,
     ) -> ResolvedTypeSuppressionRun {
-        if matches!(position, SuppressionPosition::OwnLine) {
+        if matches!(position, InputPlacement::Leading) {
             return ResolvedTypeSuppressionRun {
                 selection: TypeSuppressionRun {
                     target: TypeSuppressionTarget::FOLLOWING,
@@ -3160,10 +3156,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 preceding_prefix: None,
             };
         }
-        let end_of_line = matches!(position, SuppressionPosition::EndOfLine);
+        let end_of_line = matches!(position, InputPlacement::Trailing);
         let mut selection_tie = attachment.prefix.tie;
         let mut source_tie = attachment.prefix.tie;
-        let source_tied = matches!(position, SuppressionPosition::Inline);
+        let source_tied = matches!(position, InputPlacement::Inline);
         let mut target = TypeSuppressionTarget::empty();
         let mut all_preceding = true;
         let mut prefix_end = comments.len();
@@ -3232,12 +3228,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: &mut PreparedType,
         attachment: &TypeAttachmentHead,
-        position: SuppressionPosition,
+        position: InputPlacement,
     ) {
         if node.source_owner == Some(node.node) {
             return;
         }
-        let owner = if matches!(position, SuppressionPosition::OwnLine) && attachment.union {
+        let owner = if matches!(position, InputPlacement::Leading) && attachment.union {
             match attachment.first_owner.get() {
                 Some(owner) => owner,
                 None => {
@@ -3280,7 +3276,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: &mut PreparedType,
         attachment: &TypeAttachmentHead,
         head: TypeHeadRetention,
-        position: SuppressionPosition,
+        position: InputPlacement,
     ) {
         head.apply(node, self.ast);
         self.select_type_head_with_attachment(node, attachment, position);
@@ -4154,7 +4150,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if self.content_mode(after) == ContentMode::Verbatim {
                 let member_tail = self
                     .suppressed_comment_runs(after, span.end - 1)
-                    .all(|(_, position)| matches!(position, SuppressionPosition::EndOfLine));
+                    .all(|(_, position)| matches!(position, InputPlacement::Trailing));
                 let owner = if matches!(
                     context,
                     TypeContext::CompoundMember

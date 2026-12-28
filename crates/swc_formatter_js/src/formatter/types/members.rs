@@ -14,8 +14,8 @@ use super::callable::{
 };
 use super::{Formatter, PreparedType, TypeContext, TypeGap, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
-    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, PreparedCommentAdjacency,
-    SourceCommentText,
+    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement,
+    PreparedCommentAdjacency, SourceCommentText,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{FollowingItem, ListLayout, Separator, TrailingCommaPolicy};
@@ -24,9 +24,7 @@ use crate::formatter::member_separator::{
 };
 use crate::formatter::parameters::list::CallableParameters;
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use crate::formatter::suppression::{
-    ContentMode, DelimitedFollowing, DelimitedSuppression, SuppressionPosition,
-};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
 use crate::{FormatError, document::Writer};
 
 struct MemberKey<'ast> {
@@ -1001,7 +999,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             prepared.anchors_directive = next.is_some()
                 && separator.is_some_and(|token| {
                     self.suppressed_comment_runs(trailing, token.start)
-                        .any(|(_, position)| matches!(position, SuppressionPosition::OwnLine))
+                        .any(|(_, position)| matches!(position, InputPlacement::Leading))
                 });
             match &mut prepared.content {
                 MemberContent::Property(property) => match &mut property.annotation {
@@ -1117,7 +1115,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         before
                     };
                     for (_, position) in self.suppressed_comment_runs(before, colon) {
-                        if matches!(position, SuppressionPosition::OwnLine) {
+                        if matches!(position, InputPlacement::Leading) {
                             let attachment = attachment
                                 .get_or_insert_with(|| self.type_attachment_head(type_node.node));
                             self.select_type_head_with_attachment(
@@ -1252,7 +1250,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .allows_relocation(None);
         if head_source {
             for (_, position) in self.suppressed_comment_runs(head_comments, head_end) {
-                if key.is_some() && matches!(position, SuppressionPosition::EndOfLine) {
+                if key.is_some() && matches!(position, InputPlacement::Trailing) {
                     if let Some(key) = &mut key {
                         key.mode = ContentMode::Verbatim;
                     }
@@ -1294,7 +1292,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim;
                 if source {
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
-                        if matches!(position, SuppressionPosition::EndOfLine) {
+                        if matches!(position, InputPlacement::Trailing) {
                             generic_mode = ContentMode::Verbatim;
                         } else {
                             match self.signature_incoming(
@@ -1394,7 +1392,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut source_tail = None;
         if self.has_suppression {
             for (_, position) in self.suppressed_comment_runs(closing_comments, closing) {
-                if matches!(position, SuppressionPosition::OwnLine) {
+                if matches!(position, InputPlacement::Leading) {
                     source_return = Some(annotation);
                 } else {
                     source_tail = Some(last);

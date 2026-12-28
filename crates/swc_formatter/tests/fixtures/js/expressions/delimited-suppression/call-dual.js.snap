@@ -12,7 +12,7 @@ c+d);
 f(
   a+b
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   c+d,
 );
 
@@ -22,7 +22,7 @@ f(
 f(
   a+b
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   c+d,
 );
 
@@ -32,7 +32,7 @@ f(
 f(
   a+b
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   c+d,
 );
 
@@ -42,7 +42,7 @@ f(
 f(
   a+b
   /* prettier-ignore */
-, /* prettier-ignore */
+  , /* prettier-ignore */
   c+d
 )
 
@@ -52,6 +52,6 @@ f(
 f(
 	a+b
 	/* prettier-ignore */
-, /* prettier-ignore */
+	, /* prettier-ignore */
 	c+d,
 );

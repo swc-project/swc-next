@@ -1,6 +1,5 @@
 ---
 source: crates/swc_formatter/tests/fixtures/mod.rs
-assertion_line: 58
 ---
 ---------- Input ----------
 class RecordType {
@@ -115,9 +114,9 @@ interface PlainMembers {
 class RecordType {
   'quoted-key' = 1
   // @ts-expect-error
-  field: string;
+  field: string
   // prettier-ignore
-  untouched : string;
+  untouched : string
   'method'() {}
 }
 

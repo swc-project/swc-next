@@ -14,11 +14,16 @@ use crate::{BuiltinFormatters, printed_edit};
 /// Format the statements selected by a half-open UTF-8 byte range in `source`.
 ///
 /// The edit covers the intersecting statements in the innermost statement list
-/// and their attached comments. A selection within a block expands to its
-/// braces if it touches either brace or covers only whitespace between
-/// statements. Selecting a brace of a class static block expands to the
-/// enclosing statement. Empty, unchanged, and wholly ignored selections yield
-/// `Ok(None)`. Selecting the entire source produces the same text as
+/// and their attached comments. If a leading annotation prevents inserting a
+/// required separator on the first selected line, the edit can start at the
+/// end of the preceding statement to add its terminator.
+///
+/// A selection within a block expands to its braces if it touches either
+/// brace or covers only whitespace between statements. Selecting a brace of
+/// a class static block expands to the enclosing statement.
+///
+/// Empty, unchanged, and wholly ignored selections yield `Ok(None)`.
+/// Selecting the entire source produces the same text as
 /// [`super::format`], including its final line ending.
 ///
 /// Reversed, out-of-bounds, or non-character boundaries are errors. A nonempty

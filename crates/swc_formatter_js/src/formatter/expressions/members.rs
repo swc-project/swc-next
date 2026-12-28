@@ -13,11 +13,11 @@ use super::{
     MemberReceiverSuffix, OperandIndent, TailOwner,
 };
 use crate::formatter::comments::{
-    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, NodeHead,
+    CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement, NodeHead,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_horizontal_whitespace;
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{
     FormatError,
     document::{GroupId, Writer},
@@ -921,7 +921,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let split = comments.partition_point(|comment| comment.span.end <= key_boundary);
             for position in self.suppression_positions(&comments[..split], key_boundary) {
                 match position {
-                    crate::formatter::suppression::SuppressionPosition::OwnLine => {
+                    crate::formatter::comments::InputPlacement::Leading => {
                         key = ContentMode::Verbatim
                     }
                     _ => receiver = ContentMode::Verbatim,
@@ -931,7 +931,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.suppression_positions(&comments[split..], private.span(self.ast).start)
             {
                 match position {
-                    crate::formatter::suppression::SuppressionPosition::EndOfLine => {
+                    crate::formatter::comments::InputPlacement::Trailing => {
                         receiver = ContentMode::Verbatim
                     }
                     _ => key = ContentMode::Verbatim,
@@ -941,7 +941,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         for (run, position) in self.suppressed_comment_runs(comments, key_start) {
             match position {
-                SuppressionPosition::OwnLine => {
+                InputPlacement::Leading => {
                     let identifier = match key {
                         MemberKey::Static(_) => true,
                         MemberKey::Computed(expression) => {
@@ -953,8 +953,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                     key_mode = ContentMode::Verbatim;
                 }
-                SuppressionPosition::EndOfLine => receiver = ContentMode::Verbatim,
-                SuppressionPosition::Inline => {
+                InputPlacement::Trailing => receiver = ContentMode::Verbatim,
+                InputPlacement::Inline => {
                     if run
                         .last()
                         .is_some_and(|comment| comment.span.end <= key_boundary)

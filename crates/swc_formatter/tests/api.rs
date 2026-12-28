@@ -372,6 +372,13 @@ fn range_statement_boundaries() {
     assert_eq!(result, "const xs = get();\n[0].forEach(log);");
     assert_eq!(statement_count(&result), 2);
 
+    let source = "init( )\n/** @param {number} x */\nx=>x";
+    let edit = range_edit(source, 0..4, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "init()\n/** @param {number} x */\nx=>x"
+    );
+
     let source = "run( )\n// Process each item.\n;[1,2].forEach(log)";
     for options in [options, FormatOptions::prettier()] {
         let edit = range_edit(source, 0..3, options).unwrap();
@@ -455,6 +462,32 @@ fn range_statement_start() {
         let result = select("if (ready) init()\nx => x", "x =>");
         assert_eq!(result, format!("if (ready) init()\n;(x) => x{terminator}"));
 
+        let source = "init( ) // setup\n/** @param {number} x */\nx=>x";
+        let edit = range_edit(source, text_range(source, "x=>x"), options).unwrap();
+        assert_eq!(edit.source_range.start, "init( )".len() as u32);
+        let result = apply_edit(source, edit);
+        assert_eq!(
+            result,
+            format!("init( ); // setup\n/** @param {{number}} x */\n(x) => x{terminator}")
+        );
+        assert_eq!(statement_count(&result), 2);
+
+        let source = "init( ) // setup\n/*#__PURE__*/\nx=>x";
+        let edit = range_edit(source, text_range(source, "x=>x"), options).unwrap();
+        let result = apply_edit(source, edit);
+        assert_eq!(
+            result,
+            format!("init( ); // setup\n/*#__PURE__*/\n(x) => x{terminator}")
+        );
+
+        let source = "init( ) // setup\n/*#__PURE__*/ x=>x";
+        let edit = range_edit(source, text_range(source, "x=>x"), options).unwrap();
+        let result = apply_edit(source, edit);
+        assert_eq!(
+            result,
+            format!("init( ) // setup\n;/*#__PURE__*/ (x) => x{terminator}")
+        );
+
         let result = select("const onReady = function() {}\nx => x", "x =>");
         assert_eq!(
             result,
@@ -463,6 +496,44 @@ fn range_statement_start() {
 
         let result = select("if (ready) {}\n;[ 1 ].map(f)", "[");
         assert_eq!(result, format!("if (ready) {{}}\n;[1].map(f){terminator}"));
+
+        let source = "f( 1 ); /* prettier-ignore */ /* note */ /** @type {Fn} */ (g)( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "1"), options), None);
+        let result = select(source, "(g)");
+        assert_eq!(
+            result,
+            format!(
+                "f( 1 ); /* prettier-ignore */ /* note */ /** @type {{Fn}} */ (g)(2){terminator}"
+            )
+        );
+
+        let source =
+            "f( 1 ); /* prettier-ignore */ /** @type {Fn} */ /* prettier-ignore */ (g)( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "1"), options), None);
+        assert_eq!(range_edit(source, text_range(source, "2"), options), None);
+
+        let source = "f( 1 ); // note\n; // prettier-ignore\ng( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "1"), options), None);
+        let result = select(source, "g(");
+        assert_eq!(
+            result,
+            format!("f( 1 ); // note\n; // prettier-ignore\ng(2){terminator}")
+        );
+
+        let source = "f( 1 );\n/* prettier-ignore */\n; /* prettier-ignore */\ng( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "1"), options), None);
+        assert_eq!(range_edit(source, text_range(source, "2"), options), None);
+
+        let source = "f( 1 ); /* prettier-ignore */ /** Run. */ ; g( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "1"), options), None);
+        let result = select(source, "g(");
+        assert_eq!(
+            result,
+            format!("f( 1 ); /* prettier-ignore */ /** Run. */ ; g(2){terminator}")
+        );
+
+        let source = "f( 1 );\n/* prettier-ignore */ /** Run. */ ; g( 2 );";
+        assert_eq!(range_edit(source, text_range(source, "2"), options), None);
     }
 }
 
@@ -1371,6 +1442,56 @@ fn delimited_ignore_comments() {
 
         let output = check("send([ left, right ],\n // prettier-ignore  \n [ next, value ]);");
         assert!(output.contains("[left, right],\n  // prettier-ignore\n  [ next, value ]"));
+
+        let source = "f( 1 ); /* prettier-ignore */ /* note */ /** @type {Fn} */ (g)( 2 );";
+        let output = format_checked(source, parser, options);
+        let (end, guard) = match semicolons {
+            Semicolons::Always => (";", ""),
+            Semicolons::AsNeeded => ("", ";"),
+        };
+        assert_eq!(
+            output,
+            format!(
+                "f( 1 ){end} /* prettier-ignore */ /* note */\n{guard}/** @type {{Fn}} */ (g)(2){end}\n"
+            )
+        );
+
+        let output = check("if (ok) f( 1 )\n; // prettier-ignore\ng( 2 );");
+        assert!(output.contains("if (ok) f( 1 )"));
+        assert!(output.contains("g(2)"));
+
+        let output = check("do f( 1 ); while (ok)\n// prettier-ignore\n; // note\ng( 2 );");
+        assert!(output.contains("f(1)"));
+        assert!(output.contains("g( 2 )"));
+
+        let output = check("send(f( 1 ) // note\n, // prettier-ignore\ng( 2 ));");
+        assert!(output.contains("f( 1 ) // note\n  , // prettier-ignore\n  g(2)"));
+
+        let output = check("const x=f( 1 ) // note\n, // prettier-ignore\ny=g( 2 );");
+        assert!(output.contains("f( 1 )"));
+        assert!(output.contains("g(2)"));
+
+        let output = check("const o={ x:f( 1 )\n, // prettier-ignore\ny:g( 2 ) };");
+        assert!(output.contains("x:f( 1 )"));
+        assert!(output.contains("y: g(2)"));
+
+        let source = "do {} while (ok)\n; /* prettier-ignore */ [  2 ].map(g);";
+        let output = format_checked(source, parser, options);
+        assert!(output.contains("/* prettier-ignore */ [  2 ].map(g)"));
+
+        let output = check("class C { x=1+2 // note\n; // prettier-ignore\ny=3+4; }");
+        assert!(output.contains("x=1+2 // note\n  ; // prettier-ignore\n  y = 3 + 4"));
+
+        let output = check("class C { x=1+2;\n/* note */; // prettier-ignore\ny=3+4; }");
+        assert!(output.contains("x=1+2\n  /* note */\n  ; // prettier-ignore\n  y = 3 + 4"));
+
+        let output = check("class C { x=1+2;; // prettier-ignore\ny=3+4; }");
+        assert!(!output.contains(";;"));
+        assert!(output.contains("x=1+2"));
+        assert!(output.contains("y = 3 + 4"));
+
+        let output = check("class C { x=1+2;; // prettier-ignore\n[key]=3+4; }");
+        assert!(output.contains("x=1+2; // prettier-ignore\n  [key] = 3 + 4"));
     }
 }
 

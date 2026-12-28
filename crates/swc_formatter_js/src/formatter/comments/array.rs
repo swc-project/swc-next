@@ -3,7 +3,7 @@
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::{
-    Formatter, LineAttachment, PreparedLineFact, PreparedTrailingRun, SourceCommentRun,
+    CommentOwner, Formatter, PreparedLineFact, PreparedTrailingRun, SourceCommentRun,
     is_source_whitespace,
 };
 
@@ -52,7 +52,7 @@ impl<'ast> ArrayCommentOwner<'ast> {
             let has_preceding = comment.span.start >= self.first_end;
             let has_following = comment.span.end <= self.last_start;
             self.reference_inline_trailing |= !fact.current_starts_line
-                && fact.attachment(has_preceding, has_following) == LineAttachment::Trailing;
+                && fact.owner(has_preceding, has_following) == CommentOwner::Preceding;
         }
         fact
     }

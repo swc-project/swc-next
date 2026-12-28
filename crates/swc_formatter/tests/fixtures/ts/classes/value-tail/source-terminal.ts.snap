@@ -11,9 +11,8 @@ class C { a // note
 ---------- Output ----------
 class C {
   a // note
-  = 0XfF
-// prettier-ignore
-;
+  = 0xff;
+  // prettier-ignore
   b = 2;
 }
 
@@ -22,8 +21,7 @@ class C {
 ---------- Output ----------
 class C {
   a // note
-  = 0XfF
-// prettier-ignore
-;
+  = 0xff
+  // prettier-ignore
   b = 2
 }

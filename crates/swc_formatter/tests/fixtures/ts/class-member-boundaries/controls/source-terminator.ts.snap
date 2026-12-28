@@ -8,7 +8,6 @@ class C { a = 1 // prettier-ignore
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 class C {
-  a = 1 // prettier-ignore
-;
+  a = 1; // prettier-ignore
   [b] = 2
 }

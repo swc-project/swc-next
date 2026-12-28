@@ -6,11 +6,15 @@ target = (first, /* @__PURE__ */
 (second + third));---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-target = (first /* @__PURE__ */, second + third);
+target =
+  (first,
+  /* @__PURE__ */
+  (second + third));
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 target =
-  (first /* @__PURE__ */,
-  second + third);
+  (first,
+  /* @__PURE__ */
+  (second + third));

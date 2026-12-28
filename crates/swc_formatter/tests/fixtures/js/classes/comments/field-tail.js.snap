@@ -8,16 +8,14 @@ class C {x=1+2 /* prettier-ignore */ // prettier-ignore
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class C {
-  x=1+2 /* prettier-ignore */ // prettier-ignore
-;
+  x=1+2; /* prettier-ignore */ // prettier-ignore
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 class C {
-  x=1+2 /* prettier-ignore */ // prettier-ignore
-;
+  x=1+2; /* prettier-ignore */ // prettier-ignore
 }
 
 ---------- Options ----------
@@ -25,7 +23,6 @@ class C {
 ---------- Output ----------
 class C {
   x=1+2 /* prettier-ignore */ // prettier-ignore
-;
 }
 
 ---------- Options ----------
@@ -33,15 +30,13 @@ class C {
 ---------- Output ----------
 class C {
   x=1+2 /* prettier-ignore */ // prettier-ignore
-;
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":2,"lineWidth":20}
 ---------- Output ----------
 class C {
-	x=1+2 /* prettier-ignore */ // prettier-ignore
-;
+	x=1+2; /* prettier-ignore */ // prettier-ignore
 }
 
 ---------- Options ----------
@@ -49,5 +44,4 @@ class C {
 ---------- Output ----------
 class C {
   x=1+2 /* prettier-ignore */ // prettier-ignore
-;
 }

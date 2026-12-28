@@ -3,16 +3,16 @@
 use swc_next_ecma_ast::{Comment, DoWhileStatement, GetSpan, Span, Stmt, StmtData, WhileStatement};
 
 use super::super::{
-    EmptyBlock, Formatter, PrintedStatement, StatementBoundary, StatementContent, StatementItem,
-    StatementPunctuation, StatementTailRelation,
+    EmptyBlock, Formatter, PrintedStatement, StatementContent, StatementItem, StatementPunctuation,
 };
 use super::{
     Condition, ConditionHeader, ConditionLayout, ConditionLineSuffix, ConditionPrefix,
     ControlCondition, ControlledBodyContent, ControlledBodyEnd, ControlledBodyRole,
     ControlledBodyShape,
 };
+use crate::formatter::comments::InputPlacement;
 use crate::formatter::line_layout::LineConstraint;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 
 /// The physical gap is retained only for an active ignore. Its two modes refer
@@ -84,16 +84,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 super::ExpressionPosition::ControlCondition(ControlCondition::ProtectedOperand);
         }
         let closing = condition.closing;
-        if self.trailing_content_mode(Span::new(closing + 1, span.end), true)
-            == ContentMode::Verbatim
-        {
-            self.format_verbatim(span, writer)?;
-            return Ok(StatementBoundary::SourceEnd {
-                end: span.end,
-                has_terminator: self.statement_source_terminator(span).is_some(),
-            }
-            .into());
-        }
         let end = if let Some(source) = boundary.source {
             ControlledBodyEnd::RetainedGap(source.start)
         } else {
@@ -133,19 +123,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let keyword_boundary = body.keyword;
         let condition_suffix = self.prepare_do_condition_suffix(&mut condition);
-        let statement_suffix = boundary.source.is_none()
-            && matches!(body.shape, ControlledBodyShape::Block)
-            && self
-                .prepare_controlled_body_tail(
-                    span,
-                    closing + 1,
-                    ControlledBodyEnd::Enclosing(span.end),
-                    ControlledBodyShape::Single,
-                )
-                .is_some_and(|tail| {
-                    tail.binding.allows_relocation(None)
-                        && ConditionLineSuffix::new(tail.tail.comments).is_some()
-                });
+        let statement_suffix =
+            boundary.source.is_none() && matches!(body.shape, ControlledBodyShape::Block) && {
+                let comments =
+                    self.inline_body_comments(closing + 1, self.ast.source().len() as u32);
+                ConditionLineSuffix::new(comments).is_some()
+                    && self.comment_binding(comments, None).allows_relocation(None)
+            };
         if let Some(keyword_boundary) = keyword_boundary
             && (condition_suffix.is_some() || statement_suffix)
         {
@@ -236,25 +220,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !self.has_suppression {
             return boundary;
         }
-        if let Some(tail) = self.prepare_statement_suppression_tail(
-            StatementItem::Statement(statement),
-            keyword.start,
-            StatementTailRelation::Keyword,
-        ) {
-            if tail.modes.current == ContentMode::Verbatim {
+        if let Some(tail) = self.keyword_targets(StatementItem::Statement(statement), keyword.start)
+        {
+            if tail.preceding == ContentMode::Verbatim {
                 boundary.preceding = match self.ast.stmt_data(statement) {
                     StmtData::BlockStatement(_) => ControlledBodyContent::Verbatim,
                     _ => ControlledBodyContent::SourceNode,
                 };
             }
-            boundary.following = tail.modes.enclosing;
+            boundary.following = tail.enclosing;
         }
         let split = comments.partition_point(|comment| comment.span.end <= keyword.start);
         let (before, after) = comments.split_at(split);
         for position in self.suppression_positions(after, gap.end) {
             boundary.source = Some(gap);
             match position {
-                SuppressionPosition::EndOfLine => {
+                InputPlacement::Trailing => {
                     if boundary.preceding == ControlledBodyContent::Formatted {
                         boundary.preceding = ControlledBodyContent::Verbatim;
                     }

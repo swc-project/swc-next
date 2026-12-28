@@ -10,10 +10,13 @@ use super::parentheses::{
     ExpressionContent, OptionalJsxHeadFrame, ResolvedExpressionHead, SourceOpeningPacket,
 };
 use super::{ExpressionContext, ExpressionPosition, Formatter, RecordedCollection};
-use crate::formatter::comments::{CommentBinding, CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::comments::{
+    CommentBinding, CommentRunLayout, CommentSeparator, ExpressionTail, GapOwnership,
+    InputPlacement, NodeHead,
+};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{FormatError, TrailingCommas, document::Writer};
 
 enum SourceObject<'ast> {
@@ -40,6 +43,7 @@ enum ObjectContents<'ast> {
 }
 
 struct ObjectBoundary<'ast> {
+    owners: Option<GapOwnership>,
     inline: &'ast [Comment],
     own_line: &'ast [Comment],
     leading: &'ast [Comment],
@@ -243,37 +247,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             .map_or(content.end, |next| next.span(ast).start);
                         let gap = Span::new(property_span.end, next_start);
                         let boundary = self.object_boundary(gap, terminal);
-                        let suppression = self.delimited_suppression(
-                            property_span,
-                            next_start,
-                            if terminal {
-                                DelimitedFollowing::End
-                            } else {
-                                DelimitedFollowing::Node
-                            },
-                        );
+                        let owners = boundary.owners;
                         let leading_mode =
                             following_mode.unwrap_or_else(|| self.content_mode(leading));
-                        let mode = if leading_mode == ContentMode::Verbatim
-                            || suppression
-                                .as_ref()
-                                .is_some_and(|source| source.preceding.is_some())
-                        {
+                        let trailing = owners
+                            .is_some_and(|gap| gap.targets.preceding == ContentMode::Verbatim);
+                        let mode = if trailing {
                             ContentMode::Verbatim
                         } else {
-                            ContentMode::Formatted
+                            leading_mode
                         };
-                        let preserves_gap = !terminal
-                            && (suppression
-                                .as_ref()
-                                .is_some_and(|source| source.preceding.is_some()));
+                        let separated =
+                            !terminal && owners.is_some_and(|gap| gap.needs_separator());
+                        let preserves_gap = !terminal && trailing && !separated;
                         let protected_gap = preserves_gap.then(|| {
-                            let following = if terminal {
-                                DelimitedFollowing::End
-                            } else {
-                                DelimitedFollowing::Node
-                            };
-                            self.prepare_delimited_source_gap(gap, following)
+                            self.prepare_delimited_source_gap(gap, DelimitedFollowing::Node)
                         });
                         self.comments.claim(leading)?;
                         if !leading.is_empty() {
@@ -330,6 +318,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     .write_breakable(writer, FlatSeparator::Space);
                             }
                             (source.end, &[][..])
+                        } else if separated {
+                            self.format_expression_tail(tail, writer)?;
+                            self.format_separated_comments(
+                                ",",
+                                boundary.inline,
+                                owners.as_ref(),
+                                None,
+                                writer,
+                            )?;
+                            writer.hard_line();
+                            (boundary.trailing_end, boundary.leading)
                         } else {
                             let comma_before_tail = tail.as_ref().is_some_and(|tail| {
                                 tail.comments
@@ -400,7 +399,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 .map_or(boundary.trailing_end, |comment| comment.span.end);
                             (end, boundary.leading)
                         };
-                        following_mode = suppression.map(|source| source.following);
+                        following_mode = owners.map(|gap| gap.targets.following);
                         leading = next_leading;
                         let Some(next) = properties.next() else {
                             return Ok::<_, FormatError>(end);
@@ -417,38 +416,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn object_boundary(&self, span: Span, terminal: bool) -> ObjectBoundary<'ast> {
-        let comments = self.comments.in_range(span);
+        let source = self.source_comments_in_range(span);
         let comma = if terminal {
             None
         } else {
-            self.find_token(span, comments, ",")
+            self.find_token(span, source, ",")
         };
-        let mut inline_end = span.start;
-        let mut count = 0;
-        for (index, comment) in comments.iter().enumerate() {
-            // A type annotation after the comma introduces the next property.
-            if self.line_breaks(inline_end, comment.span.start) != 0
-                || comma.is_some_and(|pos| pos < comment.span.start)
-                    && self.is_jsdoc_type_annotation(*comment)
-            {
-                break;
-            }
-            inline_end = comment.span.end;
-            if comment.kind == CommentKind::Line {
-                count = index + 1;
-                break;
-            }
-            let following_start = comments
-                .get(index + 1)
-                .map_or(span.end, |next| next.span.start);
-            if terminal
-                || comma.is_none_or(|comma| comment.span.start < comma)
-                || self.line_breaks(comment.span.end, following_start) != 0
-            {
-                count = index + 1;
-            }
-        }
-        let (inline, remaining) = comments.split_at(count);
+        let owners = (!source.is_empty()).then(|| {
+            self.separator_ownership(
+                span,
+                source,
+                if terminal {
+                    CommentSeparator::End
+                } else {
+                    CommentSeparator::Comma(comma)
+                },
+            )
+        });
+        let comments = self.comments.pending_suffix(source);
+        let (inline, remaining) = match owners {
+            Some(owners) if !terminal => owners.split(comments),
+            _ => comments.split_at(self.inline_comment_prefix(comments, span.start).len()),
+        };
         let trailing_end = inline.last().map_or(span.start, |comment| comment.span.end);
         let next_start = remaining
             .first()
@@ -459,6 +448,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => trailing_end,
         };
         ObjectBoundary {
+            owners,
             inline,
             own_line: if terminal { remaining } else { &[] },
             leading: if terminal { &[] } else { remaining },
@@ -878,22 +868,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let leading = self.source_comments_in_range(span);
             if self
                 .suppression_positions(leading, span.end)
-                .any(|position| matches!(position, SuppressionPosition::EndOfLine))
+                .any(|position| matches!(position, InputPlacement::Trailing))
             {
                 suppression.enclosing = ContentMode::Verbatim;
             }
         }
         for position in self.suppression_positions(before, colon.start) {
             match position {
-                SuppressionPosition::OwnLine => suppression.value = ContentMode::Verbatim,
-                SuppressionPosition::EndOfLine => suppression.enclosing = ContentMode::Verbatim,
-                SuppressionPosition::Inline => suppression.key = ContentMode::Verbatim,
+                InputPlacement::Leading => suppression.value = ContentMode::Verbatim,
+                InputPlacement::Trailing => suppression.enclosing = ContentMode::Verbatim,
+                InputPlacement::Inline => suppression.key = ContentMode::Verbatim,
             }
         }
         for position in self.suppression_positions(after, value_start) {
             match position {
-                SuppressionPosition::EndOfLine => suppression.enclosing = ContentMode::Verbatim,
-                SuppressionPosition::OwnLine | SuppressionPosition::Inline => {
+                InputPlacement::Trailing => suppression.enclosing = ContentMode::Verbatim,
+                InputPlacement::Leading | InputPlacement::Inline => {
                     suppression.value = ContentMode::Verbatim;
                 }
             }

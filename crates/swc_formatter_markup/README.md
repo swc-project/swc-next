@@ -35,17 +35,17 @@ insert a visible space around the script.
 
 When embedded formatting is disabled or a guest declines a script or style
 body, SWC preserves the original indentation if a line continuation or
-template literal could make it part of a value. Prettier 3.10.1 can insert
+template literal could make it part of a value. Prettier 3.10.2 can insert
 spaces into a continued string when reindenting the surrounding tag.
 
 In embedded SVG, SWC honors inherited `xml:space="preserve"` until a descendant
 resets it with `xml:space="default"`. For example, `<text xml:space="preserve">A  B</text>`
-keeps both spaces. Prettier 3.10.1 collapses them, changing the rendered label.
+keeps both spaces. Prettier 3.10.2 collapses them, changing the rendered label.
 
 In JavaScript HTML templates, SWC formats static attribute values such as
 `style="color:red"` and `class="a   b"`. An interpolation in one attribute
 keeps that value out of CSS parsing and class whitespace normalization.
-Prettier 3.10.1 [skips these operations for embedded HTML](https://github.com/prettier/prettier/pull/7556#discussion_r376439367)
+Prettier 3.10.2 [skips these operations for embedded HTML](https://github.com/prettier/prettier/pull/7556#discussion_r376439367)
 even when the value is static.
 
 Run the [Prettier comparisons](../../tasks/testsuite/README.md#formatter-conformance)

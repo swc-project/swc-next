@@ -1,0 +1,14 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const text = /** @type {string} */ 1..toFixed();
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const text = /** @type {string} */ 1..toFixed();
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const text = /** @type {string} */ 1..toFixed()

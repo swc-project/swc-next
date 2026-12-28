@@ -1,0 +1,46 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+switch (value) {
+  case 1+2: /* prettier-ignore */
+    // prettier-ignore
+    ;[a,   b].forEach(f)
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+switch (value) {
+  case 1+2: /* prettier-ignore */
+    // prettier-ignore
+    [a,   b].forEach(f);
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
+---------- Output ----------
+switch (value) {
+  case 1+2: /* prettier-ignore */
+    // prettier-ignore
+    ;[a,   b].forEach(f)
+}
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
+---------- Output ----------
+switch (value) {
+	case 1+2: /* prettier-ignore */
+		// prettier-ignore
+		[a,   b].forEach(f);
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineEnding":"crlf","lineWidth":1,"semicolons":"as-needed"}
+---------- Output ----------
+switch (
+  value
+) {
+  case 1+2: /* prettier-ignore */
+    // prettier-ignore
+    ;[a,   b].forEach(f)
+}

@@ -3,11 +3,16 @@
 mod array;
 mod cursor;
 mod directives;
+mod ownership;
 mod punctuation;
 
 pub(super) use array::ArrayCommentOwner;
 pub(super) use cursor::{CommentCursor, comments_in_range};
 pub(super) use directives::FileCommentAnalysis;
+pub(super) use ownership::{
+    CommentOwner, CommentRun, CommentTargets, GapOwnership, InputPlacement,
+    Separator as CommentSeparator,
+};
 pub(super) use punctuation::{PunctuationDestination, PunctuationTail};
 
 use swc_next_ecma_ast::{Comment, CommentKind, Span};
@@ -437,13 +442,6 @@ pub(super) struct PreparedLeadingCommentGap {
     pub(super) gap: CommentGap,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum LineAttachment {
-    Leading,
-    Trailing,
-    Dangling,
-}
-
 /// Placement facts belong to the actual source run, not its eventual Doc.
 #[derive(Clone, Copy)]
 pub(super) struct PreparedLineFact {
@@ -455,14 +453,13 @@ pub(super) struct PreparedLineFact {
 }
 
 impl PreparedLineFact {
-    pub(super) fn attachment(self, has_preceding: bool, has_following: bool) -> LineAttachment {
-        if has_following && (self.run_starts_line || !has_preceding) {
-            LineAttachment::Leading
-        } else if has_preceding {
-            LineAttachment::Trailing
+    pub(super) fn owner(self, has_preceding: bool, has_following: bool) -> CommentOwner {
+        let placement = if self.run_starts_line {
+            InputPlacement::Leading
         } else {
-            LineAttachment::Dangling
-        }
+            InputPlacement::Trailing
+        };
+        placement.owner(has_preceding, has_following, false)
     }
 
     fn movable(self) -> bool {
@@ -1013,16 +1010,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         (comment.kind == CommentKind::Line).then(|| PreparedLineFact {
             comment,
             run_start: start,
-            current_starts_line: if ordinary {
-                self.layout_line_starts_line(comment.span.start)
-            } else {
-                self.source_line_starts_line(comment.span.start)
-            },
-            run_starts_line: if ordinary {
-                self.layout_line_starts_line(start)
-            } else {
-                self.source_line_starts_line(start)
-            },
+            current_starts_line: self.layout_line_starts_line(comment.span.start),
+            run_starts_line: self.source_position_starts_line(start),
             ordinary,
         })
     }
@@ -1073,7 +1062,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return (ordinary_prefix
                     && (has_following || inline_prefix)
                     && fact.movable()
-                    && fact.attachment(true, has_following) == LineAttachment::Trailing)
+                    && fact.owner(true, has_following) == CommentOwner::Preceding)
                     .then_some(PreparedTrailingRun {
                         comments: &comments[..index + 1],
                         source_end,
@@ -1092,7 +1081,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let gap = if boundary
             .comments
             .last()
-            .is_some_and(|comment| self.source_line_starts_line(comment.span.start))
+            .is_some_and(|comment| self.source_position_starts_line(comment.span.start))
         {
             CommentGap::Source(self.source_line_constraint(boundary.end(), target.start))
         } else {
@@ -1112,7 +1101,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let fact = self.prepare_source_comment(comment, &mut source_run);
             blocks &= comment.kind == CommentKind::Block;
             if let Some(fact) = fact {
-                if !fact.movable() || fact.attachment(true, true) != LineAttachment::Trailing {
+                if !fact.movable() || fact.owner(true, true) != CommentOwner::Preceding {
                     return PreparedBoundaryComments::Preserved(gap);
                 }
                 let run = PreparedTrailingRun {
@@ -1172,47 +1161,51 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         source_end: u32,
         following_start: Option<u32>,
     ) -> (&'ast [Comment], &'ast [Comment]) {
-        let mut trailing_count = 0;
-        let mut previous_end = source_end;
-        for (index, comment) in comments.iter().enumerate() {
-            if self.source_line_breaks(previous_end, comment.span.start) != 0
-                || index >= before_separator
-                    && self.is_jsdoc(*comment)
-                    && self.source(comment.span).contains('@')
-            {
-                break;
-            }
-            previous_end = comment.span.end;
-            let next_start = comments
-                .get(index + 1)
-                .map(|next| next.span.start)
-                .or(following_start);
-            if index < before_separator {
-                trailing_count = index + 1;
-            }
-            if comment.kind == CommentKind::Line
-                || next_start
-                    .is_none_or(|start| self.source_line_breaks(comment.span.end, start) != 0)
-            {
-                trailing_count = index + 1;
-                break;
-            }
+        if comments.is_empty() {
+            return (comments, comments);
         }
-        comments.split_at(trailing_count)
-    }
-
-    /// Reference input normalizes CR/CRLF before attachment. Its backwards
-    /// newline check skips SPACE/TAB only; run gaps use ECMA whitespace instead.
-    fn source_line_starts_line(&self, position: u32) -> bool {
-        self.ast.source()[..position as usize]
-            .trim_end_matches([' ', '\t'])
-            .chars()
-            .next_back()
-            .is_some_and(|character| matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+        let Some(end) = following_start else {
+            // A terminal item is the sole candidate. Keep comments that
+            // start a source line on their own side of the closing gap.
+            let mut end = source_end;
+            let count = comments
+                .iter()
+                .take_while(|comment| {
+                    let inline = self.source_line_breaks(end, comment.span.start) == 0;
+                    end = comment.span.end;
+                    inline
+                })
+                .count();
+            return comments.split_at(count);
+        };
+        let comma = before_separator
+            .checked_sub(1)
+            .and_then(|index| comments.get(index))
+            .map(|comment| comment.span.end);
+        self.separator_ownership(
+            Span::new(source_end, end),
+            comments,
+            CommentSeparator::Comma(comma),
+        )
+        .split(comments)
     }
 
     pub(super) fn comment_is_alignable(&self, comment: Comment) -> Result<bool, FormatError> {
         Ok(self.prepare_comment(comment)?.is_alignable())
+    }
+
+    /// Walk the comments immediately preceding a token. A separator ends
+    /// lexical attachment even when its empty statement has no comment owner.
+    pub(super) fn lexical_head_comments<'a>(
+        &'a self,
+        comments: &'a [Comment],
+        mut end: u32,
+    ) -> impl Iterator<Item = Comment> + 'a {
+        comments.iter().rev().copied().take_while(move |comment| {
+            let gap = self.source(Span::new(comment.span.end, end));
+            end = comment.span.start;
+            gap.chars().rev().all(is_source_whitespace)
+        })
     }
 
     pub(super) fn comment_binding(
@@ -1220,21 +1213,40 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &[Comment],
         target: Option<Span>,
     ) -> CommentBinding {
+        if comments.is_empty() {
+            return CommentBinding::Unbound;
+        }
+        self.comment_binding_with_targets(comments, target, target)
+    }
+
+    /// A bound JSDoc carries the whole head, including any suppression.
+    /// Without one, a suppression may have a different source target.
+    pub(super) fn comment_binding_with_targets(
+        &self,
+        comments: &[Comment],
+        jsdoc_target: Option<Span>,
+        suppression_target: Option<Span>,
+    ) -> CommentBinding {
         if comments
             .iter()
             .any(|&comment| self.comment_requires_line_start(comment))
         {
             return CommentBinding::SourceBound;
         }
-        if (self.has_suppression || self.has_jsdoc)
+        let target = if self.has_head_annotations
+            && comments.iter().any(|&comment| self.is_jsdoc(comment))
+        {
+            jsdoc_target
+        } else if self.has_suppression
             && comments
                 .iter()
-                .any(|&comment| self.is_jsdoc(comment) || self.has_suppression_in(comment.span))
+                .any(|comment| self.has_suppression_in(comment.span))
         {
-            target.map_or(CommentBinding::SourceBound, CommentBinding::BoundTo)
+            suppression_target
         } else {
-            CommentBinding::Unbound
-        }
+            return CommentBinding::Unbound;
+        };
+        target.map_or(CommentBinding::SourceBound, CommentBinding::BoundTo)
     }
 
     fn prepare_comment(&self, comment: Comment) -> Result<PreparedComment<'ast>, FormatError> {
@@ -1968,6 +1980,64 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             previous = comment.span.end;
         }
         Ok(())
+    }
+
+    /// Keep a separator between owners that cannot be printed as a single
+    /// trailing prefix. The caller owns the break before the following head.
+    pub(super) fn format_separated_comments(
+        &mut self,
+        separator: &'static str,
+        comments: &'ast [Comment],
+        owners: Option<&GapOwnership>,
+        released: Option<u32>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<bool, FormatError> {
+        let (trailing, middle, resumed) = match owners {
+            Some(gap) if gap.overlaps() => {
+                let (trailing, rest) = comments.split_at(
+                    comments.partition_point(|comment| comment.span.start < gap.leading_start),
+                );
+                let (middle, resumed) = rest.split_at(
+                    rest.partition_point(|comment| comment.span.start < gap.trailing_restart),
+                );
+                (trailing, middle, resumed)
+            }
+            _ => (comments, &[][..], &[][..]),
+        };
+        self.comments.claim(trailing)?;
+        let mut terminated = false;
+        if let Some(start) = released {
+            self.format_comment_run(trailing, CommentRunLayout::ReleasedTail(start), writer)?;
+        } else {
+            for (index, line) in trailing
+                .split_inclusive(|comment| comment.kind == CommentKind::Line)
+                .enumerate()
+            {
+                if index != 0 {
+                    writer.hard_line();
+                    writer.text(separator);
+                    terminated = true;
+                }
+                self.format_inline_trailing_comments(line, writer)?;
+            }
+        }
+        if let [first, ..] = middle {
+            writer.hard_line();
+            let end = middle[middle.len() - 1].span.end;
+            self.format_indented_source_gap(
+                Span::new(first.span.start, end),
+                SourceCommentText::ReindentOwnLine,
+                writer,
+            )?;
+        }
+        if !resumed.is_empty() {
+            writer.hard_line();
+            writer.text(separator);
+            self.comments.claim(resumed)?;
+            self.format_inline_trailing_comments(resumed, writer)?;
+            terminated = true;
+        }
+        Ok(terminated)
     }
 
     pub(super) fn format_inline_trailing_comments(

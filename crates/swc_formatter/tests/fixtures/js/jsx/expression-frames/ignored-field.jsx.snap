@@ -1,0 +1,19 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+class View { item = /* prettier-ignore */ /** @type {Item} */ <Panel   x="y"/>; }
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+class View {
+  item = /* prettier-ignore */ /** @type {Item} */ <Panel   x="y"/>;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24}
+---------- Output ----------
+class View {
+  item =
+    /* prettier-ignore */ /** @type {Item} */ <Panel   x="y"/>;
+}

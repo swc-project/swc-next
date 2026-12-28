@@ -7,12 +7,12 @@ class A { value?: number | string /* prettier-ignore */; }
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 class A {
-  value?: number | string /* prettier-ignore */;
+  value?: number | string; /* prettier-ignore */
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 class A {
-  value?: number | string /* prettier-ignore */;
+  value?: number | string /* prettier-ignore */
 }

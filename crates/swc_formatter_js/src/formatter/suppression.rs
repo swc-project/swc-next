@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::{
     Formatter,
-    comments::SourceCommentText,
+    comments::{GapOwnership, InputPlacement, SourceCommentText},
     line_layout::LineConstraint,
     source::{is_source_horizontal_whitespace, is_source_whitespace},
 };
@@ -19,7 +19,6 @@ pub(super) enum ContentMode {
 #[derive(Clone, Copy)]
 pub(super) enum DelimitedFollowing {
     Node,
-    ModuleSpecifier,
     End,
 }
 
@@ -34,7 +33,6 @@ pub(super) struct DelimitedSourceGap {
     pub(super) source: Span,
     pub(super) end: u32,
     pub(super) following: LineConstraint,
-    pub(super) ends_in_line_comment: bool,
     pub(super) leading_line: bool,
     pub(super) contains_line: bool,
     break_parent: bool,
@@ -47,6 +45,15 @@ pub(super) struct DelimitedSuppression {
 }
 
 impl DelimitedSuppression {
+    pub(super) fn from_owners(target: Span, owners: GapOwnership) -> Option<Self> {
+        let preceding = (owners.targets.preceding == ContentMode::Verbatim).then_some(target);
+        let following = owners.targets.following;
+        (preceding.is_some() || following == ContentMode::Verbatim).then_some(Self {
+            preceding,
+            following,
+        })
+    }
+
     pub(super) fn item_mode(item: Span, leading: ContentMode, tail: Option<Self>) -> ContentMode {
         if tail.is_some_and(|source| source.preceding == Some(item)) {
             ContentMode::Verbatim
@@ -64,13 +71,6 @@ pub(super) enum TrailingSuppression {
     Terminal,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum SuppressionPosition {
-    OwnLine,
-    EndOfLine,
-    Inline,
-}
-
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn has_suppression_in(&self, span: Span) -> bool {
         let first = self
@@ -86,7 +86,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         comments: &[Comment],
         following_start: u32,
-    ) -> Option<SuppressionPosition> {
+    ) -> Option<InputPlacement> {
         if !self.has_suppression {
             return None;
         }
@@ -99,75 +99,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &'a self,
         comments: &'a [Comment],
         following_start: u32,
-    ) -> impl Iterator<Item = SuppressionPosition> + 'a {
+    ) -> impl Iterator<Item = InputPlacement> + 'a {
         self.suppressed_comment_runs(comments, following_start)
             .map(|(_, position)| position)
     }
 
-    /// Physical runs stop at punctuation and line breaks and share source placement.
-    /// Syntax owners resolve each marker's actual target, including Block/Line differences.
+    /// Filter complete source runs only after their physical boundaries are known.
     pub(super) fn suppressed_comment_runs<'a>(
         &'a self,
         comments: &'a [Comment],
         following_start: u32,
-    ) -> impl Iterator<Item = (&'a [Comment], SuppressionPosition)> + 'a {
-        self.suppression_runs_with_remainder(comments)
-            .map(move |(run, remaining)| {
-                let following = remaining
-                    .first()
-                    .map_or(following_start, |comment| comment.span.start);
-                let position =
-                    self.source_comment_run_position(run[0], run[run.len() - 1], following);
-                (run, position)
-            })
-    }
-
-    fn suppression_runs_with_remainder<'a>(
-        &'a self,
-        comments: &'a [Comment],
-    ) -> impl Iterator<Item = (&'a [Comment], &'a [Comment])> + 'a {
-        let mut remaining = if self.has_suppression { comments } else { &[] };
-        remaining
-            .chunk_by(|left, right| {
-                self.source(Span::new(left.span.end, right.span.start))
-                    .chars()
-                    .all(|character| {
-                        is_source_whitespace(character)
-                            && !matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-                    })
-            })
-            .filter_map(move |run| {
-                remaining = &remaining[run.len()..];
-                (self.content_mode(run) == ContentMode::Verbatim).then_some((run, remaining))
-            })
-    }
-
-    /// Physical placement belongs to the original run and its actual next frontier.
-    pub(super) fn source_comment_run_position(
-        &self,
-        first: Comment,
-        last: Comment,
-        following: u32,
-    ) -> SuppressionPosition {
-        if self.source_position_starts_line(first.span.start) {
-            SuppressionPosition::OwnLine
-        } else if self.comment_run_ends_line(last, following) {
-            SuppressionPosition::EndOfLine
-        } else {
-            SuppressionPosition::Inline
-        }
-    }
-
-    pub(super) fn comment_run_ends_line(&self, last: Comment, following: u32) -> bool {
-        last.kind == CommentKind::Line
-            || self
-                .source(Span::new(last.span.end, following))
-                .chars()
-                .find(|&character| {
-                    !is_source_whitespace(character)
-                        || matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
-                })
-                .is_some_and(|character| matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+    ) -> impl Iterator<Item = (&'a [Comment], InputPlacement)> + 'a {
+        let comments = if self.has_suppression { comments } else { &[] };
+        self.comment_runs(comments, following_start)
+            .filter(|run| self.content_mode(run.comments) == ContentMode::Verbatim)
+            .map(|run| (run.comments, run.placement(self)))
     }
 
     pub(super) fn content_mode(&self, comments: &[Comment]) -> ContentMode {
@@ -184,7 +130,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// Whether this source gap selects verbatim content, even after its comments were printed.
     pub(super) fn source_content_mode(&self, gap: Span) -> ContentMode {
-        if self.has_suppression_in(gap) {
+        if self.has_suppression && self.has_suppression_in(gap) {
             ContentMode::Verbatim
         } else {
             ContentMode::Formatted
@@ -197,10 +143,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         end: u32,
         following: DelimitedFollowing,
     ) -> Option<DelimitedSuppression> {
-        if !self.has_suppression_in(Span::new(target.end, end)) {
+        if !self.has_suppression || !self.has_suppression_in(Span::new(target.end, end)) {
             return None;
         }
-        Some(self.resolve_delimited_suppression(target, end, following))
+        self.delimited_ownership(target, end, following)
+            .and_then(|owners| DelimitedSuppression::from_owners(target, owners))
     }
 
     pub(super) fn list_item_mode(
@@ -231,39 +178,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         )
     }
 
-    fn resolve_delimited_suppression(
-        &self,
-        target: Span,
-        end: u32,
-        following: DelimitedFollowing,
-    ) -> DelimitedSuppression {
-        let span = Span::new(target.end, end);
-        let comments = self.source_comments_in_range(span);
-        let mut preceding_target = None;
-        let mut following_mode = ContentMode::Formatted;
-        for (run, remaining) in self.suppression_runs_with_remainder(comments) {
-            let after = run[run.len() - 1];
-            let next = remaining.first().map_or(end, |comment| comment.span.start);
-            let end_of_line = self.comment_run_ends_line(after, next);
-            let preceding = matches!(following, DelimitedFollowing::End)
-                || matches!(following, DelimitedFollowing::ModuleSpecifier) && end_of_line
-                || !self.source_position_starts_line(run[0].span.start)
-                    && (end_of_line
-                        || self
-                            .find_comma(Span::new(after.span.end, end), remaining)
-                            .is_some());
-            if preceding {
-                preceding_target = Some(target);
-            } else {
-                following_mode = ContentMode::Verbatim;
-            }
-        }
-        DelimitedSuppression {
-            preceding: preceding_target,
-            following: following_mode,
-        }
-    }
-
     /// Preserve an effective trailing ignore's complete delimiter relationship.
     /// Node and slot ownership are resolved before this claims the borrowed run.
     pub(super) fn prepare_delimited_source_gap(
@@ -271,50 +185,45 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         gap: Span,
         following: DelimitedFollowing,
     ) -> DelimitedSourceGap {
-        let comments = self.source_comments_in_range(gap);
-        let mut source_end = gap.start;
+        // A line comment owns its trailing whitespace. Only trim the source
+        // after the final comment, where a separator may still follow it.
+        let last = self.source_comments_in_range(gap).last();
+        let suffix = last.map_or(gap.start, |comment| comment.span.end);
+        let remainder = self
+            .source(Span::new(suffix, gap.end))
+            .trim_end_matches(is_source_whitespace);
+        let source_end = suffix + remainder.len() as u32;
+        let last = last.filter(|_| remainder.is_empty());
+
+        // The first line break decides both constraints. A final line
+        // comment cannot contain one, so its body need not be scanned.
+        let line_comment = last.filter(|comment| comment.kind == CommentKind::Line);
+        let limit = line_comment.map_or(source_end, |comment| comment.span.start);
         let mut leading = true;
         let mut leading_line = false;
-        let mut saw_line = false;
         let mut contains_line = false;
-        for (index, character) in self.source(gap).char_indices() {
+        for character in self.source(Span::new(gap.start, limit)).chars() {
             if matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
-                saw_line = true;
-                leading_line |= leading;
+                leading_line = leading;
+                contains_line = true;
+                break;
             }
-            if !is_source_whitespace(character) {
-                leading = false;
-                source_end = gap.start + index as u32 + character.len_utf8() as u32;
-                contains_line = saw_line;
-            }
-        }
-        leading_line &= source_end != gap.start;
-        // A line comment owns its trailing horizontal whitespace. The borrowed
-        // source span must cover the same comment the cursor will claim.
-        let last = comments
-            .last()
-            .filter(|comment| source_end <= comment.span.end);
-        if let Some(comment) = last {
-            source_end = comment.span.end;
+            leading &= is_source_whitespace(character);
         }
         let constraint = match following {
-            DelimitedFollowing::Node | DelimitedFollowing::ModuleSpecifier if last.is_some() => {
+            DelimitedFollowing::Node if last.is_some() => {
                 self.source_line_constraint(source_end, gap.end)
             }
-            DelimitedFollowing::Node | DelimitedFollowing::ModuleSpecifier => {
-                LineConstraint::Unconstrained
-            }
+            DelimitedFollowing::Node => LineConstraint::Unconstrained,
             DelimitedFollowing::End => LineConstraint::Unconstrained,
         };
         DelimitedSourceGap {
             source: Span::new(gap.start, source_end),
             end: source_end,
             following: constraint,
-            ends_in_line_comment: last.is_some_and(|comment| comment.kind == CommentKind::Line),
             leading_line,
             contains_line,
-            break_parent: matches!(following, DelimitedFollowing::End)
-                && last.is_some_and(|comment| comment.kind == CommentKind::Line),
+            break_parent: matches!(following, DelimitedFollowing::End) && line_comment.is_some(),
         }
     }
 

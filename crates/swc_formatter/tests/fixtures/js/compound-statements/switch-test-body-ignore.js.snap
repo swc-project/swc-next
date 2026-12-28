@@ -7,21 +7,24 @@ switch (x) {case /* prettier-ignore */ 1+2: /* prettier-ignore */ f( 1 );}
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 switch (x) {
-  case /* prettier-ignore */ 1+2: /* prettier-ignore */ f( 1 );
+  case /* prettier-ignore */ 1+2:
+    /* prettier-ignore */ f( 1 );
 }
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 switch (x) {
-  case /* prettier-ignore */ 1+2: /* prettier-ignore */ f( 1 )
+  case /* prettier-ignore */ 1+2:
+    /* prettier-ignore */ f( 1 )
 }
 
 ---------- Options ----------
 {"indentStyle":"tab","lineWidth":80,"trailingCommas":"none"}
 ---------- Output ----------
 switch (x) {
-	case /* prettier-ignore */ 1+2: /* prettier-ignore */ f( 1 );
+	case /* prettier-ignore */ 1+2:
+		/* prettier-ignore */ f( 1 );
 }
 
 ---------- Options ----------
@@ -30,5 +33,6 @@ switch (x) {
 switch (
   x
 ) {
-  case /* prettier-ignore */ 1+2: /* prettier-ignore */ f( 1 )
+  case /* prettier-ignore */ 1+2:
+    /* prettier-ignore */ f( 1 )
 }

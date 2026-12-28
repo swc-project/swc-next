@@ -54,13 +54,18 @@ breaks in the Doc. The printer needs no knowledge of the grammar.
 
 ### Comments and verbatim text
 
-The language determines [comment ownership] from the original source.
+The language resolves [comment ownership] once from the original syntax
+and input placement. For `prettier-ignore`, it derives the [ignore target]
+from that owner, then determines the extent of the [protected content].
+Layout uses these decisions when choosing output placement.
+
 [GraphQL] reads comments in gaps between tokens. [Markup] handles comment
 nodes alongside other children. [JavaScript] keeps a flat comment list and
 uses a separate [cursor] for emission.
 
-Verbatim output copies the selected owner's source interval. A parent
-can preserve a gap or delimiter while still formatting the child.
+For `prettier-ignore`, copy the protected content verbatim.
+The surrounding syntax still controls its own punctuation. A parent can
+also preserve a gap or delimiter while formatting the child.
 
 ## Document model
 
@@ -122,8 +127,10 @@ See [JavaScript templates] for an example.
 
 - **Fixtures** exercise syntax, options, and widths. Check reparsing,
   both formatting passes, and source and AST agreement where supported.
-  Use structural or behavioral checks for sensitive cases. Core tests
-  exercise Doc layout independently of syntax.
+  Use structural or behavioral checks for sensitive cases. For comments,
+  compare owners in source order and check each directive's target and
+  protected content. Text can stabilize even when a directive changes
+  targets. Core tests exercise Doc layout independently of syntax.
 - **[Conformance]** reports mismatches, unsupported syntax, parse errors,
   panics, and idempotence failures separately. Whole files use stable
   Prettier output as the reference. Migration measures how often SWC
@@ -152,6 +159,8 @@ an upstream report if Prettier also exhibits the issue.
 [Markdown]: ../../crates/swc_formatter/src/markdown.rs
 [range Doc]: ../../crates/swc_formatter_host/src/range.rs
 [comment ownership]: FormatterInvariants.md#comment-ownership
+[ignore target]: FormatterInvariants.md#prettier-ignore
+[protected content]: FormatterInvariants.md#protected-content
 [GraphQL]: ../../crates/swc_formatter_graphql/src/syntax.rs
 [Markup]: ../../crates/swc_formatter_markup/src/children/content.rs
 [cursor]: FormatterJavaScript.md#comment-lookup-and-emission

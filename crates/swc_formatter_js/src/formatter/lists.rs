@@ -6,7 +6,9 @@ mod sequence;
 pub(super) use sequence::{DelimitedSequence, ListPosition, SequenceHead};
 
 use super::Formatter;
-use super::comments::{CommentRunLayout, SourceSeparatorPacket, SourceSeparatorTransition};
+use super::comments::{
+    CommentRunLayout, GapOwnership, SourceSeparatorPacket, SourceSeparatorTransition,
+};
 use super::line_layout::{FlatSeparator, LineConstraint};
 
 use super::suppression::{ContentMode, DelimitedFollowing, DelimitedSuppression};
@@ -22,7 +24,6 @@ pub(super) enum FollowingItem {
     /// The enclosing syntax prepared the real owner beyond this closing delimiter.
     ResolvedTerminal(DelimitedSuppression),
     Node(Span),
-    ModuleSpecifier(Span),
     Elision {
         node: Option<Span>,
         holes: usize,
@@ -33,28 +34,33 @@ impl FollowingItem {
     fn node(self) -> Option<Span> {
         match self {
             Self::End | Self::ResolvedTerminal(_) => None,
-            Self::Node(span) | Self::ModuleSpecifier(span) => Some(span),
+            Self::Node(span) => Some(span),
             Self::Elision { node, .. } => node,
         }
     }
 
-    fn suppression(
+    fn ownership(
         self,
         formatter: &Formatter<'_, '_>,
         item: Span,
         list_end: u32,
-    ) -> Option<DelimitedSuppression> {
+    ) -> Option<GapOwnership> {
         let (end, owner) = match self {
-            Self::ResolvedTerminal(source) => return Some(source),
-            _ if !formatter.has_suppression => return None,
+            Self::ResolvedTerminal(_) => return None,
             Self::End | Self::Elision { node: None, .. } => (list_end, DelimitedFollowing::End),
             Self::Node(node)
             | Self::Elision {
                 node: Some(node), ..
             } => (node.start, DelimitedFollowing::Node),
-            Self::ModuleSpecifier(node) => (node.start, DelimitedFollowing::ModuleSpecifier),
         };
-        formatter.delimited_suppression(item, end, owner)
+        formatter.delimited_ownership(item, end, owner)
+    }
+
+    fn suppression(self, item: Span, owners: Option<GapOwnership>) -> Option<DelimitedSuppression> {
+        match self {
+            Self::ResolvedTerminal(source) => Some(source),
+            _ => owners.and_then(|gap| DelimitedSuppression::from_owners(item, gap)),
+        }
     }
 }
 
@@ -149,7 +155,7 @@ pub(super) struct PreparedItem {
     pub(super) mode: ContentMode,
     trailing_comma: TrailingCommaPolicy,
     omit_source_terminal_comma: bool,
-    suppression: Option<DelimitedSuppression>,
+    owners: Option<GapOwnership>,
     separator_spacing: SeparatorSpacing,
     layout: ListLayout,
     /// A source-owned separator also publishes the next item's content mode.
@@ -157,6 +163,10 @@ pub(super) struct PreparedItem {
 }
 
 impl PreparedItem {
+    fn suppression(&self) -> Option<DelimitedSuppression> {
+        self.following.suppression(self.item_span, self.owners)
+    }
+
     pub(super) fn leading_gap(&self) -> Span {
         Span::new(self.span.start, self.item_span.start)
     }
@@ -189,6 +199,11 @@ impl PreparedItem {
 
     pub(super) fn has_trailing_comments(&self, formatter: &Formatter<'_, '_>) -> bool {
         let gap = self.trailing_gap();
+        if let Some(owners) = self.owners
+            && matches!(self.following, FollowingItem::Node(_))
+        {
+            return owners.trailing_end > gap.start;
+        }
         let comments = formatter.source_comments_in_range(gap);
         !comments.is_empty()
             && !formatter
@@ -217,7 +232,7 @@ impl PreparedItem {
     }
 
     pub(super) fn set_leading_mode(&mut self, mode: ContentMode) {
-        self.mode = DelimitedSuppression::item_mode(self.item_span, mode, self.suppression);
+        self.mode = DelimitedSuppression::item_mode(self.item_span, mode, self.suppression());
     }
 }
 
@@ -433,6 +448,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(item)
     }
 
+    #[cold]
+    fn prepare_list_ownership(
+        &self,
+        item: Span,
+        following: FollowingItem,
+        end: u32,
+        leading: ContentMode,
+    ) -> (Option<GapOwnership>, ContentMode) {
+        let owners = following.ownership(self, item, end);
+        let suppression = following.suppression(item, owners);
+        (
+            owners,
+            DelimitedSuppression::item_mode(item, leading, suppression),
+        )
+    }
+
     fn prepare_list_item(
         &self,
         item_span: Span,
@@ -442,15 +473,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         leading_mode: ContentMode,
         layout: ListLayout,
     ) -> PreparedItem {
-        let suppression = following.suppression(self, item_span, span.end);
+        // Only a directive needs the answer before the child is printed.
+        // Ordinary gaps are resolved from the same source when emitting the separator.
+        let (owners, mode) = if self.has_suppression {
+            self.prepare_list_ownership(item_span, following, span.end, leading_mode)
+        } else {
+            (None, leading_mode)
+        };
         PreparedItem {
             item_span,
             following,
             span,
-            mode: DelimitedSuppression::item_mode(item_span, leading_mode, suppression),
+            mode,
             omit_source_terminal_comma: false,
             trailing_comma,
-            suppression,
+            owners,
             separator_spacing: SeparatorSpacing::SourcePacket,
             layout,
             source_following_mode: None,
@@ -463,7 +500,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         comments: &'ast [Comment],
         opening: &ItemOpening,
     ) -> Option<SourceSeparatorPacket<'ast>> {
-        if item.suppression.is_some()
+        if item.suppression().is_some()
             || self.source_content_mode(item.leading_gap()) == ContentMode::Verbatim
         {
             return None;
@@ -471,25 +508,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.source_separator_packet(comments, item.item_span, opening.separator_transition)
     }
 
+    #[inline]
     pub(super) fn write_delimited_item_comments(
         &mut self,
         item: &PreparedItem,
         opening: ItemOpening,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
-        let gap = item.leading_gap();
-        let leading = self.comments.claim_between(gap)?;
-        if !leading.is_empty() {
-            let packet = self.delimited_item_comment_packet(item, leading, &opening);
-            self.format_list_item_opening(
-                item.item_span,
-                leading,
-                packet.as_ref(),
-                opening,
-                writer,
-            )?;
+        let leading = self.comments.claim_between(item.leading_gap())?;
+        if leading.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        self.format_delimited_item_head(item, leading, opening, writer)
+    }
+
+    #[cold]
+    fn format_delimited_item_head(
+        &self,
+        item: &PreparedItem,
+        leading: &'ast [Comment],
+        opening: ItemOpening,
+        writer: &mut Writer<'ast>,
+    ) -> Result<(), FormatError> {
+        let packet = self.delimited_item_comment_packet(item, leading, &opening);
+        self.format_list_item_opening(item.item_span, leading, packet.as_ref(), opening, writer)
     }
 
     pub(super) fn format_list_item_opening(

@@ -9,7 +9,7 @@ flush()
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
 // prettier-ignore
-report(  value  ) // observed
+report(  value  ); // observed
 flush();
 
 ---------- Options ----------

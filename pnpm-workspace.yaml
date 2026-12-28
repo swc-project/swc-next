@@ -16,7 +16,7 @@ catalog:
   cac: ^7.1.1
   cross-env: ^10.1.0
   playwright: ^1.66.1
-  prettier: 3.10.1
+  prettier: 3.10.2
   rsbuild-plugin-open-graph: ^1.1.3
   source-map: ^0.8.0
   tinypool: ^2.2.0

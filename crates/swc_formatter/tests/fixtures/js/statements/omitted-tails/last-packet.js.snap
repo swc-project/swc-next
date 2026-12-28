@@ -7,9 +7,11 @@ a;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-a; /* tail */
+a;
+/* tail */
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-a /* tail */
+a
+/* tail */

@@ -1,15 +1,11 @@
 //! Guard placement at a statement's emitted head and its leading comments.
 
-use swc_next_ecma_ast::{Comment, CommentKind};
+use swc_next_ecma_ast::Comment;
 
-use super::super::{
-    PreparedStatement, StatementBoundary, StatementPrinting, StatementSequenceKind,
-};
+use super::super::{PreparedStatement, StatementBoundary};
 use crate::formatter::Formatter;
-use crate::formatter::comments::{CommentBinding, NodeHead};
+use crate::formatter::comments::NodeHead;
 use crate::formatter::expressions::ExpressionStart;
-use crate::formatter::line_layout::LineConstraint;
-use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
 
@@ -27,119 +23,125 @@ impl StatementStart {
     pub(in crate::formatter::statements) fn after_unformatted(
         &mut self,
         previous: StatementBoundary,
-    ) {
+        needs_previous_terminator: impl FnOnce() -> Result<bool, FormatError>,
+    ) -> Result<(), FormatError> {
         if matches!(self.expression, ExpressionStart::StatementBarrier { .. }) {
-            return;
+            return Ok(());
         }
-        self.expression = if previous.has_terminator() || previous.guards_expression() {
+        let guarded = previous.has_terminator() || previous.guards_expression();
+        self.terminate_previous = !guarded && needs_previous_terminator()?;
+        self.expression = if guarded || self.terminate_previous {
             ExpressionStart::StatementGuarded
         } else {
             ExpressionStart::StatementPending
         };
+        Ok(())
     }
 
     #[inline(always)]
     pub(in crate::formatter::statements) fn resolve(
         formatter: &Formatter<'_, '_>,
-        preceding: Option<(StatementBoundary, LineConstraint)>,
-        first: Option<&StatementSequenceKind<'_>>,
-        current: &PreparedStatement<'_>,
+        preceding: Option<StatementBoundary>,
+        current: &PreparedStatement,
         mode: ContentMode,
-        leading: &[Comment],
     ) -> Self {
         let mut start = Self::GUARDED;
-        if formatter.options.semicolons == Semicolons::AsNeeded {
-            let first_case = matches!(first, Some(StatementSequenceKind::Case { .. }));
-            // The case opening can already have emitted the first statement's
-            // ignore packet. Its colon separates that target from prior code.
-            let mut guarded = first_case
-                && current.printing == StatementPrinting::Suppressed
-                && leading.is_empty();
-            if let Some((boundary, constraint)) = preceding {
-                start.terminate_previous = constraint == LineConstraint::SameLine
-                    && !boundary.has_terminator()
-                    && current.item.is_nonempty(formatter.ast);
-                guarded |= start.terminate_previous || boundary.guards_expression();
-            }
-            if !guarded {
-                start.expression = ExpressionStart::StatementPending;
-            }
-            if mode == ContentMode::Verbatim
-                && first_case
-                && leading.iter().any(|comment| {
-                    comment.kind == CommentKind::Line && formatter.has_suppression_in(comment.span)
-                })
-            {
-                start.expression = ExpressionStart::StatementGuarded;
-            }
-        }
-        if current
-            .prologue
-            .needs_barrier(current.item, mode, formatter.ast)
+        if formatter.options.semicolons == Semicolons::AsNeeded
+            && !preceding.is_some_and(StatementBoundary::guards_expression)
         {
+            start.expression = ExpressionStart::StatementPending;
+        }
+        if current.needs_directive_barrier(formatter, mode) {
             start.expression = ExpressionStart::StatementBarrier {
-                terminate_previous: first.is_none()
-                    && !start.terminate_previous
-                    && preceding.is_some_and(|(boundary, _)| !boundary.has_terminator()),
+                terminate_previous: preceding.is_some_and(|boundary| !boundary.has_terminator()),
             };
         }
         start
     }
 }
 
+/// The expression decides whether it needs a guard. Its annotation binding
+/// decides which side of the statement boundary can supply one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::formatter) enum GuardPlacement {
+    Expression,
+    /// First source position at which a comment must follow the guard.
+    BeforeComment(u32),
+    /// Source start of the head whose annotation crosses a line.
+    PreviousStatement(u32),
+}
+
+impl Formatter<'_, '_> {
+    /// The complete lexical head stays with a bound JSDoc, including any
+    /// directive that would change targets if separated by punctuation.
+    pub(in crate::formatter) fn statement_jsdoc_index(&self, head: &NodeHead<'_>) -> Option<usize> {
+        if !self.has_head_annotations {
+            return None;
+        }
+        let mut index = head.comments.len();
+        let mut bound = false;
+        for comment in self.lexical_head_comments(head.comments, head.content_start) {
+            bound = bound || self.is_jsdoc(comment);
+            index -= 1;
+        }
+        bound.then_some(index)
+    }
+}
+
+impl GuardPlacement {
+    pub(in crate::formatter::statements) fn for_asi(
+        formatter: &Formatter<'_, '_>,
+        comments: &[Comment],
+        target: u32,
+    ) -> Self {
+        let Some(index) = comments
+            .iter()
+            .position(|&comment| formatter.is_head_annotation(comment))
+        else {
+            return Self::Expression;
+        };
+        if formatter.source_line_breaks(comments[index].span.start, target) != 0 {
+            return Self::PreviousStatement(comments[index].span.start);
+        }
+        Self::BeforeComment(comments[index].span.start)
+    }
+}
+
 impl ExpressionStart {
-    /// Split the leading comments at the guard, if it must precede an annotation.
-    pub(in crate::formatter) fn guard_prefix_len(
-        self,
+    /// Resolve the pending statement guard and return the first comment
+    /// that must follow it, if any.
+    pub(in crate::formatter) fn resolve_head_guard(
+        &mut self,
         formatter: &Formatter<'_, '_>,
         head: &NodeHead<'_>,
-        binding: CommentBinding,
+        placement: Option<GuardPlacement>,
     ) -> Option<usize> {
-        let comments = head.comments;
-        if !self.needs_statement_guard() || comments.is_empty() {
+        if !self.needs_statement_guard() || head.comments.is_empty() {
             return None;
         }
-        let source = formatter.ast.source();
-        let barrier = matches!(self, Self::StatementBarrier { .. });
-        if (barrier || source.as_bytes().get(head.content_start as usize) == Some(&b'('))
-            && comments.iter().any(|&comment| formatter.is_jsdoc(comment))
-        {
-            return Some(0);
+        if matches!(self, Self::StatementBarrier { .. }) {
+            // A directive barrier is an independent empty statement.
+            return formatter.statement_jsdoc_index(head);
         }
-        if barrier {
-            return None;
-        }
-
-        // Cross only the optimizer annotations adjacent to this expression.
-        // Earlier comments may belong to the file header, and an existing
-        // semicolon may already separate a marker from this expression.
-        let mut end = head.content_start;
-        let mut start = None;
-        for (index, comment) in comments.iter().enumerate().rev() {
-            if !comment.is_annotation(source)
-                || !source
-                    .get(comment.span.end as usize..end as usize)
-                    .is_some_and(|gap| gap.chars().all(is_source_whitespace))
-            {
-                break;
+        let placement = placement.unwrap_or_else(|| {
+            // A list start or newly exposed expression has no prepared predecessor.
+            GuardPlacement::for_asi(formatter, head.comments, head.content_start)
+        });
+        match placement {
+            GuardPlacement::PreviousStatement(_) => {
+                // A list start has no previous expression to separate.
+                *self = Self::StatementGuarded;
+                None
             }
-            start = Some(index);
-            end = comment.span.start;
+            GuardPlacement::BeforeComment(position) => {
+                // The previous statement may already have consumed a prefix.
+                let index = head
+                    .comments
+                    .partition_point(|comment| comment.span.start < position);
+                (index < head.comments.len()).then_some(index)
+            }
+            GuardPlacement::Expression => None,
         }
-        let start = start?;
-
-        // Keep an ignore directive with its target, but leave any preceding
-        // file header ahead of the guard.
-        if !binding.allows_relocation(None)
-            && let Some(bound) = comments[..start].iter().position(|comment| {
-                !formatter
-                    .comment_binding(std::slice::from_ref(comment), None)
-                    .allows_relocation(None)
-            })
-        {
-            return Some(bound);
-        }
-        Some(start)
     }
 
     pub(in crate::formatter) fn needs_statement_guard(self) -> bool {

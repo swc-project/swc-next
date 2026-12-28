@@ -9,7 +9,7 @@ use swc_next_ecma_ast::{
 use crate::formatter::comments::CommentRunLayout;
 use crate::formatter::property_keys::{PropertyKeyContext, PropertyKeyQuoting};
 use crate::formatter::source::is_source_whitespace;
-use crate::formatter::{Formatter, suppression::SuppressionPosition};
+use crate::formatter::{Formatter, comments::InputPlacement};
 use crate::{FormatError, document::Writer};
 
 const DECLARE: u8 = 1;
@@ -378,7 +378,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let inline = !self.has_suppression
             || self
                 .suppression_positions(comments, span.end)
-                .all(|position| matches!(position, SuppressionPosition::Inline));
+                .all(|position| matches!(position, InputPlacement::Inline));
         // A relocated comment follows the final prefix token.
         let requires_same_line = match expected_keyword {
             Some(keyword) => matches!(keyword, "async" | "accessor"),

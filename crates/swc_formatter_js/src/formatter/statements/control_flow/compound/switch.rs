@@ -2,21 +2,29 @@
 
 use super::super::ConditionLayout;
 use super::{CompoundBlock, CompoundGap, Formatter, GapLayout};
-use crate::formatter::comments::{CommentRunLayout, NodeHead, PreparedCommentAdjacency};
-use crate::formatter::expressions::ControlCondition;
+use crate::formatter::comments::{
+    CommentRunLayout, InputPlacement, NodeHead, PreparedCommentAdjacency, SourceCommentText,
+};
 use crate::formatter::expressions::{
-    ExpressionContext, ExpressionPosition, StringStatement, TailOwner,
+    ControlCondition, ExpressionContext, ExpressionPosition, TailOwner,
 };
 use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::statements::{
     CaseIncoming, EmptyBlock, IncomingStatement, StatementBodyLeading, StatementBoundary,
     StatementItem, StatementItems, StatementSequenceKind,
 };
-use crate::formatter::suppression::{ContentMode, DelimitedFollowing, SuppressionPosition};
+use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{FormatError, document::Writer};
 use swc_next_ecma_ast::{
     Comment, CommentKind, Expr, GetSpan, Span, Stmt, StmtData, SwitchCase, SwitchStatement,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaseBodyLayout {
+    Inline,
+    Aligned,
+    Indented,
+}
 
 struct PreparedCase<'ast> {
     node: SwitchCase,
@@ -25,13 +33,14 @@ struct PreparedCase<'ast> {
     test_mode: ContentMode,
     colon: u32,
     leading: CompoundGap<'ast>,
-    body_head: CompoundGap<'ast>,
+    header_tail: Span,
+    header_mode: ContentMode,
     incoming: Option<CaseIncoming>,
     trailing: CompoundGap<'ast>,
     following_mode: ContentMode,
     has_following: bool,
     first: Option<Stmt>,
-    adjacent_block: bool,
+    body_layout: CaseBodyLayout,
     colon_comments: &'ast [Comment],
     body_leading: StatementBodyLeading<'ast>,
 }
@@ -101,7 +110,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 first.map_or(opening, |node| node.span(ast).start),
             ) {
                 match position {
-                    SuppressionPosition::OwnLine if first.is_some() => {
+                    InputPlacement::Leading if first.is_some() => {
                         first_mode = ContentMode::Verbatim
                     }
                     _ => condition.mode = ContentMode::Verbatim,
@@ -111,8 +120,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if first_gap.has_suppression() {
             for position in self.suppression_positions(first_gap.comments, first_gap.span.end) {
                 match position {
-                    SuppressionPosition::EndOfLine => condition.mode = ContentMode::Verbatim,
-                    SuppressionPosition::Inline | SuppressionPosition::OwnLine => {
+                    InputPlacement::Trailing => condition.mode = ContentMode::Verbatim,
+                    InputPlacement::Inline | InputPlacement::Leading => {
                         first_mode = ContentMode::Verbatim
                     }
                 }
@@ -326,45 +335,125 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn protect_case_first(
+    /// A verbatim block keeps its interior and closing brace. Use the opening
+    /// line's depth, skipping any line breaks inside a prefix comment.
+    fn case_block_layout(
         &self,
-        first: Option<Stmt>,
-        incoming: &mut Option<CaseIncoming>,
-        nested_block: bool,
-    ) {
-        if matches!(incoming, Some(CaseIncoming::Statement(_))) {
-            return;
+        case: &PreparedCase<'ast>,
+        comments: &[Comment],
+        mut opening: u32,
+    ) -> CaseBodyLayout {
+        for &comment in comments.iter().rev() {
+            if self.comment_run_ends_line(comment, opening) {
+                break;
+            }
+            opening = comment.span.start;
         }
-        if let Some(CaseIncoming::Block { block, .. }) = *incoming {
-            if !nested_block {
-                *incoming = Some(CaseIncoming::Statement(IncomingStatement {
-                    span: block.span(self.ast),
+        let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
+        let gap = self.source(Span::new(case.colon + 1, opening));
+        let Some((_, indent)) = gap.rsplit_once(breaks) else {
+            return CaseBodyLayout::Inline;
+        };
+        let label = &self.ast.source()[..case.node.span(self.ast).start as usize];
+        if label
+            .strip_suffix(indent)
+            .is_some_and(|s| s.ends_with(breaks))
+        {
+            CaseBodyLayout::Aligned
+        } else {
+            CaseBodyLayout::Indented
+        }
+    }
+
+    /// Resolve the test, clause and body targets before emitting the colon.
+    fn prepare_case_suppression(
+        &self,
+        case: &mut PreparedCase<'ast>,
+        comments: &'ast [Comment],
+        head_end: u32,
+        last_empty: Option<u32>,
+    ) {
+        // The first run can trail the case even across discarded empty
+        // statements. Keep its comments separate from the source colon.
+        let after_colon =
+            &comments[comments.partition_point(|comment| comment.span.end <= case.colon)..];
+        if case.body_layout == CaseBodyLayout::Inline {
+            case.body_layout = self.case_block_layout(case, after_colon, head_end);
+        }
+        let suffix = match after_colon.first() {
+            Some(first) if !self.source_position_starts_line(first.span.start) => {
+                self.inline_comment_prefix(after_colon, first.span.start)
+            }
+            _ => &[],
+        };
+        let suffix_end = suffix.last().map_or(case.colon + 1, |last| last.span.end);
+        let mut body_start = head_end;
+        let mut nested = None;
+        for (run, position) in self.suppressed_comment_runs(comments, head_end) {
+            let start = run[0].span.start;
+            if case.test.is_some() {
+                let targets_test = match position {
+                    InputPlacement::Leading => false,
+                    InputPlacement::Trailing => start < suffix_end,
+                    InputPlacement::Inline => {
+                        start < case.colon
+                            || start < suffix_end && last_empty.is_some_and(|empty| start < empty)
+                    }
+                };
+                if targets_test || case.first.is_none() {
+                    // Keep a trailing directive on the test when an empty
+                    // statement between it and the body disappears.
+                    if start > case.colon && case.body_layout == CaseBodyLayout::Inline {
+                        case.body_layout = CaseBodyLayout::Indented;
+                    }
+                    case.test_mode = ContentMode::Verbatim;
+                    continue;
+                }
+            } else if last_empty.is_none() && matches!(position, InputPlacement::Trailing) {
+                // A default clause has no test. A line directive before a
+                // braced body can instead target the first statement inside it.
+                if let Some(first) = case.first
+                    && let StmtData::BlockStatement(block) = self.ast.stmt_data(first)
+                    && run.iter().all(|comment| {
+                        comment.kind == CommentKind::Line || !self.has_suppression_in(comment.span)
+                    })
+                {
+                    nested = Some(block);
+                } else {
+                    case.mode = ContentMode::Verbatim;
+                    return;
+                }
+                continue;
+            }
+            if let Some(first) = case.first {
+                case.incoming = Some(CaseIncoming::Statement(IncomingStatement {
+                    span: first.span(self.ast),
                     mode: ContentMode::Verbatim,
                 }));
+                if start > case.colon {
+                    body_start = body_start.min(start);
+                }
             }
-            return;
         }
-        let Some(first) = first else {
-            return;
-        };
-        if nested_block && let StmtData::BlockStatement(block) = self.ast.stmt_data(first) {
+        if case.incoming.is_none()
+            && let Some(block) = nested
+        {
             let mut body = CompoundBlock::new(block, EmptyBlock::Expanded);
             self.protect_block_first(&mut body);
-            if let Some(inner) = body.incoming {
-                if !matches!(incoming, Some(CaseIncoming::Statement(target)) if target.span == first.span(self.ast))
-                {
-                    *incoming = Some(CaseIncoming::Block {
-                        block,
-                        incoming: inner,
-                    });
-                }
-                return;
-            }
+            case.incoming = Some(match body.incoming {
+                Some(incoming) => CaseIncoming::Block { block, incoming },
+                None => CaseIncoming::Statement(IncomingStatement {
+                    span: block.span(self.ast),
+                    mode: ContentMode::Verbatim,
+                }),
+            });
         }
-        *incoming = Some(CaseIncoming::Statement(IncomingStatement {
-            span: first.span(self.ast),
-            mode: ContentMode::Verbatim,
-        }));
+        if case.first.is_none() {
+            case.header_tail.end = head_end;
+            return;
+        }
+        case.colon_comments =
+            &suffix[..suffix.partition_point(|comment| comment.span.start < body_start)];
     }
 
     fn prepare_case(
@@ -379,13 +468,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let keyword_end = span.start + if test.is_some() { 4 } else { 7 };
         let consequent = node.consequent(ast);
         let mut statements = consequent.iter().map(|id| ast.get_node_in_sub_range(id));
-        let mut empty_prefix = None;
+        let mut last_empty = None;
         let first = loop {
             let Some(statement) = statements.next() else {
                 break None;
             };
             match ast.stmt_data(statement) {
-                StmtData::EmptyStatement(empty) => empty_prefix = Some(empty),
+                StmtData::EmptyStatement(empty) => last_empty = Some(empty.span(ast).start),
                 _ => break Some(statement),
             }
         };
@@ -395,8 +484,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let head_end = first.map_or(span.end, |node| node.span(ast).start);
         let tail_start = test.map_or(keyword_end, |test| test.span(ast).end);
         let colon_gap = Span::new(tail_start, head_end);
-        let body_head = self.compound_gap(colon_gap);
-        let Some(colon) = self.find_token(colon_gap, body_head.comments, ":") else {
+        let comments = self.source_comments_in_range(colon_gap);
+        let Some(colon) = self.find_token(colon_gap, comments, ":") else {
             return Err(FormatError::unsupported(
                 "case colon boundary",
                 None,
@@ -418,101 +507,42 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             test_mode: self.content_mode(leading.comments),
             colon,
             leading,
-            body_head,
+            header_tail: Span::new(tail_start, colon + 1),
+            header_mode: self.content_mode(comments),
             incoming: None,
             trailing,
             following_mode: ContentMode::Formatted,
             has_following: following.is_some(),
             first,
-            adjacent_block,
+            body_layout: if adjacent_block {
+                CaseBodyLayout::Inline
+            } else {
+                CaseBodyLayout::Indented
+            },
             colon_comments: &[],
             body_leading: StatementBodyLeading::empty(),
         };
-        if body_head.has_suppression() {
-            let split = body_head
-                .comments
-                .partition_point(|comment| comment.span.end <= colon);
-            let (before, after) = body_head.comments.split_at(split);
-            if test.is_some() {
-                for position in self.suppression_positions(before, head_end) {
-                    if matches!(position, SuppressionPosition::OwnLine) && first.is_some() {
-                        self.protect_case_first(first, &mut prepared.incoming, false);
-                    } else {
-                        prepared.test_mode = ContentMode::Verbatim;
-                    }
-                }
-                for (run, position) in self.suppressed_comment_runs(after, head_end) {
-                    let before_empty = empty_prefix.is_some_and(|empty| {
-                        run.last()
-                            .is_some_and(|comment| comment.span.end <= empty.span(ast).start)
-                    });
-                    let header_line = run.iter().any(|&comment| {
-                        comment.kind == CommentKind::Line && self.has_suppression_in(comment.span)
-                    });
-                    if matches!(position, SuppressionPosition::EndOfLine) && !header_line
-                        || first.is_none()
-                        || before_empty && matches!(position, SuppressionPosition::Inline)
-                    {
-                        prepared.test_mode = ContentMode::Verbatim;
-                    } else {
-                        self.protect_case_first(first, &mut prepared.incoming, false);
-                    }
-                }
-            } else {
-                let default_comments = body_head.comments;
-                for (run, position) in self.suppressed_comment_runs(default_comments, head_end) {
-                    if empty_prefix.is_some() {
-                        self.protect_case_first(first, &mut prepared.incoming, false);
-                        continue;
-                    }
-                    match position {
-                        SuppressionPosition::EndOfLine => {
-                            for &comment in run {
-                                if !self.has_suppression_in(comment.span) {
-                                    continue;
-                                }
-                                if comment.kind == CommentKind::Line
-                                    && first.is_some_and(|first| {
-                                        matches!(ast.stmt_data(first), StmtData::BlockStatement(_))
-                                    })
-                                {
-                                    self.protect_case_first(first, &mut prepared.incoming, true);
-                                } else {
-                                    prepared.mode = ContentMode::Verbatim;
-                                }
-                            }
-                        }
-                        SuppressionPosition::Inline | SuppressionPosition::OwnLine => {
-                            self.protect_case_first(first, &mut prepared.incoming, false)
-                        }
-                    }
-                }
-            }
-        }
-        if trailing.has_suppression() {
-            for position in self.suppression_positions(trailing.comments, trailing.span.end) {
-                match position {
-                    SuppressionPosition::EndOfLine => prepared.mode = ContentMode::Verbatim,
-                    _ if following.is_none() => prepared.mode = ContentMode::Verbatim,
-                    _ => prepared.following_mode = ContentMode::Verbatim,
-                }
-            }
-        }
-        // The header owns a same-line suffix. The body owns its leading lines.
-        if !body_head.has_suppression()
-            && self
-                .comment_binding(body_head.comments, None)
-                .allows_relocation(None)
-            && let Some(first) = first
+        if prepared.header_mode == ContentMode::Verbatim {
+            self.prepare_case_suppression(&mut prepared, comments, head_end, last_empty);
+        } else if let Some(first) = first
+            && self.comment_binding(comments, None).allows_relocation(None)
         {
-            let split = body_head
-                .comments
-                .partition_point(|comment| comment.span.end <= colon);
-            let comments = &body_head.comments[split..];
+            // The header owns a same-line suffix. The body owns its leading lines.
+            let split = comments.partition_point(|comment| comment.span.end <= colon);
+            let comments = &comments[split..];
             let split = comments
                 .partition_point(|comment| self.line_breaks(colon + 1, comment.span.start) == 0);
             prepared.colon_comments = &comments[..split];
             prepared.body_leading = StatementBodyLeading::new(&comments[split..], Some(first));
+        }
+        if trailing.has_suppression() {
+            for position in self.suppression_positions(trailing.comments, trailing.span.end) {
+                match position {
+                    InputPlacement::Trailing => prepared.mode = ContentMode::Verbatim,
+                    _ if following.is_none() => prepared.mode = ContentMode::Verbatim,
+                    _ => prepared.following_mode = ContentMode::Verbatim,
+                }
+            }
         }
         Ok(prepared)
     }
@@ -555,10 +585,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             None
         };
         let mut colon_has_suffix = false;
-        if node.body_head.has_suppression() {
+        if node.header_mode == ContentMode::Verbatim {
             self.format_expression_tail(tail, writer)?;
+            self.format_indented_source_gap(
+                node.header_tail,
+                SourceCommentText::ReindentOwnLine,
+                writer,
+            )?;
         } else {
-            let start = node.body_head.span.start;
+            let start = node.header_tail.start;
             let tail = self.capture_expression_tail(Span::new(start, node.colon), tail)?;
             let comments = tail.as_ref().map_or(&[][..], |tail| tail.comments);
             let ends_line = comments
@@ -585,46 +620,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let statements = node.node.consequent(ast);
         let first = node.first;
-        let guarded_head = if self.options.semicolons == crate::Semicolons::AsNeeded
-            && node.body_head.has_suppression()
-            && let (Some(first), Some(CaseIncoming::Statement(incoming))) = (first, node.incoming)
-            && first.span(ast) == incoming.span
-            && let StmtData::ExpressionStatement(statement) = ast.stmt_data(first)
-        {
-            self.expression_needs_asi_guard(
-                statement.expression(ast),
-                ExpressionContext::at(ExpressionPosition::Statement(StringStatement::Bare))
-                    .with_content_mode(incoming.mode),
-            )?
-        } else {
-            false
-        };
-        if guarded_head {
-            // The case owns the colon; the statement owns its complete leading
-            // packet so an ASI guard cannot become an ignore directive's target.
-            self.format_verbatim(Span::new(node.body_head.span.start, node.colon + 1), writer)?;
-        }
-        let source_body_gap =
-            (node.body_head.has_suppression() && !guarded_head).then_some(node.body_head);
-        let content_start = if source_body_gap.is_some() {
-            first.map_or(node.node.span(ast).end, |first| first.span(ast).start)
-        } else {
-            node.colon + 1
-        };
-        let body_span = Span::new(content_start, node.node.span(ast).end);
-        let block = node.adjacent_block;
+        let body_start = node
+            .colon_comments
+            .last()
+            .map_or(node.header_tail.end, |last| last.span.end);
+        let body_span = Span::new(body_start, node.node.span(ast).end);
         let retain_last_terminator = node.trailing.has_suppression()
             && node.following_mode == ContentMode::Verbatim
             && self.line_breaks(node.trailing.span.start, node.trailing.span.end) == 0;
         if !node.colon_comments.is_empty() {
             let pending = self.comments.claim_pending(node.colon_comments)?;
-            self.format_comment_run(
-                pending,
-                CommentRunLayout::SourceAfter(node.colon + 1),
-                writer,
-            )?;
+            if node.header_mode == ContentMode::Verbatim {
+                self.format_inline_trailing_comments(pending, writer)?;
+            } else {
+                self.format_comment_run(
+                    pending,
+                    CommentRunLayout::SourceAfter(node.colon + 1),
+                    writer,
+                )?;
+            }
         }
-        let inline_block = block
+        let inline_block = node.body_layout == CaseBodyLayout::Inline
             && !colon_has_suffix
             && node.body_leading.comments().is_empty()
             && !node
@@ -636,28 +652,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ..node.body_leading
         };
         let mut write_body = |writer: &mut Writer<'ast>| {
-            if guarded_head {
-                if block {
-                    writer.space();
-                } else {
-                    writer.hard_line();
-                }
-            } else if let Some(gap) = source_body_gap {
-                self.format_compound_gap(
-                    gap,
-                    FlatSeparator::Space,
-                    |writer| {
-                        if first.is_some() {
-                            if block {
-                                writer.space();
-                            } else {
-                                writer.hard_line();
-                            }
-                        }
-                    },
-                    writer,
-                )?;
-            } else if first.is_some() {
+            if first.is_some() {
                 if inline_block {
                     writer.space();
                 } else {
@@ -678,11 +673,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer,
             )
         };
-        let sequence = if inline_block || first.is_none() {
-            write_body(writer)
-        } else {
-            writer.indent(write_body)
-        }?;
+        let sequence =
+            if inline_block || node.body_layout == CaseBodyLayout::Aligned || first.is_none() {
+                write_body(writer)
+            } else {
+                writer.indent(write_body)
+            }?;
         Ok(PreparedCommentAdjacency::after_comments(
             sequence.dangling_line.as_slice(),
         ))

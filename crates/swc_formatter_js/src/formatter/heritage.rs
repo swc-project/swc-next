@@ -5,11 +5,11 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::{CommentBinding, CommentBoundary};
+use super::comments::{CommentBinding, CommentBoundary, InputPlacement};
 use super::expressions::{ExpressionContext, ExpressionPosition, TailOwner};
 use super::line_layout::FlatSeparator;
 use super::lists::{FollowingItem, ItemBoundary, ListLayout, TrailingCommaPolicy};
-use super::suppression::{ContentMode, SuppressionPosition};
+use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -91,7 +91,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let owners = owners();
             let line_owner = owners.line_decorator.map(|node| node.span(self.ast));
             for (_, position) in self.suppressed_comment_runs(before, keyword.start) {
-                let target = if matches!(position, SuppressionPosition::Inline) {
+                let target = if matches!(position, InputPlacement::Inline) {
                     owners.inline_before
                 } else {
                     line_owner.unwrap_or(owners.line_preceding)
@@ -103,7 +103,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
             for (_, position) in self.suppressed_comment_runs(after, gap.end) {
-                let target = if matches!(position, SuppressionPosition::Inline) {
+                let target = if matches!(position, InputPlacement::Inline) {
                     first
                 } else {
                     line_owner.unwrap_or(owners.line_preceding)

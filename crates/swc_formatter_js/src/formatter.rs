@@ -71,7 +71,7 @@ pub(crate) struct Formatter<'ast, 'host> {
     suppressions: &'ast [Span],
 
     jsx_verbatim_attributes: std::cell::OnceCell<Vec<Span>>,
-    has_jsdoc: bool,
+    has_head_annotations: bool,
     has_suppression: bool,
 
     enclosing_await: Option<AwaitExpression>,
@@ -177,7 +177,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let FileCommentAnalysis {
             annotated_templates,
             suppressions,
-            has_jsdoc,
+            has_head_annotations,
         } = FileCommentAnalysis::new(ast, allocator, embedded_templates.is_some());
         let has_suppression = !suppressions.is_empty();
 
@@ -194,7 +194,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             template_host: None,
             comments: CommentCursor::new(ast.comments()),
             suppressions,
-            has_jsdoc,
+            has_head_annotations,
 
             jsx_verbatim_attributes: std::cell::OnceCell::new(),
             has_suppression,

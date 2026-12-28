@@ -52,14 +52,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     /// A line comment before a declarator's real comma ends before punctuation.
     pub(in crate::formatter) fn finish_declarator_item(
         &mut self,
-        item: PreparedItem,
+        mut item: PreparedItem,
         tail: Option<ExpressionTail<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
         if let FollowingItem::Node(next) = item.following
             && item.source_following_mode.is_none()
             && item
-                .suppression
+                .suppression()
                 .as_ref()
                 .is_none_or(|source| source.preceding.is_none())
         {
@@ -74,13 +74,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && let Some(comma) = self.find_comma(gap, comments)
                 && line.span.end <= comma
             {
+                if item.owners.is_none() {
+                    item.owners = item
+                        .following
+                        .ownership(self, item.item_span, item.span.end);
+                }
+                if item.owners.is_some_and(|owners| owners.needs_separator()) {
+                    return self.finish_delimited_item(item, tail, writer);
+                }
                 self.format_source_token_gap(start, comma, false, writer)?;
                 writer.text(",");
                 return Ok(ItemBoundary {
                     end: comma + 1,
                     separator: Separator::Line,
                     following_mode: item
-                        .suppression
+                        .suppression()
                         .map_or(ContentMode::Formatted, |source| source.following),
                     elisions: ElisionLayout::Formatted,
                     transition: None,
@@ -146,11 +154,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    #[inline]
     fn finish_delimited_item_with_boundary(
         &mut self,
-        item: PreparedItem,
+        mut item: PreparedItem,
         tail: Option<ExpressionTail<'ast>>,
-        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
+        array_comments: Option<&mut ArrayCommentOwner<'ast>>,
         closing: Option<DelimitedClose>,
         writer: &mut Writer<'ast>,
     ) -> Result<ItemBoundary, FormatError> {
@@ -159,6 +168,59 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return self.finish_source_following_gap(&item, next, mode, tail, writer);
         }
+        // A fixed same-line close leaves no place for a break-only comma.
+        if matches!(
+            closing,
+            Some(DelimitedClose::Fixed(LineConstraint::SameLine))
+        ) && matches!(item.trailing_comma, TrailingCommaPolicy::IfBreak(_))
+        {
+            item.trailing_comma = TrailingCommaPolicy::Forbidden;
+        }
+
+        // With no source comments or holes the list owns just a comma
+        // and an optional blank line. No attachment or projection is needed.
+        if item.mode == ContentMode::Formatted
+            && tail.is_none()
+            && item.owners.is_none()
+            && matches!(item.following, FollowingItem::Node(_) | FollowingItem::End)
+        {
+            let gap = item.trailing_gap();
+            if self.comments.first_between(gap)?.is_none() {
+                let separator = Self::format_empty_delimited_separator(
+                    matches!(item.following, FollowingItem::Node(_)),
+                    item.trailing_comma,
+                    item.separator_spacing,
+                    false,
+                    || {
+                        // An empty line requires the comma and two line endings.
+                        gap.end - gap.start >= 3
+                            && self
+                                .find_comma(gap, &[])
+                                .is_some_and(|comma| self.next_line_is_empty(comma + 1, gap.end))
+                    },
+                    writer,
+                );
+                return Ok(ItemBoundary {
+                    end: item.item_span.end,
+                    separator,
+                    following_mode: ContentMode::Formatted,
+                    elisions: ElisionLayout::Formatted,
+                    transition: None,
+                });
+            }
+        }
+        self.finish_delimited_item_comments(item, tail, array_comments, writer)
+    }
+
+    #[cold]
+    fn finish_delimited_item_comments(
+        &mut self,
+        item: PreparedItem,
+        tail: Option<ExpressionTail<'ast>>,
+        mut array_comments: Option<&mut ArrayCommentOwner<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ItemBoundary, FormatError> {
+        let suppression = item.suppression();
         let PreparedItem {
             item_span,
             following,
@@ -166,7 +228,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             mode,
             trailing_comma,
             omit_source_terminal_comma: _,
-            suppression,
+            owners,
             separator_spacing,
             layout,
             ..
@@ -183,6 +245,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .as_ref()
             .map_or(ContentMode::Formatted, |source| source.following);
         let preceding = suppression.as_ref().and_then(|source| source.preceding);
+        let comments = self.comments.between(gap)?;
+        let owners = if !comments.is_empty()
+            && owners.is_none()
+            && matches!(following, FollowingItem::Node(_))
+        {
+            following.ownership(self, item_span, span.end)
+        } else {
+            owners
+        };
+        if matches!(following, FollowingItem::Node(_))
+            && let Some(owners) = owners.as_ref().filter(|owners| owners.needs_separator())
+        {
+            self.format_expression_tail(tail, writer)?;
+            let (trailing, _) = owners.split(self.comments.pending_suffix(comments));
+            self.format_separated_comments(",", trailing, Some(owners), None, writer)?;
+            return Ok(ItemBoundary {
+                end: owners.trailing_end,
+                separator: Separator::HardLine,
+                following_mode,
+                transition: None,
+                elisions: ElisionLayout::Formatted,
+            });
+        }
         if matches!(following, FollowingItem::ResolvedTerminal(_))
             || preceding.is_some()
                 && (following_span.is_some() || matches!(following, FollowingItem::Elision { .. }))
@@ -211,50 +296,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             });
         }
-        let comments = self.comments.between(gap)?;
-        if comments.is_empty()
-            && mode == ContentMode::Formatted
-            && !matches!(following, FollowingItem::Elision { .. })
-        {
-            // A fixed same-line close leaves no place for a break-only trailing comma.
-            let trailing_comma = match (closing, trailing_comma) {
-                (
-                    Some(DelimitedClose::Fixed(LineConstraint::SameLine)),
-                    TrailingCommaPolicy::IfBreak(_),
-                ) => TrailingCommaPolicy::Forbidden,
-                _ => trailing_comma,
-            };
-            let separator = Self::format_empty_delimited_separator(
-                has_more,
-                trailing_comma,
-                separator_spacing,
-                suppression.is_some(),
-                || {
-                    self.find_comma(gap, comments)
-                        .is_some_and(|comma| self.next_line_is_empty(comma + 1, gap.end))
-                },
-                writer,
-            );
-            return Ok(ItemBoundary {
-                end: content_end,
-                separator,
-                following_mode,
-                elisions: ElisionLayout::Formatted,
-                transition: None,
-            });
-        }
-        // A same-line closer forbids a conditional comma even in a broken group.
         let comma = self.find_comma(gap, comments);
-        let trailing_comma = if !has_more
-            && matches!(trailing_comma, TrailingCommaPolicy::IfBreak(_))
-            && matches!(
-                closing,
-                Some(DelimitedClose::Fixed(LineConstraint::SameLine))
-            ) {
-            TrailingCommaPolicy::Forbidden
-        } else {
-            trailing_comma
-        };
         // Prepare the next owner’s packet before either side claims it.
         let transition = match following {
             FollowingItem::Node(next)
@@ -318,12 +360,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // before side stay before punctuation rather than becoming suffixes.
             (0, false, false)
         } else if ordinary_attachment {
-            let (trailing, leading) = self.split_separator_comments(
-                comments,
-                before_separator,
-                content_end,
-                following_start,
-            );
+            let (trailing, leading) = match owners {
+                Some(owners) if following_span.is_some() => owners.split(comments),
+                _ => self.split_separator_comments(
+                    comments,
+                    before_separator,
+                    content_end,
+                    following_start,
+                ),
+            };
             let end = trailing
                 .last()
                 .map_or(content_end, |comment| comment.span.end);

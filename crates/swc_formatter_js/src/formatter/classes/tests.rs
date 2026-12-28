@@ -54,6 +54,12 @@ fn class_body_ownership() {
 
     let source = "class Service\n// prettier-ignore\n{ field   = 1; }";
     assert_output_after_claims(source, "field   = 1;");
+
+    let source = "class C { a=1+2\n// prettier-ignore\n; b=3+4; }";
+    assert_output_after_claims(source, "b=3+4;");
+
+    let source = "class C { a=1+2 // prettier-ignore\n; b=3+4; }";
+    assert_output_after_claims(source, "a=1+2;");
 }
 
 #[test]

@@ -12,9 +12,9 @@ use super::{
     MemberLayout, TailOwner,
 };
 use crate::formatter::bindings::BindingGroup;
-use crate::formatter::comments::{CommentRunLayout, ExpressionTail, NodeHead};
+use crate::formatter::comments::{CommentRunLayout, ExpressionTail, InputPlacement, NodeHead};
 use crate::formatter::source::is_source_whitespace;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -658,7 +658,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ));
                     for position in positions {
                         verbatim = true;
-                        *whole |= matches!(position, SuppressionPosition::OwnLine);
+                        *whole |= matches!(position, InputPlacement::Leading);
                     }
                     verbatim
                 }
@@ -811,6 +811,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             head,
                             self.expression_head_binding(leading, node.expression),
                             context,
+                            None,
                             writer,
                         )?,
                         TargetNode::Pattern { .. } => {

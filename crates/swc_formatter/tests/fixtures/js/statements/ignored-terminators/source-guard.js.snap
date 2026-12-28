@@ -8,9 +8,9 @@ previous
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-previous
+previous;
 // prettier-ignore
-;(  next  );
+(  next  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}

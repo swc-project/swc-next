@@ -7,11 +7,11 @@ use swc_next_ecma_ast::{
 };
 
 use super::Formatter;
-use super::comments::{CommentBinding, CommentRunLayout, NodeHead};
+use super::comments::{CommentBinding, CommentRunLayout, InputPlacement, NodeHead};
 use super::expressions::{ExpressionContext, ExpressionPosition};
 use super::line_layout::FlatSeparator;
 use super::source::{is_source_horizontal_whitespace, is_source_whitespace};
-use super::suppression::{ContentMode, SuppressionPosition};
+use super::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 #[derive(Clone, Copy)]
@@ -425,19 +425,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     | DecoratorLayout::ParameterProperty
                                     | DecoratorLayout::ParameterPropertyShared => true,
                                     DecoratorLayout::Member => {
-                                        !matches!(position, SuppressionPosition::Inline)
+                                        !matches!(position, InputPlacement::Inline)
                                     }
                                     DecoratorLayout::Parameter
                                     | DecoratorLayout::ParameterShared => {
-                                        !matches!(position, SuppressionPosition::OwnLine)
+                                        !matches!(position, InputPlacement::Leading)
                                     }
                                 };
                             } else {
                                 match position {
-                                    SuppressionPosition::EndOfLine => {
-                                        preceding_is_suppressed = true
-                                    }
-                                    SuppressionPosition::OwnLine
+                                    InputPlacement::Trailing => preceding_is_suppressed = true,
+                                    InputPlacement::Leading
                                         if matches!(
                                             layout,
                                             DecoratorLayout::Member
@@ -447,7 +445,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     {
                                         preceding_is_suppressed = true;
                                     }
-                                    SuppressionPosition::OwnLine | SuppressionPosition::Inline => {
+                                    InputPlacement::Leading | InputPlacement::Inline => {
                                         following_is_suppressed = true;
                                     }
                                 }

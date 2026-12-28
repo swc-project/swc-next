@@ -24,7 +24,7 @@ class C {
 class C {
   value = (
     a // inner
-  ); // tail
+  ) // tail
   // prettier-ignore
-  next=  1;
+  next=  1
 }

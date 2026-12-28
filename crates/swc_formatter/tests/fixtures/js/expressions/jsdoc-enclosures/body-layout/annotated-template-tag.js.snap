@@ -1,0 +1,18 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const text = /** @returns {string} */ function () { return "hello"; }`hello`;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const text = /** @returns {string} */ function () {
+  return "hello";
+}`hello`;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+const text = /** @returns {string} */ function () {
+  return "hello"
+}`hello`

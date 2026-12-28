@@ -18,8 +18,7 @@ class A {
   value = (
     foo()
     // source tail
-  )
-  ;
+  );
   // prettier-ignore
   [next] = other;
 }
@@ -31,8 +30,7 @@ class A {
   value = (
     foo()
     // source tail
-  )
-  ;
+  );
   // prettier-ignore
-  [next] = other;
+  [next] = other
 }

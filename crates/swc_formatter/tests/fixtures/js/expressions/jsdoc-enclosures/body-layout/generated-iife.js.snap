@@ -6,13 +6,13 @@ var Foo = /** @class */ function () { return 1; }();
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-var Foo = /** @class */ (function () {
+var Foo = /** @class */ function () {
   return 1;
-})();
+}();
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-var Foo = /** @class */ (function () {
+var Foo = /** @class */ function () {
   return 1
-})()
+}()

@@ -7,6 +7,7 @@ source: crates/swc_formatter/tests/fixtures/mod.rs
 {"indentStyle":"space","lineWidth":30}
 ---------- Output ----------
 -(
-  /*#__PURE__*/ a %
-  bbbbbbbbbbbbbbbbbbbbb
+  /*#__PURE__*/ (
+    a % bbbbbbbbbbbbbbbbbbbbb
+  )
 );

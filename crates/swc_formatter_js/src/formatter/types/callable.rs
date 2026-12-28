@@ -12,11 +12,11 @@ use super::{
     TypeContinuation, TypeGap, TypeLayout, TypeOutput, UnionOpening,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail,
+    CommentBinding, CommentBoundary, CommentGap, CommentRunLayout, ExpressionTail, InputPlacement,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::parameters::{CallableParameter, list::CallableParameters};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
     document::{RecordedGroup, Writer},
@@ -252,7 +252,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 if source {
                     let comments = self.source_comments_in_range(gap);
                     for (_, position) in self.suppressed_comment_runs(comments, gap.end) {
-                        if matches!(position, SuppressionPosition::EndOfLine) {
+                        if matches!(position, InputPlacement::Trailing) {
                             generic_mode = ContentMode::Verbatim;
                         } else {
                             self.select_callable_incoming(
@@ -348,7 +348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             source_return.map_or(ContentMode::Formatted, |_| ContentMode::Verbatim);
         if self.has_suppression && self.content_mode(before) == ContentMode::Verbatim {
             for (_, position) in self.suppressed_comment_runs(before, delimiter_start) {
-                if matches!(position, SuppressionPosition::EndOfLine) {
+                if matches!(position, InputPlacement::Trailing) {
                     match &mut eol_target {
                         SignatureReturnEolTarget::Parameter => {
                             preceding_mode = ContentMode::Verbatim;
@@ -925,7 +925,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let mut mode = ContentMode::Formatted;
                 if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
                     for (_, position) in self.suppressed_comment_runs(before, keyword) {
-                        if matches!(position, SuppressionPosition::OwnLine) {
+                        if matches!(position, InputPlacement::Leading) {
                             mode = ContentMode::Verbatim;
                         } else {
                             name_mode = ContentMode::Verbatim;
@@ -934,7 +934,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     for (_, position) in
                         self.suppressed_comment_runs(after, annotation.span(ast).start)
                     {
-                        if matches!(position, SuppressionPosition::EndOfLine) {
+                        if matches!(position, InputPlacement::Trailing) {
                             name_mode = ContentMode::Verbatim;
                         } else {
                             mode = ContentMode::Verbatim;

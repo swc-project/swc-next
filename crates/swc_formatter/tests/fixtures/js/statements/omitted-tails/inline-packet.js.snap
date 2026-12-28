@@ -9,13 +9,15 @@ b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"always"}
 ---------- Output ----------
-a; /* first */ // second
-/* third */
+a /* first */ // second
+; /* third */
+
 b;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
 a /* first */ // second
-/* third */
+; /* third */
+
 b

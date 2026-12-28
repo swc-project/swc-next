@@ -10,9 +10,10 @@ use swc_next_ecma_ast::{
 
 use super::context::TypeContext;
 use super::{Formatter, PreparedType, TypeBoundaryLayout, TypeLayout, TypeOutput};
+use crate::formatter::comments::InputPlacement;
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::lists::{DelimitedSequence, SequenceHead, TrailingCommaPolicy};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError, TrailingCommas,
     document::{GroupRequest, Writer},
@@ -172,7 +173,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(owner) = ignored_union
             && matches!(
                 self.suppression_position(head, element_span.start),
-                Some(SuppressionPosition::Inline)
+                Some(InputPlacement::Inline)
             )
             && let PreparedTupleElement::Type(node) = element
             && matches!(node.data, TsTypeData::TsParenthesizedType(_))
@@ -308,14 +309,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression && self.content_mode(comments) == ContentMode::Verbatim {
             let attachment = self.type_attachment_head(type_node.node);
             for (_, position) in self.suppressed_comment_runs(before, colon) {
-                if matches!(position, SuppressionPosition::OwnLine) {
+                if matches!(position, InputPlacement::Leading) {
                     self.select_type_head_with_attachment(&mut type_node, &attachment, position);
                 } else {
                     label_mode = ContentMode::Verbatim;
                 }
             }
             for (_, position) in self.suppressed_comment_runs(after, gap.end) {
-                if matches!(position, SuppressionPosition::EndOfLine) {
+                if matches!(position, InputPlacement::Trailing) {
                     label_mode = ContentMode::Verbatim;
                 } else {
                     self.select_type_head_with_attachment(&mut type_node, &attachment, position);

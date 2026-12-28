@@ -10,8 +10,8 @@ second);
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 f(
-  first, // @ts-ignore
-  /* c
+  first // @ts-ignore
+  , /* c
  d */ // note
   second,
 );

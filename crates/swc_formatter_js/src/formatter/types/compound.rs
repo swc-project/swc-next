@@ -12,11 +12,11 @@ use super::{
     TypeBoundaryTail, TypeLayout, TypeOutput, TypeSuppressionTarget,
 };
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout,
+    CommentBinding, CommentBoundary, CommentGap, CommentOpening, CommentRunLayout, InputPlacement,
     PreparedCommentAdjacency,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
     document::{Fragment, Writer},
@@ -2481,9 +2481,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         ] {
             for (_, position) in self.suppressed_comment_runs(comments, end) {
                 let target = match position {
-                    SuppressionPosition::OwnLine => TypeSuppressionTarget::FOLLOWING,
-                    SuppressionPosition::EndOfLine => TypeSuppressionTarget::PRECEDING,
-                    SuppressionPosition::Inline => side,
+                    InputPlacement::Leading => TypeSuppressionTarget::FOLLOWING,
+                    InputPlacement::Trailing => TypeSuppressionTarget::PRECEDING,
+                    InputPlacement::Inline => side,
                 };
                 targets |= target;
                 if target == TypeSuppressionTarget::PRECEDING {

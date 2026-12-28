@@ -1,23 +1,23 @@
-formatter * prettier 3.10.1 * js
+formatter * prettier 3.10.2 * js
 ========================================
-Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Fixture files: 954
+Fixture revision: 8a71c996df67a1d16d0471c5c0c94f70fb55fdc6
+Fixture files: 956
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1152/1258 (91.57%)
-Snapshot matched: 1152/1258
+Passed: 1154/1262 (91.44%)
+Snapshot matched: 1154/1262
 Range snapshots matched: 46/49
-AST parity: 1258/1258
-AST mismatched: 0/1258
-AST format errors: 0/1258
-Mismatched: 106/1258
-Known mismatches: 74/1258
-Unclassified mismatches: 32/1258
-Format errors: 0/1258
-Panicked: 0/1258
-Not idempotent: 0/1209
-Migration from Prettier: 20/1209 changed (1.65%)
+AST parity: 1262/1262
+AST mismatched: 0/1262
+AST format errors: 0/1262
+Mismatched: 108/1262
+Known mismatches: 77/1262
+Unclassified mismatches: 31/1262
+Format errors: 0/1262
+Panicked: 0/1262
+Not idempotent: 0/1213
+Migration from Prettier: 21/1213 changed (1.73%)
 Ignored files: 154
-Parse errors: 0/1258
+Parse errors: 0/1262
 Expected parser errors: 136
 Unsupported option sets: 1
 
@@ -180,6 +180,11 @@ Unsupported option sets: 1
 - js/ternaries/parenthesis.js (tabWidth: 4)
 - js/ternaries/test.js (tabWidth: 4)
 
+## Keep ASI guards off the opening line of multiline JSDoc comments
+
+- js/comments-closure-typecast/no-semi/multiline.js (semi: false)
+- js/comments/jsdoc.js (semi: false)
+
 ## Keep JSDoc casts bound to their original receiver
 
 - js/comments-closure-typecast/comment-in-the-middle.js (default options)
@@ -314,6 +319,7 @@ Unsupported option sets: 1
 ## Preserve whitespace before the semicolon in ignored class fields
 
 - js/ignore/semi/class-property.js (default options)
+- js/ignore/semi/class-property.js (semi: false)
 
 # Failed
 
@@ -339,7 +345,6 @@ Unsupported option sets: 1
 - js/conditional-expression/postfix-ternary-regressions.js: 2/2 mismatched, 0/2 format errors, 0/2 panicked, 0/2 not idempotent
 - js/decorators/export-comments.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/function/iife.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
-- js/ignore/semi/class-property.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/import-statement/empty-import/empty-import.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/sequence-expression/parenthesized-trailing-comment.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent
 - js/sequence-expression/parenthesized.js: 1/1 mismatched, 0/1 format errors, 0/1 panicked, 0/1 not idempotent

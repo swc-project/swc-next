@@ -11,10 +11,10 @@ use super::context::{TypeContext, TypeEnclosure};
 use super::generics::TypeArgumentOwner;
 use super::{Formatter, PreparedType, TypeLayout, TypeOutput};
 use crate::formatter::comments::{
-    CommentBinding, CommentBoundary, CommentRunLayout, HeadGapPlacement,
+    CommentBinding, CommentBoundary, CommentRunLayout, HeadGapPlacement, InputPlacement,
 };
 use crate::formatter::line_layout::FlatSeparator;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::{FormatError, document::Writer};
 
 pub(super) enum TypePrefix<'ast> {
@@ -176,7 +176,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if self.has_suppression && self.content_mode(after) == ContentMode::Verbatim {
             let attachment = self.type_attachment_head(index_type.node);
             for (_, position) in self.suppressed_comment_runs(after, index_span.start) {
-                if matches!(position, SuppressionPosition::EndOfLine) {
+                if matches!(position, InputPlacement::Trailing) {
                     object_mode = ContentMode::Verbatim;
                 } else {
                     self.select_type_head_with_attachment(&mut index_type, &attachment, position);

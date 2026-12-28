@@ -14,9 +14,9 @@ export {
 ---------- Output ----------
 export {
   first as First,
-  second   as   Second,
+  second as Second,
   // prettier-ignore
-  third as Third,
+  third   as   Third,
   fourth as Fourth,
 };
 
@@ -25,9 +25,9 @@ export {
 ---------- Output ----------
 export {
   first as First,
-  second   as   Second,
+  second as Second,
   // prettier-ignore
-  third as Third,
+  third   as   Third,
   fourth as Fourth,
 };
 
@@ -36,8 +36,8 @@ export {
 ---------- Output ----------
 export {
   first as First,
-  second   as   Second,
+  second as Second,
   // prettier-ignore
-  third as Third,
+  third   as   Third,
   fourth as Fourth,
 }

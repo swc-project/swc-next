@@ -11,7 +11,7 @@ const values = [
 const values = [
   -(
     /* eslint-disable-next-line array-bracket-newline */
-    (read(input) as number)
+    read(input) as number
   )
 ]
 
@@ -21,6 +21,6 @@ const values = [
 const values = [
   -(
     /* eslint-disable-next-line array-bracket-newline */
-    (read(input) as number)
+    read(input) as number
   ),
 ];

@@ -10,10 +10,10 @@ use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
     SuppressedTypeHeadRole, TypeLayout, TypeOperatorSlot, TypeOutput, TypeSuppressionTarget,
 };
-use crate::formatter::comments::{CommentBinding, CommentBoundary};
+use crate::formatter::comments::{CommentBinding, CommentBoundary, InputPlacement};
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::SourceKeywordSpacing;
-use crate::formatter::suppression::{ContentMode, SuppressionPosition};
+use crate::formatter::suppression::ContentMode;
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout};
 use crate::{
     FormatError, IndentStyle,
@@ -541,7 +541,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     super::TypeSuppressionContext::TypeBoundary,
                 );
                 selection.retain_source_head(right, self.ast);
-                if !matches!(position, SuppressionPosition::OwnLine)
+                if !matches!(position, InputPlacement::Leading)
                     && let Some(owner) = packet_owner
                     && let Some((packet, after)) = self.prepare_type_operator_boundary(
                         comments,
@@ -556,7 +556,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     return ConditionalTypeLayout::Preceding { packet, after };
                 }
                 source = true;
-                if matches!(position, SuppressionPosition::OwnLine) {
+                if matches!(position, InputPlacement::Leading) {
                     right.source_owner = Some(right.node);
                 } else {
                     left.source_owner = Some(left.node);

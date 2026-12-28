@@ -31,5 +31,5 @@ class A {
     // source tail
   );
   // prettier-ignore
-  [next] = other;
+  [next] = other
 }

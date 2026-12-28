@@ -6,12 +6,19 @@ test ? (first, /* @__PURE__ */
 (second + third)) : other;---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-test ? (first /* @__PURE__ */, second + third) : other;
+test
+  ? (first,
+    /* @__PURE__ */
+    (second + third))
+  : other;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 test
-  ? (first /* @__PURE__ */,
-    second + third)
+  ? (first,
+    /* @__PURE__ */
+    (
+      second + third
+    ))
   : other;
