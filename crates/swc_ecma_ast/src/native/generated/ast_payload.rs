@@ -4,6 +4,7 @@ use crate::*;
 #[derive(Clone, Copy)]
 pub(crate) union NodePayload {
     pub(crate) raw: [u8; 8],
+    pub(crate) words: [u32; 2],
     pub(crate) program: ProgramPayload,
     pub(crate) string_literal: StringLiteralPayload,
     pub(crate) numeric_literal: NumericLiteralPayload,

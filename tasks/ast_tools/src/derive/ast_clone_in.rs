@@ -14,22 +14,53 @@ use crate::{
 use crate::generator::ast_node::{concrete_node_kinds, node_kind_access};
 
 pub fn ast_clone_in(schema: &Schema) -> RawOutput {
-    let mut impls = TokenStream::new();
+    let mut native_nodes = Vec::new();
+    let mut wasm_impls = TokenStream::new();
     for ty in schema.types.iter() {
         match ty {
             AstType::Struct(ast_struct) => {
-                impls.extend(generate_clone_in_for_struct(ast_struct, schema))
+                native_nodes.push(format_ident!("{}", ast_struct.name));
+                wasm_impls.extend(generate_clone_in_for_struct(ast_struct, schema));
             }
-            AstType::Enum(ast_enum) => impls.extend(generate_clone_in_for_enum(ast_enum, schema)),
+            AstType::Enum(ast_enum) => {
+                native_nodes.push(format_ident!("{}", ast_enum.name));
+                wasm_impls.extend(generate_clone_in_for_enum(ast_enum, schema));
+            }
             _ => continue,
         };
     }
 
     let output = quote! {
         #![allow(unused, clippy::manual_map)]
-        use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, handle::*};
 
-        #impls
+        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+        mod native_impl {
+            use crate::{Ast, CloneIn, ast::*};
+
+            macro_rules! impl_clone_in_nodes {
+                ($($name:ident),* $(,)?) => {
+                    $(
+                        impl<'a, B> CloneIn<'a, B> for $name<B> {
+                            type Cloned = $name<B>;
+
+                            #[inline]
+                            fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+                                $name(ast.clone_node_in(self.0))
+                            }
+                        }
+                    )*
+                };
+            }
+
+            impl_clone_in_nodes!(#(#native_nodes),*);
+        }
+
+        #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+        mod wasm_impl {
+            use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, handle::*};
+
+            #wasm_impls
+        }
     };
 
     RustOutput {

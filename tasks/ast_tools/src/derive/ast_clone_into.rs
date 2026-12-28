@@ -13,22 +13,57 @@ use crate::{
 };
 
 pub fn ast_clone_into(schema: &Schema) -> RawOutput {
-    let mut impls = TokenStream::new();
+    let mut native_nodes = Vec::new();
+    let mut wasm_impls = TokenStream::new();
     for ty in schema.types.iter() {
         match ty {
             AstType::Struct(ast_struct) => {
-                impls.extend(generate_clone_into_for_struct(ast_struct, schema))
+                native_nodes.push(format_ident!("{}", ast_struct.name));
+                wasm_impls.extend(generate_clone_into_for_struct(ast_struct, schema));
             }
-            AstType::Enum(ast_enum) => impls.extend(generate_clone_into_for_enum(ast_enum, schema)),
+            AstType::Enum(ast_enum) => {
+                native_nodes.push(format_ident!("{}", ast_enum.name));
+                wasm_impls.extend(generate_clone_into_for_enum(ast_enum, schema));
+            }
             _ => continue,
         };
     }
 
     let output = quote! {
         #![allow(unused, clippy::manual_map)]
-        use crate::{Ast, CloneInto, GetSpan, NodeKind, ast::*, handle::*};
 
-        #impls
+        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+        mod native_impl {
+            use crate::{Ast, CloneInto, ast::*};
+
+            macro_rules! impl_clone_into_nodes {
+                ($($name:ident),* $(,)?) => {
+                    $(
+                        impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for $name<SrcB> {
+                            type Cloned = $name<DstB>;
+
+                            #[inline]
+                            fn clone_into_ast(
+                                &self,
+                                src: &Ast<'a, SrcB>,
+                                dst: &mut Ast<'b, DstB>,
+                            ) -> Self::Cloned {
+                                $name(dst.clone_node_from(src, self.0))
+                            }
+                        }
+                    )*
+                };
+            }
+
+            impl_clone_into_nodes!(#(#native_nodes),*);
+        }
+
+        #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+        mod wasm_impl {
+            use crate::{Ast, CloneInto, GetSpan, NodeKind, ast::*, handle::*};
+
+            #wasm_impls
+        }
     };
 
     RustOutput {

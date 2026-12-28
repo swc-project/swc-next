@@ -196,6 +196,7 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
             #[derive(Clone, Copy)]
             pub(crate) union NodePayload {
                 pub(crate) raw: [u8; 8],
+                pub(crate) words: [u32; 2],
                 #members
             }
 

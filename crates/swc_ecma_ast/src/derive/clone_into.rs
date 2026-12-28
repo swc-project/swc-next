@@ -96,16 +96,25 @@ where
 {
     type Cloned = SubRange<C>;
 
+    #[inline]
     fn clone_into_ast(&self, src: &Ast<'a, SrcB>, dst: &mut Ast<'b, DstB>) -> Self::Cloned {
-        if self.is_empty() {
-            return SubRange::empty();
+        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+        {
+            let (start, end) = dst.clone_sub_range_from(src, self.start, self.end);
+            SubRange::new(start, end)
         }
-        let mut ids = Vec::with_capacity(self.len());
-        for id in self.iter() {
-            let node = src.get_node_in_sub_range(id);
-            ids.push(node.clone_into_ast(src, dst));
+        #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+        {
+            if self.is_empty() {
+                return SubRange::empty();
+            }
+            let mut ids = Vec::with_capacity(self.len());
+            for id in self.iter() {
+                let node = src.get_node_in_sub_range(id);
+                ids.push(node.clone_into_ast(src, dst));
+            }
+            dst.add_sub_range(ids)
         }
-        dst.add_sub_range(ids)
     }
 }
 

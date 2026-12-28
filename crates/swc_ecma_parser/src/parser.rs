@@ -5818,7 +5818,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let parts = self.parse_specifier_parts()?;
         let (local, exported) = match parts.property_name {
             Some(local) => (local, parts.name),
-            None => (parts.name, parts.name.clone_in(&mut self.ast)),
+            None => {
+                let exported = match self.ast.module_export_name_data(parts.name) {
+                    ModuleExportNameData::IdentifierName(ident) => {
+                        let span = ident.span(&self.ast);
+                        let name = ident.name(&self.ast);
+                        ModuleExportName::IdentifierName(self.ast.identifier_name(span, name))
+                    }
+                    ModuleExportNameData::StringLiteral(lit) => {
+                        let span = lit.span(&self.ast);
+                        let value = lit.value(&self.ast);
+                        let raw = lit.raw(&self.ast);
+                        ModuleExportName::StringLiteral(self.ast.string_literal(span, value, raw))
+                    }
+                };
+                (parts.name, exported)
+            }
         };
         Some(self.ast.export_specifier(
             Span::new(start, exported.span(&self.ast).end),

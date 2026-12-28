@@ -724,5 +724,132 @@ fn clone_into_across_branded_asts() {
         let num_arg = arg1.as_numeric_literal(dst).unwrap();
         assert_eq!(num_arg.span(dst), DUMMY_SP);
         assert_eq!(num_arg.value(dst), 42.0);
+        assert_eq!(num_arg.raw(dst), None);
+    });
+}
+
+/// Verifies `CloneInto` and `CloneIn` across nested sub-ranges, sparse option holes,
+/// optional/WTF-8 strings, scalar floats, flags, and partial/full payload layouts.
+#[test]
+fn clone_in_and_clone_into_complex_layouts() {
+    use swc_next_allocator::wtf8::Wtf8;
+
+    let dst_allocator = Allocator::new();
+    let mut dst_ctx = AstCtx::new("let dst = 0;", &dst_allocator);
+
+    {
+        let src_allocator = Allocator::new();
+        let mut src_ctx = AstCtx::new("const src = 1;", &src_allocator);
+        src_ctx.with_mut(|src| {
+            let neg_zero_raw = src.add_utf8("-0.0");
+            let num_with_raw = src.expr_numeric_literal(Span::new(1, 5), -0.0, Some(neg_zero_raw));
+            let num_without_raw = src.expr_numeric_literal(Span::new(6, 7), 3.5, None);
+            let lone_surrogate = Wtf8::from_bytes(b"\xed\xa0\x80").unwrap();
+            let wtf8_val = src.add_wtf8(lone_surrogate);
+            let str_raw = src.add_utf8("\"\\uD800\"");
+            let str_lit = src.expr_string_literal(Span::new(8, 12), wtf8_val, str_raw);
+
+            let inner_elements = src.add_sub_range([
+                Some(Argument::Expr(num_with_raw)),
+                None,
+                Some(Argument::Expr(num_without_raw)),
+            ]);
+            let inner_arr = src.expr_array_expression(Span::new(1, 10), inner_elements);
+
+            let outer_elements = src.add_sub_range([
+                None,
+                Some(Argument::Expr(inner_arr)),
+                Some(Argument::Expr(str_lit)),
+            ]);
+            let outer_arr = src.expr_array_expression(Span::new(0, 14), outer_elements);
+
+            // CloneIn preserves spans and deep-clones nested SubRanges with holes.
+            let cloned_in = outer_arr.clone_in(src);
+            assert_ne!(cloned_in.node_id(), outer_arr.node_id());
+            assert_eq!(cloned_in.span(src), Span::new(0, 14));
+            let cloned_in_elems = cloned_in.as_array_expression(src).unwrap().elements(src);
+            assert_eq!(cloned_in_elems.len(), 3);
+            assert!(cloned_in_elems.get_node(src, 0).unwrap().is_none());
+            let Some(ArgumentData::Expr(cloned_inner)) = cloned_in_elems
+                .get_node(src, 1)
+                .unwrap()
+                .map(|a| src.argument_data(a))
+            else {
+                panic!("expected inner array");
+            };
+            assert_eq!(cloned_inner.span(src), Span::new(1, 10));
+            assert_ne!(cloned_inner.node_id(), inner_arr.node_id());
+
+            // Direct SubRange::clone_in on empty and non-empty ranges.
+            let empty_range: SubRange<Stmt<_>> = SubRange::empty();
+            assert!(empty_range.clone_in(src).is_empty());
+            let cloned_range = outer_elements.clone_in(src);
+            assert_eq!(cloned_range.len(), 3);
+            assert!(cloned_range.get_node(src, 0).unwrap().is_none());
+
+            src.set_root_expression(outer_arr);
+        });
+
+        src_ctx.with(|src| {
+            dst_ctx.with_mut(|dst| {
+                let cloned = src.root_expression().clone_into_ast(src, dst);
+                let stmt = dst.stmt_expression_statement(DUMMY_SP, cloned);
+                let body = dst.add_sub_range([stmt]);
+                let program = dst.program(DUMMY_SP, SubRange::empty(), body, None);
+                dst.set_root_program(program);
+            });
+        });
+    }
+
+    dst_ctx.with(|dst| {
+        let stmt = dst.root_program().body(dst).get_node(dst, 0).unwrap();
+        let outer = stmt
+            .as_expression_statement(dst)
+            .unwrap()
+            .expression(dst)
+            .as_array_expression(dst)
+            .unwrap();
+        assert_eq!(outer.span(dst), DUMMY_SP);
+        let outer_elems = outer.elements(dst);
+        assert_eq!(outer_elems.len(), 3);
+        assert!(outer_elems.get_node(dst, 0).unwrap().is_none());
+
+        let ArgumentData::Expr(inner_expr) =
+            dst.argument_data(outer_elems.get_node(dst, 1).unwrap().unwrap())
+        else {
+            panic!("expected inner array");
+        };
+        let inner = inner_expr.as_array_expression(dst).unwrap();
+        assert_eq!(inner.span(dst), DUMMY_SP);
+        let inner_elems = inner.elements(dst);
+        assert_eq!(inner_elems.len(), 3);
+        assert!(inner_elems.get_node(dst, 1).unwrap().is_none());
+
+        let ArgumentData::Expr(n0_expr) =
+            dst.argument_data(inner_elems.get_node(dst, 0).unwrap().unwrap())
+        else {
+            panic!("expected first numeric literal");
+        };
+        let n0 = n0_expr.as_numeric_literal(dst).unwrap();
+        assert_eq!(n0.value(dst).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(dst.get_utf8(n0.raw(dst).unwrap()), "-0.0");
+
+        let ArgumentData::Expr(n1_expr) =
+            dst.argument_data(inner_elems.get_node(dst, 2).unwrap().unwrap())
+        else {
+            panic!("expected second numeric literal");
+        };
+        let n1 = n1_expr.as_numeric_literal(dst).unwrap();
+        assert_eq!(n1.value(dst), 3.5);
+        assert_eq!(n1.raw(dst), None);
+
+        let ArgumentData::Expr(s_expr) =
+            dst.argument_data(outer_elems.get_node(dst, 2).unwrap().unwrap())
+        else {
+            panic!("expected string literal");
+        };
+        let s = s_expr.as_string_literal(dst).unwrap();
+        assert_eq!(dst.get_wtf8(s.value(dst)).as_bytes(), b"\xed\xa0\x80");
+        assert_eq!(dst.get_utf8(s.raw(dst)), "\"\\uD800\"");
     });
 }
