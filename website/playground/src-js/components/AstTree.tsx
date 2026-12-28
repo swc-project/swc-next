@@ -67,8 +67,8 @@ export default function AstTree({
     const highlighted =
       active === path || (!autoFocus && !open && onPath(path, active));
     function select() {
+      if (expandable) toggle();
       if (sourceRange) onSelect(path, sourceRange);
-      else toggle();
     }
     return (
       <div className="w-max min-w-0" key={path}>
@@ -86,6 +86,7 @@ export default function AstTree({
           <button
             ref={highlighted ? target : undefined}
             aria-current={highlighted ? "true" : undefined}
+            aria-expanded={expandable ? open : undefined}
             className="block rounded-[3px] px-1 text-left whitespace-pre hover:bg-ring/10 disabled:opacity-100"
             style={{
               backgroundColor: highlighted ? colors.selection : undefined,
