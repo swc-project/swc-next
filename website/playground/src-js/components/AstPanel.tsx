@@ -32,6 +32,13 @@ function editorRange(input: Editor, range: SourceRange) {
   );
 }
 
+/*
+ * AST Explorer by @sxzz inspired the Tree/JSON switch, auto focus, and
+ * hover previews in this panel.
+ * https://github.com/sxzz/ast-explorer/blob/c5401c88439446ef15c7c99d78f74832d546a264/app/components/output/Container.vue#L80-L107
+ * https://github.com/sxzz/ast-explorer/blob/c5401c88439446ef15c7c99d78f74832d546a264/app/components/ast/Property.vue#L40-L164
+ * https://github.com/sxzz/ast-explorer/blob/c5401c88439446ef15c7c99d78f74832d546a264/app/components/output/Json.vue#L56-L102
+ */
 export default memo(function AstPanel({
   input,
   ast,
