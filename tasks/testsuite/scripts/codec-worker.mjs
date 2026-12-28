@@ -34,7 +34,7 @@ function encodeStandalone(program) {
 
 function roundtrip(incomingBuffer, sourceBytes) {
   const source = textDecoder.decode(sourceBytes);
-  const metadata = createRoundtripMetadata({ parameterSpans: true });
+  const metadata = createRoundtripMetadata({ parameterSpans: true, bindingEnds: true });
   const { program } = decode(incomingBuffer, source, { metadata });
 
   // Standalone transfers must still stabilize after the first encode.

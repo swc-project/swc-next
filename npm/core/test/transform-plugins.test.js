@@ -487,6 +487,52 @@ test("sourceMap tracks moved Unicode nodes and leaves inserted code unmapped", a
   }
 });
 
+test("sourceMap preserves original names when a plugin renames typed bindings", async () => {
+  const source = "const value: number = 1;\nexport function f(original?: string) { return original; }\n";
+  for (const [, transformSync] of transforms) {
+    const { code, map } = transformSync(source, {
+      filename: "typed.ts",
+      sourceMap: true,
+      plugins: [
+        {
+          name: "rename-typed-bindings",
+          visitor: {
+            VariableDeclarator(node) {
+              if (node.id.type === "Identifier" && node.id.name === "value") {
+                node.id = { ...node.id, name: "v" };
+              }
+            },
+            FunctionDeclaration(node) {
+              if (node.params[0]?.type === "Identifier" && node.params[0].name === "original") {
+                node.params[0] = { ...node.params[0], name: "o" };
+              }
+            },
+          },
+        },
+      ],
+    });
+
+    assert.ok(map);
+    const lines = code.split("\n");
+    await SourceMapConsumer.with(map, null, (consumer) => {
+      const vCol = lines[0].indexOf("const v") + "const ".length;
+      const oCol = lines[1].indexOf("function f(o)") + "function f(".length;
+      assert.deepEqual(consumer.originalPositionFor({ line: 1, column: vCol }), {
+        source: "typed.ts",
+        line: 1,
+        column: 6,
+        name: "value",
+      });
+      assert.deepEqual(consumer.originalPositionFor({ line: 2, column: oCol }), {
+        source: "typed.ts",
+        line: 2,
+        column: 18,
+        name: "original",
+      });
+    });
+  }
+});
+
 test("JSX text entities, literals in beforeCodegen, nested calls, and error propagation", () => {
   for (const [, transformSync] of transforms) {
     // JSX text entity edit in afterParse.
