@@ -767,6 +767,7 @@ impl<'a> Parser<'a> {
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
         let mut single_math = None;
+        let mut wiki_targets = true;
         let mut range = InlineRange {
             end,
             single_math: &mut single_math,
@@ -883,7 +884,12 @@ impl<'a> Parser<'a> {
                         if self.options.syntax.extensions.wiki_links
                             && let Some(wiki) = self.wiki_link(p, end) =>
                     {
-                        Some(wiki)
+                        let (_, next, _) = wiki;
+                        if wiki_targets && matches!(bytes[..end].get(next), Some(b'(' | b']')) {
+                            self.wiki_or_link(p, next, end, depth, autolinks, &mut wiki_targets)
+                        } else {
+                            Some(wiki)
+                        }
                     }
                     _ => self.link(p, range.reborrow(), depth, false, &openings, autolinks),
                 },
@@ -1008,6 +1014,66 @@ impl<'a> Parser<'a> {
             next,
             InlineKind::Extension(InlineExtension::Footnote { label }),
         ))
+    }
+
+    fn wiki_or_link(
+        &mut self,
+        start: usize,
+        next: usize,
+        end: usize,
+        depth: usize,
+        autolinks: LiteralAutolinks,
+        wiki_targets: &mut bool,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let wiki = Some((
+            start,
+            next,
+            InlineKind::Extension(InlineExtension::WikiLink),
+        ));
+        let bytes = self.input.text.as_bytes();
+        // The final bracket of a nested label may follow the wiki closer.
+        let extra = run(bytes, next - 1, end.min(next.saturating_add(self.work))) - 1;
+        self.work -= extra;
+        let close = next + extra - 1;
+        let before = self.work;
+        let Some(link) = self.explicit_link_at(close, end) else {
+            // A failed target may have scanned the entire suffix. If it held
+            // no closing parenthesis, later wiki links cannot own a target.
+            let scanned = before - self.work;
+            if close + 2 + scanned == end && !bytes[close + 2..end].contains(&b')') {
+                *wiki_targets = false;
+            }
+            return wiki;
+        };
+        if matches!(self.inactive_links.get(&start), Some(InactiveLink::All)) {
+            return None;
+        }
+        // A complete explicit link takes precedence only if the opening
+        // bracket owns this target. An inner label can still own it instead.
+        let mut lookahead = LabelLookahead {
+            emphasis_closers: SmallVec::new(),
+            crossed_closes: SmallVec::new(),
+            range: InlineRange {
+                end: close + 1,
+                single_math: &mut None,
+            },
+        };
+        let (label_end, _) = self.scan_link_label(start + 1, &SmallVec::new(), &mut lookahead)?;
+        if label_end != close {
+            return if label_end < close { wiki } else { None };
+        }
+        self.finish_link(
+            LinkContext {
+                start,
+                end,
+                depth,
+                image: false,
+                plain_label: false,
+                autolinks,
+            },
+            link,
+            &[],
+        )
     }
 
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {

@@ -1570,6 +1570,12 @@ fn inline_links() {
         prose_wrap: ProseWrap::Always,
         ..SyntaxOptions::default()
     };
+    let source = "[[guide]](/docs \"Quick start guide\")\n";
+    assert_eq!(format(source, narrow, wrap), source);
+
+    let source = "[[guide]](<quick start guide>)\n";
+    assert_eq!(format(source, narrow, wrap), source);
+
     let source = "See [the short guide][g].\n\n[g]: url\n";
     assert_eq!(
         format(source, narrow, wrap),

@@ -768,6 +768,20 @@ mod tests {
         );
         assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[page]]"]);
 
+        let inline = SyntaxKind::Link {
+            image: false,
+            reference: None,
+        };
+        let source = "[[guide]](/docs \"Quick start\")";
+        assert_eq!(spans(source, wiki, inline), [source]);
+        assert_eq!(spans(source, plain, inline), [source]);
+
+        let source = "[[guide]](not a link)";
+        assert_eq!(spans(source, wiki, SyntaxKind::Raw), ["[[guide]]"]);
+
+        let source = "[[a\\]](url)";
+        assert_eq!(spans(source, wiki, inline), ["[a\\]](url)"]);
+
         let source = "> {% assign name = 'Guide' %}";
         assert!(spans(source, plain, SyntaxKind::Raw).is_empty());
         assert_eq!(
