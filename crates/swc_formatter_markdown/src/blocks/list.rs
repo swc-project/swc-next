@@ -92,6 +92,11 @@ pub(crate) struct ItemLayout {
 }
 
 impl ItemLayout {
+    pub(super) fn opening_bullet(&self) -> Option<u8> {
+        let bullets = self.opening_bullets?;
+        (bullets.count != 0).then_some(if bullets.alternate { b'*' } else { b'-' })
+    }
+
     pub(super) fn continuation_indent(&self) -> &'static str {
         match self.continuation {
             Continuation::Fixed(n) => &"   "[..usize::from(n)],
@@ -586,7 +591,7 @@ impl<'a> Formatter<'a, '_, '_> {
                             paragraph,
                             formatter.document.inlines(nodes),
                             formatter.prose_wrap,
-                            InlinePlacement::Body,
+                            InlinePlacement::ListItem(Some(prefix.as_bytes()[0])),
                             writer,
                         );
                     },

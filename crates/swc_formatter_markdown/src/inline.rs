@@ -8,10 +8,10 @@ use crate::document::{Block, BlockKind, Document, TableCell};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
-    ReferenceKind, SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    indent_protects_paragraph, interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-    starts_block_math, starts_footnote_definition, starts_mdx_esm,
+    ReferenceKind, SourceLine, Span, bullet_forms_thematic_break, can_continue_link_definition,
+    html_interrupts_paragraph, indent_protects_paragraph, interrupts_paragraph,
+    is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields, link_title_end,
+    liquid_block_delimiter, starts_block_math, starts_footnote_definition, starts_mdx_esm,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -579,6 +579,48 @@ impl<'a> Prose<'a> {
         }
     }
 
+    // An unchecked task needs a single space. Keep the spelling of an
+    // unrecognized prefix together while allowing the body to reflow.
+    fn literal_task_prefix<'n>(&mut self, nodes: &'n [Inline]) -> &'n [Inline] {
+        let [
+            Inline {
+                kind: InlineKind::Text,
+                span,
+            },
+            rest @ ..,
+        ] = nodes
+        else {
+            return nodes;
+        };
+        let text = self.source.document.text(*span);
+        let Some(inner) = text.strip_prefix('[') else {
+            return nodes;
+        };
+        let tail = inner.trim_start_matches([' ', '\t']);
+        if tail.len() < inner.len() && tail.starts_with(']') {
+            let end = span.end - tail.len() as u32 + 1;
+            self.source_atom((span.start..end).into());
+            self.source_text((end..span.end).into());
+            return rest;
+        }
+        if tail.is_empty()
+            && let [
+                Inline {
+                    kind: InlineKind::SoftBreak,
+                    ..
+                },
+                right,
+                ..,
+            ] = rest
+            && self.source.document.text(right.span).starts_with(']')
+        {
+            self.source_text(*span);
+            self.separate(Separation::HardLine);
+            return &rest[1..];
+        }
+        nodes
+    }
+
     fn reference_suffix_can_reflow(&self, block: &Block, node: &Inline, link: &Link) -> bool {
         let LinkTarget::Reference { kind, .. } = link.target else {
             return false;
@@ -1018,6 +1060,7 @@ impl<'a> Prose<'a> {
                         wrap,
                         syntax.extensions.block_math,
                         false,
+                        None,
                     ),
             ),
         }
@@ -1064,6 +1107,7 @@ impl<'a> Prose<'a> {
             wrap,
             block_math,
             true,
+            placement.bullet(),
         );
         // A title can span lines, but must end the line. Keep the next
         // word on the same line as its closer, even in a tight list item.
@@ -1198,6 +1242,12 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
+        if let Some(bullet) = placement.bullet()
+            && let Some(line) = block.lines.first()
+            && bullet_forms_thematic_break(bullet, self.text(line.content).as_bytes())
+        {
+            writer.text("\\");
+        }
         // MDX ESM can open a block at column one, but never interrupts prose.
         // A container or an ATX marker already keeps the text off that margin.
         let mdx_margin = self.document.dialect() == Dialect::Mdx
@@ -1256,7 +1306,7 @@ impl<'a> Formatter<'a, '_, '_> {
         if !prose.split_words
             && matches!(
                 placement,
-                InlinePlacement::Body | InlinePlacement::Hanging(_)
+                InlinePlacement::Body | InlinePlacement::Hanging(_) | InlinePlacement::ListItem(_)
             )
             && let Some(line) = block.lines.first()
         {
@@ -1265,6 +1315,14 @@ impl<'a> Formatter<'a, '_, '_> {
             prose.reserve_text();
         }
         let emphasis = EmphasisScope::new(&source, nodes);
+        let nodes = if matches!(placement, InlinePlacement::ListItem(_))
+            && self.document.syntax().extensions.task_lists
+            && matches!(block.kind, BlockKind::Paragraph(_))
+        {
+            prose.literal_task_prefix(nodes)
+        } else {
+            nodes
+        };
         self.collect_inlines(
             block,
             nodes,
@@ -2095,6 +2153,7 @@ fn protect_line_start(
     wrap: ProseWrap,
     block_math: BlockMath,
     paragraph_start: bool,
+    bullet: Option<u8>,
 ) -> usize {
     let Some(next) = following.first_mut() else {
         return 0;
@@ -2113,7 +2172,8 @@ fn protect_line_start(
             return 0;
         }
         Some(marker @ (b'*' | b'_' | b'-')) if text.bytes().all(|byte| byte == marker) => {
-            return protect_thematic_break(following, buffer, marker, text.len());
+            let width = text.len() + usize::from(bullet == Some(marker));
+            return protect_thematic_break(following, buffer, marker, width);
         }
         Some(b'$') if wrap == ProseWrap::Always && starts_block_math(text, block_math) => '$',
         Some(b'`')

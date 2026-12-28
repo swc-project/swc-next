@@ -39,6 +39,17 @@ impl Container<'_> {
             _ => "",
         }
     }
+
+    fn prose_placement(self, first: bool, indent: &str) -> InlinePlacement<'_> {
+        match self {
+            Self::Document { .. } if first => InlinePlacement::DocumentStart,
+            Self::Item(item) if first && indent.is_empty() => {
+                InlinePlacement::ListItem(item.opening_bullet())
+            }
+            _ if indent.is_empty() => InlinePlacement::Body,
+            _ => InlinePlacement::Hanging(indent),
+        }
+    }
 }
 
 /// The block's position when its inline content begins.
@@ -46,6 +57,9 @@ impl Container<'_> {
 pub(super) enum InlinePlacement<'a> {
     DocumentStart,
     Body,
+    // The first paragraph without a task marker. Only a bullet on the
+    // opening line can combine with the text to form a thematic break.
+    ListItem(Option<u8>),
     Hanging(&'a str),
     AfterDefinition { indent: &'a str, blank: bool },
 }
@@ -53,18 +67,15 @@ pub(super) enum InlinePlacement<'a> {
 impl<'a> InlinePlacement<'a> {
     pub(super) fn hanging_indent(self) -> &'a str {
         match self {
-            Self::DocumentStart | Self::Body => "",
+            Self::DocumentStart | Self::Body | Self::ListItem(_) => "",
             Self::Hanging(indent) | Self::AfterDefinition { indent, .. } => indent,
         }
     }
 
-    fn for_prose(at_document_start: bool, indent: &'a str) -> Self {
-        if at_document_start {
-            Self::DocumentStart
-        } else if indent.is_empty() {
-            Self::Body
-        } else {
-            Self::Hanging(indent)
+    pub(super) fn bullet(self) -> Option<u8> {
+        match self {
+            Self::ListItem(bullet) => bullet,
+            _ => None,
         }
     }
 }
@@ -655,10 +666,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         blank: !html && !tight,
                     }
                 } else {
-                    InlinePlacement::for_prose(
-                        first && matches!(container, Container::Document { .. }),
-                        alignment,
-                    )
+                    container.prose_placement(first, alignment)
                 };
                 let wrap = self.paragraph_wrap(block, previous, nodes);
                 self.inlines(block, nodes, wrap, placement, writer);
@@ -666,9 +674,8 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Heading(heading) => self.heading(
                 block,
                 heading,
-                first && matches!(container, Container::Document { .. }),
+                container.prose_placement(first && heading.opening().is_none(), alignment),
                 previous,
-                alignment,
                 writer,
             ),
             BlockKind::ThematicBreak => {
@@ -726,7 +733,8 @@ impl<'a> Formatter<'a, '_, '_> {
                     .preserved_indented_code(self.document.source)
                     .is_some()
                 {
-                    self.indented_code(code, writer);
+                    let bullet = container.prose_placement(first, alignment).bullet();
+                    self.indented_code(code, bullet, writer);
                 } else {
                     self.unlabelled_fence(code, writer);
                 }
@@ -791,11 +799,11 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         heading: &Heading,
-        at_document_start: bool,
+        placement: InlinePlacement<'_>,
         previous: Option<&Block>,
-        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
+        let alignment = placement.hanging_indent();
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
             let placement = if let Some(before) = previous
@@ -807,7 +815,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     blank: false,
                 }
             } else {
-                InlinePlacement::for_prose(at_document_start, alignment)
+                placement
             };
             self.inlines(block, children, self.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
@@ -828,13 +836,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         };
         writer.space();
-        self.inlines(
-            block,
-            children,
-            ProseWrap::Never,
-            InlinePlacement::for_prose(false, alignment),
-            writer,
-        );
+        self.inlines(block, children, ProseWrap::Never, placement, writer);
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing

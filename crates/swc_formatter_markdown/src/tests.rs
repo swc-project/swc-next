@@ -522,6 +522,10 @@ fn list_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "*     ---\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- ```\n  ---\n  ```\n");
+
     let source = "1.  Build\n2.  \tmake\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, "1.  Build\n2.  ```\n     make\n    ```\n");
@@ -609,6 +613,46 @@ fn list_markers() {
     let source = "- - - Example\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
+
+    let narrow = PrintOptions {
+        line_width: 6,
+        ..layout
+    };
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+
+        let source = "* a\n* --\n* b\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- a\n- \\--\n- b\n");
+
+        let source = "- a\n\n+ **\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- a\n\n* \\**\n");
+
+        let source = "* -- item\n";
+        let result = format(source, narrow, syntax);
+        assert_eq!(result, "- -- item\n");
+
+        let source = "- [  ] Review  the draft\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- [  ] Review the draft\n");
+        let document = parse(&result);
+        let BlockKind::List(list) = &document.blocks[0].kind else {
+            panic!("expected a list");
+        };
+        assert!(list.items[0].task.is_none());
+
+        let source = "1. [ \t ] Count\n";
+        let result = format(source, narrow, syntax);
+        assert!(result.starts_with("1. [ \t ]"));
+
+        let source = "- [ ] --\n- [X] Text\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- [ ] --\n- [x] Text\n");
+    }
 }
 
 #[test]
