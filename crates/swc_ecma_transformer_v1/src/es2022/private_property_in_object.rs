@@ -277,7 +277,6 @@ impl PrivatePropertyInObjectPass {
                 weak_set,
                 None,
                 SubRange::empty(),
-                false,
             ));
             self.push_var(ctx.ast, ctx.state.resolver, binding, Some(init));
             if method {

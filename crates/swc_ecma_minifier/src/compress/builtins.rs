@@ -340,7 +340,6 @@ impl Compressor {
             type_arguments,
             arguments,
             false,
-            false,
         )))
     }
 

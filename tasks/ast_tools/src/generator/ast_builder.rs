@@ -133,6 +133,9 @@ fn generate_build_function_inline(
 fn generate_flags_expr(ast: &AstStruct, layout: &Layout) -> TokenStream {
     let mut parts = Vec::new();
     for (field_index, shift, _mask) in layout.flags_fields() {
+        if ast.fields[field_index].attrs.builder_default {
+            continue;
+        }
         let field_name = safe_ident(&ast.fields[field_index].name);
         if shift == 0 {
             parts.push(quote!((#field_name as u8)));
@@ -313,7 +316,11 @@ fn generate_build_function_for_enum(
 
 fn generate_fn_params_decl(ast: &AstStruct, schema: &Schema) -> TokenStream {
     let mut fields = Vec::default();
-    for field in ast.fields.iter() {
+    for field in ast
+        .fields
+        .iter()
+        .filter(|field| !field.attrs.builder_default)
+    {
         let field_name = format_ident!("{}", field.name);
         let field_ty = schema.types[field.type_id].branded_repr_ident(schema);
         fields.push(quote!(#field_name: #field_ty));
@@ -324,7 +331,11 @@ fn generate_fn_params_decl(ast: &AstStruct, schema: &Schema) -> TokenStream {
 
 fn generate_fn_args(ast: &AstStruct) -> TokenStream {
     let mut fields = Vec::default();
-    for field in ast.fields.iter() {
+    for field in ast
+        .fields
+        .iter()
+        .filter(|field| !field.attrs.builder_default)
+    {
         let field_name = format_ident!("{}", field.name);
         fields.push(quote!(#field_name));
     }

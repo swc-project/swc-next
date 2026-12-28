@@ -154,9 +154,7 @@ impl TransformCtx<'_, '_> {
     pub(super) fn call<const N: usize>(&mut self, callee: Expr, arguments: [Argument; N]) -> Expr {
         let arguments = self.ast.add_sub_range(arguments);
         Expr::CallExpression(
-            self.add_node(|ast| {
-                ast.call_expression(DUMMY_SP, callee, None, arguments, false, false)
-            }),
+            self.add_node(|ast| ast.call_expression(DUMMY_SP, callee, None, arguments, false)),
         )
     }
     /// Wrap an existing helper binding and initializer in a detached `var`

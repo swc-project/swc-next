@@ -48,7 +48,7 @@ impl ModuleCtx<'_, '_> {
             .ast
             .add_sub_range([Argument::Expr(Expr::StringLiteral(source))]);
         self.ast
-            .expr_call_expression(src_span, require, None, arguments, false, false)
+            .expr_call_expression(src_span, require, None, arguments, false)
     }
 
     pub fn const_var_kind(&self) -> VariableKind {

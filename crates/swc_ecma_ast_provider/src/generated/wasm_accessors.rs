@@ -4489,7 +4489,6 @@ unsafe extern "C" fn swc_provider_ast_new_call_expression(
         None,
         SubRange::empty(),
         false,
-        false,
     )
     .node_id()
     .raw()
@@ -4728,7 +4727,6 @@ unsafe extern "C" fn swc_provider_ast_new_new_expression(ctx: &mut Ast<'static>,
         unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
         None,
         SubRange::empty(),
-        false,
     )
     .node_id()
     .raw()

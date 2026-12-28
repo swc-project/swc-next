@@ -1565,8 +1565,11 @@ impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for CallExpression<SrcB> 
         let type_arguments = self.type_arguments(src).clone_into_ast(src, dst);
         let arguments = self.arguments(src).clone_into_ast(src, dst);
         let optional = self.optional(src).clone_into_ast(src, dst);
-        let pure = self.pure(src).clone_into_ast(src, dst);
-        dst.call_expression(span, callee, type_arguments, arguments, optional, pure)
+        let cloned = dst.call_expression(span, callee, type_arguments, arguments, optional);
+        if self.pure(src) {
+            cloned.set_pure(dst, true);
+        }
+        cloned
     }
 }
 impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for ChainExpression<SrcB> {
@@ -1597,8 +1600,11 @@ impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for NewExpression<SrcB> {
         let callee = self.callee(src).clone_into_ast(src, dst);
         let type_arguments = self.type_arguments(src).clone_into_ast(src, dst);
         let arguments = self.arguments(src).clone_into_ast(src, dst);
-        let pure = self.pure(src).clone_into_ast(src, dst);
-        dst.new_expression(span, callee, type_arguments, arguments, pure)
+        let cloned = dst.new_expression(span, callee, type_arguments, arguments);
+        if self.pure(src) {
+            cloned.set_pure(dst, true);
+        }
+        cloned
     }
 }
 impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for AwaitExpression<SrcB> {

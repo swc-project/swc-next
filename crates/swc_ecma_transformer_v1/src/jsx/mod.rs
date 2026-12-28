@@ -537,7 +537,11 @@ pub(super) fn call(
     pure: bool,
 ) -> Expr {
     let arguments = ast.add_sub_range(arguments);
-    ast.expr_call_expression(span, callee, None, arguments, false, pure)
+    let call = ast.call_expression(span, callee, None, arguments, false);
+    if pure {
+        call.set_pure(ast, true);
+    }
+    Expr::CallExpression(call)
 }
 
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_ast/src/expr.rs#L179>.
@@ -1179,7 +1183,7 @@ impl Jsx<'_, '_> {
             let callee = self.resolver.marked_reference(ast, "require", true);
             let source = string(ast, DUMMY_SP, source);
             let arguments = ast.add_sub_range([Argument::Expr(source)]);
-            let init = ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false, false);
+            let init = ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false);
             let declarator = ast.variable_declarator(DUMMY_SP, pattern, None, Some(init), false);
             let declarations = ast.add_sub_range([declarator]);
             Stmt::Declaration(Decl::VariableDeclaration(ast.variable_declaration(

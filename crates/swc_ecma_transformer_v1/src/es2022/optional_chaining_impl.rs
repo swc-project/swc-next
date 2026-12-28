@@ -160,14 +160,17 @@ impl OptionalChaining<'_, '_> {
                 }
                 Gathering::Call(call, None) => {
                     receiver = None;
-                    self.ast.expr_call_expression(
+                    let built = self.ast.call_expression(
                         call.span(self.ast),
                         current,
                         call.type_arguments(self.ast),
                         call.arguments(self.ast),
                         false,
-                        call.pure(self.ast),
-                    )
+                    );
+                    if call.pure(self.ast) {
+                        built.set_pure(self.ast, true);
+                    }
+                    Expr::CallExpression(built)
                 }
                 Gathering::Member(member, Some(memo)) => {
                     let test = self.init_and_eq_null_or_undefined(memo, current);
@@ -219,14 +222,17 @@ impl OptionalChaining<'_, '_> {
                     };
                     let arguments = self.ast.add_sub_range(arguments);
                     receiver = None;
-                    self.ast.expr_call_expression(
+                    let built = self.ast.call_expression(
                         call.span(self.ast),
                         callee,
                         call.type_arguments(self.ast),
                         arguments,
                         false,
-                        call.pure(self.ast),
-                    )
+                    );
+                    if call.pure(self.ast) {
+                        built.set_pure(self.ast, true);
+                    }
+                    Expr::CallExpression(built)
                 }
             };
         }

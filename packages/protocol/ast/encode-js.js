@@ -1244,14 +1244,12 @@ function encImportExpression(n) {
   const v_0 = encExpr(n.source);
   const v_1 = n.options == null ? NULL : encExpr(n.options);
   const v_2 = n.phase == null ? 0xff : enumValue(13, n.phase);
-  const v_3 = 0 ? 1 : 0;
   const extraId = allocExtra(2);
   const index = allocNode(76, n.start, n.end);
   setPayloadU32(index, 4, extraId);
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU8(extraId + 1, 0, v_2);
-  nodeFlags[index] |= (v_3) & 1;
   return index;
 }
 

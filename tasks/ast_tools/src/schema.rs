@@ -247,4 +247,6 @@ pub struct AstFieldAttrs {
     pub ts_type: Option<String>,
     pub rename: Option<String>,
     pub invalidates: Vec<String>,
+    /// Omitted from builder parameters and initialized to `false` (`0` flag bit).
+    pub builder_default: bool,
 }

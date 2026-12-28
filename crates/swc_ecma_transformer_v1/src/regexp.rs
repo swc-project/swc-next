@@ -87,7 +87,7 @@ impl RegexpPass {
         let callee = ctx.state.resolver.marked_reference(ctx.ast, "RegExp", true);
         Some(
             ctx.ast
-                .expr_call_expression(span, callee, None, arguments, false, false),
+                .expr_call_expression(span, callee, None, arguments, false),
         )
     }
 }

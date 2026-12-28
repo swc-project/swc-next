@@ -418,5 +418,5 @@ fn set_first_arg(
 fn make_hook_reg(ast: &mut Ast<'_>, expr: Expr, hook: HocHook) -> Expr {
     let span = expr.span(ast);
     let args = ast.add_sub_range([expr].into_iter().chain(hook.rest_arg).map(Argument::Expr));
-    ast.expr_call_expression(span, hook.callee, None, args, false, false)
+    ast.expr_call_expression(span, hook.callee, None, args, false)
 }

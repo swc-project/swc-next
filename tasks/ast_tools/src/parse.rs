@@ -498,21 +498,22 @@ impl Parser {
                     .parse_args_with(Punctuated::<Meta, Comma>::parse_terminated)
                     .expect("Unable to parse AST field attributes");
                 for arg in args {
-                    let Meta::List(list) = arg else {
-                        panic!("AST field attributes must use list syntax");
-                    };
-                    if !list.path.is_ident("invalidates") {
-                        panic!(
-                            "Unknown AST field attribute `{}`",
-                            list.path.to_token_stream()
-                        );
+                    match arg {
+                        Meta::Path(path) if path.is_ident("default") => {
+                            field_attrs.builder_default = true;
+                        }
+                        Meta::List(list) if list.path.is_ident("invalidates") => {
+                            let targets = list
+                                .parse_args_with(Punctuated::<Ident, Comma>::parse_terminated)
+                                .expect("Unable to parse `invalidates(...)`");
+                            field_attrs
+                                .invalidates
+                                .extend(targets.into_iter().map(|target| target.to_string()));
+                        }
+                        other => {
+                            panic!("Unknown AST field attribute `{}`", other.to_token_stream())
+                        }
                     }
-                    let targets = list
-                        .parse_args_with(Punctuated::<Ident, Comma>::parse_terminated)
-                        .expect("Unable to parse `invalidates(...)`");
-                    field_attrs
-                        .invalidates
-                        .extend(targets.into_iter().map(|target| target.to_string()));
                 }
             }
         }
@@ -703,7 +704,18 @@ fn validate_invalidations(schema: &Schema) {
             .map(|(index, field)| (field.name.as_str(), index))
             .collect::<HashMap<_, _>>();
 
-        for field in &ast.fields {
+        for (field_index, field) in ast.fields.iter().enumerate() {
+            if field.attrs.builder_default {
+                assert!(
+                    matches!(
+                        (&schema.types[field.type_id], ast.layout.fields[field_index]),
+                        (AstType::Primitive(p), FieldLocation::Flags { .. }) if p.name == "bool"
+                    ),
+                    "`{}.{}` uses `#[ast(default)]`, which requires a `bool` node flag field",
+                    ast.name,
+                    field.name
+                );
+            }
             let mut targets = HashSet::new();
             for target_name in &field.attrs.invalidates {
                 assert!(

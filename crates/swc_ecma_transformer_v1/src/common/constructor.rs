@@ -143,7 +143,7 @@ pub(crate) fn default_constructor(
         let spread = ast.spread_element(DUMMY_SP, args);
         let arguments = ast.add_sub_range([Argument::SpreadElement(spread)]);
         let super_ = ast.expr_super(DUMMY_SP);
-        let call = ast.expr_call_expression(DUMMY_SP, super_, None, arguments, false, false);
+        let call = ast.expr_call_expression(DUMMY_SP, super_, None, arguments, false);
         statements.push(ast.stmt_expression_statement(DUMMY_SP, call));
     }
     let body = ast.add_sub_range(statements);

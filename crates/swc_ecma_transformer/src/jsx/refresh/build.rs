@@ -6,7 +6,7 @@ where
 {
     let callee = ast.expr_identifier_reference(DUMMY_SP, callee);
     let arguments = ast.add_sub_range(arguments);
-    ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false, false)
+    ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false)
 }
 
 pub(super) fn qualified_name_expression(ast: &mut Ast<'_>, name: &str) -> Expr {

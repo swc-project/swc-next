@@ -12814,7 +12814,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             type_arguments,
             arguments,
             optional,
-            false,
         ))
     }
 
@@ -12828,7 +12827,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             callee,
             None,
             cover.elements,
-            false,
             false,
         ))
     }
@@ -13218,13 +13216,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .state
             .prev_token_end
             .max(callee.span(&self.ast).end);
-        Some(self.ast.expr_new_expression(
-            Span::new(start, end),
-            callee,
-            type_arguments,
-            arguments,
-            false,
-        ))
+        Some(
+            self.ast
+                .expr_new_expression(Span::new(start, end), callee, type_arguments, arguments),
+        )
     }
 
     fn parse_import_expression(&mut self) -> Option<Expr> {

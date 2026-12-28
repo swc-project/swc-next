@@ -154,7 +154,7 @@ fn collect_imports_and_calls() {
         let arg0 = ast.argument_expr_identifier_reference(DUMMY_SP, bar);
         let arg1 = ast.argument_expr_numeric_literal(DUMMY_SP, 1.0, None);
         let args = ast.add_sub_range([arg0, arg1]);
-        let call = ast.expr_call_expression(DUMMY_SP, callee, None, args, false, false);
+        let call = ast.expr_call_expression(DUMMY_SP, callee, None, args, false);
         let call_stmt = ast.stmt_expression_statement(DUMMY_SP, call);
 
         let body = ast.add_sub_range([import_stmt, call_stmt]);
@@ -681,8 +681,9 @@ fn clone_into_across_branded_asts() {
             )));
             let arg1 = Argument::Expr(src.expr_numeric_literal(Span::new(12, 14), 42.0, None));
             let args = src.add_sub_range([arg0, arg1]);
-            let call = src.expr_call_expression(Span::new(0, 15), callee, None, args, false, false);
-            src.set_root_expression(call);
+            let call = src.call_expression(Span::new(0, 15), callee, None, args, false);
+            call.set_pure(src, true);
+            src.set_root_expression(Expr::CallExpression(call));
         });
 
         src_ctx.with(|src| {
@@ -701,6 +702,7 @@ fn clone_into_across_branded_asts() {
         let expr_stmt = stmt.as_expression_statement(dst).unwrap();
         let call = expr_stmt.expression(dst).as_call_expression(dst).unwrap();
         assert_eq!(call.span(dst), DUMMY_SP);
+        assert!(call.pure(dst));
 
         let callee = call.callee(dst).as_identifier_reference(dst).unwrap();
         assert_eq!(callee.span(dst), DUMMY_SP);

@@ -1942,8 +1942,9 @@ pub struct CallExpression {
     /// true for `foo?.()`.
     optional: bool,
     /// Marks a generated call as free of observable effects when its result is
-    /// unused. This transform metadata is emitted as a `@__PURE__` annotation
+    /// unused. This transform metadata is emitted as a `#__PURE__` annotation
     /// and is not part of ESTree.
+    #[ast(default)]
     #[estree(skip = "transform metadata")]
     pure: bool,
 }
@@ -2012,6 +2013,7 @@ pub struct NewExpression {
     /// Marks a `new` expression as free of observable effects when its result is
     /// unused. This transform metadata is emitted as a `#__PURE__` annotation
     /// and is not part of ESTree.
+    #[ast(default)]
     #[estree(skip = "transform metadata")]
     pure: bool,
 }
