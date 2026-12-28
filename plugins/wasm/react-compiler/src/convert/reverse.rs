@@ -372,9 +372,11 @@ impl Context<'_, '_> {
                 false,
             ),
         };
-        Ok(self
-            .ast
-            .new_expression(span(&v.base), callee, types, args, pure))
+        let node = self.ast.new_expression(span(&v.base), callee, types, args);
+        if pure {
+            node.set_pure(self.ast, true);
+        }
+        Ok(node)
     }
 
     fn write_call_types(
@@ -679,14 +681,13 @@ impl Context<'_, '_> {
                 false,
             ),
         };
-        Ok(n::Expr::CallExpression(self.ast.call_expression(
-            span(base),
-            callee,
-            types,
-            args,
-            optional,
-            pure,
-        )))
+        let call = self
+            .ast
+            .call_expression(span(base), callee, types, args, optional);
+        if pure {
+            call.set_pure(self.ast, true);
+        }
+        Ok(n::Expr::CallExpression(call))
     }
 
     fn property_key(&mut self, v: &b::Expression, computed: bool) -> Result<n::PropertyKey> {

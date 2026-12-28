@@ -495,7 +495,7 @@ impl<'ast> ReactRefresh<'_, 'ast> {
                 .add_sub_range([Argument::Expr(binding), Argument::Expr(persistent_id)]);
             let call = self
                 .ast
-                .expr_call_expression(DUMMY_SP, callee, None, arguments, false, false);
+                .expr_call_expression(DUMMY_SP, callee, None, arguments, false);
             body.push(Stmt::ExpressionStatement(
                 self.ast.expression_statement(DUMMY_SP, call),
             ));

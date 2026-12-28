@@ -1135,7 +1135,6 @@ fn test_source_map_identifier_names() {
                 None,
                 new_expr.arguments(ast),
                 false,
-                false,
             );
             stmt.set_expression(ast, call);
         });

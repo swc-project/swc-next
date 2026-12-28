@@ -43,7 +43,11 @@ pub(crate) fn call(
     pure: bool,
 ) -> Expr {
     let arguments = ast.add_sub_range(arguments.into_iter().map(Argument::Expr));
-    ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false, pure)
+    let call = ast.call_expression(DUMMY_SP, callee, None, arguments, false);
+    if pure {
+        call.set_pure(ast, true);
+    }
+    Expr::CallExpression(call)
 }
 
 pub(crate) fn member(ast: &mut Ast<'_>, object: Expr, name: &str) -> Expr {

@@ -43,10 +43,20 @@ fn generate_clone_into_for_struct(ast: &AstStruct, _schema: &Schema) -> TokenStr
 
     let mut fields_clone_into = TokenStream::new();
     let mut fields_params = Vec::new();
+    let mut default_flag_copies = TokenStream::new();
     fields_clone_into.extend(quote! { let span = self.span(src).clone_into_ast(src, dst); });
     fields_params.push(quote!(span));
     for field in ast.fields.iter() {
         let field_ident = safe_ident(&field.name.to_case(Case::Snake));
+        if field.attrs.builder_default {
+            let setter_ident = format_ident!("set_{}", field.name);
+            default_flag_copies.extend(quote! {
+                if self.#field_ident(src) {
+                    cloned.#setter_ident(dst, true);
+                }
+            });
+            continue;
+        }
         fields_clone_into.extend(quote! {
             let #field_ident = self.#field_ident(src).clone_into_ast(src, dst);
         });
@@ -54,14 +64,26 @@ fn generate_clone_into_for_struct(ast: &AstStruct, _schema: &Schema) -> TokenStr
     }
 
     let fn_name = safe_ident(&ast.name.to_case(Case::Snake));
+    let body = if default_flag_copies.is_empty() {
+        quote! {
+            #fields_clone_into
+            dst.#fn_name( #(#fields_params),* )
+        }
+    } else {
+        quote! {
+            #fields_clone_into
+            let cloned = dst.#fn_name( #(#fields_params),* );
+            #default_flag_copies
+            cloned
+        }
+    };
     quote! {
         impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for #name<SrcB> {
             type Cloned = #name<DstB>;
 
             #[inline]
             fn clone_into_ast(&self, src: &Ast<'a, SrcB>, dst: &mut Ast<'b, DstB>) -> Self::Cloned {
-                #fields_clone_into
-                dst.#fn_name( #(#fields_params),* )
+                #body
             }
         }
     }

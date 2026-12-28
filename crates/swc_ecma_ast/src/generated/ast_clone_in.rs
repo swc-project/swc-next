@@ -1479,8 +1479,11 @@ impl<'a, B> CloneIn<'a, B> for CallExpression<B> {
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         let arguments = self.arguments(ast).clone_in(ast);
         let optional = self.optional(ast).clone_in(ast);
-        let pure = self.pure(ast).clone_in(ast);
-        ast.call_expression(span, callee, type_arguments, arguments, optional, pure)
+        let cloned = ast.call_expression(span, callee, type_arguments, arguments, optional);
+        if self.pure(ast) {
+            cloned.set_pure(ast, true);
+        }
+        cloned
     }
 }
 impl<'a, B> CloneIn<'a, B> for ChainExpression<B> {
@@ -1511,8 +1514,11 @@ impl<'a, B> CloneIn<'a, B> for NewExpression<B> {
         let callee = self.callee(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         let arguments = self.arguments(ast).clone_in(ast);
-        let pure = self.pure(ast).clone_in(ast);
-        ast.new_expression(span, callee, type_arguments, arguments, pure)
+        let cloned = ast.new_expression(span, callee, type_arguments, arguments);
+        if self.pure(ast) {
+            cloned.set_pure(ast, true);
+        }
+        cloned
     }
 }
 impl<'a, B> CloneIn<'a, B> for AwaitExpression<B> {

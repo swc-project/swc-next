@@ -149,7 +149,11 @@ pub(super) fn call(
     pure: bool,
 ) -> Expr {
     let arguments = ast.add_sub_range(arguments);
-    ast.expr_call_expression(span, callee, None, arguments, false, pure)
+    let call = ast.call_expression(span, callee, None, arguments, false);
+    if pure {
+        call.set_pure(ast, true);
+    }
+    Expr::CallExpression(call)
 }
 
 pub(super) fn void_zero(ast: &mut Ast<'_>) -> Expr {
@@ -245,7 +249,7 @@ pub(super) fn require_statement(ast: &mut Ast<'_>, source: &str, local: AstUtf8)
     let callee = ast.expr_identifier_reference(DUMMY_SP, require);
     let source = string_expression(ast, DUMMY_SP, source);
     let arguments = ast.add_sub_range([Argument::Expr(source)]);
-    let init = ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false, false);
+    let init = ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false);
     let id = ast.binding_pattern_binding_identifier(DUMMY_SP, local);
     let declarator = ast.variable_declarator(DUMMY_SP, id, None, Some(init), false);
     let declarations = ast.add_sub_range([declarator]);

@@ -135,7 +135,7 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
         let arguments = SubRange::empty();
         let init = self
             .ast
-            .expr_call_expression(DUMMY_SP, callee, None, arguments, false, false);
+            .expr_call_expression(DUMMY_SP, callee, None, arguments, false);
         self.frame.declarations.push((binding, init));
         let key = if self.options.emit_full_signatures {
             key

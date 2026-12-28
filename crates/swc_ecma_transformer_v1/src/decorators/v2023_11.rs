@@ -249,8 +249,7 @@ fn default_constructor(
         let args_ref = resolver.reference(ast, args_binding);
         let spread = Argument::SpreadElement(ast.spread_element(DUMMY_SP, args_ref));
         let call_args = ast.add_sub_range([spread]);
-        let super_call =
-            ast.expr_call_expression(DUMMY_SP, super_expr, None, call_args, false, false);
+        let super_call = ast.expr_call_expression(DUMMY_SP, super_expr, None, call_args, false);
         let stmt = ast.stmt_expression_statement(DUMMY_SP, super_call);
         (params, vec![stmt])
     } else {
@@ -1726,7 +1725,6 @@ impl DecoratorPass<'_, '_, '_> {
                 Expr::Class(wrapper_class),
                 None,
                 SubRange::empty(),
-                false,
             );
             return self.ast.stmt_expression_statement(DUMMY_SP, new_expr);
         }

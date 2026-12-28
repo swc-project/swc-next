@@ -307,15 +307,21 @@ fn write_struct_encoder(
     let mut ts_flags = Vec::new();
 
     for (field_index, field) in ast.fields.iter().enumerate() {
+        let is_pure_call =
+            matches!(name.as_str(), "CallExpression" | "NewExpression") && field.name == "pure";
+        if field.attrs.estree_skip
+            && !is_pure_call
+            && matches!(layout.fields[field_index], FieldLocation::Flags { .. })
+        {
+            continue;
+        }
         let ty = &schema.types[field.type_id];
         let ts_field = is_ts_field(name, &field.name, ty, schema);
         let source = field_source(name, &field.name);
         let source = if !dispatch.is_ts && name == "PropertyDefinition" && field.name == "accessor"
         {
             "n.type === \"AccessorProperty\"".into()
-        } else if matches!(name.as_str(), "CallExpression" | "NewExpression")
-            && field.name == "pure"
-        {
+        } else if is_pure_call {
             "pureCallSet !== undefined && pureCallSet.has(n)".into()
         } else if field.attrs.estree_skip {
             "0".into()
@@ -351,6 +357,7 @@ fn write_struct_encoder(
             source
         };
         fields.push((
+            field.name.as_str(),
             ty,
             local,
             source,
@@ -363,13 +370,12 @@ fn write_struct_encoder(
         writeln!(output, "    isTs |= {};", ts_flags.join(" | ")).unwrap();
     }
 
-    let value = |name| {
-        let index = ast
-            .fields
+    let value = |name: &str| {
+        &fields
             .iter()
-            .position(|field| field.name == name)
-            .unwrap();
-        &fields[index].1
+            .find(|(field_name, ..)| *field_name == name)
+            .unwrap()
+            .2
     };
     if name == "FormalParameter" && dispatch.is_ts {
         writeln!(
@@ -408,7 +414,7 @@ fn write_struct_encoder(
     if let Some(offset) = layout.extra_start_offset() {
         writeln!(output, "    setPayloadU32(index, {offset}, extraId);").unwrap();
     }
-    for (ty, local, source, length, location) in fields {
+    for (_, ty, local, source, length, location) in fields {
         write_value(output, ty, schema, &local, &source, length, location);
     }
     output.push_str("    return index;\n  }\n\n");

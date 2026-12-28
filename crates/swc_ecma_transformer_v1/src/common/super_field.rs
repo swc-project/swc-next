@@ -232,7 +232,7 @@ impl<'ast> VisitMut<'ast> for SuperFieldAccessFolder<'_, 'ast, '_> {
             let args = self.ast.add_sub_range(args);
             return Some(
                 self.ast
-                    .expr_call_expression(DUMMY_SP, callee, None, args, false, false),
+                    .expr_call_expression(DUMMY_SP, callee, None, args, false),
             );
         }
         if let Some(member) = node

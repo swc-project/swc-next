@@ -355,14 +355,9 @@ impl<'ast> VisitMut<'ast> for FnEnvHoister<'_, 'ast> {
                 )
                 .collect();
             let args = self.ast.add_sub_range(args);
-            let result = self.ast.expr_call_expression(
-                call.span(self.ast),
-                callee,
-                None,
-                args,
-                false,
-                false,
-            );
+            let result =
+                self.ast
+                    .expr_call_expression(call.span(self.ast), callee, None, args, false);
             result.visit_mut_children_with(self);
             return Some(result);
         }

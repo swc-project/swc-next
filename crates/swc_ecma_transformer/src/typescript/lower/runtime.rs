@@ -65,14 +65,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         );
         let argument = self.runtime_target_argument(target);
         let arguments = self.ast().add_sub_range([Argument::Expr(argument)]);
-        let call = self.ast().expr_call_expression(
-            span,
-            Expr::Function(function),
-            None,
-            arguments,
-            false,
-            false,
-        );
+        let call =
+            self.ast()
+                .expr_call_expression(span, Expr::Function(function), None, arguments, false);
         self.ast().stmt_expression_statement(span, call)
     }
 

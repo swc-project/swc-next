@@ -1676,7 +1676,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> CallExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
@@ -1696,7 +1695,7 @@ impl<'a, B> Ast<'a, B> {
         CallExpression(self.add_node(
             span,
             NodeKind::CallExpression,
-            (optional as u8) | ((pure as u8) << 1u8),
+            (optional as u8),
             NodePayload {
                 call_expression: CallExpressionPayload {
                     callee: Expr((callee).0.into_raw()),
@@ -1756,7 +1755,6 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> NewExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
@@ -1776,7 +1774,7 @@ impl<'a, B> Ast<'a, B> {
         NewExpression(self.add_node(
             span,
             NodeKind::NewExpression,
-            (pure as u8),
+            0,
             NodePayload {
                 new_expression: NewExpressionPayload {
                     callee: Expr((callee).0.into_raw()),
@@ -4629,7 +4627,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> Expr<B> {
         Expr::CallExpression(self.call_expression(
             span,
@@ -4637,7 +4634,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         ))
     }
     #[inline]
@@ -4651,9 +4647,8 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> Expr<B> {
-        Expr::NewExpression(self.new_expression(span, callee, type_arguments, arguments, pure))
+        Expr::NewExpression(self.new_expression(span, callee, type_arguments, arguments))
     }
     #[inline]
     pub fn expr_tagged_template_expression(
@@ -5311,7 +5306,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -5319,7 +5313,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -5339,14 +5332,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
@@ -5798,7 +5789,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> Argument<B> {
         Argument::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -5806,7 +5796,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -5826,14 +5815,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> Argument<B> {
         Argument::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
@@ -6314,7 +6301,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -6322,7 +6308,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -6342,14 +6327,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
@@ -6920,7 +6903,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -6928,7 +6910,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -6948,14 +6929,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
@@ -7632,7 +7611,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -7640,7 +7618,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -7660,14 +7637,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
@@ -9369,7 +9344,6 @@ impl<'a, B> Ast<'a, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
         optional: bool,
-        pure: bool,
     ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::CallExpression(self.call_expression(
             span,
@@ -9377,7 +9351,6 @@ impl<'a, B> Ast<'a, B> {
             type_arguments,
             arguments,
             optional,
-            pure,
         )))
     }
     #[inline]
@@ -9397,14 +9370,12 @@ impl<'a, B> Ast<'a, B> {
         callee: Expr<B>,
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
         arguments: SubRange<Argument<B>>,
-        pure: bool,
     ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::NewExpression(self.new_expression(
             span,
             callee,
             type_arguments,
             arguments,
-            pure,
         )))
     }
     #[inline]
