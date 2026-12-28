@@ -209,6 +209,18 @@ export const selectionAtom = atom<SourceRange>();
 export const highlightsAtom = atom<EditorHighlight[]>([]);
 export const sourceWidthAtom = atom(50);
 export const diagnosticsOpenAtom = atom(true);
+export const astJsonAtom = atomWithStorage(
+  "swc-next-ast-json",
+  false,
+  undefined,
+  { getOnInit: true },
+);
+export const astAutoFocusAtom = atomWithStorage(
+  "swc-next-ast-auto-focus",
+  true,
+  undefined,
+  { getOnInit: true },
+);
 export const astExpandedAtom = atom<Record<string, boolean>>({});
 export const astExpansionModeAtom = atom<"default" | "all" | "none">("default");
 export const astPositionsAtom = atom(false);
