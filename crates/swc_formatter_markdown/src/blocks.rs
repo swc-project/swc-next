@@ -247,6 +247,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         blocks: &[Block],
         window: Range<usize>,
+        starts_with_front_matter: bool,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         // Selection starts on a printable top-level block. Its untouched predecessor
@@ -259,7 +260,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
         // A normalized divider must not close an untouched front-matter opener.
         let keep_front_matter_open = index != 0
-            && !matches!(blocks[0].kind, BlockKind::FrontMatter(_))
+            && !starts_with_front_matter
             && self.document.lines.first().is_some_and(|line| {
                 matches!(
                     front_matter_opener(self.text(line.content), self.document.dialect()),

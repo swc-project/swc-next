@@ -10,7 +10,7 @@ use swc_next_formatter_host::{EmbeddedError, FormatContext, FrontMatterSlot};
 use crate::{EmbeddedBlock, Formatter, SyntaxOptions};
 pub use crate::{
     fences::{FenceBlankLines, FenceLayout},
-    range::deferred_range_document,
+    range::{deferred_range_document, deferred_source_range},
 };
 
 /// A request for an external printer and the layout to use on success.

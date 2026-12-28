@@ -48,6 +48,50 @@ fn format_ast_with_layout<'a>(
 }
 
 #[test]
+fn range_context() {
+    use crate::bridge::{deferred_range_document, deferred_source_range};
+
+    fn check(source: &str, selected: &str) -> Vec<crate::EmbeddedBlock> {
+        let start = source.find(selected).unwrap() as u32;
+        let range = start..start + selected.len() as u32;
+        let session = FormatSession::default();
+        let context = session.context();
+        let options = SyntaxOptions::default();
+        let ast = options.parse(source);
+        let (expected, slots) = deferred_range_document(&ast, range.clone(), context, options)
+            .unwrap()
+            .unwrap();
+        let (actual, emitted) = deferred_source_range(source, range, context, options)
+            .unwrap()
+            .unwrap();
+        assert_eq!(actual.source_range(), expected.source_range());
+        assert_eq!(
+            actual.into_document().encode(),
+            expected.into_document().encode()
+        );
+        let embedded = |slots: Vec<crate::bridge::DeferredBlock<'_>>| {
+            slots.into_iter().map(|slot| slot.block).collect::<Vec<_>>()
+        };
+        let blocks = embedded(emitted);
+        assert_eq!(blocks, embedded(slots));
+        blocks
+    }
+
+    let source = "---\ntitle: one\n---\n\n# Title\n\nText\n\n***\n\nAfter";
+    check(source, "***");
+
+    let source = "---\n\n# Title\n\nText\n\n***\n\nAfter";
+    check(source, "***");
+
+    let source = "Before\n\n1) [x][id]\n\n1. y\n\n     code\n\nAfter\n\n[id]: /u";
+    check(source, "y");
+
+    let source = "~~~js\na\n~~~\n\n~~~js\nb\n~~~\n\n~~~js\nc\n~~~";
+    let blocks = check(source, "b");
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
 fn blocks() {
     fn assert_list_and_code(source: &str, start: u32, value: &str) {
         let document = parse(source);

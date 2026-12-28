@@ -25,7 +25,9 @@ pub use inline::{delimiter_flanking, emphasis_runs_match};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
 pub use reference::character_reference;
-pub use syntax::event::{BlockEvent, Event, EventKind, Sink, parse, parse_with};
+pub use syntax::event::{
+    BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
+};
 pub use syntax::{SyntaxKind, SyntaxPart, SyntaxRole};
 
 use std::{
@@ -650,6 +652,41 @@ mod tests {
 
     fn blocks(source: &str, options: ParseOptions) -> Recording<false, false> {
         record(source, options)
+    }
+
+    #[test]
+    fn selected_blocks() {
+        let source = "> - before\n\n# [see][id] ##\n\n[id]: /first\n[id]: /second";
+        let mut sink = Recording::<true, true>::default();
+        parse_selected_with(source, ParseOptions::default(), &mut sink, |blocks| {
+            let mut roots = blocks.iter();
+            assert!(matches!(roots.next(), Some((_, BlockEvent::Quote(_)))));
+            let index = blocks
+                .iter()
+                .position(|(_, kind)| matches!(kind, BlockEvent::Heading(_)))
+                .unwrap();
+            (index..index + 1).into()
+        });
+        let [BlockEvent::Heading(heading)] = sink.blocks.as_slice() else {
+            panic!()
+        };
+        assert_eq!(span_text(source, heading.closing.unwrap()), "##");
+        assert_eq!(sink.definitions.lookup("id"), Some(0));
+        let [(group, None)] = sink.groups.as_slice() else {
+            panic!()
+        };
+        let [link] = sink.store.nodes(*group) else {
+            panic!()
+        };
+        assert!(matches!(link.kind, InlineKind::Link(_)));
+        assert_eq!(span_text(source, link.span), "[see][id]");
+
+        let mut sink = Recording::<false, false>::default();
+        parse_selected_with(source, ParseOptions::default(), &mut sink, |_| {
+            (0..0).into()
+        });
+        assert!(sink.blocks.is_empty());
+        assert_eq!(sink.definitions.lookup("id"), Some(0));
     }
 
     #[test]
