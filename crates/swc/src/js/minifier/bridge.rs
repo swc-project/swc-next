@@ -276,7 +276,10 @@ fn decode_target(index: u32) -> Option<Option<JsMinifyTarget>> {
 
 fn decode_minifier(reader: &mut Reader<'_>) -> Option<JsMinifierConfig> {
     let flags = u32::from(reader.read_u8()?);
-    let target = decode_target(flags >> 4)?;
+    if flags & !0xf != 0 {
+        return None;
+    }
+    let target = decode_target(u32::from(reader.read_u8()?))?;
     let compress = decode_bool_or(flags, || decode_compress(reader))?;
     let mangle = decode_bool_or(flags >> 2, || decode_mangle(reader))?;
     Some(JsMinifierConfig {

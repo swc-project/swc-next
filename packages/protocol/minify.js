@@ -254,7 +254,8 @@ function writeMinifierConfig(minifier) {
   const compressMode = boolOrObject(minifier.compress, "minifier.compress");
   const mangleMode = boolOrObject(minifier.mangle, "minifier.mangle");
   const target = enumeration(minifier.target, targets, "minifier.target");
-  writeU8(compressMode | (mangleMode << 2) | (target << 4));
+  writeU8(compressMode | (mangleMode << 2));
+  writeU8(target);
   if (compressMode === 3) writeCompressConfig(minifier.compress);
   if (mangleMode === 3) writeMangleConfig(minifier.mangle);
 }
