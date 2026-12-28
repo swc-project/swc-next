@@ -452,12 +452,16 @@ Shortens `if` statements and conditional expressions. Restores optional chaining
 
 ```js
 // Before
-if (ok) run();
-if (cond) return a; else return b;
+function f(ok, cond, a, b) {
+  if (ok) run();
+  if (cond) return a; else return b;
+}
 
 // After
-ok && run();
-return cond ? a : b;
+function f(ok, cond, a, b) {
+  ok && run();
+  return cond ? a : b;
+}
 ```
 
 ### constToLet
@@ -691,13 +695,19 @@ Joins adjacent declarations of the same kind, moves `var` into a following `for`
 
 ```js
 // Before
-var a = x();
-var b = y();
-var o = {};
-o.k = 1;
+function f() {
+  var a = x();
+  var b = y();
+  var o = {};
+  o.k = 1;
+  return [a, b, o];
+}
 
 // After
-var a = x(), b = y(), o = { k: 1 };
+function f() {
+  var a = x(), b = y(), o = { k: 1 };
+  return [a, b, o];
+}
 ```
 
 ### keepFargs
@@ -761,14 +771,14 @@ Assumes standard global constructors, built-in namespaces (`Math`, `Object`, `co
 
 ```js
 // Before
-throw new Error("fail");
 const list = new Array(0);
 const flag = Boolean(x);
+throw new Error("fail");
 
 // After
-throw Error("fail");
 const list = [];
 const flag = !!x;
+throw Error("fail");
 ```
 
 ### properties
