@@ -114,7 +114,13 @@ impl Fields<'_> {
     }
 }
 
-pub(super) fn block_parts(source: &str, b: &Block, span: Span, output: &mut Vec<SyntaxPart>) {
+pub(super) fn block_parts(
+    source: &str,
+    b: &Block,
+    span: Span,
+    dialect: crate::Dialect,
+    output: &mut Vec<SyntaxPart>,
+) {
     let mut fields = Fields(output);
     match &b.kind {
         BlockEvent::Heading(h) => {
@@ -123,7 +129,7 @@ pub(super) fn block_parts(source: &str, b: &Block, span: Span, output: &mut Vec<
         }
         BlockEvent::Quote(_) | BlockEvent::Alert { .. } => {
             for &line in &b.lines {
-                if let Some(marker) = crate::block::quote_marker(source, line) {
+                if let Some(marker) = crate::block::quote_marker(source, line, dialect) {
                     let start = marker.content.start;
                     fields.push(R::Marker, start..start + 1);
                 }

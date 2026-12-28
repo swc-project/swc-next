@@ -117,12 +117,18 @@ pub(super) fn is_delimiter_start(first: Option<u8>) -> bool {
     matches!(first, Some(b'-' | b':' | b'|'))
 }
 
-pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) -> Option<Header> {
-    let delimiter = visible(source, delimiter)?.content_text(source);
-    let header = visible(source, header)?.content;
-    if !(delimiter.contains(['|', ':']) || span_bytes(source, header).contains(&b'|')) {
+pub(super) fn header(
+    source: &str,
+    header: SourceLine,
+    delimiter: SourceLine,
+    syntax: &Syntax,
+) -> Option<Header> {
+    let delimiter = visible(source, delimiter, syntax.dialect)?.content_text(source);
+    // Bare dashes can underline a Setext heading even when its text contains pipes.
+    if !delimiter.contains(['|', ':']) {
         return None;
     }
+    let header = visible(source, header, syntax.dialect)?.content;
     let alignments: SmallVec<[Alignment; 4]> =
         table_alignments(delimiter).collect::<Option<_>>()?;
     let mut cells = CellSpans::new();
@@ -131,14 +137,17 @@ pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) ->
 }
 
 pub(super) fn is_body_row(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
-    if line.lazy || line.indent(source) >= 4 {
+    if line.lazy {
         return false;
     }
+    let Some(line) = visible(source, line, syntax.dialect) else {
+        return false;
+    };
     // A leading pipe cannot open an interrupting block.
     if line.content_bytes(source).starts_with(b"|") {
         return true;
     }
     can_continue(source, line, syntax)
-        && list_marker(source, line).is_none()
+        && list_marker(source, line, syntax.dialect).is_none()
         && !complete_html_tag(source, line)
 }

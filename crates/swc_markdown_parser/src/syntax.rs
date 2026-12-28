@@ -93,9 +93,10 @@ fn container_lines<'a>(
     kind: SyntaxKind,
     lines: &'a [SourceLine],
     source: &'a str,
+    dialect: crate::Dialect,
 ) -> Option<impl Iterator<Item = SourceLine> + 'a> {
     let item = match kind {
-        SyntaxKind::ListItem => Some(crate::block::list_marker(source, *lines.first()?)?),
+        SyntaxKind::ListItem => Some(crate::block::list_marker(source, *lines.first()?, dialect)?),
         SyntaxKind::Quote | SyntaxKind::Alert => None,
         _ => return None,
     };
@@ -103,7 +104,7 @@ fn container_lines<'a>(
         let body = match &item {
             Some(marker) if i == 0 => Some(marker.body),
             Some(marker) => marker.continuation(source, line),
-            None => crate::block::quote(source, line),
+            None => crate::block::quote(source, line, dialect),
         };
         body.unwrap_or(SourceLine { lazy: true, ..line })
     }))

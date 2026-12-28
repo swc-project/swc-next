@@ -17,10 +17,11 @@ mod source;
 pub mod syntax;
 
 pub use block::{
-    alert_label, can_continue_link_definition, extent, front_matter_opener,
-    html_interrupts_paragraph, indent_protects_paragraph, interrupts_paragraph,
-    is_front_matter_closing_line, is_standalone_html_tag, is_table_delimiter_row,
-    liquid_block_delimiter, starts_block_math, starts_footnote_definition, trim,
+    alert_label, bullet_forms_thematic_break, can_continue_link_definition, extent,
+    front_matter_opener, html_interrupts_paragraph, indent_protects_paragraph,
+    interrupts_paragraph, is_front_matter_closing_line, is_standalone_html_tag,
+    is_table_delimiter_row, liquid_block_delimiter, starts_block_math, starts_footnote_definition,
+    trim,
 };
 pub use code::{CodeSource, CodeSpan, MappedCode};
 pub use inline::{
@@ -920,6 +921,15 @@ mod tests {
             ["{{ label: '}' }}", "{value}"]
         );
         assert_eq!(spans(source, mdx, SyntaxKind::Raw), ["{% include page %}"]);
+
+        let source = "- [ ] label\n      | --- |";
+        assert!(spans(source, mdx, SyntaxKind::Table).is_empty());
+
+        mdx.syntax.extensions = Extensions::GFM;
+        assert_eq!(spans(source, mdx, SyntaxKind::Cell), ["[ ] label"]);
+
+        let source = "| a |\n    --";
+        assert!(spans(source, mdx, SyntaxKind::Table).is_empty());
     }
 
     #[test]
@@ -1286,8 +1296,17 @@ mod tests {
     #[cfg(feature = "mdx")]
     #[test]
     fn mdx_blocks() {
+        let mdx = mdx_options();
+        let source = "    >     ~~~txt\n    >       body\n    >     ~~~";
+        let output = blocks(source, mdx);
+        let [BlockEvent::Fence(fence), BlockEvent::Quote(1)] = &output.blocks[..] else {
+            panic!()
+        };
+        assert!(fence.closing.is_some());
+        assert_eq!(fence.code.value(source), "  body");
+
         let source = "export const s = `start\n\n~~~txt\nhidden\n~~~\nend`\n\n~~~js\nx\n~~~";
-        let output = blocks(source, mdx_options());
+        let output = blocks(source, mdx);
         let [
             BlockEvent::MdxEsm,
             BlockEvent::Blank,

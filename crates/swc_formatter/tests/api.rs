@@ -5378,6 +5378,12 @@ fn mdx_range() {
         "😀\n\n<X n={1 + 2} />\n\n#   Title\n"
     );
 
+    let source = "    - item\n    -\n    # Heading\n";
+    let edit = markdown_edit(source, "item", mdx_options()).unwrap();
+    let result = apply_edit(source, edit);
+    assert_eq!(result, "-    item\n   -\n    # Heading\n");
+    assert_eq!(markdown_edit(&result, "item", mdx_options()), None);
+
     let source = "😀\n\nexport const count = 2\r\n \t\r\n- first\r\n- second\r\n";
     let edit = markdown_edit(source, "count", mdx_options()).unwrap();
     assert_eq!(edit.original_text(source), "export const count = 2");

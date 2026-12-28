@@ -243,7 +243,11 @@ impl<'a> InlineSource<'a> {
         }
         let source = self.document.source;
         if self.exposes_description(*next) {
-            return Some(LinePrefix::Indent);
+            // In MDX no amount of indentation hides an explicit marker.
+            return Some(match self.document.dialect() {
+                Dialect::Markdown => LinePrefix::Indent,
+                Dialect::Mdx => LinePrefix::Escape,
+            });
         }
         // Prose after a Liquid closer keeps the node inline when dedented.
         if self.indent_protects_paragraph(1)
@@ -318,8 +322,9 @@ impl<'a> InlineSource<'a> {
 
     fn exposes_description(&self, line: SourceLine) -> bool {
         let source = self.document.source;
-        self.document.syntax().extensions.description_lists
-            && (line.lazy || line.indent(source) >= 4)
+        let syntax = self.document.syntax();
+        syntax.extensions.description_lists
+            && (line.lazy || syntax.dialect == Dialect::Markdown && line.indent(source) >= 4)
             && line.has_description_marker(source)
     }
 
@@ -329,7 +334,9 @@ impl<'a> InlineSource<'a> {
         let source = self.document.source;
         let index = self.line_index.get() + offset;
         let line = self.lines[index];
-        if line.with_column(column).indent(source) >= 4 {
+        if self.document.dialect() == Dialect::Markdown
+            && line.with_column(column).indent(source) >= 4
+        {
             return false;
         }
         line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))

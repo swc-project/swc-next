@@ -4,8 +4,8 @@ use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    BlockMath, CodeSource, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
-    html_interrupts_paragraph, interrupts_paragraph, span_text,
+    BlockMath, CodeSource, Dialect, Ignore, InlineKind, SourceLine, alert_label,
+    front_matter_opener, html_interrupts_paragraph, interrupts_paragraph, span_text,
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -23,7 +23,10 @@ pub(super) enum Container<'a> {
         per_block_indent: bool,
         quote_end: QuoteEnd,
     },
-    Footnote(&'a [SourceLine]),
+    Footnote {
+        lines: &'a [SourceLine],
+        preserve_gaps: bool,
+    },
     Item(ItemLayout),
 }
 
@@ -406,7 +409,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     // A quote marker alone and a full footnote indent can put
                     // the next block on different sides of the definition.
-                    if let Container::Footnote(lines) = &mut container
+                    if let Container::Footnote { lines, .. } = &mut container
                         && matches!(self.blank_prefix, BlankPrefix::QuotedFootnote)
                         && footnote_separator_is_empty(lines, before, block)
                     {
@@ -494,9 +497,20 @@ impl<'a> Formatter<'a, '_, '_> {
                     },
                 )
             }
-            Container::Footnote(_) if previous.is_none() => {
-                // Indented code needs its own line to retain its code-block indentation.
-                let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
+            Container::Footnote {
+                lines,
+                preserve_gaps: false,
+            } if previous.is_none() => {
+                // The marker consumes leading spaces. Keep an indented code
+                // block or a raw MDX opening on its own line.
+                let must_break = matches!(block.kind, BlockKind::IndentedCode(_))
+                    || self.document.dialect() == Dialect::Mdx
+                        && block.lines[0].raw.start != lines[0].raw.start
+                        && (list::prints_verbatim(&block.kind)
+                            || matches!(
+                                block.kind,
+                                BlockKind::Extension(BlockExtension::MdxJsx { .. })
+                            ));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
                     self.block(block, container, previous, layout, "", writer)
@@ -695,6 +709,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     blocks,
                     &block.lines,
                     container.continuation_indent(first),
+                    matches!(container, Container::Item(_)),
                     writer,
                 )?;
             }
@@ -708,12 +723,13 @@ impl<'a> Formatter<'a, '_, '_> {
                 );
             }
             BlockKind::Extension(BlockExtension::MdxEsm) => {
-                self.mdx(block, container, "mdx-esm", writer)?;
+                self.mdx(block, container, previous, "mdx-esm", writer)?;
             }
             BlockKind::Extension(BlockExtension::MdxJsx { has_text }) => {
                 self.mdx(
                     block,
                     container,
+                    previous,
                     if *has_text { "mdx-jsx-text" } else { "mdx-jsx" },
                     writer,
                 )?;
@@ -841,6 +857,15 @@ impl<'a> Formatter<'a, '_, '_> {
         ignored: bool,
     ) -> bool {
         let source_blank = || has_blank_line(self.text(previous.span().end..next.span().start));
+        if matches!(
+            container,
+            Container::Footnote {
+                preserve_gaps: true,
+                ..
+            }
+        ) {
+            return source_blank();
+        }
         if ignored {
             // An ignored target keeps its source gap inside a list item.
             return matches!(container, Container::Item(_)) && source_blank();
@@ -909,6 +934,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         container: Container<'_>,
+        previous: Option<&Block>,
         language: &'static str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
@@ -928,6 +954,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 // The item supplies the opening column. Retain subsequent
                 // lines relative to its margin even when the guest declines.
                 writer.literal_text(body);
+            } else if previous.is_some_and(|block| matches!(block.kind, BlockKind::List(_))) {
+                // A shorter list prefix can capture an indented sibling,
+                // including a closing tag, as part of the last item.
+                write_borrowed_lines(writer, body);
             } else {
                 write_borrowed_lines(writer, source);
             }

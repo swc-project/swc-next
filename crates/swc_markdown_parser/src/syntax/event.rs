@@ -29,17 +29,13 @@ enum Origin<'a> {
 }
 
 impl Origin<'_> {
-    fn write_parts(
-        self,
-        source: &str,
-        store: &InlineStore,
-        kind: K,
-        span: Span,
-        output: &mut Vec<SyntaxPart>,
-    ) {
+    fn write_parts(self, context: &Context<'_>, kind: K, span: Span, output: &mut Vec<SyntaxPart>) {
+        let source = context.source;
         match self {
-            Origin::Block(block) => block_parts(source, block, span, output),
-            Origin::Inline(inline) => inline_parts(source, store, inline, kind, output),
+            Origin::Block(block) => {
+                block_parts(source, block, span, context.options.syntax.dialect, output)
+            }
+            Origin::Inline(inline) => inline_parts(source, &context.store, inline, kind, output),
             Origin::Row => row_parts(source, span, output),
             Origin::FieldLeaf if kind == K::Escape => output.push(escape_marker(span)),
             _ => {}
@@ -364,13 +360,8 @@ impl<'a> Event<'a> {
     pub fn parts<'b>(&self, scratch: &'b mut Vec<SyntaxPart>) -> &'b [SyntaxPart] {
         scratch.clear();
         if let EventKind::Start(kind) | EventKind::Token(kind) = self.kind {
-            self.origin.write_parts(
-                self.context.source,
-                &self.context.store,
-                kind,
-                self.span,
-                scratch,
-            );
+            self.origin
+                .write_parts(self.context, kind, self.span, scratch);
         }
         scratch
     }
@@ -416,7 +407,12 @@ impl<'a> Event<'a> {
         let EventKind::Start(kind) = self.kind else {
             return None;
         };
-        container_lines(kind, self.lines(), self.context.source)
+        container_lines(
+            kind,
+            self.lines(),
+            self.context.source,
+            self.context.options.syntax.dialect,
+        )
     }
 
     /// Code body lines, with optional decoding and source mapping via [`CodeSource`].

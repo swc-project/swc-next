@@ -117,6 +117,56 @@ fn blocks() {
 
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..syntax
+    };
+
+    let source = "A\n    # Heading\nB\n";
+    assert_eq!(format(source, layout, mdx), "A\n\n# Heading\n\nB\n");
+
+    let source = "    Title\n    ===\n";
+    assert_eq!(format(source, layout, syntax), source);
+    assert_eq!(format(source, layout, mdx), "Title\n===\n");
+
+    let source = "<Note>\n  Steps:\n    1. Start\n    2. Stop\n</Note>\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "<Note>\nSteps:\n\n1. Start\n2. Stop\n</Note>\n"
+    );
+
+    let source = "<Note>\n    First\t  \n    Second\n</Note>\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "<Note>\nFirst\nSecond\n</Note>\n"
+    );
+
+    let source = "<Note>\n    - One\n  </Note>\n";
+    assert_eq!(format(source, layout, mdx), "<Note>\n- One\n</Note>\n");
+
+    let source = "          - One\n          - Two\n        {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- One\n-        Two\n        {value}\n"
+    );
+
+    let source = "    - item\n    -\n      next\n    {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- item\n-    next\n    {value}\n"
+    );
+
+    let source = "          - One\n          -\n        {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "-        One\n       -\n        {value}\n"
+    );
+
+    let source = "> A\n>     - B\n";
+    assert_eq!(format(source, layout, mdx), "> A\n>\n> - B\n");
+
+    let source = "-     A\n  - B\n";
+    assert_eq!(format(source, layout, mdx), "- A\n- B\n");
 
     let source = "#  heading  #\n";
     let result = format(source, layout, syntax);
@@ -862,10 +912,32 @@ fn footnote_code() {
 
         let source = "[^long]:\t\ttext   *here*\n";
         assert_eq!(format(source, layout, options), "[^long]: text _here_\n");
-
-        let source = "[^n]:\n        text   *here*\n";
-        assert_eq!(format(source, layout, options), source);
     }
+
+    let source = "[^n]:\n        text   *here*\n";
+    assert_eq!(format(source, layout, syntax), source);
+    assert_eq!(format(source, layout, mdx), "[^n]: text _here_\n");
+
+    let source = "- text\n  [^n]:\n          note\n";
+    assert_eq!(format(source, layout, mdx), "- text\n  [^n]:\n      note\n");
+
+    let source = "    - item[^n]\n      [^n]: first\n          - sub\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- item[^n]\n  [^n]: first\n      - sub\n"
+    );
+
+    let source = "[^n]:\n        {value}\n";
+    assert_eq!(format(source, layout, mdx), source);
+
+    let source = "[^n]:\n        <A> {value}</A>\n";
+    assert_eq!(format(source, layout, mdx), source);
+
+    let source = "- text\n      [^n]: note\n      | --- |\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- text\n  [^n]: | note |\n      | ---- |\n"
+    );
 
     let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -1213,6 +1285,20 @@ fn mdx_paragraphs() {
         line_width: 18,
         ..layout
     };
+    let source = "See version\n01. New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version 01. New entry\n");
+    let markdown = SyntaxOptions::default();
+    assert_eq!(
+        format(source, layout, markdown),
+        "See version\n\n1. New entry\n"
+    );
+
+    let source = "See version\n1) New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version\n\n1. New entry\n");
+
+    let source = "See version\n\n01. New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version\n\n1. New entry\n");
+
     let source = "<B /> version one to\n2. new entry\n";
     let result = format(source, narrow, mdx);
     assert_eq!(result, "<B /> version one\nto 2. new entry\n");
@@ -2140,6 +2226,20 @@ fn tables() {
         "| [x](url \"a&#10;b\") |\n| ------------------ |\n"
     );
 
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let mdx = SyntaxOptions {
+            dialect: Dialect::Mdx,
+            prose_wrap,
+            ..syntax
+        };
+        let expected = "- [ ] review\n  | a   | b   |\n  | --- | --- |\n  | c   | d   |\n";
+        let source = "- [ ] review\n  a|b\n  -|-\n  c|d\n";
+        assert_eq!(format(source, layout, mdx), expected);
+
+        let source = "- [ ] review\n      a|b\n      -|-\n      c|d\n";
+        assert_eq!(format(source, layout, mdx), expected);
+    }
+
     let source = "x\n    |a|b|\n|-|-|\n";
     assert_eq!(format(source, layout, syntax), "x\n|a|b| |-|-|\n");
 
@@ -2462,6 +2562,16 @@ fn description_lists() {
     assert_eq!(
         format(source, layout, preserve),
         "> Term\n>     : Definition\n"
+    );
+
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..preserve
+    };
+    let source = "> Term\n  : Definition\n  More\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "> Term\n> \\: Definition\n> More\n"
     );
 
     let source = "Term\n    : Description\n";

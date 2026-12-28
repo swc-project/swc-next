@@ -33,7 +33,8 @@ fn has_raw_end_tag(text: &str) -> bool {
 }
 
 pub(super) fn complete_html_tag(source: &str, line: SourceLine) -> bool {
-    visible(source, line).is_some_and(|line| is_standalone_html_tag(line.content_text(source)))
+    visible(source, line, crate::Dialect::Markdown)
+        .is_some_and(|line| is_standalone_html_tag(line.content_text(source)))
 }
 
 /// Whether a line at the start of a block would open a type 7 HTML block.
