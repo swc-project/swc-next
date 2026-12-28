@@ -8,6 +8,13 @@ pub enum CommentKind {
     Block = 1,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AnnotationKind {
+    Pure,
+    NoSideEffects,
+    NoInline,
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Comment {
@@ -54,44 +61,88 @@ impl Comment {
         }
     }
 
-    /// Returns whether `body` (the text inside a `/* ... */` block comment,
-    /// excluding `/*` and `*/`) is a compiler optimizer annotation:
+    /// Returns the comment body bytes when this comment can carry a compiler
+    /// optimizer annotation (`/* ... */` or `// ...`).
+    #[inline]
+    fn annotation_body<'a>(&self, source: &'a str) -> Option<&'a [u8]> {
+        let raw = source
+            .as_bytes()
+            .get(self.span.start as usize..self.span.end as usize)?;
+        match self.kind {
+            CommentKind::Block => raw.strip_prefix(b"/*")?.strip_suffix(b"*/"),
+            CommentKind::Line => raw.strip_prefix(b"//"),
+        }
+    }
+
+    #[inline]
+    fn annotation_kind(mut rest: &[u8]) -> Option<AnnotationKind> {
+        if rest.len() < 9 {
+            return None;
+        }
+        while let Some((&b, tail)) = rest.split_first() {
+            if b.is_ascii_whitespace() || b == b'*' {
+                rest = tail;
+            } else {
+                break;
+            }
+        }
+        let (&sigil, rest) = rest.split_first()?;
+        if sigil != b'#' && sigil != b'@' {
+            return None;
+        }
+        let (kind, marker): (_, &[u8]) = match rest.get(2) {
+            Some(b'P') => (AnnotationKind::Pure, b"__PURE__"),
+            Some(b'N') if rest.get(4) == Some(&b'I') => (AnnotationKind::NoInline, b"__NOINLINE__"),
+            Some(b'N') => (AnnotationKind::NoSideEffects, b"__NO_SIDE_EFFECTS__"),
+            _ => return None,
+        };
+        let tail = rest.strip_prefix(marker)?;
+        tail.first()
+            .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_' && b != b'$')
+            .then_some(kind)
+    }
+
+    /// Returns whether this comment is a pure call annotation (`/* #__PURE__ */`,
+    /// `/* @__PURE__ */`, `/** @__PURE__ */`, `// #__PURE__`, etc.).
+    #[inline]
+    pub fn is_pure(&self, source: &str) -> bool {
+        self.annotation_body(source).and_then(Self::annotation_kind) == Some(AnnotationKind::Pure)
+    }
+
+    /// Returns whether this comment is a no-inline annotation
+    /// (`#__NOINLINE__` or `@__NOINLINE__`).
+    #[inline]
+    pub fn is_noinline(&self, source: &str) -> bool {
+        self.annotation_body(source).and_then(Self::annotation_kind)
+            == Some(AnnotationKind::NoInline)
+    }
+
+    /// Returns whether this comment is a no-side-effects annotation
+    /// (`#__NO_SIDE_EFFECTS__` or `@__NO_SIDE_EFFECTS__`).
+    #[inline]
+    pub fn is_no_side_effects(&self, source: &str) -> bool {
+        self.annotation_body(source).and_then(Self::annotation_kind)
+            == Some(AnnotationKind::NoSideEffects)
+    }
+
+    /// Returns whether `body` (the text inside a `/* ... */` or `// ...`
+    /// comment) starts with a compiler optimizer annotation:
     /// `#__PURE__`, `@__PURE__`, `#__NO_SIDE_EFFECTS__`, `@__NO_SIDE_EFFECTS__`,
-    /// `#__NOINLINE__`, `@__NOINLINE__`, `#__INLINE__`, or `@__INLINE__`.
+    /// `#__NOINLINE__`, or `@__NOINLINE__`.
+    #[doc(hidden)]
     #[inline]
     pub fn is_annotation_body(body: &[u8]) -> bool {
-        let trimmed = body.trim_ascii();
-        let Some((&first, rest)) = trimmed.split_first() else {
-            return false;
-        };
-        if first != b'#' && first != b'@' {
-            return false;
-        }
-        matches!(
-            rest,
-            b"__PURE__" | b"__NO_SIDE_EFFECTS__" | b"__NOINLINE__" | b"__INLINE__"
-        )
+        Self::annotation_kind(body).is_some()
     }
 
     /// Returns whether this comment is a compiler optimizer annotation
-    /// (`/* #__PURE__ */`, `/* @__PURE__ */`, `/* #__NO_SIDE_EFFECTS__ */`,
-    /// `/* @__NO_SIDE_EFFECTS__ */`, `/* #__NOINLINE__ */`, `/* @__NOINLINE__ */`,
-    /// `/* #__INLINE__ */`, or `/* @__INLINE__ */`).
+    /// (`#__PURE__`, `@__PURE__`, `#__NO_SIDE_EFFECTS__`, `@__NO_SIDE_EFFECTS__`,
+    /// `#__NOINLINE__`, or `@__NOINLINE__`).
     #[inline]
     pub fn is_annotation(&self, source: &str) -> bool {
-        if self.kind != CommentKind::Block {
-            return false;
-        }
-        let Some(raw) = source
-            .as_bytes()
-            .get(self.span.start as usize..self.span.end as usize)
-        else {
-            return false;
-        };
-        let Some(body) = raw.strip_prefix(b"/*").and_then(|s| s.strip_suffix(b"*/")) else {
-            return false;
-        };
-        Self::is_annotation_body(body)
+        self.annotation_body(source)
+            .and_then(Self::annotation_kind)
+            .is_some()
     }
 
     /// Returns whether this comment is a legal notice (`/*!`, `/**!`, `//!`,
@@ -229,29 +280,64 @@ mod tests {
 
     #[test]
     fn annotation_comments() {
-        let is_annotation = |source: &str, kind: CommentKind| {
-            let comment = Comment::new(Span::new(0, source.len() as u32), kind);
-            comment.is_annotation(source)
-        };
+        let comment =
+            |source: &str, kind: CommentKind| Comment::new(Span::new(0, source.len() as u32), kind);
 
-        assert!(is_annotation("/*#__PURE__*/", CommentKind::Block));
-        assert!(is_annotation("/* @__PURE__ */", CommentKind::Block));
-        assert!(is_annotation(
-            "/*#__NO_SIDE_EFFECTS__*/",
-            CommentKind::Block
-        ));
-        assert!(is_annotation(
-            "/* @__NO_SIDE_EFFECTS__ */",
-            CommentKind::Block
-        ));
-        assert!(is_annotation("/*#__NOINLINE__*/", CommentKind::Block));
-        assert!(is_annotation("/* @__NOINLINE__ */", CommentKind::Block));
-        assert!(is_annotation("/*#__INLINE__*/", CommentKind::Block));
-        assert!(is_annotation("/* @__INLINE__ */", CommentKind::Block));
+        for (source, kind) in [
+            ("/*#__PURE__*/", CommentKind::Block),
+            ("/* @__PURE__ */", CommentKind::Block),
+            ("// #__PURE__", CommentKind::Line),
+            ("// @__PURE__ note", CommentKind::Line),
+            ("/* #__PURE__ extra */", CommentKind::Block),
+            ("/** @__PURE__ */", CommentKind::Block),
+            ("/**\n * @__PURE__\n */", CommentKind::Block),
+            ("/*#__PURE__ @__NO_SIDE_EFFECTS__*/", CommentKind::Block),
+        ] {
+            let c = comment(source, kind);
+            assert!(c.is_pure(source));
+            assert!(c.is_annotation(source));
+            assert!(!c.is_noinline(source));
+            assert!(!c.is_no_side_effects(source));
+        }
 
-        assert!(!is_annotation("// #__PURE__", CommentKind::Line));
-        assert!(!is_annotation("/* __PURE__ */", CommentKind::Block));
-        assert!(!is_annotation("/* #__PURE__ extra */", CommentKind::Block));
-        assert!(!is_annotation("/*! license */", CommentKind::Block));
+        for (source, kind) in [
+            ("/*#__NO_SIDE_EFFECTS__*/", CommentKind::Block),
+            ("/* @__NO_SIDE_EFFECTS__ */", CommentKind::Block),
+            ("// @__NO_SIDE_EFFECTS__ note", CommentKind::Line),
+        ] {
+            let c = comment(source, kind);
+            assert!(c.is_no_side_effects(source));
+            assert!(c.is_annotation(source));
+            assert!(!c.is_pure(source));
+            assert!(!c.is_noinline(source));
+        }
+
+        for (source, kind) in [
+            ("/*#__NOINLINE__*/", CommentKind::Block),
+            ("/* @__NOINLINE__ */", CommentKind::Block),
+            ("// @__NOINLINE__", CommentKind::Line),
+        ] {
+            let c = comment(source, kind);
+            assert!(c.is_noinline(source));
+            assert!(c.is_annotation(source));
+            assert!(!c.is_pure(source));
+            assert!(!c.is_no_side_effects(source));
+        }
+
+        for (source, kind) in [
+            ("/*#__INLINE__*/", CommentKind::Block),
+            ("/* @__INLINE__ */", CommentKind::Block),
+            ("/* __PURE__ */", CommentKind::Block),
+            ("/* #__PURE__FOO */", CommentKind::Block),
+            ("/* example: #__PURE__ */", CommentKind::Block),
+            ("<!-- #__PURE__ -->", CommentKind::Line),
+            ("/*! license */", CommentKind::Block),
+        ] {
+            let c = comment(source, kind);
+            assert!(!c.is_annotation(source));
+            assert!(!c.is_pure(source));
+            assert!(!c.is_noinline(source));
+            assert!(!c.is_no_side_effects(source));
+        }
     }
 }

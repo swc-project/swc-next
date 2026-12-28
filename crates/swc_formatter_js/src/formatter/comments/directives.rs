@@ -48,7 +48,8 @@ impl<'ast> FileCommentAnalysis<'ast> {
 
 fn is_head_annotation(source: &str, comment: Comment) -> bool {
     let span = comment.span;
-    is_jsdoc(&source[span.start as usize..span.end as usize]) || comment.is_annotation(source)
+    is_jsdoc(&source[span.start as usize..span.end as usize])
+        || (comment.kind == CommentKind::Block && comment.is_annotation(source))
 }
 
 fn is_jsdoc(raw: &str) -> bool {

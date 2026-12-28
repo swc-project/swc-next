@@ -39,7 +39,7 @@ use swc_next_ecma_semantic::{
 use super::{Context, Declarations, Declarator, Reduction, reads_follow};
 use crate::{
     compress::{
-        annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        annotations::{has_annotation, has_annotation_before},
         iife,
         order::TreeOrder,
         parameters_end,
@@ -231,7 +231,7 @@ impl Reduction {
             if has_comments {
                 let removed = ast.span(declarator.node.node_id());
                 let start = ast.span(declarator.holder.node_id()).start;
-                if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+                if has_annotation(ast, removed) || has_annotation_before(ast, start) {
                     continue;
                 }
             }
@@ -558,7 +558,7 @@ impl Reduction {
             if has_comments {
                 let removed = ast.span(declarator.node.node_id());
                 let start = ast.span(declarator.holder.node_id()).start;
-                if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+                if has_annotation(ast, removed) || has_annotation_before(ast, start) {
                     continue;
                 }
             }

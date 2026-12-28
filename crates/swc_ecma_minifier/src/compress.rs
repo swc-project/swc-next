@@ -5324,6 +5324,7 @@ mod tests {
     fn script_options() -> Options {
         Options {
             source_type: swc_next_ecma_ast::SourceType::Script,
+            preserve_parens: false,
             ..Options::default()
         }
     }
@@ -5489,6 +5490,23 @@ mod tests {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
         assert!(output.ends_with("{return 1}"));
 
+        let output = minify_with_comments("function f(g){var a=// #__PURE__\ng.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output = minify_with_comments("function f(g){var a=/** @__PURE__ */g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output =
+            minify_with_comments("function f(g){var a=/* #__PURE__ note */g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"));
+
+        let output = minify_with_comments("function f(g){var a=/* #__PURE__FOO */g.h(1);return 1}");
+        assert!(output.contains(".h(1)"));
+
+        let output =
+            minify_with_comments("function f(g){var a=/* example: #__PURE__ */g.h(1);return 1}");
+        assert!(output.contains(".h(1)"));
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/g(h(),1);g()}");
         assert!(output.contains("{h(),") && !output.contains("PURE"));
 
@@ -5537,6 +5555,19 @@ mod tests {
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
         assert!(output.contains(":/* #__PURE__ */new "));
 
+        let output = minify_with_comments("function f(c,g){c ? /*#__PURE__*/g(1) : g(2)}");
+        assert_eq!(output, "function f(_,n){_||n(2)}");
+
+        let output = minify_with_comments("function f(c,g){return c ? /*#__PURE__*/g(1) : g(2)}");
+        assert_eq!(output, "function f(_,n){return _?/* #__PURE__ */n(1):n(2)}");
+
+        let output =
+            minify_with_comments("function f(c,G){return c ? /*#__PURE__*/new G(1) : new G(2)}");
+        assert_eq!(
+            output,
+            "function f(n,_){return n?/* #__PURE__ */new _(1):new _(2)}"
+        );
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */h()?"));
 
@@ -5573,21 +5604,12 @@ mod tests {
             minify_with_comments("function f(){var a=/*#__PURE__*/((g()).a(),1);return 1}");
         assert!(output.contains("g().a()"));
 
-        let options = Options {
-            preserve_parens: false,
-            ..script_options()
-        };
-        let output =
-            minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
-        let output = minify_parsed_with_comments(&output, options);
+        let output = minify_with_comments("function f(C){(/*#__PURE__*/new C()).m()}");
+        let output = minify_with_comments(&output);
         assert!(output.contains(".m()"));
 
-        let options = Options {
-            preserve_parens: false,
-            ..script_options()
-        };
-        let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
-        let output = minify_parsed_with_comments(&output, options);
+        let output = minify_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}");
+        let output = minify_with_comments(&output);
         assert!(output.contains(".h(1)"));
 
         let allocator = Allocator::new();
@@ -5684,6 +5706,12 @@ mod tests {
         assert_eq!(
             output,
             "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments("function f(){function g(){h()}// @__NOINLINE__\ng()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}// @__NOINLINE__\nn()}"
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");

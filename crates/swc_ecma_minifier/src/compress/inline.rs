@@ -28,7 +28,7 @@ use swc_next_ecma_semantic::{
 
 pub(super) use super::annotations::{noinline, pure_annotation};
 use super::{
-    annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+    annotations::{has_annotation, has_annotation_before},
     order::Extent,
     reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
@@ -1858,7 +1858,7 @@ fn candidate_with_decl(
                 (span, span.start)
             }
         };
-        if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+        if has_annotation(ast, removed) || has_annotation_before(ast, start) {
             return Found::Never;
         }
     }

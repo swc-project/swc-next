@@ -1781,21 +1781,35 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         if self.comment_mode == CommentMode::None {
             return;
         }
-        // Keep the rest of the trivia after an annotation so the minifier can
-        // match it to the following expression across intervening comments.
-        if self.comment_mode == CommentMode::Annotations {
-            let follows_annotation = self
-                .comments
-                .last()
-                .is_some_and(|previous| previous.span.end > self.state.prev_token_end);
-            let annotation = kind == CommentKind::Block
-                && Comment::is_annotation_body(&self.source[start as usize + 2..end as usize - 2]);
-            if !annotation && !follows_annotation {
-                return;
-            }
+        if self.comment_mode == CommentMode::Annotations
+            && !self.should_keep_annotation_comment(kind, start, end)
+        {
+            return;
         }
         self.comments
             .push(Comment::new(Span::new(start, end), kind));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn should_keep_annotation_comment(&self, kind: CommentKind, start: u32, end: u32) -> bool {
+        // Keep the rest of the trivia after an annotation so the minifier can
+        // match it to the following expression across intervening comments.
+        if self
+            .comments
+            .last()
+            .is_some_and(|previous| previous.span.end > self.state.prev_token_end)
+        {
+            return true;
+        }
+        match kind {
+            CommentKind::Block => {
+                Comment::is_annotation_body(&self.source[start as usize + 2..end as usize - 2])
+            }
+            CommentKind::Line => self.source[start as usize..end as usize]
+                .strip_prefix(b"//")
+                .is_some_and(Comment::is_annotation_body),
+        }
     }
 
     fn attach_pending_comments(&mut self, token: Token) {

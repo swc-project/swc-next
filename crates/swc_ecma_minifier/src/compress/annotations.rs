@@ -21,23 +21,19 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, Comment, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
 };
 
-/// The annotations that mark a call as pure, as the code generator
-/// recognizes them.
-pub(super) const PURE_ANNOTATIONS: [&[u8]; 4] = [
-    b"@__PURE__",
-    b"#__PURE__",
-    b"@__NO_SIDE_EFFECTS__",
-    b"#__NO_SIDE_EFFECTS__",
-];
+#[inline]
+fn is_pure_or_no_side_effects(comment: &Comment, source: &str) -> bool {
+    comment.is_pure(source) || comment.is_no_side_effects(source)
+}
 
-/// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
-/// right before `span`, the span of a call, also before parentheses that
-/// hold only the call, as in `/* #__NOINLINE__ */ (f())`.
+/// Whether a `/*@__NOINLINE__*/`, `/*#__NOINLINE__*/`, or `// #__NOINLINE__`
+/// comment comes right before `span`, the span of a call, also before
+/// parentheses that hold only the call, as in `/* #__NOINLINE__ */ (f())`.
 pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
-    annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
+    annotated_expression(ast, span, Comment::is_noinline)
 }
 
 /// Moves the `/* #__PURE__ */` annotations of calls and `new` expressions to
@@ -50,14 +46,9 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
 /// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
 /// a marked call or `new` node before it, in parentheses when needed.
 pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
-    let source = ast.source().as_bytes();
-    let is_pure = |comment: &swc_next_ecma_ast::Comment| {
-        comment.kind == CommentKind::Block
-            && matches!(
-                ast.get_utf8(comment.value(source)).as_bytes().trim_ascii(),
-                b"@__PURE__" | b"#__PURE__"
-            )
-    };
+    let source_str = ast.source();
+    let source = source_str.as_bytes();
+    let is_pure = |comment: &Comment| comment.is_pure(source_str);
     if !ast.comments().iter().any(is_pure) {
         return;
     }
@@ -234,19 +225,23 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
     }
 }
 
-/// Whether a `/* @__PURE__ */` or `/* #__PURE__ */` annotation comes right
-/// before `span`, the span of a call or a `new` expression, also before
-/// parentheses that hold only the expression, as in `/* #__PURE__ */ (f())`,
-/// as terser and the code generator recognize it.
+/// Whether a pure annotation (`/* @__PURE__ */`, `/* #__PURE__ */`,
+/// `/** @__PURE__ */`, `// #__PURE__`, etc.) comes right before `span`, the
+/// span of a call or a `new` expression, also before parentheses that hold
+/// only the expression, as in `/* #__PURE__ */ (f())`.
 pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
-    annotated_expression(ast, span, &[b"@__PURE__", b"#__PURE__"])
+    annotated_expression(ast, span, Comment::is_pure)
 }
 
-fn annotated_expression(ast: &Ast<'_>, span: Span, annotations: &[&[u8]]) -> bool {
+fn annotated_expression(
+    ast: &Ast<'_>,
+    span: Span,
+    matches: impl Fn(&Comment, &str) -> bool,
+) -> bool {
     if ast.comments().is_empty() {
         return false;
     }
-    if annotated_before(ast, span.start, annotations) {
+    if annotated_before(ast, span.start, &matches) {
         return true;
     }
     let source = ast.source().as_bytes();
@@ -262,7 +257,7 @@ fn annotated_expression(ast: &Ast<'_>, span: Span, annotations: &[&[u8]]) -> boo
         .iter()
         .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
         .map_or(0, |index| index as u32 + 1);
-    if before >= span.start || !annotated_before(ast, before, annotations) {
+    if before >= span.start || !annotated_before(ast, before, matches) {
         return false;
     }
     let parentheses = source[before as usize..span.start as usize]
@@ -272,27 +267,33 @@ fn annotated_expression(ast: &Ast<'_>, span: Span, annotations: &[&[u8]]) -> boo
     hold_only(source, span.end, parentheses)
 }
 
-/// Whether a block comment with one of `annotations` comes right before
-/// `start`, with only whitespace and other comments between them.
-pub(super) fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
+/// Whether a pure or no-side-effects annotation comes right before `start`.
+pub(super) fn has_annotation_before(ast: &Ast<'_>, start: u32) -> bool {
+    annotated_before(ast, start, is_pure_or_no_side_effects)
+}
+
+/// Whether a comment matching `matches` comes right before `start`, with only
+/// whitespace and other comments between them.
+fn annotated_before(ast: &Ast<'_>, start: u32, matches: impl Fn(&Comment, &str) -> bool) -> bool {
     let comments = ast.comments();
     if comments.is_empty() {
         return false;
     }
     let before = comments.partition_point(|comment| comment.span.end <= start);
-    annotated_before_in(ast, &comments[..before], start, annotations)
+    annotated_before_in(ast, &comments[..before], start, matches)
 }
 
 fn annotated_before_in(
     ast: &Ast<'_>,
-    comments: &[swc_next_ecma_ast::Comment],
+    comments: &[Comment],
     start: u32,
-    annotations: &[&[u8]],
+    matches: impl Fn(&Comment, &str) -> bool,
 ) -> bool {
     if comments.is_empty() {
         return false;
     }
-    let source = ast.source().as_bytes();
+    let source_str = ast.source();
+    let source = source_str.as_bytes();
     let mut end = start;
     for comment in comments.iter().rev() {
         if !source[comment.span.end as usize..end as usize]
@@ -301,10 +302,7 @@ fn annotated_before_in(
         {
             return false;
         }
-        let value = ast.get_utf8(comment.value(source));
-        if comment.kind == CommentKind::Block
-            && annotations.contains(&value.as_bytes().trim_ascii())
-        {
+        if matches(comment, source_str) {
             return true;
         }
         end = comment.span.start;
@@ -312,8 +310,8 @@ fn annotated_before_in(
     false
 }
 
-/// Whether a comment falls inside `span`, or a pure annotation falls right
-/// before `start`.
+/// Whether a comment falls inside `span`, or a pure / no-side-effects
+/// annotation falls right before `start`.
 pub(super) fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     let comments = ast.comments();
     if comments.is_empty() {
@@ -325,10 +323,10 @@ pub(super) fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
             return true;
         }
         if start > span.start || comment.span.end <= start {
-            return annotated_before(ast, start, &PURE_ANNOTATIONS);
+            return annotated_before(ast, start, is_pure_or_no_side_effects);
         }
     } else if start > span.start {
-        return annotated_before(ast, start, &PURE_ANNOTATIONS);
+        return annotated_before(ast, start, is_pure_or_no_side_effects);
     }
     if first == 0 {
         return false;
@@ -338,7 +336,7 @@ pub(super) fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     } else {
         comments[..first].partition_point(|comment| comment.span.end <= start)
     };
-    annotated_before_in(ast, &comments[..before], start, &PURE_ANNOTATIONS)
+    annotated_before_in(ast, &comments[..before], start, is_pure_or_no_side_effects)
 }
 
 /// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
@@ -348,16 +346,10 @@ pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
     if comments.is_empty() {
         return false;
     }
+    let source = ast.source();
     let first = comments.partition_point(|comment| comment.span.start < span.start);
     comments[first..]
         .iter()
         .take_while(|comment| comment.span.end <= span.end)
-        .any(|comment| {
-            comment.kind == CommentKind::Block
-                && PURE_ANNOTATIONS.contains(
-                    &ast.get_utf8(comment.value(ast.source().as_bytes()))
-                        .as_bytes()
-                        .trim_ascii(),
-                )
-        })
+        .any(|comment| is_pure_or_no_side_effects(comment, source))
 }
