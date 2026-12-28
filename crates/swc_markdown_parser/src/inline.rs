@@ -244,7 +244,7 @@ impl<'a> Input<'a> {
     }
 }
 
-impl DefinitionIndex {
+impl DefinitionIndex<'_> {
     fn resolves_footnote(&self, label: &str) -> bool {
         !self.footnotes.is_empty() && self.footnotes.contains(link::lookup_key(label).as_ref())
     }
@@ -269,11 +269,11 @@ pub(super) struct Projection {
 }
 
 pub(crate) struct Options<'a, 'scratch> {
-    pub parse: ParseOptions,
+    pub parse: &'a ParseOptions,
     pub store: &'a mut InlineStore,
     pub scratch: &'scratch mut Scratch,
     pub table_cell: bool,
-    pub references: &'a DefinitionIndex,
+    pub references: &'a DefinitionIndex<'a>,
 }
 
 /// Emit fully scanned lines and return their length in the projected paragraph.
@@ -576,7 +576,7 @@ enum CandidateTarget<'a> {
 }
 
 impl CandidateTarget<'_> {
-    fn may_resolve(&self, references: &DefinitionIndex) -> bool {
+    fn may_resolve(&self, references: &DefinitionIndex<'_>) -> bool {
         match self {
             Self::Inline { .. } => true,
             Self::Reference { raw, .. } => references.links.lookup(raw).is_some(),
@@ -648,9 +648,9 @@ struct Parser<'a> {
     inactive_links: HashMap<usize, InactiveLink>,
     reference_emphasis: ReferenceEmphasis,
     work: usize,
-    options: ParseOptions,
+    options: &'a ParseOptions,
     table_cell: bool,
-    references: &'a DefinitionIndex,
+    references: &'a DefinitionIndex<'a>,
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);

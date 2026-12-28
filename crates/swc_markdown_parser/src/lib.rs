@@ -33,6 +33,7 @@ pub use syntax::event::{
 pub use syntax::{SyntaxKind, SyntaxPart, SyntaxRole};
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -92,9 +93,9 @@ impl Definitions {
 }
 
 #[derive(Default)]
-struct DefinitionIndex {
+struct DefinitionIndex<'a> {
     links: Definitions,
-    footnotes: HashSet<String>,
+    footnotes: HashSet<Cow<'a, str>>,
 }
 
 #[derive(Debug)]

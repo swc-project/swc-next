@@ -271,7 +271,7 @@ fn parse_blocks<S: Sink>(
     let span = source::full_span(source);
     options.limits.max_nesting = options.limits.max_nesting.min(crate::MAX_DEPTH);
     let lines = source::lines(source);
-    let mut parser = block::Parser::new(source, options);
+    let mut parser = block::Parser::new(source, &options);
     let blocks = parser.blocks(lines.clone());
     let selection = select(TopLevelBlocks {
         chunks: &parser.chunks,
@@ -285,7 +285,7 @@ fn parse_blocks<S: Sink>(
     let mut emitter = Emitter {
         cx: Context {
             source,
-            options,
+            options: &options,
             // A single search skips per-token checks on text without ampersands.
             has_ampersand: S::SYNTAX_EVENTS
                 && S::ENTITY_EVENTS
@@ -450,8 +450,8 @@ impl<'a> Event<'a> {
 
 struct Context<'a> {
     source: &'a str,
-    options: ParseOptions,
-    index: DefinitionIndex,
+    options: &'a ParseOptions,
+    index: DefinitionIndex<'a>,
     has_ampersand: bool,
     definitions: Vec<DefinitionEntry>,
     store: InlineStore,

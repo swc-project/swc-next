@@ -19,7 +19,7 @@ use crate::{
 
 pub(crate) struct Parser<'a> {
     source: &'a str,
-    options: ParseOptions,
+    options: &'a ParseOptions,
     /// Reused to collect one container's projected rows before building its children.
     projected_lines: Vec<SourceLine>,
     /// Preorder block records. Containers reserve their position before parsing
@@ -27,7 +27,7 @@ pub(crate) struct Parser<'a> {
     pub records: Vec<Block>,
     pub chunks: Vec<Vec<Block>>,
     pub definitions: Vec<DefinitionEntry>,
-    pub definition_index: DefinitionIndex,
+    pub definition_index: DefinitionIndex<'a>,
 }
 
 // Release consumed records while the sink builds its output. Split only between
@@ -57,7 +57,7 @@ enum BlockScope<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(source: &'a str, options: ParseOptions) -> Self {
+    pub fn new(source: &'a str, options: &'a ParseOptions) -> Self {
         Self {
             source,
             options,
@@ -1059,7 +1059,7 @@ impl Parser<'_> {
         if self.options.syntax.dialect == Dialect::Extended {
             self.definition_index
                 .footnotes
-                .insert(link::identifier(label));
+                .insert(link::lookup_key(label));
         }
         let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
         let start = first.content.start + 2;
