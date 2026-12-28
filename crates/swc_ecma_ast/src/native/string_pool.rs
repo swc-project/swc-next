@@ -75,6 +75,36 @@ impl<'a> StringPool<'a> {
         unsafe { Wtf8::from_bytes_unchecked(self.get_bytes(id.start, id.end)) }
     }
 
+    /// Returns the string bytes at `[start, end)` with the cold `extra` pool
+    /// path outlined so callers only inline the common `source` slice lookup.
+    #[inline(always)]
+    pub(crate) fn get_bytes_fast(&self, start: u32, end: u32) -> &'a [u8] {
+        debug_assert!(end >= start);
+        let source_len = self.source.len() as u32;
+        if start < source_len {
+            debug_assert!(end <= source_len);
+            // SAFETY: Ast's handle invariants guarantee an ordered, in-bounds
+            // range within this source.
+            unsafe {
+                self.source
+                    .as_bytes()
+                    .get_unchecked(start as usize..end as usize)
+            }
+        } else {
+            self.get_extra_bytes_cold(start - source_len, end - source_len)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn get_extra_bytes_cold(&self, start: u32, end: u32) -> &'a [u8] {
+        let start = start as usize;
+        let end = end as usize;
+        assert!(start <= end && end <= self.extra.len());
+        // SAFETY: `start..end` is bounds-checked within `self.extra`; see `get_bytes`.
+        unsafe { std::slice::from_raw_parts(self.extra.as_ptr().add(start), end - start) }
+    }
+
     #[inline]
     fn get_bytes(&self, start: u32, end: u32) -> &'a [u8] {
         debug_assert!(end >= start);
@@ -160,6 +190,11 @@ impl<'a> StringPool<'a> {
         if text.is_empty() {
             return (0, 0);
         }
+        self.add_bytes_nonempty(text)
+    }
+
+    #[inline(never)]
+    pub(crate) fn add_bytes_nonempty(&mut self, text: &[u8]) -> (u32, u32) {
         let hash = FxBuildHasher.hash_one(text);
         let extra = &self.extra;
         match self.dedup.entry(
