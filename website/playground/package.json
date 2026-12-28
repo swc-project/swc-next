@@ -13,8 +13,8 @@
   "dependencies": {
     "@jridgewell/sourcemap-codec": "catalog:",
     "@swc-next/types": "workspace:*",
-    "jotai": "^3.1.0",
-    "lucide-react": "^1.94.0",
+    "jotai": "^3.1.1",
+    "lucide-react": "^1.95.0",
     "monaco-editor": "^0.58.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
