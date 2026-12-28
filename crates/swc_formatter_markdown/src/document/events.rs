@@ -55,6 +55,7 @@ struct Recording {
 
 impl Sink for Recording {
     const INLINE_GROUPS: bool = true;
+    const ENTITY_EVENTS: bool = true;
 
     fn event(&mut self, event: md::Event<'_>) {
         let kind = match event.kind {

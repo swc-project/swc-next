@@ -5,7 +5,7 @@ use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap};
-use swc_next_markdown_parser::parse;
+use swc_next_markdown_parser::{Event, Sink, parse, parse_with};
 
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
@@ -16,6 +16,16 @@ const DOCUMENTS: [(&str, &str); 3] = [
     ("prettier-options", PRETTIER_OPTIONS),
     ("nix-changelog", NIX_CHANGELOG),
 ];
+
+struct EntityEvents;
+
+impl Sink for EntityEvents {
+    const ENTITY_EVENTS: bool = true;
+
+    fn event(&mut self, event: Event<'_>) {
+        black_box(event);
+    }
+}
 
 fn bench_documents(c: &mut Criterion) {
     let parse_options = ParseOptions {
@@ -38,6 +48,11 @@ fn bench_documents(c: &mut Criterion) {
                 })
             })
         });
+        if name == "prettier-options" {
+            c.bench_function(&format!("{name}/markdown/parse/entities/{ARCH}"), |b| {
+                b.iter(|| parse_with(black_box(source), parse_options, &mut EntityEvents))
+            });
+        }
 
         c.bench_function(&format!("{name}/markdown/format/{ARCH}"), |b| {
             b.iter_with_large_drop(|| {

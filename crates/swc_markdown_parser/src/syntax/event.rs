@@ -115,6 +115,11 @@ pub trait Sink {
     /// Send block and inline syntax to [`Sink::event`] in source order.
     const SYNTAX_EVENTS: bool = true;
 
+    /// Emit [`SyntaxKind::Entity`](crate::SyntaxKind::Entity) tokens for character
+    /// references in text, link destinations and titles when [`Sink::SYNTAX_EVENTS`]
+    /// is enabled. Retained inline text stays in a single run.
+    const ENTITY_EVENTS: bool = false;
+
     /// Retain inline groups for [`Sink::inlines`] and deliver their storage
     /// to [`Sink::finish`].
     const INLINE_GROUPS: bool = false;
@@ -157,6 +162,9 @@ impl<F: FnMut(Event<'_>)> Sink for F {
 }
 
 /// Parse Markdown, calling `emit` for each event. Retain kinds and spans across callbacks.
+///
+/// The closure receives no entity tokens. To receive them, use [`parse_with`]
+/// and a custom sink with [`Sink::ENTITY_EVENTS`] enabled.
 ///
 /// # Panics
 ///
@@ -278,6 +286,10 @@ fn parse_blocks<S: Sink>(
         cx: Context {
             source,
             options,
+            // A single search skips per-token checks on text without ampersands.
+            has_ampersand: S::SYNTAX_EVENTS
+                && S::ENTITY_EVENTS
+                && memchr::memchr(b'&', source.as_bytes()).is_some(),
             index: parser.definition_index,
             definitions: parser.definitions,
             store: if S::INLINE_GROUPS {
@@ -440,6 +452,7 @@ struct Context<'a> {
     source: &'a str,
     options: ParseOptions,
     index: DefinitionIndex,
+    has_ampersand: bool,
     definitions: Vec<DefinitionEntry>,
     store: InlineStore,
 }
@@ -503,9 +516,15 @@ impl<S: Sink> Emitter<'_, '_, S> {
             context: &self.cx,
         });
         if let BlockEvent::Definition(d) = &block.kind {
-            definition_leaves(self.cx.source, lines, d, |kind, span, row| {
-                self.sink.event(field(&self.cx, kind, span, row));
-            });
+            definition_leaves(
+                self.cx.source,
+                lines,
+                d,
+                S::ENTITY_EVENTS,
+                |kind, span, row| {
+                    self.sink.event(field(&self.cx, kind, span, row));
+                },
+            );
         }
         match kind {
             EventKind::Start(kind) => Some((kind, span)),
@@ -672,7 +691,36 @@ fn field<'a>(cx: &'a Context<'_>, kind: K, span: Span, lines: &'a [SourceLine]) 
     }
 }
 
-fn emit_inlines(sink: &mut impl Sink, cx: &Context<'_>, lines: &[SourceLine], group: &[Inline]) {
+#[cold]
+fn emit_entities(sink: &mut impl Sink, mut event: Event<'_>, first: usize) {
+    let text = crate::span_text(event.context.source, event.span);
+    let base = event.span.start;
+    let rest = memchr::memchr_iter(b'&', &text.as_bytes()[first + 1..]);
+    for offset in std::iter::once(first).chain(rest.map(|at| first + 1 + at)) {
+        let Some(width) = crate::reference::length(&text[offset..]) else {
+            continue;
+        };
+        let start = base + offset as u32;
+        if event.span.start < start {
+            sink.event(Event {
+                span: (event.span.start..start).into(),
+                ..event
+            });
+        }
+        let end = start + width as u32;
+        sink.event(Event {
+            kind: EventKind::Token(K::Entity),
+            span: (start..end).into(),
+            ..event
+        });
+        event.span.start = end;
+    }
+    if !event.span.is_empty() {
+        sink.event(event);
+    }
+}
+
+fn emit_inlines<S: Sink>(sink: &mut S, cx: &Context<'_>, lines: &[SourceLine], group: &[Inline]) {
     let store = &cx.store;
     for node in group {
         let kind = inline_kind(store, node);
@@ -681,7 +729,7 @@ fn emit_inlines(sink: &mut impl Sink, cx: &Context<'_>, lines: &[SourceLine], gr
             InlineKind::Link(id) | InlineKind::Image(id) => Some(store.link(id).children),
             _ => None,
         };
-        sink.event(Event {
+        let event = Event {
             kind: if children.is_some() {
                 EventKind::Start(kind)
             } else {
@@ -691,13 +739,28 @@ fn emit_inlines(sink: &mut impl Sink, cx: &Context<'_>, lines: &[SourceLine], gr
             lines,
             origin: Origin::Inline(node),
             context: cx,
-        });
+        };
+        if S::ENTITY_EVENTS
+            && cx.has_ampersand
+            && kind == K::Text
+            && let Some(first) = memchr::memchr(b'&', source::span_bytes(cx.source, node.span))
+        {
+            emit_entities(sink, event, first);
+        } else {
+            sink.event(event);
+        }
         if let Some(children) = children {
             emit_inlines(sink, cx, lines, store.nodes(children));
             if let InlineKind::Link(id) | InlineKind::Image(id) = node.kind {
-                link_leaves(cx.source, lines, store.link(id), |kind, span, row| {
-                    sink.event(field(cx, kind, span, row));
-                });
+                link_leaves(
+                    cx.source,
+                    lines,
+                    store.link(id),
+                    S::ENTITY_EVENTS,
+                    |kind, span, row| {
+                        sink.event(field(cx, kind, span, row));
+                    },
+                );
             }
             sink.event(end(cx, kind, node.span));
         }

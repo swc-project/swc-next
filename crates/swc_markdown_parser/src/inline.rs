@@ -651,7 +651,7 @@ struct Parser<'a> {
     table_cell: bool,
     references: &'a DefinitionIndex,
 }
-const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
+const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
 const URL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
 const INLINE_CANDIDATES: AsciiByteSet = URL_MARKERS.with_bytes(b"@");
@@ -847,10 +847,6 @@ impl<'a> Parser<'a> {
                     }
                     p += size;
                     continue;
-                }
-                b'&' if self.options.dialect == Dialect::Extended => {
-                    crate::reference::length(&self.input.text[p..end])
-                        .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
                 b'{' | b'$' => {
                     let (next, kind) = self.delimited_inline(p, range.reborrow());

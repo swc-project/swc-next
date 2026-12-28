@@ -295,7 +295,6 @@ pub enum InlineKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InlineExtension {
-    Entity,
     /// A double-bracket link on a single source line.
     WikiLink,
     /// An inline template tag or output expression.
@@ -702,6 +701,12 @@ mod tests {
         }
 
         let markdown = ParseOptions::default();
+        let result = tokens("a&amp;b", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "a&amp;b")]);
+
+        let result = tokens("[x](/&amp;)", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "x")]);
+
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
 

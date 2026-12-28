@@ -1796,7 +1796,7 @@ fn link_field_escapes() {
 }
 
 #[test]
-fn link_field_entities() {
+fn entity_events() {
     fn entities(source: &str) -> Vec<&str> {
         let document = parse(source);
         let syntax = document.syntax();
@@ -1806,6 +1806,18 @@ fn link_field_entities() {
             .map(|node| span_text(source, node.span))
             .collect()
     }
+
+    let doc = parse("α&amp;β");
+    let [text] = paragraph(&doc, &doc.blocks[0]) else {
+        panic!()
+    };
+    assert!(matches!(text.kind, InlineKind::Text));
+    assert_eq!(span_text(doc.source, text.span), "α&amp;β");
+
+    let text = entities("> α&amp;&#33;β");
+    assert_eq!(text, ["&amp;", "&#33;"]);
+
+    assert!(entities(r"\&amp; `&amp;`").is_empty());
 
     let fields = entities(r#"[x](<π&amp;> "&quot;\&amp;&#34;&unknown;")"#);
     assert_eq!(fields, ["&amp;", "&quot;", "&#34;"]);
