@@ -4,6 +4,9 @@ name    = "benchmark"
 publish = false
 version = "0.0.0"
 
+[features]
+growth = []
+
 [dev-dependencies]
 swc_next_allocator        = { workspace = true }
 swc_next_css_parser       = { workspace = true }
@@ -82,3 +85,14 @@ name    = "markup"
 [[bench]]
 harness = false
 name    = "yaml"
+
+[[bench]]
+harness           = false
+name              = "growth"
+required-features = ["growth"]
+
+[[bench]]
+harness           = false
+name              = "growth_ir"
+path              = "benches/growth/ir.rs"
+required-features = ["growth"]
