@@ -191,6 +191,8 @@ jobs:
         run: cargo run --locked -p testsuite --bin conformance --profile conformance
       - name: Run formatter conformance
         run: cargo run --locked -p testsuite --bin formatter --profile conformance
+      - name: Run codec conformance
+        run: cargo run --locked -p testsuite --bin codec --profile conformance
       - name: Check conformance snapshots
         run: git diff --exit-code -- tasks/testsuite/snapshots
 
@@ -224,8 +226,6 @@ jobs:
         run: git diff --exit-code -- packages/helpers/esm/index.js
       - name: Run ESTree conformance
         run: pnpm test:conformance
-      - name: Run codec conformance
-        run: pnpm test:codec
       - name: Run JavaScript tests
         run: pnpm test
       - name: Check conformance snapshots

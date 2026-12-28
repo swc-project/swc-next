@@ -10,6 +10,7 @@ use testsuite::{
     },
     runner::{
         Runner,
+        codec::CodecRunner,
         codegen::CodegenRunner,
         minifier_exec::MinifierExecRunner,
         minifier_snapshot::MinifierSnapshotRunner,
@@ -22,6 +23,7 @@ use testsuite::{
 enum RunnerName {
     Parser,
     Codegen,
+    Codec,
     Transform,
     TransformV1,
     TransformV2,
@@ -83,6 +85,11 @@ fn main() {
     let res = match args.runner {
         RunnerName::Parser => run_conformance::<ParserRunner>(args.case, &args.filter),
         RunnerName::Codegen => run_conformance::<CodegenRunner>(args.case, &args.filter),
+        RunnerName::Codec => {
+            let res = run_conformance::<CodecRunner>(args.case, &args.filter);
+            CodecRunner::shutdown();
+            res
+        }
         RunnerName::Transform | RunnerName::TransformV1 => match args.case {
             CaseSet::TypeScript => TypeScriptTransformCase::read_all(
                 args.typescript_mode.map(TypeScriptTransformMode::from),
@@ -129,7 +136,8 @@ where
         CaseSet::TypeScript => run_filtered::<R, TypeScriptParserCase>(filter),
         CaseSet::Babel => run_filtered::<R, BabelParserCase>(filter),
         CaseSet::Swc | CaseSet::Terser => Err(
-            "parser/codegen require `--case test262`, `--case typescript` or `--case babel`".into(),
+            "parser/codegen/codec require `--case test262`, `--case typescript` or `--case babel`"
+                .into(),
         ),
     }
 }

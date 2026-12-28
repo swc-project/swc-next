@@ -1,18 +1,25 @@
-//! Structural comparison for parse/print round trips, independent of the generator.
-//!
-//! Compare reachable nodes and decoded strings, never arena IDs or source spans.
-//! Compare the parsed structure directly, including parenthesis nodes when
-//! present. Literal spellings may change; node kinds, flags, tagged-template raw
-//! text, directive spellings, and optional-chain boundaries may not.
+//! Compare reachable nodes and decoded strings independently of arena layout.
+//! Codegen can change source positions and literal spellings; a no-op codec
+//! round trip must preserve both.
+
+use std::cell::Cell;
 
 use swc_next_ecma_ast::*;
 
 mod generated;
 
-pub(super) fn compare(left: &AstCtx<'_>, right: &AstCtx<'_>) -> Result<(), String> {
+pub(crate) fn compare(left: &AstCtx<'_>, right: &AstCtx<'_>, exact: bool) -> Result<(), String> {
     // SAFETY: Each side's handles are only read from that side's own AST.
     let (left, right) = unsafe { (left.ast(), right.ast()) };
-    let asts = AstPair { left, right };
+    let asts = AstPair {
+        exact,
+        left,
+        right,
+        first_span_mismatch: Cell::new(None),
+    };
+    if exact && left.lang() != right.lang() {
+        return Err(format!("language: {:?} != {:?}", left.lang(), right.lang()));
+    }
     if left.source_type() != right.source_type() {
         return Err(format!(
             "source type: {:?} != {:?}",
@@ -20,15 +27,34 @@ pub(super) fn compare(left: &AstCtx<'_>, right: &AstCtx<'_>) -> Result<(), Strin
             right.source_type()
         ));
     }
-    left.root_program().compare(right.root_program(), &asts)
+    left.root_program().compare(right.root_program(), &asts)?;
+    if let Some((kind, expected, actual)) = asts.first_span_mismatch.get() {
+        return Err(format!("{kind:?}.span: {expected:?} != {actual:?}"));
+    }
+    Ok(())
 }
 
 struct AstPair<'a, 'b> {
+    exact: bool,
     left: &'a Ast<'a>,
     right: &'b Ast<'b>,
+    /// Record the first span difference without short-circuiting structural or
+    /// value checks so span mismatches never mask AST corruption later in a file.
+    first_span_mismatch: Cell<Option<(NodeKind, Span, Span)>>,
 }
 
 impl AstPair<'_, '_> {
+    fn span(&self, left: NodeId, right: NodeId) {
+        if self.exact && self.first_span_mismatch.get().is_none() {
+            let expected = self.left.span(left);
+            let actual = self.right.span(right);
+            if expected != actual {
+                self.first_span_mismatch
+                    .set(Some((self.left.node_kind(left), expected, actual)));
+            }
+        }
+    }
+
     fn nodes(&self, left: NodeId, right: NodeId) -> Result<(), String> {
         let left = self.left.kind_data(left);
         let right = self.right.kind_data(right);
@@ -41,6 +67,9 @@ trait Compare: Sized {
 }
 
 fn compare_bigint(left: AstUtf8, right: AstUtf8, asts: &AstPair<'_, '_>) -> Result<(), String> {
+    if asts.exact {
+        return left.compare(right, asts);
+    }
     let left = asts.left.get_utf8(left);
     let right = asts.right.get_utf8(right);
     fn digits(text: &str) -> impl Iterator<Item = u8> + '_ {
@@ -50,6 +79,27 @@ fn compare_bigint(left: AstUtf8, right: AstUtf8, asts: &AstPair<'_, '_>) -> Resu
         Ok(())
     } else {
         Err(format!("BigInt spelling: {left:?} != {right:?}"))
+    }
+}
+
+fn compare_regexp_flags(
+    left: AstUtf8,
+    right: AstUtf8,
+    asts: &AstPair<'_, '_>,
+) -> Result<(), String> {
+    let left = asts.left.get_utf8(left);
+    let right = asts.right.get_utf8(right);
+    if left == right {
+        return Ok(());
+    }
+    let mut left_bytes = left.as_bytes().to_vec();
+    let mut right_bytes = right.as_bytes().to_vec();
+    left_bytes.sort_unstable();
+    right_bytes.sort_unstable();
+    if left_bytes == right_bytes {
+        Ok(())
+    } else {
+        Err(format!("value: {left:?} != {right:?}"))
     }
 }
 

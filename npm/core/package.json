@@ -35,7 +35,6 @@
     "test:walk": "pnpm --filter @swc-next/walker build:js && rstest run --include \"test/walk/*.test.js\"",
     "test:wasm": "cross-env NAPI_RS_FORCE_WASI=error pnpm test",
     "test:conformance": "pnpm build --release && pnpm build:js && node ./test/estree-conformance.ts",
-    "test:codec": "pnpm build --release && pnpm build:js && node ./test/codec-conformance.ts",
     "prepack": "pnpm build:js"
   },
   "keywords": [],
