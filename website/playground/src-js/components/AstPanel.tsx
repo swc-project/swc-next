@@ -155,17 +155,22 @@ export default memo(function AstPanel({
           {(["Tree", "JSON"] as const).map((view) => {
             const isJson = view === "JSON";
             const Icon = isJson ? Braces : ListTree;
+            const label = view + " view";
             return (
               <button
                 key={view}
-                title={view + " view"}
-                aria-label={view + " view"}
+                aria-label={label}
                 aria-pressed={json === isJson}
-                className="flex h-6.5 items-center justify-center gap-1.5 rounded-[5px] px-2 font-medium hover:text-heading aria-pressed:bg-card aria-pressed:text-heading aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-border @max-[490px]:px-1.5"
+                className="group relative flex h-6.5 w-7.5 items-center justify-center rounded-[5px] hover:text-heading aria-pressed:bg-card aria-pressed:text-heading aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-border"
                 onClick={() => setJson(isJson)}
               >
                 <Icon size={15} />
-                <span className="@max-[490px]:hidden">{view}</span>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none invisible absolute top-full left-0 z-20 mt-1.5 rounded bg-heading px-2 py-1 whitespace-nowrap text-card shadow-sm group-hover:visible group-focus-visible:visible"
+                >
+                  {label}
+                </span>
               </button>
             );
           })}
