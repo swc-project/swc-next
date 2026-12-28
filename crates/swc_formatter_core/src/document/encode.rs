@@ -165,8 +165,7 @@ impl<'a> Encoder<'a> {
             if self.normalize_groups
                 && !flat
                 && !(group_root && index == 1)
-                && let Instruction::StartGroup { end_offset, .. }
-                | Instruction::StartGroupWithFlatWidth { end_offset, .. } = element
+                && let Some(end_offset) = element.inline_group_end()
             {
                 let end = index + end_offset as usize;
                 output.push(9);
@@ -283,6 +282,12 @@ impl<'a> Encoder<'a> {
                     );
                 }
                 Instruction::LineSuffixBoundary => output.push(15),
+                Instruction::IndentedLineGroup(id) => {
+                    // Keep the standard group(indent(line)) scopes on the wire.
+                    output.extend([3, 0]);
+                    group(&mut output, Some(id));
+                    output.extend([4, 2, 0, 17, 4, 17, 3]);
+                }
                 Instruction::StartLineSuffix { .. } => output.push(14),
                 Instruction::EndLineSuffix => output.extend([17, 14]),
                 Instruction::StartGroup { request, id, .. } => {

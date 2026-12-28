@@ -20,7 +20,6 @@ pub struct Writer<'a> {
     elements: Vec<Instruction<'a>>,
     recording_buffer: Vec<Instruction<'a>>,
     facts: Facts,
-    flattening: bool,
     group_count: u32,
     last_unmeasured_group_end: usize,
 }
@@ -69,7 +68,6 @@ impl<'a> Writer<'a> {
             elements: Vec::new(),
             recording_buffer: Vec::new(),
             facts: Facts::default(),
-            flattening: false,
             group_count: 0,
             last_unmeasured_group_end: 0,
         }
@@ -401,7 +399,27 @@ impl<'a> Writer<'a> {
         write: impl FnOnce(&mut Self),
     ) -> GroupId {
         let id = self.next_group_id();
-        self.group_with_id(request, Some(id), write);
+        let scope = self.begin_group(request, Some(id));
+        write(self);
+        // This callback owns the whole named group. Compacting an iterative
+        // group in end_group could invalidate an active observation's range.
+        if matches!(request, GroupRequest::Auto)
+            && matches!(
+                self.elements[scope.start + 1..],
+                [
+                    Instruction::StartIndent,
+                    Instruction::NormalLine,
+                    Instruction::EndIndent
+                ]
+            )
+        {
+            self.facts.end_group(request, scope.outer);
+            self.elements[scope.start] = Instruction::IndentedLineGroup(id);
+            self.elements.truncate(scope.start + 1);
+            self.last_unmeasured_group_end = scope.start + 1;
+        } else {
+            self.end_group(scope);
+        }
         id
     }
 
@@ -496,26 +514,6 @@ impl<'a> Writer<'a> {
             self.last_unmeasured_group_end = self.elements.len() + 1;
         }
         self.elements.push(Instruction::EndGroup(inner));
-    }
-
-    /// Removes optional layout breaks in one complete scope. Required source
-    /// breaks and line suffixes keep the original document unchanged.
-    pub fn flat<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
-        if self.flattening {
-            return write(self);
-        }
-        let (fragment, result) = self
-            .record_with_value(|writer| {
-                writer.flattening = true;
-                Ok::<_, std::convert::Infallible>(write(writer))
-            })
-            .unwrap_or_else(|never| match never {});
-        if let Some(flat) = fragment.try_flat() {
-            self.write_flat_fragment(flat);
-        } else {
-            self.write_fragment(fragment);
-        }
-        result
     }
 
     pub fn indent<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {

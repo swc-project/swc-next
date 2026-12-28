@@ -105,6 +105,19 @@ fn group_line_observations() {
         .unwrap();
     assert!(observed);
     writer.end_group(group);
+
+    let id = writer.next_group_id();
+    let group = writer.begin_group(GroupRequest::Auto, Some(id));
+    let indent = writer.begin_indent();
+    let observed = writer
+        .write_with_line_breaks(|w| {
+            w.line();
+            w.end_indent(indent);
+            w.end_group(group);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert!(observed);
 }
 
 fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str>, bool) {
@@ -995,7 +1008,7 @@ fn conditional_indentation_projection_and_wire() {
     let mut writer = Writer::new(&allocator);
     writer.text("a");
     writer.line_suffix(|w| w.text("S"));
-    writer.flat(|w| {
+    write_flat(&mut writer, |w| {
         w.indent_if_break_with_options(IndentIfBreakOptions::default(), |w| {
             w.line_suffix_boundary();
             w.text("x");
@@ -1014,7 +1027,7 @@ fn conditional_indentation_projection_and_wire() {
         target: ConditionTarget::Group(group),
         negate: true,
     };
-    writer.flat(|w| {
+    write_flat(&mut writer, |w| {
         w.indent_if_break_with_options(options, |w| {
             w.line_suffix_boundary();
             w.text("x");
@@ -1066,6 +1079,55 @@ fn dependent_indentation() {
 }
 
 #[test]
+fn indented_line_groups() {
+    let allocator = Allocator::new();
+    let separator = |writer: &mut Writer<'_>| writer.indent(Writer::line);
+    let document = doc(&allocator, |writer| {
+        writer.text("left");
+        let id = writer.named_group(false, separator);
+        writer.indent_if_break(id, |writer| writer.text("right"));
+        writer.if_break_for(ConditionTarget::Group(id), "!");
+    });
+    assert!(document.can_break());
+    assert!(!document.will_break());
+    assert!(document.root.try_flat().is_none());
+
+    let wide = PrintOptions {
+        line_width: 10,
+        ..PrintOptions::default()
+    };
+    let narrow = PrintOptions {
+        line_width: 9,
+        ..wide
+    };
+    assert_decoded_prints(Doc { ..document }, wide);
+    assert_decoded_prints(Doc { ..document }, narrow);
+    assert_eq!(Doc { ..document }.print(wide), "left right");
+    assert_eq!(Doc { ..document }.print(narrow), "left\n  right!");
+    assert_eq!(
+        Doc { ..document }.remove_lines().print(narrow),
+        "left right"
+    );
+
+    let imported = doc(&allocator, |writer| {
+        let outer = writer.named_group(true, |_| {});
+        writer.write_doc(&document);
+        writer.if_break_for(ConditionTarget::Group(outer), "?");
+    });
+    assert_eq!(imported.print(PrintOptions::default()), "left right?");
+
+    let suffix = doc(&allocator, |writer| {
+        writer.text("a");
+        writer.line_suffix(|writer| writer.text(" // c"));
+        writer.named_group(false, separator);
+        writer.line_suffix_boundary();
+        writer.text("b");
+    });
+    assert_decoded_prints(Doc { ..suffix }, wide);
+    assert_eq!(suffix.print(wide), "a // c\n  b");
+}
+
+#[test]
 fn named_group_scopes() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
@@ -1087,13 +1149,16 @@ fn named_group_scopes() {
 
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
-    let group = writer.flat(|writer| {
-        writer.named_group(true, |writer| {
+    let group = writer.next_group_id();
+    let fragment = record(&mut writer, |writer| {
+        writer.group_with_id(GroupRequest::Expanded, Some(group), |writer| {
             writer.text("first");
             writer.line();
             writer.text("second");
         })
     });
+    assert!(fragment.try_flat().is_none());
+    writer.write_fragment(fragment);
     writer.indent_if_break(group, |writer| {
         writer.hard_line();
         writer.text("last");
@@ -2164,7 +2229,7 @@ fn flat_line_suffix_boundaries() {
     let mut writer = Writer::new(&allocator);
     writer.text("a");
     writer.line_suffix(|writer| write_comment_suffix(writer, "// first"));
-    writer.flat(|writer| {
+    write_flat(&mut writer, |writer| {
         writer.line_suffix_boundary();
         writer.text("b");
     });
@@ -2309,6 +2374,17 @@ fn complete_text_measurement() {
 
     let expanded = writer.group_fragment(true, text);
     assert_eq!(clean_fragment_width(&mut writer, expanded), None);
+
+    let id = writer.next_group_id();
+    let group = writer.begin_group(GroupRequest::Auto, Some(id));
+    let width = writer
+        .write_with_clean_text_width(|w| {
+            w.indent(Writer::line);
+            w.end_group(group);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert_eq!(width, None);
 
     let text = record(&mut writer, |writer| writer.text("ab"));
     // Aggregated ASCII widths remain exact above u16::MAX.
@@ -2729,7 +2805,7 @@ fn flat_scopes() {
     writer.group(false, |writer| {
         writer.text("before");
         writer.line();
-        writer.flat(|writer| {
+        write_flat(writer, |writer| {
             writer.group(true, |writer| write_pair(writer, "first", "second"));
         });
         writer.line();
@@ -2745,13 +2821,15 @@ fn flat_scopes() {
 
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
-    writer.flat(|writer| {
+    let fragment = record(&mut writer, |writer| {
         writer.group(false, |writer| {
             writer.text("first");
             writer.hard_line();
             writer.text("second");
         });
     });
+    assert!(fragment.try_flat().is_none());
+    writer.write_fragment(fragment);
     assert_eq!(
         writer.finish().print(PrintOptions::default()),
         "first\nsecond"
@@ -2759,7 +2837,7 @@ fn flat_scopes() {
 
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);
-    writer.flat(|writer| {
+    let fragment = record(&mut writer, |writer| {
         writer.group(false, |writer| {
             writer.text("first");
             writer.line_suffix(|writer| write_comment_suffix(writer, "// comment"));
@@ -2767,6 +2845,8 @@ fn flat_scopes() {
             writer.text("second");
         });
     });
+    assert!(fragment.try_flat().is_none());
+    writer.write_fragment(fragment);
     assert_eq!(
         writer.finish().print(PrintOptions::default()),
         "first // comment\nsecond"
@@ -2777,7 +2857,7 @@ fn flat_scopes() {
     writer.group(false, |writer| {
         writer.fill(|writer| {
             writer.fill_entry(|writer| {
-                writer.flat(|writer| write_pair(writer, "first", "second"));
+                write_flat(writer, |writer| write_pair(writer, "first", "second"));
             });
             writer.fill_entry(|writer| writer.line());
             writer.fill_entry(|writer| writer.text("last"));
@@ -2944,7 +3024,7 @@ fn named_condition_measurement() {
     assert_eq!(named_condition_document(true), "xxxxa\nb\na b long");
 }
 
-fn named_indent_projection(printed: bool, retained: bool) -> String {
+fn named_indent_projection(printed: bool) -> String {
     flat_width_document(80, |writer| {
         let group = writer.next_group_id();
         if printed {
@@ -2960,18 +3040,13 @@ fn named_indent_projection(printed: bool, retained: bool) -> String {
             });
             writer.text("b");
         };
-        if retained {
-            let fragment = record(writer, write);
-            writer.write_flat_fragment(fragment.try_flat().unwrap());
-        } else {
-            writer.flat(write);
-        }
+        write_flat(writer, write);
         writer.hard_line();
         writer.text("z");
     })
 }
 
-fn named_indent_suffix_projection(binding: Option<bool>, retained: bool, nested: bool) -> String {
+fn named_indent_suffix_projection(binding: Option<bool>, nested: bool) -> String {
     flat_width_document(80, |writer| {
         let group = writer.next_group_id();
         if let Some(expand) = binding {
@@ -2993,12 +3068,7 @@ fn named_indent_suffix_projection(binding: Option<bool>, retained: bool, nested:
                 }
             });
         };
-        if retained {
-            let fragment = record(writer, write);
-            writer.write_flat_fragment(fragment.try_flat().unwrap());
-        } else {
-            writer.flat(write);
-        }
+        write_flat(writer, write);
         writer.hard_line();
         writer.text("z");
     })
@@ -3006,27 +3076,22 @@ fn named_indent_suffix_projection(binding: Option<bool>, retained: bool, nested:
 
 #[test]
 fn named_indent_suffix_bindings() {
-    for retained in [false, true] {
-        assert_eq!(
-            named_indent_suffix_projection(None, retained, false),
-            "aS\nz"
-        );
+    assert_eq!(named_indent_suffix_projection(None, false), "aS\nz");
 
-        assert_eq!(
-            named_indent_suffix_projection(Some(false), retained, false),
-            "g\naS\nx\nz"
-        );
+    assert_eq!(
+        named_indent_suffix_projection(Some(false), false),
+        "g\naS\nx\nz"
+    );
 
-        assert_eq!(
-            named_indent_suffix_projection(Some(true), retained, false),
-            "g\naS\n  x\nz"
-        );
+    assert_eq!(
+        named_indent_suffix_projection(Some(true), false),
+        "g\naS\n  x\nz"
+    );
 
-        assert_eq!(
-            named_indent_suffix_projection(Some(true), retained, true),
-            "g\naS\n    x\nz"
-        );
-    }
+    assert_eq!(
+        named_indent_suffix_projection(Some(true), true),
+        "g\naS\n    x\nz"
+    );
 }
 
 #[test]
@@ -3049,7 +3114,14 @@ fn named_condition_bindings() {
     assert_eq!(unprinted_indent, "ab");
 
     let retained_definition = flat_width_document(80, |writer| {
-        let group = writer.flat(|writer| writer.named_group(true, |writer| writer.text("a")));
+        let group = writer.next_group_id();
+        let definition = record(writer, |writer| {
+            writer.group_with_id(GroupRequest::Expanded, Some(group), |writer| {
+                writer.text("a")
+            });
+        });
+        assert!(definition.try_flat().is_none());
+        writer.write_fragment(definition);
         writer.if_break_for(ConditionTarget::Group(group), "B");
         writer.if_flat_for(ConditionTarget::Group(group), "F");
     });
@@ -3062,14 +3134,13 @@ fn named_condition_bindings() {
         });
         assert!(definition.try_flat().is_none());
         writer.write_fragment(definition);
-        let projected = record(writer, |writer| {
-            writer.flat(|writer| writer.write_fragment(definition));
-        });
+        let retained = record(writer, |writer| writer.write_fragment(definition));
+        assert!(retained.try_flat().is_none());
         let empty = record(writer, |_| {});
         writer.group(true, |writer| {
             writer.fill(|writer| {
                 writer.fill_entry(|writer| {
-                    writer.if_break_doc(ConditionTarget::Current, empty, projected);
+                    writer.if_break_doc(ConditionTarget::Current, empty, retained);
                 });
             });
         });
@@ -3078,13 +3149,14 @@ fn named_condition_bindings() {
     });
     assert_eq!(fill_binding, "B");
 
-    assert_eq!(named_indent_projection(false, false), "ab\nz");
+    assert_eq!(named_indent_projection(false), "ab\nz");
 
-    assert_eq!(named_indent_projection(false, true), "ab\nz");
+    assert_eq!(named_indent_projection(true), "ga Fb\nz");
+}
 
-    assert_eq!(named_indent_projection(true, false), "ga Fb\nz");
-
-    assert_eq!(named_indent_projection(true, true), "ga Fb\nz");
+fn write_flat<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) {
+    let fragment = record(writer, write);
+    writer.write_flat_fragment(fragment.try_flat().unwrap());
 }
 
 fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> super::Fragment<'a> {
@@ -3228,7 +3300,7 @@ fn fragment_capabilities() {
     assert!(!current.has_intrinsic_lines());
 
     let projected = record(&mut writer, |writer| {
-        writer.flat(|writer| writer.write_fragment(current));
+        writer.write_flat_fragment(current.try_flat().unwrap());
     });
     assert!(projected.try_neutral().is_none());
     assert!(projected.try_flat().is_some());
@@ -3304,7 +3376,7 @@ fn fragment_capabilities() {
     assert!(choices.try_flat().is_some());
 
     let flattened = record(&mut writer, |writer| {
-        writer.flat(|writer| {
+        write_flat(writer, |writer| {
             writer.group(true, |writer| {
                 writer.text("value");
                 writer.if_break(",");
@@ -3349,11 +3421,6 @@ fn current_mode_flat_projection() {
     let mut writer = Writer::new(&allocator);
     let conditional = record(&mut writer, write_current_mode_lines);
     writer.write_flat_fragment(conditional.try_flat().unwrap());
-    assert_eq!(writer.finish().print(PrintOptions::default()), "flat");
-
-    let allocator = Allocator::new();
-    let mut writer = Writer::new(&allocator);
-    writer.flat(write_current_mode_lines);
     assert_eq!(writer.finish().print(PrintOptions::default()), "flat");
 }
 
@@ -4080,7 +4147,9 @@ fn retained_flat_scopes() {
         writer.hard_line();
         writer.text("break");
     });
-    writer.flat(|writer| writer.write_alternatives(&[preferred], fallback));
+    write_flat(&mut writer, |writer| {
+        writer.write_alternatives(&[preferred], fallback)
+    });
     assert_eq!(
         writer.finish().print(PrintOptions {
             line_width: 3,
@@ -4101,7 +4170,7 @@ fn retained_flat_scopes() {
         writer.write_alternatives(&[first], fallback)
     });
     assert!(choices.try_flat().is_none());
-    writer.flat(|writer| writer.write_fragment(choices));
+    writer.write_fragment(choices);
     assert_eq!(
         writer.finish().print(PrintOptions::default()),
         "required\nline"
@@ -4199,7 +4268,7 @@ fn named_line_scopes() {
         writer.soft_line_if_break(id);
     });
     assert!(fragment.try_flat().is_none());
-    writer.flat(|writer| writer.write_fragment(fragment));
+    writer.write_fragment(fragment);
     assert_eq!(writer.finish().print(PrintOptions::default()), "abc");
 
     let allocator = Allocator::new();
@@ -5897,10 +5966,11 @@ fn document_composition_layout() {
 #[test]
 fn document_interpolation() {
     let allocator = Allocator::new();
-    let guest = doc(&allocator, |w| w.text("a#0#1z")).mark_interpolations(|text| {
+    let marker = |text: &str| {
         let at = text.find('#')?;
         Some(((at..at + 2).into(), text[at + 1..at + 2].parse().ok()?))
-    });
+    };
+    let guest = doc(&allocator, |w| w.text("a#0#1z")).mark_interpolations(marker);
     assert!(guest.has_interpolation_slots(2));
     let mut writer = Writer::new(&allocator);
     let left = writer.import_doc(&doc(&allocator, |w| w.text("x")));
@@ -5936,6 +6006,19 @@ fn document_interpolation() {
     };
     assert_eq!(Doc { ..result }.print(wide), "a value z");
     assert_eq!(result.print(narrow), "a\nvalue\nz");
+
+    let guest = doc(&allocator, |w| write_flat(w, |w| w.text("(#0)"))).mark_interpolations(marker);
+    let mut writer = Writer::new(&allocator);
+    let hole = record(&mut writer, |w| {
+        w.text("value as");
+        w.named_group(false, |w| w.indent(Writer::line));
+        w.text("Target");
+    });
+    let body = writer.interpolate(&guest, &[hole]).unwrap();
+    writer.write_fragment(body);
+    let result = writer.finish();
+    assert_decoded_prints(Doc { ..result }, narrow);
+    assert_eq!(result.print(narrow), "(value as Target)");
 
     let mut writer = Writer::new(&allocator);
     let hole = writer.import_doc(&expression);
@@ -5990,7 +6073,7 @@ fn document_interpolation() {
 
     let guest = doc(&allocator, |w| {
         let parent = w.named_group(true, |w| w.text("p"));
-        w.flat(|w| {
+        write_flat(w, |w| {
             w.indent_if_break(parent, |w| {
                 w.line();
                 w.if_break_doc(ConditionTarget::Group(parent), slot, slot);
