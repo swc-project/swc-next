@@ -226,7 +226,7 @@ impl Formatter<'_, '_> {
                 && !before
                 && self.has_head_annotations
                 && let Some(index) = run.comments.iter().position(|&c| {
-                    c.is_annotation(self.ast.source())
+                    (c.kind == CommentKind::Block && c.is_annotation(self.ast.source()))
                         || self.is_jsdoc(c) && self.source(c.span).contains('@')
                 })
             {
