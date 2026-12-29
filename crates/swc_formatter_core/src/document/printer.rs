@@ -3,8 +3,8 @@
 use std::{fmt, range::Range};
 
 use super::{
-    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Group, GroupRequest, Instruction,
-    indent, instruction::IndentPart, layout::Mode, text::Text,
+    AlignText, Condition, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupRequest,
+    Instruction, indent, instruction::IndentPart, layout::Mode, text::Text,
 };
 use crate::{IndentStyle, LineEnding, PrintOptions};
 use swc_next_allocator::{Allocator, vec::ArenaVec};
@@ -164,7 +164,9 @@ struct FillState {
     separator_mode: Mode,
 }
 
-struct FillEntry<'a, 'pending> {
+/// The active frame and continuation seen by group and Fill probes.
+#[derive(Clone, Copy)]
+struct PrintPosition<'a, 'pending> {
     current: Frame<'a>,
     pending: &'pending [Frame<'a>],
     mode: Mode,
@@ -208,81 +210,16 @@ impl FillStack {
             .expect("fill batches close with their print scopes");
     }
 
-    // Fill's checkpoints and batch initialization must not increase register
-    // pressure in the main interpreter, where ordinary text dominates.
-    #[inline(never)]
-    fn entry<'a, const EXTENDED: bool>(
-        &mut self,
-        probe: &mut Probe<'a, EXTENDED>,
-        entry: FillEntry<'a, '_>,
-        parents: &[GroupState],
-        output: &OutputView,
-        line_width: usize,
-        committed_groups: &[Option<Mode>],
-    ) -> Mode {
-        let FillEntry {
-            current,
-            pending,
-            mode: incoming_mode,
-            has_line_suffix,
-        } = entry;
+    fn current(&mut self) -> (&mut FillState, &mut usize) {
         let fill = self
             .contexts
             .last_mut()
             .expect("entries belong to an active fill");
-        if fill.separator {
-            fill.separator = false;
-            return fill.separator_mode;
-        }
-        fill.separator = true;
         let batch = self
             .batches
-            .len()
-            .checked_sub(1)
+            .last_mut()
             .expect("fill entries retain their scope's batch");
-        if self.batches[batch] != 0 {
-            self.batches[batch] -= 1;
-            fill.separator_mode = Mode::Flat;
-            return Mode::Flat;
-        }
-        let mut measurement = FillMeasurement::default();
-        // A bounded Fill decision does not consume a pending remeasurement
-        // request from a group in the print continuation.
-        let pair_fits = probe.fits(
-            ProbeRequest {
-                current,
-                pending,
-                continuation: None,
-                kind: FillProbe {
-                    result: &mut measurement,
-                    entry_depth: 1,
-                    completed_entries: 0,
-                    can_batch: !output.remeasure_group && !has_line_suffix,
-                    next_item_in_bounds: true,
-                    line_width,
-                },
-                has_line_suffix,
-                fills: &[],
-                entries: &[],
-            },
-            parents,
-            output,
-            line_width,
-            incoming_mode,
-            committed_groups,
-        );
-        if pair_fits || measurement.flat_pairs != 0 {
-            self.batches[batch] = measurement.flat_pairs.saturating_sub(1);
-            fill.separator_mode = Mode::Flat;
-            Mode::Flat
-        } else {
-            fill.separator_mode = Mode::Break;
-            if measurement.current_fits {
-                Mode::Flat
-            } else {
-                Mode::Break
-            }
-        }
+        (fill, batch)
     }
 }
 
@@ -326,29 +263,174 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// Owns live group and Fill scopes and the scratch space for probing their continuations.
+struct Layout<'a, const EXTENDED: bool> {
+    probe: Probe<'a, EXTENDED>,
+    line_width: usize,
+    modes: ArenaVec<'a, GroupState>,
+    group_modes: &'a mut [Option<Mode>],
+    fills: FillStack,
+    entries: Vec<Mode>,
+}
+
+impl<'a, const EXTENDED: bool> Layout<'a, EXTENDED> {
+    fn fits(
+        &mut self,
+        position: PrintPosition<'a, '_>,
+        kind: ContinuationProbe,
+        resume: Option<Frame<'a>>,
+        output: &OutputView,
+    ) -> bool {
+        self.probe.fits(
+            ProbeRequest {
+                current: position.current,
+                pending: position.pending,
+                continuation: resume,
+                kind,
+                has_line_suffix: position.has_line_suffix,
+                fills: self.fills.contexts(),
+                entries: &self.entries,
+            },
+            &self.modes,
+            output,
+            self.line_width,
+            position.mode,
+            self.group_modes,
+        )
+    }
+
+    // Share candidate selection across indentation models.
+    #[inline(never)]
+    fn select_group(
+        &mut self,
+        group: impl Group<'a>,
+        position: PrintPosition<'a, '_>,
+        output: &mut OutputView,
+    ) -> (Fragment<'a>, Mode) {
+        let inherit_flat = output.start_group(position.mode);
+        let (selected, mode) = group.select(inherit_flat, |fragment| {
+            let current = Frame {
+                restore_mode: Some(position.mode),
+                ..Frame::new(fragment.elements())
+            };
+            self.fits(
+                PrintPosition {
+                    current,
+                    ..position
+                },
+                ContinuationProbe::Candidate,
+                Some(position.current),
+                output,
+            )
+        });
+        if let Some(id) = group.id() {
+            self.group_modes[id.index()] = Some(mode);
+        }
+        (selected, mode)
+    }
+
+    // Fill's checkpoints and batch initialization must not increase register
+    // pressure in the main interpreter, where ordinary text dominates.
+    #[inline(never)]
+    fn fill_entry(&mut self, position: PrintPosition<'a, '_>, output: &OutputView) -> Mode {
+        let PrintPosition {
+            current,
+            pending,
+            mode: incoming_mode,
+            has_line_suffix,
+        } = position;
+        let (fill, batch) = self.fills.current();
+        if fill.separator {
+            fill.separator = false;
+            return fill.separator_mode;
+        }
+        fill.separator = true;
+        if *batch != 0 {
+            *batch -= 1;
+            fill.separator_mode = Mode::Flat;
+            return Mode::Flat;
+        }
+        let mut measurement = FillMeasurement::default();
+        // A bounded Fill decision does not consume a pending remeasurement
+        // request from a group in the print continuation.
+        let pair_fits = self.probe.fits(
+            ProbeRequest {
+                current,
+                pending,
+                continuation: None,
+                kind: FillProbe {
+                    result: &mut measurement,
+                    entry_depth: 1,
+                    completed_entries: 0,
+                    can_batch: !output.remeasure_group && !has_line_suffix,
+                    next_item_in_bounds: true,
+                    line_width: self.line_width,
+                },
+                has_line_suffix,
+                fills: &[],
+                entries: &[],
+            },
+            &self.modes,
+            output,
+            self.line_width,
+            incoming_mode,
+            self.group_modes,
+        );
+        if pair_fits || measurement.flat_pairs != 0 {
+            *batch = measurement.flat_pairs.saturating_sub(1);
+            fill.separator_mode = Mode::Flat;
+            Mode::Flat
+        } else {
+            fill.separator_mode = Mode::Break;
+            if measurement.current_fits {
+                Mode::Flat
+            } else {
+                Mode::Break
+            }
+        }
+    }
+}
+
 struct Cursor<'a, S> {
-    current: Frame<'a>,
+    flat: bool,
+    restore_mode: Option<Mode>,
     suspended: Vec<Frame<'a>>,
     suffix_scopes: Vec<SuffixScope<S>>,
 }
 
 impl<'a, S: Copy> Cursor<'a, S> {
-    fn enter(&mut self, elements: &'a [Instruction<'a>], flat: bool, restore_mode: Option<Mode>) {
-        self.suspended.push(self.current);
-        self.current = Frame {
-            flat,
-            restore_mode,
-            ..Frame::new(elements)
-        };
+    fn frame(&self, remaining: &'a [Instruction<'a>]) -> Frame<'a> {
+        Frame {
+            remaining,
+            flat: self.flat,
+            restore_mode: self.restore_mode,
+        }
     }
 
-    fn next(&mut self, mode: &mut Mode, indent: &mut S) -> Option<(&'a Instruction<'a>, bool)> {
+    fn enter(
+        &mut self,
+        remaining: &mut &'a [Instruction<'a>],
+        elements: &'a [Instruction<'a>],
+        flat: bool,
+        restore_mode: Option<Mode>,
+    ) {
+        self.suspended.push(self.frame(remaining));
+        *remaining = elements;
+        self.flat = flat;
+        self.restore_mode = restore_mode;
+    }
+
+    fn next(
+        &mut self,
+        remaining: &mut &'a [Instruction<'a>],
+        mode: &mut Mode,
+        indent: &mut S,
+    ) -> Option<&'a Instruction<'a>> {
         loop {
-            if let Some((element, remaining)) = self.current.remaining.split_first() {
-                self.current.remaining = remaining;
-                return Some((element, self.current.flat));
+            if let Some(element) = remaining.split_off_first() {
+                return Some(element);
             }
-            if let Some(restore) = self.current.restore_mode {
+            if let Some(restore) = self.restore_mode {
                 *mode = restore;
             }
             if let Some(scope) = self.suffix_scopes.last()
@@ -357,7 +439,10 @@ impl<'a, S: Copy> Cursor<'a, S> {
                 *indent = scope.restore_indent;
                 self.suffix_scopes.pop();
             }
-            self.current = self.suspended.pop()?;
+            let parent = self.suspended.pop()?;
+            *remaining = parent.remaining;
+            self.flat = parent.flat;
+            self.restore_mode = parent.restore_mode;
         }
     }
 }
@@ -795,13 +880,13 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
     let mut suffixes = Vec::new();
     let mut indent = M::State::default();
     let mut indents = ArenaVec::with_capacity_in(8, allocator);
-    let mut modes = ArenaVec::with_capacity_in(8, allocator);
+    let modes = ArenaVec::with_capacity_in(8, allocator);
     let group_count = group_count as usize;
     let mut group_modes = ArenaVec::with_capacity_in(group_count, allocator);
     group_modes.resize(group_count, None);
     let group_modes = group_modes.into_bump_slice_mut();
     let mut mode = Mode::Break;
-    let mut probe = Probe::<EXTENDED> {
+    let probe = Probe::<EXTENDED> {
         options,
         modes: Vec::new(),
         frames: Vec::new(),
@@ -813,19 +898,28 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
             .requires_group_analysis()
             .then(|| super::breaks::analyze(elements, options)),
     };
+    let mut remaining = elements;
     let mut cursor = Cursor {
-        current: Frame::new(elements),
+        flat: false,
+        restore_mode: None,
         suspended: Vec::new(),
         suffix_scopes: Vec::new(),
     };
-    let mut fills = FillStack::default();
-    let mut entries = Vec::new();
+    let mut layout = Layout {
+        probe,
+        line_width,
+        modes,
+        group_modes,
+        fills: FillStack::default(),
+        entries: Vec::new(),
+    };
     loop {
-        let Some((source_element, flat)) = cursor.next(&mut mode, &mut indent) else {
+        let Some(source_element) = cursor.next(&mut remaining, &mut mode, &mut indent) else {
             if !suffixes.is_empty() {
-                flush_suffixes(
+                remaining = flush_suffixes(
                     &mut suffixes,
                     &mut cursor,
+                    remaining,
                     None,
                     &mut mode,
                     &mut indent,
@@ -842,7 +936,7 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
             continue;
         }
         let flattened;
-        let element = if flat {
+        let element = if cursor.flat {
             let Some(element) = source_element.flattened() else {
                 continue;
             };
@@ -851,70 +945,38 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
         } else {
             source_element
         };
+        let position = || PrintPosition {
+            current: cursor.frame(remaining),
+            pending: &cursor.suspended,
+            mode,
+            has_line_suffix: !suffixes.is_empty(),
+        };
         match *element {
-            Instruction::Fragment { elements, .. } => cursor.enter(elements.get(), false, None),
-            Instruction::FlatFragment { elements, .. } => cursor.enter(elements.get(), true, None),
+            Instruction::Fragment { elements, .. } => {
+                cursor.enter(&mut remaining, elements.get(), false, None)
+            }
+            Instruction::FlatFragment { elements, .. } => {
+                cursor.enter(&mut remaining, elements.get(), true, None)
+            }
             Instruction::CompactGroup(group) => {
-                let inherit_flat = output.view.start_group(mode);
-                let (selected, selected_mode) = group.select(inherit_flat, |fragment| {
-                    probe.fits(
-                        ProbeRequest {
-                            current: Frame {
-                                restore_mode: Some(mode),
-                                ..Frame::new(fragment.elements())
-                            },
-                            pending: &cursor.suspended,
-                            continuation: Some(cursor.current),
-                            kind: ContinuationProbe::Candidate,
-                            has_line_suffix: !suffixes.is_empty(),
-                            fills: fills.contexts(),
-                            entries: &entries,
-                        },
-                        &modes,
-                        &output.view,
-                        line_width,
-                        mode,
-                        group_modes,
-                    )
-                });
-                cursor.enter(selected.elements(), false, Some(mode));
+                let (selected, selected_mode) =
+                    layout.select_group(group, position(), &mut output.view);
+                cursor.enter(&mut remaining, selected.elements(), false, Some(mode));
                 mode = selected_mode;
             }
             Instruction::SourceGroup(group) => {
-                let inherit_flat = output.view.start_group(mode);
-                let (selected, selected_mode) = group.select(inherit_flat, |fragment| {
-                    probe.fits(
-                        ProbeRequest {
-                            current: Frame {
-                                restore_mode: Some(mode),
-                                ..Frame::new(fragment.elements())
-                            },
-                            pending: &cursor.suspended,
-                            continuation: Some(cursor.current),
-                            kind: ContinuationProbe::Candidate,
-                            has_line_suffix: !suffixes.is_empty(),
-                            fills: fills.contexts(),
-                            entries: &entries,
-                        },
-                        &modes,
-                        &output.view,
-                        line_width,
-                        mode,
-                        group_modes,
-                    )
-                });
-                if let Some(id) = group.id() {
-                    group_modes[id.index()] = Some(selected_mode);
-                }
-                cursor.enter(selected.elements(), false, Some(mode));
+                let (selected, selected_mode) =
+                    layout.select_group(group, position(), &mut output.view);
+                cursor.enter(&mut remaining, selected.elements(), false, Some(mode));
                 mode = selected_mode;
             }
             Instruction::SoftLineIfGroupBreaks(id) => {
-                if group_modes[id.index()] == Some(Mode::Break) && mode == Mode::Break {
+                if layout.group_modes[id.index()] == Some(Mode::Break) && mode == Mode::Break {
                     if !suffixes.is_empty() {
-                        flush_suffixes(
+                        remaining = flush_suffixes(
                             &mut suffixes,
                             &mut cursor,
+                            remaining,
                             Some(source_element),
                             &mut mode,
                             &mut indent,
@@ -953,9 +1015,10 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
             | Instruction::HardLine
             | Instruction::HardLineOnly => {
                 if !suffixes.is_empty() {
-                    flush_suffixes(
+                    remaining = flush_suffixes(
                         &mut suffixes,
                         &mut cursor,
+                        remaining,
                         Some(source_element),
                         &mut mode,
                         &mut indent,
@@ -971,9 +1034,10 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
             | Instruction::LiteralLineOnly
             | Instruction::LiteralLineAtCurrentIndent => {
                 if !suffixes.is_empty() {
-                    flush_suffixes(
+                    remaining = flush_suffixes(
                         &mut suffixes,
                         &mut cursor,
+                        remaining,
                         Some(source_element),
                         &mut mode,
                         &mut indent,
@@ -996,24 +1060,26 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 }
             }
             Instruction::Conditional(conditional) | Instruction::FlatConditional(conditional) => {
-                let Some(selected) = conditional.test.matches(mode, group_modes, options) else {
+                let Some(selected) = conditional.test.matches(mode, layout.group_modes, options)
+                else {
                     continue;
                 };
                 let fragment = conditional.branch(selected);
                 cursor.enter(
+                    &mut remaining,
                     fragment.elements(),
                     matches!(element, Instruction::FlatConditional(_)),
                     None,
                 );
             }
             Instruction::StartLineSuffix { end_offset } => {
-                let (contents, remaining) = cursor.current.remaining.split_at(end_offset as usize);
+                let (contents, rest) = remaining.split_at(end_offset as usize);
                 suffixes.push(LineSuffix {
                     elements: &contents[..contents.len() - 1],
                     mode,
                     indent,
                 });
-                cursor.current.remaining = remaining;
+                remaining = rest;
             }
             Instruction::EndLineSuffix => {
                 unreachable!("line suffix scopes are queued as complete content")
@@ -1022,38 +1088,29 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 if !suffixes.is_empty() {
                     // Layout is already selected; flushing only needs a newline.
                     const LINE_BREAK: &[Instruction<'_>] = &[Instruction::HardLineOnly];
-                    cursor.enter(LINE_BREAK, false, None);
+                    cursor.enter(&mut remaining, LINE_BREAK, false, None);
                 }
             }
             Instruction::IndentedLineGroup(id) => {
                 // The group contributes just a pending space. Measure the continuation
                 // in the enclosing mode, before committing the group's own mode.
                 let fits = output.view.start_group(mode)
-                    || probe.fits(
-                        ProbeRequest {
-                            current: cursor.current,
-                            pending: &cursor.suspended,
-                            continuation: None,
-                            kind: ContinuationProbe::Prepared(FlatSummary {
-                                ends_with_line: true,
-                                ..Default::default()
-                            }),
-                            has_line_suffix: !suffixes.is_empty(),
-                            fills: fills.contexts(),
-                            entries: &entries,
-                        },
-                        &modes,
+                    || layout.fits(
+                        position(),
+                        ContinuationProbe::Prepared(FlatSummary {
+                            ends_with_line: true,
+                            ..Default::default()
+                        }),
+                        None,
                         &output.view,
-                        line_width,
-                        mode,
-                        group_modes,
                     );
                 if fits {
-                    group_modes[id.index()] = Some(Mode::Flat);
+                    layout.group_modes[id.index()] = Some(Mode::Flat);
                     output.write(Text::new(" "), options);
                 } else {
-                    group_modes[id.index()] = Some(Mode::Break);
+                    layout.group_modes[id.index()] = Some(Mode::Break);
                     cursor.enter(
+                        &mut remaining,
                         &[
                             Instruction::StartIndent,
                             Instruction::NormalLine,
@@ -1071,72 +1128,44 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 id,
                 ..
             } => {
-                let expand = group_expands(&probe.group_effects, request, effect, source_element);
+                let expand =
+                    group_expands(&layout.probe.group_effects, request, effect, source_element);
                 let inherit_flat = output.view.start_group(mode);
                 let flat = !expand
                     && (inherit_flat
-                        || probe.fits(
-                            ProbeRequest {
-                                current: cursor.current,
-                                pending: &cursor.suspended,
-                                continuation: None,
-                                kind: ContinuationProbe::Group,
-                                has_line_suffix: !suffixes.is_empty(),
-                                fills: fills.contexts(),
-                                entries: &entries,
-                            },
-                            &modes,
-                            &output.view,
-                            line_width,
-                            mode,
-                            group_modes,
-                        ));
+                        || layout.fits(position(), ContinuationProbe::Group, None, &output.view));
                 let group_mode = if flat { Mode::Flat } else { Mode::Break };
                 if let Some(id) = id {
-                    group_modes[id.index()] = Some(group_mode);
+                    layout.group_modes[id.index()] = Some(group_mode);
                 }
-                modes.push(GroupState { restore_mode: mode });
+                layout.modes.push(GroupState { restore_mode: mode });
                 mode = group_mode;
             }
             Instruction::StartGroupWithFlatWidth {
                 summary,
                 end_offset,
             } => {
-                let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
-                let mut current = cursor.current;
+                let (group, rest) = remaining.split_at(end_offset as usize);
+                let mut at = position();
                 let kind = if EXTENDED {
                     ContinuationProbe::Group
                 } else {
-                    current.remaining = rest;
+                    at.current.remaining = rest;
                     ContinuationProbe::Prepared(summary)
                 };
-                let flat = output.view.start_group(mode)
-                    || probe.fits(
-                        ProbeRequest {
-                            current,
-                            pending: &cursor.suspended,
-                            continuation: None,
-                            kind,
-                            has_line_suffix: !suffixes.is_empty(),
-                            fills: fills.contexts(),
-                            entries: &entries,
-                        },
-                        &modes,
-                        &output.view,
-                        line_width,
-                        mode,
-                        group_modes,
-                    );
+                let flat =
+                    output.view.start_group(mode) || layout.fits(at, kind, None, &output.view);
                 if flat {
-                    cursor.current.remaining = rest;
+                    remaining = rest;
                     output.write_flat_group(group, summary, options);
                     continue;
                 }
-                modes.push(GroupState { restore_mode: mode });
+                layout.modes.push(GroupState { restore_mode: mode });
                 mode = Mode::Break;
             }
             Instruction::EndGroup(_) => {
-                mode = modes
+                mode = layout
+                    .modes
                     .pop()
                     .expect("group scopes must close after opening")
                     .restore_mode;
@@ -1173,20 +1202,19 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                 negate,
                 end_offset,
             } => {
-                let binding = target.mode(mode, group_modes);
-                if flat || binding.is_none() {
-                    let (contents, remaining) =
-                        cursor.current.remaining.split_at(end_offset as usize);
-                    cursor.current.remaining = remaining;
+                let binding = target.mode(mode, layout.group_modes);
+                if cursor.flat || binding.is_none() {
+                    let (contents, rest) = remaining.split_at(end_offset as usize);
+                    remaining = rest;
                     if binding.is_some() {
                         let (body, end) = contents.split_at(contents.len() - 1);
                         if binding == Some(if negate { Mode::Flat } else { Mode::Break }) {
                             indents.push(indent);
                             indent = output.model.indent(indent, options);
                             // Restore indentation after the projected body completes.
-                            cursor.enter(end, false, None);
+                            cursor.enter(&mut remaining, end, false, None);
                         }
-                        cursor.enter(body, true, None);
+                        cursor.enter(&mut remaining, body, true, None);
                     }
                 } else {
                     indents.push(indent);
@@ -1244,34 +1272,25 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
                     .expect("indent scopes must close after opening");
             }
             Instruction::StartFill => {
-                if suffixes.is_empty()
-                    && !output.view.remeasure_group
-                    && output.write_fill_prefix(&mut cursor.current, indent, options, line_width)
-                {
-                    continue;
+                if suffixes.is_empty() && !output.view.remeasure_group {
+                    let (rest, complete) =
+                        output.write_fill_prefix(remaining, indent, options, line_width);
+                    remaining = rest;
+                    if complete {
+                        continue;
+                    }
                 }
-                fills.start(mode);
+                layout.fills.start(mode);
             }
-            Instruction::EndFill => fills.end(),
+            Instruction::EndFill => layout.fills.end(),
             Instruction::StartFillPart { .. } => {
-                let entry_mode = fills.entry(
-                    &mut probe,
-                    FillEntry {
-                        current: cursor.current,
-                        pending: &cursor.suspended,
-                        mode,
-                        has_line_suffix: !suffixes.is_empty(),
-                    },
-                    &modes,
-                    &output.view,
-                    line_width,
-                    group_modes,
-                );
-                entries.push(mode);
+                let entry_mode = layout.fill_entry(position(), &output.view);
+                layout.entries.push(mode);
                 mode = entry_mode;
             }
             Instruction::EndFillPart => {
-                mode = entries
+                mode = layout
+                    .entries
                     .pop()
                     .expect("fill entries must close after opening");
             }
@@ -1282,9 +1301,18 @@ fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentMode
         "document must close every indent scope"
     );
     debug_assert!(indents.is_empty(), "document must close every indent scope");
-    debug_assert!(modes.is_empty(), "document must close every group scope");
-    debug_assert!(fills.is_empty(), "document must close every fill scope");
-    debug_assert!(entries.is_empty(), "document must close every fill entry");
+    debug_assert!(
+        layout.modes.is_empty(),
+        "document must close every group scope"
+    );
+    debug_assert!(
+        layout.fills.is_empty(),
+        "document must close every fill scope"
+    );
+    debug_assert!(
+        layout.entries.is_empty(),
+        "document must close every fill entry"
+    );
     debug_assert!(
         cursor.suffix_scopes.is_empty(),
         "document must close every suffix scope"
@@ -1333,10 +1361,50 @@ fn fill_part<'a>(
     Some((contents, rest))
 }
 
+// A measured group emits only single-column ASCII and line spaces.
+// Fitting merges adjacent line spaces, so count the bytes actually written.
+#[inline(never)]
+fn append_flat_group(text: &mut String, contents: &[Instruction<'_>]) -> usize {
+    let start = text.len();
+    for element in contents {
+        match *element {
+            Instruction::Text { source, .. } | Instruction::TextIfFlat { source, .. } => {
+                let source = source.as_str();
+                // Most punctuation and separators contain just one byte.
+                if let [byte] = source.as_bytes() {
+                    text.push(char::from(*byte));
+                } else {
+                    text.push_str(source);
+                }
+            }
+            Instruction::NormalLine => text.push(' '),
+            _ => {}
+        }
+    }
+    text.len() - start
+}
+
+fn append_text_lines(text: &mut String, source: &str, ending: LineEnding) {
+    let mut lines = source.split('\n');
+    text.push_str(lines.next().unwrap_or_default());
+    for line in lines {
+        ending.write_to(text);
+        text.push_str(line);
+    }
+}
+
+#[cold]
+fn trim_text(text: &mut String, cursors: &mut [Option<usize>; 2]) -> usize {
+    let len = text.trim_end_matches([' ', '\t']).len();
+    let trimmed = text.len() - len;
+    text.truncate(len);
+    for position in cursors.iter_mut().flatten() {
+        *position = (*position).min(len);
+    }
+    trimmed
+}
+
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
-    // A measured group emits only single-column ASCII and line spaces.
-    // Fitting merges adjacent line spaces, so count the bytes actually written.
-    #[inline(never)]
     fn write_flat_group(
         &mut self,
         contents: &[Instruction<'_>],
@@ -1348,23 +1416,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             return;
         }
         self.write_indent(options);
-        let start = self.text.len();
-        for element in contents {
-            match *element {
-                Instruction::Text { source, .. } | Instruction::TextIfFlat { source, .. } => {
-                    let source = source.as_str();
-                    // Most punctuation and separators contain just one byte.
-                    if let [byte] = source.as_bytes() {
-                        self.text.push(char::from(*byte));
-                    } else {
-                        self.text.push_str(source);
-                    }
-                }
-                Instruction::NormalLine => self.text.push(' '),
-                _ => {}
-            }
-        }
-        self.view.column += self.text.len() - start;
+        self.view.column += append_flat_group(&mut self.text, contents);
     }
 
     // A Fill prefix may contain Unicode or multiline text.
@@ -1397,21 +1449,21 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     #[inline(never)]
     fn write_fill_prefix(
         &mut self,
-        frame: &mut Frame<'a>,
+        mut remaining: &'a [Instruction<'a>],
         indent: M::State,
         options: PrintOptions,
         line_width: usize,
-    ) -> bool {
+    ) -> (&'a [Instruction<'a>], bool) {
         let Some(([prefix @ .., Instruction::Text { source, width }], mut rest)) =
-            fill_part(frame.remaining)
+            fill_part(remaining)
         else {
-            return false;
+            return (remaining, false);
         };
         if !prefix
             .iter()
             .all(|piece| matches!(piece, Instruction::Text { .. }))
         {
-            return false;
+            return (remaining, false);
         }
         let mut word = Text::from_parts(*source, *width);
         // Only consume the prefix when its whole entry can be emitted.
@@ -1432,16 +1484,15 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             } else if let Some(space) = space {
                 self.write(space, options);
             }
-            frame.remaining = tail;
+            remaining = tail;
             word = next;
             rest = after;
         }
         if let [Instruction::EndFill, after @ ..] = rest {
             self.write_fill_word(prefix, word, options);
-            frame.remaining = after;
-            return true;
+            return (after, true);
         }
-        false
+        (remaining, false)
     }
 
     #[inline]
@@ -1472,20 +1523,11 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
         self.write_indent(options);
         if options.line_ending != LineEnding::Lf && !text.is_single_line() {
-            self.write_text_lines(source, options.line_ending);
+            append_text_lines(&mut self.text, source, options.line_ending);
         } else {
             self.text.push_str(source);
         }
         self.view.column = text.advance_column(self.view.column);
-    }
-
-    fn write_text_lines(&mut self, source: &str, ending: LineEnding) {
-        let mut lines = source.split('\n');
-        self.text.push_str(lines.next().unwrap_or_default());
-        for line in lines {
-            ending.write_to(&mut self.text);
-            self.text.push_str(line);
-        }
     }
 
     #[cold]
@@ -1504,20 +1546,9 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     }
 
     #[cold]
-    fn trim_text(&mut self) -> usize {
-        let len = self.text.trim_end_matches([' ', '\t']).len();
-        let trimmed = self.text.len() - len;
-        self.text.truncate(len);
-        for position in self.cursors.iter_mut().flatten() {
-            *position = (*position).min(len);
-        }
-        trimmed
-    }
-
-    #[cold]
     fn trim_for_layout(&mut self, options: PrintOptions) {
         self.write_indent(options);
-        let bytes = self.trim_text();
+        let bytes = trim_text(&mut self.text, &mut self.cursors);
         // Raw tabs use their text width. Only tabs emitted by the indentation
         // model occupy the configured indentation width.
         let tabs = self.emitted_indent[0].take().map_or(0, |indent| {
@@ -1538,7 +1569,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         // Most lines end in content. Keep trimming and cursor adjustment
         // off the ordinary line path.
         if matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
-            self.trim_text();
+            trim_text(&mut self.text, &mut self.cursors);
         }
         if INDENT_SLOTS != 0 {
             self.emitted_indent[0] = None;
@@ -1575,22 +1606,24 @@ fn group_expands(
     }
 }
 
+#[inline(never)]
 fn flush_suffixes<'a, S: Copy>(
     suffixes: &mut Vec<LineSuffix<'a, S>>,
     cursor: &mut Cursor<'a, S>,
+    mut remaining: &'a [Instruction<'a>],
     line: Option<&'a Instruction<'a>>,
     mode: &mut Mode,
     indent: &mut S,
     output: &mut OutputView,
-) {
+) -> &'a [Instruction<'a>] {
     debug_assert!(!suffixes.is_empty(), "flush requires pending suffixes");
     if let Some(line) = line {
         // The line invalidates the fit before the suffixes it flushes run.
         output.invalidate_line(*mode);
-        cursor.enter(std::slice::from_ref(line), false, None);
+        cursor.enter(&mut remaining, std::slice::from_ref(line), false, None);
     }
     for suffix in suffixes.drain(..).rev() {
-        cursor.enter(suffix.elements, false, Some(*mode));
+        cursor.enter(&mut remaining, suffix.elements, false, Some(*mode));
         cursor.suffix_scopes.push(SuffixScope {
             frame_depth: cursor.suspended.len(),
             restore_indent: *indent,
@@ -1598,6 +1631,7 @@ fn flush_suffixes<'a, S: Copy>(
         *mode = suffix.mode;
         *indent = suffix.indent;
     }
+    remaining
 }
 
 struct ProbeRequest<'a, 'pending, K> {
