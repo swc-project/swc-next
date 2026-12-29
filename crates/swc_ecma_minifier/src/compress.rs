@@ -5570,6 +5570,27 @@ mod tests {
     }
 
     #[test]
+    fn pure_callees() {
+        fn check(source: &str) {
+            let first = minify_with_comments(source);
+            let second = minify_with_comments(&first);
+            for output in [first, second] {
+                let (_, rest) = output.split_once("init()").unwrap();
+                assert!(rest.contains("arg()"));
+            }
+        }
+
+        check("(()=>{const t=init();return /*#__PURE__*/t(arg())})();");
+
+        check("(()=>{const T=init();return /*#__PURE__*/new T(arg())})();");
+
+        check("(()=>{const t=init();return /*#__PURE__*/styled(t)`${arg()}`})();");
+
+        let output = minify_compress("(()=>{const x=init();return /*#__PURE__*/tag`${x}`})();");
+        assert_eq!(output, "init();");
+    }
+
+    #[test]
     fn pure_annotations() {
         let output = minify_with_comments("/*#__PURE__*/tag`unused`;");
         assert_eq!(output, "");
