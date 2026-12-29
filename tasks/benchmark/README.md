@@ -16,7 +16,7 @@ The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
 
-The `graphql` target measures time and throughput separately for parsing and formatting three
+The `graphql` target measures parsing and formatting separately for three
 [documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
 The parsing benchmark consumes each event without storing it.
 
@@ -56,8 +56,7 @@ default options for each dialect.
 cargo bench --locked -p benchmark --bench markup
 ```
 
-The `yaml` target measures time and throughput separately for parsing and
-formatting three [documents](fixtures/yaml) from
+The `yaml` target measures parsing and formatting separately for three [documents](fixtures/yaml) from
 [Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
 The parser benchmark consumes events without storing them. The formatter
 benchmark includes parsing, layout and printing with the default options.
