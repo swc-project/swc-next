@@ -3897,6 +3897,7 @@ dependencies = [
 name = "swc_next_json_parser"
 version = "0.13.0"
 dependencies = [
+ "memchr",
  "smallvec",
  "swc_next_simd",
 ]

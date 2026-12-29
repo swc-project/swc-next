@@ -138,16 +138,24 @@ impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
             }
             self.sink.event(event);
 
-            // In dense arrays the comma usually follows the value directly.
-            // Emit it here without dispatching through the scanner again.
-            if state == St::ArrayNext && self.source.as_bytes().get(self.pos) == Some(&b',') {
-                self.pos += 1;
-                comma = self.span_from(self.pos - 1);
-                self.sink.event(Event {
-                    kind: Comma,
-                    span: comma,
-                });
-                state = St::ArrayValue;
+            // The state determines which separator can follow immediately. Leave
+            // whitespace, comments and unexpected punctuation to the scanner.
+            match state {
+                St::Colon if self.source.as_bytes().get(self.pos) == Some(&b':') => {
+                    self.emit_separator(Colon);
+                    state = St::ObjectValue;
+                }
+                St::ArrayNext | St::ObjectNext
+                    if self.source.as_bytes().get(self.pos) == Some(&b',') =>
+                {
+                    comma = self.emit_separator(Comma);
+                    state = if state == St::ArrayNext {
+                        St::ArrayValue
+                    } else {
+                        St::Key
+                    };
+                }
+                _ => {}
             }
         }
 
@@ -155,6 +163,14 @@ impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
             self.error(state.expected(), self.span_from(self.pos))?;
         }
         Ok(())
+    }
+
+    // The caller has already recognized a one-byte separator.
+    fn emit_separator(&mut self, kind: EventKind) -> Span {
+        self.pos += 1;
+        let span = self.span_from(self.pos - 1);
+        self.sink.event(Event { kind, span });
+        span
     }
 
     #[cold]
