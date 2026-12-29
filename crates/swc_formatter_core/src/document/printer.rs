@@ -30,15 +30,12 @@ impl fmt::Display for CursorError {
 
 impl std::error::Error for CursorError {}
 
-/// Selects the probe boundary and initial scope together, with static dispatch.
+/// Keep bounded Fill checkpoints separate from scans through a continuation.
 trait ProbeKind {
     const BOUNDED: bool;
 
-    fn continuation(&self) -> Option<ContinuationProbe>;
-
-    /// Returns whether an exact prefix was consumed before the continuation.
-    fn prepare(&self, _current: &mut Frame<'_>, _width: &mut ProbeWidth) -> bool {
-        false
+    fn continuation(&self) -> Option<ContinuationProbe> {
+        None
     }
 
     fn start_entry(
@@ -71,6 +68,8 @@ trait ProbeKind {
 enum ContinuationProbe {
     Group,
     Candidate,
+    /// The frame starts after this flat prefix, in the enclosing mode.
+    Prepared(FlatSummary),
 }
 
 impl ProbeKind for ContinuationProbe {
@@ -105,10 +104,6 @@ impl FillProbe<'_> {
 
 impl ProbeKind for FillProbe<'_> {
     const BOUNDED: bool = true;
-
-    fn continuation(&self) -> Option<ContinuationProbe> {
-        None
-    }
 
     fn start_entry(
         &mut self,
@@ -216,9 +211,9 @@ impl FillStack {
     // Fill's checkpoints and batch initialization must not increase register
     // pressure in the main interpreter, where ordinary text dominates.
     #[inline(never)]
-    fn entry<'a, const SOURCE: bool, const EXTENDED: bool>(
+    fn entry<'a, const EXTENDED: bool>(
         &mut self,
-        probe: &mut Probe<'a, SOURCE, EXTENDED>,
+        probe: &mut Probe<'a, EXTENDED>,
         entry: FillEntry<'a, '_>,
         parents: &[GroupState],
         output: &OutputView,
@@ -733,7 +728,9 @@ pub(super) fn print<'a>(
     target: Target,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
-    if doc.root.extended_print() || !matches!(target.cursors, CursorMode::Ignore) {
+    // Cursor markers affect emitted byte offsets only. Fit probes can still
+    // use cached group widths unless the Doc needs extra whitespace tracking.
+    if doc.root.extended_print() {
         print_for::<true, 1>(doc, options, line_width, target, capacity)
     } else {
         print_for::<false, 0>(doc, options, line_width, target, capacity)
@@ -749,34 +746,18 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
 ) -> Result<PrintResult, CursorError> {
     let mut text = String::new();
     let _ = text.try_reserve_exact(capacity);
-    match (
-        doc.root.has_source_groups() || doc.root.requires_group_analysis(),
-        doc.root.rich_indent(options.indent_style),
-    ) {
-        (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
+    if doc.root.rich_indent(options.indent_style) {
+        print_impl::<EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
             doc, options, line_width, target, text,
-        ),
-        (true, false) => print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(
-            doc, options, line_width, target, text,
-        ),
-        (false, true) => print_impl::<false, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
-            doc, options, line_width, target, text,
-        ),
-        (true, true) => print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
-            doc, options, line_width, target, text,
-        ),
+        )
+    } else {
+        print_impl::<EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, line_width, target, text)
     }
 }
 
 // Keep the interpreter's register allocation independent of syntax construction.
 #[inline(never)]
-fn print_impl<
-    'a,
-    const SOURCE: bool,
-    const EXTENDED: bool,
-    const INDENT_SLOTS: usize,
-    M: IndentModel<'a>,
->(
+fn print_impl<'a, const EXTENDED: bool, const INDENT_SLOTS: usize, M: IndentModel<'a>>(
     doc: Doc<'a>,
     options: PrintOptions,
     line_width: usize,
@@ -812,13 +793,16 @@ fn print_impl<
     group_modes.resize(group_count, None);
     let group_modes = group_modes.into_bump_slice_mut();
     let mut mode = Mode::Break;
-    let mut probe = Probe::<SOURCE, EXTENDED> {
+    let mut probe = Probe::<EXTENDED> {
         options,
         modes: Vec::new(),
         frames: Vec::new(),
         fills: Vec::new(),
         entries: Vec::new(),
-        group_effects: (SOURCE && root.requires_group_analysis())
+        // Source groups have their own instruction. Only independent states
+        // and indentation-dependent breaks need a table of group effects.
+        group_effects: root
+            .requires_group_analysis()
             .then(|| super::breaks::analyze(elements, options)),
     };
     let mut cursor = Cursor {
@@ -889,9 +873,6 @@ fn print_impl<
                 mode = selected_mode;
             }
             Instruction::SourceGroup(group) => {
-                if !SOURCE {
-                    unreachable!("source groups require their printer specialization");
-                }
                 let inherit_flat = output.view.start_group(mode);
                 let (selected, selected_mode) = group.select(inherit_flat, |fragment| {
                     probe.fits(
@@ -937,20 +918,7 @@ fn print_impl<
                 }
             }
             Instruction::BreakParent | Instruction::StartLabel(_) | Instruction::EndLabel => {}
-            Instruction::Cursor => {
-                if EXTENDED {
-                    if matches!(target.cursors, CursorMode::Ignore) {
-                        continue;
-                    }
-                    output.write_indent(options);
-                    let marker = output
-                        .cursors
-                        .iter_mut()
-                        .find(|marker| marker.is_none())
-                        .ok_or(CursorError)?;
-                    *marker = Some(output.text.len());
-                }
-            }
+            Instruction::Cursor => output.cursor(target.cursors, options)?,
             Instruction::Trim => {
                 if EXTENDED {
                     output.trim_for_layout(options);
@@ -1058,13 +1026,10 @@ fn print_impl<
                             current: cursor.current,
                             pending: &cursor.suspended,
                             continuation: None,
-                            kind: PreparedGroup {
-                                summary: FlatSummary {
-                                    ends_with_line: true,
-                                    ..Default::default()
-                                },
-                                end_offset: 0,
-                            },
+                            kind: ContinuationProbe::Prepared(FlatSummary {
+                                ends_with_line: true,
+                                ..Default::default()
+                            }),
                             has_line_suffix: !suffixes.is_empty(),
                             fills: fills.contexts(),
                             entries: &entries,
@@ -1098,8 +1063,7 @@ fn print_impl<
                 id,
                 ..
             } => {
-                let expand =
-                    group_expands::<SOURCE>(&probe.group_effects, request, effect, source_element);
+                let expand = group_expands(&probe.group_effects, request, effect, source_element);
                 let inherit_flat = output.view.start_group(mode);
                 let flat = !expand
                     && (inherit_flat
@@ -1130,42 +1094,32 @@ fn print_impl<
                 summary,
                 end_offset,
             } => {
-                let inherit_flat = output.view.start_group(mode);
-                let request = ProbeRequest {
-                    current: cursor.current,
-                    pending: &cursor.suspended,
-                    continuation: None,
-                    kind: ContinuationProbe::Group,
-                    has_line_suffix: !suffixes.is_empty(),
-                    fills: fills.contexts(),
-                    entries: &entries,
+                let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
+                let mut current = cursor.current;
+                let kind = if EXTENDED {
+                    ContinuationProbe::Group
+                } else {
+                    current.remaining = rest;
+                    ContinuationProbe::Prepared(summary)
                 };
-                let flat = inherit_flat
-                    || if EXTENDED {
-                        probe.fits(request, &modes, &output.view, line_width, mode, group_modes)
-                    } else {
-                        probe.fits(
-                            ProbeRequest {
-                                current: request.current,
-                                pending: request.pending,
-                                continuation: request.continuation,
-                                kind: PreparedGroup {
-                                    summary,
-                                    end_offset: end_offset as usize,
-                                },
-                                has_line_suffix: request.has_line_suffix,
-                                fills: request.fills,
-                                entries: request.entries,
-                            },
-                            &modes,
-                            &output.view,
-                            line_width,
-                            mode,
-                            group_modes,
-                        )
-                    };
+                let flat = output.view.start_group(mode)
+                    || probe.fits(
+                        ProbeRequest {
+                            current,
+                            pending: &cursor.suspended,
+                            continuation: None,
+                            kind,
+                            has_line_suffix: !suffixes.is_empty(),
+                            fills: fills.contexts(),
+                            entries: &entries,
+                        },
+                        &modes,
+                        &output.view,
+                        line_width,
+                        mode,
+                        group_modes,
+                    );
                 if flat {
-                    let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
                     cursor.current.remaining = rest;
                     output.write_flat_group(group, summary, options);
                     continue;
@@ -1416,6 +1370,19 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
+    #[inline(always)]
+    fn write_fill_word(
+        &mut self,
+        prefix: &[Instruction<'_>],
+        word: Text<'_>,
+        options: PrintOptions,
+    ) {
+        if !prefix.is_empty() {
+            self.write_text_run(prefix, options);
+        }
+        self.write(word, options);
+    }
+
     // The first word may contain several text instructions. Subsequent
     // words need a single cached width to decide the preceding separator.
     // Leave the first incomplete pair to the regular fill probe.
@@ -1442,13 +1409,6 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         // Only consume the prefix when its whole entry can be emitted.
         // Otherwise the probe must still see the original entry.
         let mut prefix = prefix;
-        let mut write_word = |output: &mut Self, word| {
-            if !prefix.is_empty() {
-                output.write_text_run(prefix, options);
-                prefix = &[];
-            }
-            output.write(word, options);
-        };
         while let Some((line @ (Instruction::NormalLine | Instruction::SoftLine), tail)) =
             fill_leaf(rest)
             && let Some((Instruction::Text { source, width }, after)) = fill_leaf(tail)
@@ -1457,7 +1417,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             if next.source().is_empty() {
                 break;
             }
-            write_word(self, word);
+            self.write_fill_word(std::mem::take(&mut prefix), word, options);
             let space = flat_line_space(&line);
             if next.advance_column(self.view.column + usize::from(space.is_some())) > line_width {
                 self.line(indent, options, Mode::Break);
@@ -1469,7 +1429,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             rest = after;
         }
         if let [Instruction::EndFill, after @ ..] = rest {
-            write_word(self, word);
+            self.write_fill_word(prefix, word, options);
             frame.remaining = after;
             return true;
         }
@@ -1520,18 +1480,28 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         }
     }
 
-    #[inline]
-    fn trim_text(&mut self) -> usize {
-        if !matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
-            return 0;
+    #[cold]
+    fn cursor(&mut self, mode: CursorMode, options: PrintOptions) -> Result<(), CursorError> {
+        if matches!(mode, CursorMode::Ignore) {
+            return Ok(());
         }
+        self.write_indent(options);
+        let marker = self
+            .cursors
+            .iter_mut()
+            .find(|marker| marker.is_none())
+            .ok_or(CursorError)?;
+        *marker = Some(self.text.len());
+        Ok(())
+    }
+
+    #[cold]
+    fn trim_text(&mut self) -> usize {
         let len = self.text.trim_end_matches([' ', '\t']).len();
         let trimmed = self.text.len() - len;
         self.text.truncate(len);
-        if INDENT_SLOTS != 0 && trimmed != 0 {
-            for position in self.cursors.iter_mut().flatten() {
-                *position = (*position).min(len);
-            }
+        for position in self.cursors.iter_mut().flatten() {
+            *position = (*position).min(len);
         }
         trimmed
     }
@@ -1557,7 +1527,11 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
             self.write_indent(options);
         }
         self.pending_indent = M::State::default();
-        self.trim_text();
+        // Most lines end in content. Keep trimming and cursor adjustment
+        // off the ordinary line path.
+        if matches!(self.text.as_bytes().last(), Some(b' ' | b'\t')) {
+            self.trim_text();
+        }
         if INDENT_SLOTS != 0 {
             self.emitted_indent[0] = None;
         }
@@ -1576,13 +1550,13 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
 // Use cached effects unless source group states or indentation choices
 // require a graph traversal for this print configuration.
 #[inline(always)]
-fn group_expands<const SOURCE: bool>(
+fn group_expands(
     effects: &Option<rustc_hash::FxHashMap<usize, bool>>,
     request: GroupRequest,
     cached: super::BreakEffect,
     source: &Instruction<'_>,
 ) -> bool {
-    if SOURCE && let Some(effects) = effects {
+    if let Some(effects) = effects {
         matches!(request, GroupRequest::Expanded)
             || effects
                 .get(&(source as *const _ as usize))
@@ -1628,25 +1602,6 @@ struct ProbeRequest<'a, 'pending, K> {
     entries: &'pending [Mode],
 }
 
-struct PreparedGroup {
-    summary: FlatSummary,
-    end_offset: usize,
-}
-
-impl ProbeKind for PreparedGroup {
-    const BOUNDED: bool = false;
-
-    fn continuation(&self) -> Option<ContinuationProbe> {
-        Some(ContinuationProbe::Group)
-    }
-
-    fn prepare(&self, current: &mut Frame<'_>, width: &mut ProbeWidth) -> bool {
-        current.remaining = &current.remaining[self.end_offset..];
-        width.advance(self.summary);
-        true
-    }
-}
-
 /// Column state used by fit probes. A line space contributes to a fit
 /// only when followed by nonempty text.
 #[derive(Default)]
@@ -1688,7 +1643,7 @@ impl ProbeWidth {
 }
 
 #[derive(Default)]
-struct Probe<'a, const SOURCE: bool, const EXTENDED: bool> {
+struct Probe<'a, const EXTENDED: bool> {
     options: PrintOptions,
     modes: Vec<GroupState>,
     frames: Vec<Frame<'a>>,
@@ -1697,7 +1652,7 @@ struct Probe<'a, const SOURCE: bool, const EXTENDED: bool> {
     group_effects: Option<rustc_hash::FxHashMap<usize, bool>>,
 }
 
-impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
+impl<'a, const EXTENDED: bool> Probe<'a, EXTENDED> {
     fn fits<K: ProbeKind>(
         &mut self,
         request: ProbeRequest<'a, '_, K>,
@@ -1708,7 +1663,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
         committed_groups: &[Option<Mode>],
     ) -> bool {
         let ProbeRequest {
-            mut current,
+            current,
             pending: pending_frames,
             continuation,
             mut kind,
@@ -1720,7 +1675,12 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             column: output.column,
             ..ProbeWidth::default()
         };
-        let prepared = kind.prepare(&mut current, &mut measure);
+        let mut mode = Mode::Flat;
+        let start = kind.continuation();
+        if let Some(ContinuationProbe::Prepared(summary)) = start {
+            measure.advance(summary);
+            mode = incoming_mode;
+        }
         if measure.column > line_width {
             return false;
         }
@@ -1745,10 +1705,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
         if let Some(continuation) = continuation {
             frames.push(continuation);
         }
-        let mut mode = Mode::Flat;
-        if prepared {
-            mode = incoming_mode;
-        } else if let Some(ContinuationProbe::Group) = kind.continuation() {
+        if let Some(ContinuationProbe::Group) = start {
             modes.push(GroupState {
                 restore_mode: incoming_mode,
             });
@@ -1848,8 +1805,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                     if id.is_some() && kind.layout_dependency() {
                         return true;
                     }
-                    let expand =
-                        group_expands::<SOURCE>(group_effects, request, effect, source_element);
+                    let expand = group_expands(group_effects, request, effect, source_element);
                     if expand && K::BOUNDED {
                         return false;
                     }
@@ -1910,9 +1866,6 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                     cursor.enter(elements.get(), true, None)
                 }
                 Instruction::SourceGroup(group) => {
-                    if !SOURCE {
-                        unreachable!("source groups require their probe specialization");
-                    }
                     if kind.layout_dependency() {
                         return true;
                     }

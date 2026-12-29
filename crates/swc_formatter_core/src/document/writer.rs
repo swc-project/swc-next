@@ -32,7 +32,6 @@ pub struct Writer<'a> {
 #[must_use]
 pub struct GroupScope {
     start: usize,
-    request: GroupRequest,
     outer: ScopeFacts,
 }
 
@@ -488,11 +487,7 @@ impl<'a> Writer<'a> {
             id,
             end_offset: 0,
         });
-        GroupScope {
-            start,
-            request,
-            outer,
-        }
+        GroupScope { start, outer }
     }
 
     /// Assigns an identity when a child needs to reference a group still open in this writer.
@@ -507,41 +502,33 @@ impl<'a> Writer<'a> {
     }
 
     /// Closes the innermost open group and completes its cached break effect.
-    #[inline]
     pub fn end_group(&mut self, scope: GroupScope) {
-        let GroupScope {
-            start,
-            request,
-            outer,
-        } = scope;
+        let GroupScope { start, outer } = scope;
         let distance = instruction_offset(self.elements.len() - start);
-        let Instruction::StartGroup {
-            effect: group_effect,
-            end_offset,
-            id,
-            ..
-        } = &mut self.elements[start]
-        else {
+        let Instruction::StartGroup { request, id, .. } = self.elements[start] else {
             unreachable!("group scope retains its opening instruction");
         };
-        let inner = self.facts.end_group(request, *id, outer);
+        let inner = self.facts.end_group(request, id, outer);
         let effect = inner.effect();
-        let measure =
-            id.is_none() && matches!(request, GroupRequest::Auto) && !effect.preferred_breaks();
-        *group_effect = effect;
-        *end_offset = distance;
-        if measure
+        self.elements[start] = if id.is_none()
+            && !effect.preferred_breaks()
             && self.last_unmeasured_group_end <= start
             && let Some(summary) = super::flat_summary(&self.elements[start + 1..])
         {
-            self.elements[start] = Instruction::StartGroupWithFlatWidth {
+            Instruction::StartGroupWithFlatWidth {
                 summary,
                 end_offset: distance,
-            };
+            }
         } else {
             // An enclosing summary cannot cross a child without flat measurements.
             self.last_unmeasured_group_end = self.elements.len() + 1;
-        }
+            Instruction::StartGroup {
+                request,
+                effect,
+                id,
+                end_offset: distance,
+            }
+        };
         self.elements.push(Instruction::EndGroup(inner));
     }
 

@@ -6835,7 +6835,7 @@ fn trim_and_cursor_output() {
 
     let document = doc(&allocator, |writer| {
         writer.cursor();
-        writer.text("a ");
+        writer.group(false, |writer| writer.text("a "));
         writer.cursor();
         writer.hard_line();
     });
@@ -6863,20 +6863,24 @@ fn range_output() {
         line_width: 5,
         ..PrintOptions::default()
     };
-    let document = doc(&allocator, |w| {
-        w.trim();
-        w.group(false, |w| {
-            w.text("a");
-            w.line();
-            w.text("b");
+    for with_trim in [false, true] {
+        let document = doc(&allocator, |w| {
+            if with_trim {
+                w.trim();
+            }
+            w.group(false, |w| {
+                w.text("a");
+                w.line();
+                w.text("b");
+            });
+            w.line_suffix(|w| w.text(" // end"));
         });
-        w.line_suffix(|w| w.text(" // end"));
-    });
-    let output = Doc { ..document }.print_with_line_prefix("\tx\t", "\t", options);
-    assert_eq!(output, "a b // end");
+        let output = Doc { ..document }.print_with_line_prefix("\tx\t", "\t", options);
+        assert_eq!(output, "a b // end");
 
-    let output = document.print_with_line_prefix("xy\t", "", options);
-    assert_eq!(output, "a\nb // end");
+        let output = document.print_with_line_prefix("xy\t", "", options);
+        assert_eq!(output, "a\nb // end");
+    }
 
     let document = doc(&allocator, |w| {
         w.cursor();
