@@ -342,3 +342,37 @@ test("styled-components sees the latest AST and filename across mixed stages", {
   const invalid = await core.loadWasmPlugins([{ ...descriptor("styled-components", source), options: { ssr: "no" } }]);
   assert.throws(() => core.transformSync("value;", { plugins: invalid }), /invalid styled-components options/);
 });
+
+test("JS rewrites invalidate PURE only when the invocation target changes", {
+  skip: !process.env.STYLED_COMPONENTS_WASM,
+}, async () => {
+  const source = await readFile(process.env.STYLED_COMPONENTS_WASM);
+  const input = "import { css, injectGlobal } from 'styled-components'; css`${color}`;";
+  const builder = "import styled from 'styled-components'; styled(Widget)`color: red;`;";
+  for (const transpileTemplateLiterals of [false, true]) {
+    const [styled] = await core.loadWasmPlugins([{
+      ...descriptor("styled-components", source), options: { pure: true, transpileTemplateLiterals },
+    }]);
+    for (const stage of ["afterParse", "beforeCodegen"]) {
+      const rename = (from, to) => ({
+        name: "rename", stage,
+        visitor: {
+          Identifier(node, ctx) {
+            if (ctx.parent?.type !== "ImportSpecifier" && node.name === from) node.name = to;
+          },
+        },
+      });
+      const changed = core.transformSync(input, { plugins: [styled, rename("css", "injectGlobal")] });
+      assert.match(changed.code, /injectGlobal[(`]/);
+      assert.doesNotMatch(changed.code, /#__PURE__/);
+
+      const kept = core.transformSync(input, { plugins: [styled, rename("color", "value")] });
+      assert.match(kept.code, /value/);
+      assert.match(kept.code, /#__PURE__/);
+
+      const nested = core.transformSync(builder, { plugins: [styled, rename("Widget", "Other")] });
+      assert.match(nested.code, /styled\(Other\)/);
+      assert.doesNotMatch(nested.code, /#__PURE__/);
+    }
+  }
+});
