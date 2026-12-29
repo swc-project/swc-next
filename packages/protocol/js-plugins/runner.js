@@ -284,16 +284,16 @@ function resolveCurrentScope(semantic, node, ctx) {
 function compileStagePasses(plugins, stage) {
   const passes = [];
   let current = null;
-  let transformed = stage === BEFORE_CODEGEN;
 
   for (let i = 0; i < plugins.length; i++) {
     const plugin = plugins[i];
     if (plugin.type === "wasm") {
       current = null;
       passes.push(plugin);
-      transformed = true;
       continue;
     }
+    // Only the first afterParse pass can read unedited text from source spans.
+    const transformed = stage === BEFORE_CODEGEN || passes.length > 0;
     if (plugin.semantic === true) {
       current = {
         transformed,

@@ -654,6 +654,77 @@ test("plugin validation, cross-realm objects, and inherited options", () => {
   }
 });
 
+test("a semantic afterParse pass sees renamed bindings and references", () => {
+  for (const [, transformSync] of transforms) {
+    function checkRename(source, filename, original) {
+      const seen = [];
+      const { code, map } = transformSync(source, {
+        filename,
+        sourceMap: true,
+        plugins: [
+          {
+            name: "rename",
+            visitor: {
+              Identifier(node) {
+                if (node.name === original) node.name = "foo";
+              },
+            },
+          },
+          {
+            name: "inspect",
+            semantic: true,
+            visitor: {
+              Identifier(node, ctx) {
+                seen.push(node.name);
+                assert.ok(ctx.scope.hasBinding("foo"));
+              },
+            },
+          },
+        ],
+      });
+      assert.deepEqual(seen, ["foo", "foo"]);
+      assert.equal(code, "const foo = 1;\nexport default foo;\n");
+      assert.deepEqual(map.names, [original]);
+    }
+
+    checkRename("const _foo: number = 1; export default _foo;", "input.ts", "_foo");
+    checkRename("const _foo = 1; export default _foo;", "input.js", "_foo");
+    checkRename("const _foo_: number = 1; export default _foo_;", "input.ts", "_foo_");
+  }
+});
+
+test("a semantic afterParse pass reads edited literal and JSX text", () => {
+  for (const [, transformSync] of transforms) {
+    const seen = [];
+    transformSync('const el = <p>old{"old"}{`old`}</p>;', {
+      filename: "input.tsx",
+      plugins: [
+        {
+          name: "edit",
+          visitor: {
+            JSXText(node) { node.value = "new"; },
+            Literal(node) {
+              node.value = "new";
+              node.raw = '"new"';
+            },
+            TemplateElement(node) { node.value = { raw: "new", cooked: "new" }; },
+          },
+        },
+        {
+          name: "inspect",
+          semantic: true,
+          visitor: {
+            JSXText(node) { seen.push(node.value); },
+            Literal(node) { seen.push(node.value, node.raw); },
+            TemplateElement(node) { seen.push(node.value.cooked, node.value.raw); },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(seen, ["new", "new", '"new"', "new", "new"]);
+  }
+});
+
 test("semantic plugins run in isolated passes and expose scope and bindingOf only when enabled", () => {
   for (const [, transformSync] of transforms) {
     const events = [];
