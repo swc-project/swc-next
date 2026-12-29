@@ -3,7 +3,6 @@
 
 use swc_next_css_parser::{
     ErrorKind, Event, EventKind, ParseOptions, Sink, Span, SyntaxKind as S, TokenKind as K,
-    parse_style_block_with, parse_with,
 };
 
 use crate::{Dialect, Error};
@@ -94,15 +93,15 @@ pub(super) fn parse(
         nodes: Vec::with_capacity(estimate.min(128).next_power_of_two()),
         open: 0,
         emit: &mut emit,
-        error: None,
     };
     match root {
-        Root::Stylesheet => parse_with(source, options, &mut index),
-        Root::StyleBlock => parse_style_block_with(source, options, &mut index),
+        Root::Stylesheet => swc_next_css_parser::parse(source, options, &mut index),
+        Root::StyleBlock => swc_next_css_parser::parse_style_block(source, options, &mut index),
     }
-    if let Some(error) = index.error {
-        return Err(error);
-    }
+    .map_err(|(kind, span)| Error {
+        span,
+        message: message(kind),
+    })?;
     debug_assert_eq!(index.open, 0);
     Ok(())
 }
@@ -114,29 +113,20 @@ struct Index<'a> {
     nodes: Vec<Entry>,
     // One-based index of the innermost open region, or zero at the root.
     open: usize,
-    error: Option<Error>,
 }
 
-impl Sink for Index<'_> {
+// Keep the result propagated through the grammar small. The message is
+// needed only once, after parsing has stopped.
+type Diagnostic = (ErrorKind, Span);
+
+impl Sink<Result<(), Diagnostic>> for Index<'_> {
     // The parser knows the event variant at each call site. Keep the hot
     // operations here and the complete rule callback out of the token loop.
     #[inline(always)]
-    fn event(&mut self, event: Event) {
+    fn event(&mut self, event: Event) -> Result<(), Diagnostic> {
         let span = event.span;
-        if let Some(error) = &mut self.error {
-            // Highlight the offending token, leaving missing tokens at EOF empty.
-            if matches!(event.kind, EventKind::Token(_)) && span.start == error.span.start {
-                error.span = span;
-            }
-            return;
-        }
         match event.kind {
-            EventKind::Error(kind) => {
-                self.error = Some(Error {
-                    span,
-                    message: message(kind),
-                });
-            }
+            EventKind::Error(kind) => return Err((kind, span)),
             EventKind::Start(S::Stylesheet) | EventKind::End(S::Stylesheet) => {}
             EventKind::Start(kind) => {
                 // A region has no width until it closes. Use the slot to
@@ -171,6 +161,7 @@ impl Sink for Index<'_> {
                 }
             }
         }
+        Ok(())
     }
 }
 

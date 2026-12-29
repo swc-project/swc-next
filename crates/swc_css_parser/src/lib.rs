@@ -1,5 +1,5 @@
 //! Parse CSS, SCSS or Less into balanced regions and a lossless token stream.
-//! Use [parse] with a closure or [parse_with] with a custom [Sink].
+//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
 //! [ParseOptions] selects the grammar independently of the input.
 //!
 //! Tokens partition the input, including whitespace, comments and an optional
@@ -7,17 +7,17 @@
 //! best effort. They do not stop parsing or imply browser-level validation.
 //!
 //! ~~~
-//! use swc_next_css_parser::{EventKind, ParseOptions, SyntaxKind, parse, span_text};
+//! use swc_next_css_parser::{EventKind, ParseOptions, SyntaxKind, events, parse, span_text};
 //!
 //! let source = ".card { color: #abc }";
 //! let mut start = 0;
-//! parse(source, ParseOptions::CSS, |event| match event.kind {
+//! parse(source, ParseOptions::CSS, events(|event| match event.kind {
 //!     EventKind::Start(SyntaxKind::Declaration) => start = event.span.start,
 //!     EventKind::End(SyntaxKind::Declaration) => {
 //!         assert_eq!(span_text(source, start..event.span.end), "color: #abc ");
 //!     }
 //!     _ => {}
-//! });
+//! }));
 //! ~~~
 
 #![forbid(unsafe_code)]
@@ -27,7 +27,8 @@ mod parser;
 mod recovery;
 mod syntax;
 
-pub use parser::{parse_style_block_with, parse_with};
+pub use parser::{parse, parse_style_block};
+pub use swc_next_event_parser::Response;
 pub use syntax::{AtRuleKind, SyntaxKind, TokenKind};
 
 /// Grammar of a standalone stylesheet. CSS never infers a dialect from its contents.
@@ -85,31 +86,12 @@ pub fn span_text(source: &str, span: impl Into<Span>) -> &str {
     &source[span.start as usize..span.end as usize]
 }
 
-/// Call `emit` synchronously for each event in source order.
-///
-/// # Panics
-///
-/// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse(source: &str, options: ParseOptions, mut emit: impl FnMut(Event)) {
-    parse_with(source, options, &mut emit);
-}
-
-/// Receives syntax events as the parser consumes the input.
-pub trait Sink {
-    fn event(&mut self, event: Event);
-}
-
-impl<F: FnMut(Event)> Sink for F {
-    #[inline]
-    fn event(&mut self, event: Event) {
-        self(event);
-    }
-}
+swc_next_event_parser::define_sink!(Event);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub kind: EventKind,
-    /// Every token has a nonempty span. Boundaries and errors have zero width.
+    /// Only token events consume input. Boundaries have zero width.
     pub span: Span,
 }
 
@@ -118,6 +100,8 @@ pub enum EventKind {
     Start(SyntaxKind),
     End(SyntaxKind),
     Token(TokenKind),
+    /// Covers the current token, or an empty range at EOF. If parsing
+    /// continues, the parser still emits the token as usual.
     Error(ErrorKind),
 }
 

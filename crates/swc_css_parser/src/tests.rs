@@ -23,19 +23,23 @@ fn postcss(source: &str) -> Parsed<'_> {
 }
 
 fn collect(source: &str, options: ParseOptions) -> Parsed<'_> {
-    collect_events(source, |sink| super::parse_with(source, options, sink))
+    collect_events(source, |sink| super::parse(source, options, sink))
 }
 
 fn collect_events(source: &str, parse: impl FnOnce(&mut dyn super::Sink)) -> Parsed<'_> {
     let mut result = Parsed::default();
     let mut stack = Vec::new();
     let mut cursor = 0;
-    parse(&mut |Event { kind, span }| {
+    parse(&mut super::events(|Event { kind, span }| {
         assert_eq!(span.start, cursor);
         let text = span_text(source, span);
         match kind {
-            EventKind::Start(kind) => stack.push((kind, cursor)),
+            EventKind::Start(kind) => {
+                assert!(span.is_empty());
+                stack.push((kind, cursor));
+            }
             EventKind::End(kind) => {
+                assert!(span.is_empty());
                 let (open, start) = stack.pop().unwrap();
                 assert_eq!(open, kind);
                 result
@@ -47,10 +51,12 @@ fn collect_events(source: &str, parse: impl FnOnce(&mut dyn super::Sink)) -> Par
                 result.tokens.push((kind, text));
                 cursor = span.end;
             }
-            EventKind::Error(kind) => result.errors.push((kind, span)),
+            EventKind::Error(kind) => {
+                assert_eq!(span.is_empty(), cursor as usize == source.len());
+                result.errors.push((kind, span));
+            }
         }
-        assert_eq!(cursor, span.end);
-    });
+    }));
     assert!(stack.is_empty());
     assert_eq!(cursor as usize, source.len());
     result
@@ -67,20 +73,38 @@ fn stylesheet(source: &str, dialect: Dialect) -> Parsed<'_> {
 }
 
 #[test]
+fn early_termination() {
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let source = "width: calc(100% - 1px); height: 2px";
+    let mut last = None;
+    let sink = super::events(|event| {
+        last = Some(event.kind);
+        if event.kind == EventKind::Token(K::Dimension) {
+            return Break(span_text(source, event.span));
+        }
+        Continue(())
+    });
+    let result = super::parse_style_block(source, ParseOptions::CSS, sink);
+    assert_eq!(result, Break("1px"));
+    assert_eq!(last, Some(EventKind::Token(K::Dimension)));
+}
+
+#[test]
 fn style_block_contents() {
     let source = "--x:hover {} .b {}";
     let sheet = inspect(source);
     assert!(!sheet.errors.is_empty());
 
     let block = collect_events(source, |sink| {
-        super::parse_style_block_with(source, ParseOptions::CSS, sink)
+        super::parse_style_block(source, ParseOptions::CSS, sink)
     });
     assert!(block.errors.is_empty());
     assert!(block.regions.contains(&(S::CustomProperty, source)));
 
     let source = "color:red;&:hover{}--x:1";
     let block = collect_events(source, |sink| {
-        super::parse_style_block_with(source, ParseOptions::CSS, sink)
+        super::parse_style_block(source, ParseOptions::CSS, sink)
     });
     assert!(block.errors.is_empty());
     assert!(block.regions.contains(&(S::Declaration, "color:red;")));
@@ -323,6 +347,9 @@ fn tokens() {
     assert_eq!(parsed.tokens[0].0, K::Bom);
     assert!(parsed.tokens.contains(&(K::Ident, "x\u{feff}y")));
 
+    let parsed = inspect_dialect("\u{feff}---\ntitle: page\n---\na{}", Dialect::Scss);
+    assert_eq!(parsed.errors[0], (ErrorKind::Unexpected, (3..6).into()));
+
     let parsed = valid(".col-2_图:hover{color:#09af}");
     assert!(parsed.tokens.contains(&(K::Ident, "col-2_图")));
     assert!(parsed.tokens.contains(&(K::Hash, "#09af")));
@@ -519,7 +546,7 @@ fn media_queries() {
     let parsed = inspect("@media (width > 0 {a{top:0}}b{left:1px}");
     assert_eq!(
         parsed.errors,
-        [(ErrorKind::Expected(K::RParen), (18..18).into())]
+        [(ErrorKind::Expected(K::RParen), (18..19).into())]
     );
     assert!(parsed.regions.contains(&(S::Prelude, " (width > 0 ")));
     assert_eq!(qualified_rules(&parsed), ["a{top:0}", "b{left:1px}"]);
@@ -535,7 +562,7 @@ fn media_queries() {
     let parsed = inspect("@supports (--a: {x:1}) and (height > 0 {a{}}b{}");
     assert_eq!(
         parsed.errors,
-        [(ErrorKind::Expected(K::RParen), (39..39).into())]
+        [(ErrorKind::Expected(K::RParen), (39..40).into())]
     );
     assert_eq!(qualified_rules(&parsed), ["a{}", "b{}"]);
 
@@ -547,18 +574,18 @@ fn media_queries() {
 #[test]
 fn recovery() {
     let parsed = inspect("é{bad;top:0}");
-    assert_eq!(parsed.errors[0].1, (6..6).into());
+    assert_eq!(parsed.errors[0].1, (6..7).into());
     assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
 
     let parsed = inspect("a, /*x*/ {}");
     assert_eq!(
         parsed.errors,
-        [(ErrorKind::ExpectedSelector, (9..9).into())]
+        [(ErrorKind::ExpectedSelector, (9..10).into())]
     );
     assert!(parsed.regions.contains(&(S::Selector, " /*x*/ ")));
 
     let parsed = inspect("a{x: /*x*/ ;y:0}");
-    assert_eq!(parsed.errors, [(ErrorKind::ExpectedValue, (11..11).into())]);
+    assert_eq!(parsed.errors, [(ErrorKind::ExpectedValue, (11..12).into())]);
     assert!(parsed.regions.contains(&(S::Value, " /*x*/ ")));
 
     let parsed = inspect("a{color:rgb(1}b{width:0}");
@@ -566,7 +593,10 @@ fn recovery() {
     assert!(parsed.regions.contains(&(S::QualifiedRule, "b{width:0}")));
 
     let parsed = inspect("a{content:'bad\n;left:0}");
-    assert_eq!(parsed.errors[0].0, ErrorKind::InvalidString);
+    assert_eq!(
+        parsed.errors[0],
+        (ErrorKind::InvalidString, (10..14).into())
+    );
     assert!(parsed.regions.contains(&(S::Declaration, "left:0")));
 
     let parsed = inspect("a{background:url(bad x);top:2px}");
@@ -603,7 +633,7 @@ fn editing() {
     assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
 
     let parsed = inspect_dialect("$x:;a{color:red}", Dialect::Scss);
-    assert_eq!(parsed.errors[0], (ErrorKind::ExpectedValue, (3..3).into()));
+    assert_eq!(parsed.errors[0], (ErrorKind::ExpectedValue, (3..4).into()));
     assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
 
     let parsed = inspect_dialect("a{.m(1}b{top:0}", Dialect::Less);

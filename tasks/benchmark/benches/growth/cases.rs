@@ -81,7 +81,13 @@ fn yaml_sequence(n: usize) -> String {
 
 pub const CSS_PARSE: Case = Case {
     input: css_rules,
-    run: |source| swc_next_css_parser::parse(source, Default::default(), consume),
+    run: |source| {
+        swc_next_css_parser::parse(
+            source,
+            Default::default(),
+            swc_next_css_parser::events(consume),
+        )
+    },
 };
 
 pub const CSS_FORMAT: Case = Case {

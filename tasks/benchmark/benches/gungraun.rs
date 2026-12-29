@@ -177,9 +177,13 @@ mod parser_benches {
     // Keep parser calls outside the function where Callgrind toggles collection.
     #[inline(never)]
     fn parse_css(source: &str, dialect: CssDialect) {
-        css_parser::parse(source, css_parser::ParseOptions { dialect }, |event| {
-            black_box(event);
-        });
+        css_parser::parse(
+            source,
+            css_parser::ParseOptions { dialect },
+            css_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]
