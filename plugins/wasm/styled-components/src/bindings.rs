@@ -184,12 +184,10 @@ impl<'a> Bindings<'a> {
             ExprData::MemberExpression(m) if !m.computed(ast) => {
                 let kind = self.references.get(&m.object(ast).node_id())?;
                 let name = key_name(ast, m.property(ast))?;
-                if matches!(kind, Import::Namespace | Import::Require | Import::Styled)
-                    && name == "default"
-                {
-                    Some(Import::Styled)
-                } else {
-                    None
+                match (kind, name) {
+                    (Import::Namespace | Import::Require, "default" | "styled")
+                    | (Import::Styled, "default") => Some(Import::Styled),
+                    _ => None,
                 }
             }
             ExprData::ParenthesizedExpression(p) => self.import(ast, p.expression(ast)),
@@ -200,19 +198,12 @@ impl<'a> Bindings<'a> {
     pub fn is_styled(&self, ast: &Ast, tag: Expr) -> bool {
         match ast.expr_data(tag) {
             ExprData::MemberExpression(m) if !m.computed(ast) => {
-                !matches!(
-                    key_name(ast, m.property(ast)).and_then(exported),
-                    Some(Import::Css | Import::Helper | Import::InjectGlobal | Import::Styled)
-                ) && matches!(
-                    self.import(ast, m.object(ast)),
-                    Some(Import::Styled | Import::Namespace)
-                )
+                self.import(ast, m.object(ast)) == Some(Import::Styled)
+                    && key_name(ast, m.property(ast)).and_then(exported).is_none()
             }
             ExprData::CallExpression(c) => {
-                matches!(
-                    self.import(ast, c.callee(ast)),
-                    Some(Import::Styled | Import::Namespace)
-                ) || matches!(ast.expr_data(c.callee(ast)), ExprData::MemberExpression(m) if !m.computed(ast) && self.is_styled(ast, m.object(ast)))
+                self.import(ast, c.callee(ast)) == Some(Import::Styled)
+                    || matches!(ast.expr_data(c.callee(ast)), ExprData::MemberExpression(m) if !m.computed(ast) && self.is_styled(ast, m.object(ast)))
             }
             ExprData::ParenthesizedExpression(p) => self.is_styled(ast, p.expression(ast)),
             _ => false,

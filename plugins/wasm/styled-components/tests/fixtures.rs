@@ -98,6 +98,20 @@ fn bindings() {
     assert!(output.contains("ui__Box"));
     assert!(output.contains("<Props>`color:red;`"));
 
+    let output = render(
+        "import * as sc from 'styled-components'; export const check = sc.isStyledComponent('div');",
+        tsx,
+        "{}",
+    );
+    assert!(output.contains("sc.isStyledComponent(\"div\")"));
+
+    let output = render(
+        "import * as sc from 'styled-components'; const Box = sc.styled.div`color: red;`;",
+        tsx,
+        "{}",
+    );
+    assert!(output.contains("sc.styled.div.withConfig("));
+
     let cjs = Options {
         lang: Lang::Jsx,
         source_type: SourceType::CommonJs,
