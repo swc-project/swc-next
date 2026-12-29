@@ -12,11 +12,12 @@ default = ["mdx"]
 mdx     = ["dep:swc_next_allocator", "dep:swc_next_ecma_parser"]
 
 [dependencies]
-html-escape          = { workspace = true }
-memchr               = { workspace = true }
-smallvec             = { workspace = true, features = ["union"] }
-swc_next_allocator   = { workspace = true, optional = true }
-swc_next_ecma_parser = { workspace = true, optional = true }
-swc_next_simd        = { workspace = true, features = ["memchr"] }
-unicase              = { workspace = true }
-unicode-properties   = { workspace = true, features = ["general-category"] }
+html-escape           = { workspace = true }
+memchr                = { workspace = true }
+smallvec              = { workspace = true, features = ["union"] }
+swc_next_allocator    = { workspace = true, optional = true }
+swc_next_ecma_parser  = { workspace = true, optional = true }
+swc_next_front_matter = { workspace = true }
+swc_next_simd         = { workspace = true, features = ["memchr"] }
+unicase               = { workspace = true }
+unicode-properties    = { workspace = true, features = ["general-category"] }

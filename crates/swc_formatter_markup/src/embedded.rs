@@ -1,7 +1,7 @@
 //! Select a guest from the host element. The dispatcher owns parser and
 //! option selection. A declined guest leaves its original source in place.
 use super::*;
-use swc_next_formatter_host::{DispatchOutcome, write_fenced_body};
+use swc_next_formatter_host::DispatchOutcome;
 
 impl<'a> Formatter<'a, '_> {
     pub(super) fn guest(
@@ -29,7 +29,7 @@ impl<'a> Formatter<'a, '_> {
         // A hashbang has to be the very first source token. Moving the
         // containing program onto a new line changes the guest grammar.
         if script && raw.trim_ascii_start().starts_with("#!") {
-            w.literal_text(raw);
+            w.literal_text(self.verbatim(tag.span.end, raw));
             return Ok(());
         }
         let style = name.eq_ignore_ascii_case("style");
@@ -51,7 +51,7 @@ impl<'a> Formatter<'a, '_> {
             }
         });
         let Some(doc) = doc else {
-            w.literal_text(raw);
+            w.literal_text(self.verbatim(tag.span.end, raw));
             return Ok(());
         };
         if doc.is_empty() {
@@ -172,13 +172,27 @@ impl<'a> Formatter<'a, '_> {
         } else {
             raw
         };
+        let Some(language) = language else {
+            return Ok(None);
+        };
+        if astro && style && language == "sass" {
+            return Ok(Some(self.astro_sass(raw)));
+        }
         // File-level fences have no defined indentation inside a style
-        // element. Keep a preprocessor's envelope and body together.
+        // element. Strip only the host's common margin before recognizing
+        // a closing marker on a previously formatted body.
+        if style && FrontMatter::has_prefix(source) {
+            if self.html_layout() {
+                let body = self.style_header_source(raw);
+                if FrontMatter::split(body).0.is_some() {
+                    return Ok(self.reindent_raw_body(body));
+                }
+            } else if FrontMatter::split(source).0.is_some() {
+                return Ok(None);
+            }
+        }
         match language {
-            None => Ok(None),
-            Some("sass") if astro && style => Ok(Some(self.astro_sass(raw))),
-            Some(_) if style && HtmlHeader::parse(source).is_some() => Ok(None),
-            Some(language @ ("md" | "markdown" | "mdx")) => {
+            "md" | "markdown" | "mdx" => {
                 // raw_body supplies one line break before the document. A
                 // second blank line belongs to Markdown and can disallow a header.
                 let start = source.trim_start_matches([' ', '\t']);
@@ -188,26 +202,38 @@ impl<'a> Formatter<'a, '_> {
                     .unwrap_or(source);
                 self.guest(language, self.dedent_prose(body), InputKind::Document)
             }
-            Some(language) => self.guest(language, source, InputKind::Document),
+            _ => self.guest(language, source, InputKind::Document),
         }
+    }
+
+    fn style_header_source(&self, raw: &'a str) -> &'a str {
+        let lines = raw.lines().flat_map(|line| line.split('\r'));
+        let margin = common_margin(lines.clone());
+        if margin == 0 && !raw.contains('\r') {
+            return raw.trim_start_matches([' ', '\t', '\n']);
+        }
+        let mut body = String::with_capacity(raw.len());
+        for (i, line) in lines.enumerate() {
+            if i != 0 {
+                body.push('\n');
+            }
+            body.push_str(strip_margin(line, margin));
+        }
+        self.context
+            .allocator()
+            .alloc_str(body.trim_start_matches([' ', '\t', '\n']))
     }
 
     // Markdown interprets the host's indentation as an indented code block.
     // Remove the common margin, preserving indentation relative to it.
     pub(super) fn dedent_prose(&self, source: &'a str) -> &'a str {
-        let margin = source
-            .lines()
-            .filter(|line| !line.trim_ascii().is_empty())
-            .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
-            .min()
-            .unwrap_or(0);
+        let margin = common_margin(source.lines());
         if margin == 0 {
             return source;
         }
         let mut body = String::with_capacity(source.len());
         for line in source.split_inclusive('\n') {
-            let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-            body.push_str(&line[indent.min(margin)..]);
+            body.push_str(strip_margin(line, margin));
         }
         self.context.allocator().alloc_str(&body)
     }
@@ -236,70 +262,20 @@ impl<'a> Formatter<'a, '_> {
         }
         Ok(())
     }
-
-    pub(super) fn html_header(
-        &self,
-        header: &HtmlHeader<'a>,
-        w: &mut Writer<'a>,
-    ) -> Result<(), EmbeddedError> {
-        if matches!(header.language, "" | "yaml" | "yml")
-            && let Some(doc) = self.guest("yaml", header.body, InputKind::Document)?
-            && !doc.any_text(|part| {
-                part.lines()
-                    .any(|line| matches!(line.trim(), "---" | "..."))
-            })
-        {
-            w.text(header.open.trim_end());
-            write_fenced_body(w, doc);
-            w.text(header.close);
-        } else {
-            w.literal_text(header.raw);
-        }
-        w.hard_line();
-        Ok(())
-    }
 }
 
-// HTML front matter belongs to the file envelope. A fragment beginning
-// with the same characters still contains ordinary text.
-pub(super) struct HtmlHeader<'a> {
-    open: &'a str,
-    language: &'a str,
-    body: &'a str,
-    close: &'a str,
-    raw: &'a str,
-    pub rest: &'a str,
+fn indent_len(line: &str) -> usize {
+    line.len() - line.trim_start_matches([' ', '\t']).len()
 }
 
-impl<'a> HtmlHeader<'a> {
-    pub fn parse(source: &'a str) -> Option<Self> {
-        if !source.starts_with("---") {
-            return None;
-        }
-        let (open, body) = source.split_once('\n')?;
-        let language = open[3..].trim();
-        if !language
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return None;
-        }
-        let mut pos = 0;
-        for line in body.split_inclusive('\n') {
-            let close = line.trim_end();
-            if matches!(close, "---" | "...") {
-                let rest = &body[pos + line.len()..];
-                return Some(Self {
-                    open,
-                    language,
-                    body: &body[..pos],
-                    close,
-                    raw: source[..source.len() - rest.len()].trim_end_matches(['\r', '\n']),
-                    rest,
-                });
-            }
-            pos += line.len();
-        }
-        None
-    }
+fn common_margin<'a>(lines: impl Iterator<Item = &'a str>) -> usize {
+    lines
+        .filter(|line| !line.trim_ascii().is_empty())
+        .map(indent_len)
+        .min()
+        .unwrap_or(0)
+}
+
+fn strip_margin(line: &str, margin: usize) -> &str {
+    &line[indent_len(line).min(margin)..]
 }

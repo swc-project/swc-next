@@ -6,8 +6,8 @@ use swc_next_formatter::{
     bridge::FormatDocOutput,
     css::{CssDocumentProducer, Dialect, Error, SyntaxOptions},
 };
-use swc_next_formatter_core::{IndentStyle, IndentWidth, PrintOptions};
-use swc_next_formatter_host::FormatSession;
+use swc_next_formatter_core::{IndentStyle, IndentWidth, LabelId, PrintOptions};
+use swc_next_formatter_host::{FormatSession, FrontMatter, FrontMatterSlot};
 
 #[bridge(
     ts_args_type = "source: string, dialect: number, singleQuote: boolean, trailingCommas: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, includeEmbeds: boolean, styleBlock: boolean",
@@ -34,20 +34,21 @@ pub fn format_css_doc_buffer_sync(
         indent_width,
         use_tabs,
     )?;
-    let host = front_matter_host(&source, include_embeds, single_quote);
-    let context = match &host {
-        Some(host) => session.context_with_dispatcher(host, Default::default()),
-        None => session.context(),
-    };
+    let mut slot = FrontMatterSlot::new(LabelId(0));
     let result = if style_block {
-        CssDocumentProducer.write_template(context, &source, syntax)
+        CssDocumentProducer.write_template(session.context(), &source, syntax)
     } else {
-        CssDocumentProducer.write(context, &source, syntax)
+        CssDocumentProducer.write_with_front_matter(
+            session.context(),
+            &source,
+            syntax,
+            include_embeds.then_some(&mut slot),
+        )
     };
-    Ok(match result {
-        Ok(writer) => FormatDocOutput::Document(writer.with_doc(|doc| doc.encode())),
-        Err(error) => parse_error(error),
-    })
+    match result {
+        Ok(writer) => crate::encode_with_front_matter(&session, &source, writer, slot),
+        Err(error) => Ok(parse_error(error)),
+    }
 }
 
 #[bridge(
@@ -92,12 +93,7 @@ pub fn format_css_range_doc_buffer_sync(
 }
 
 fn front_matter_host(source: &str, enabled: bool, single_quote: bool) -> Option<BuiltinFormatters> {
-    if !enabled
-        || !source
-            .strip_prefix('\u{feff}')
-            .unwrap_or(source)
-            .starts_with("---")
-    {
+    if !enabled || !FrontMatter::has_prefix(source.strip_prefix('\u{feff}').unwrap_or(source)) {
         return None;
     }
     let mut host = BuiltinFormatters::default();

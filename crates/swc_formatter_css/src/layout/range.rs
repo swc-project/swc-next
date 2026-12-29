@@ -4,16 +4,15 @@
 use std::range::Range;
 
 use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer, selected_text};
+use swc_next_formatter_host::{
+    FormatContext, FrontMatter, RangeDocument, RangeDocumentProducer, selected_text,
+};
 
 use super::{
     At, CSS_SPACE, Context, Formatter, Items, K, Node, Region, S, Token, control_directive, inside,
     module_selector, siblings, syntax,
 };
-use crate::{
-    CssDocumentProducer, Dialect, Document, Error, FormatRangeError, SyntaxOptions,
-    front_matter::FrontMatter,
-};
+use crate::{CssDocumentProducer, Dialect, Error, FormatRangeError, SyntaxOptions};
 
 impl RangeDocumentProducer for CssDocumentProducer {
     type RangeError = FormatRangeError;
@@ -29,27 +28,14 @@ impl RangeDocumentProducer for CssDocumentProducer {
         if selected.is_empty() {
             return Ok(None);
         }
-        let content = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let header = FrontMatter::parse(content);
-        let body = header.map_or(content, |header| header.rest);
-        let mut writer = Writer::new(context.allocator());
         if requested.start == 0 && requested.end as usize == source.len() {
-            if source.len() != content.len() {
-                writer.text("\u{feff}");
-            }
-            if let Some(header) = header {
-                header.write(&mut writer, context)?;
-            }
-            crate::write_stylesheet(
-                &mut writer,
-                source,
-                body,
-                *options,
-                Document::stylesheet(context, header.is_some()),
-            )?;
+            let writer = crate::write_file(context, source, *options)?;
             return Ok(Some(RangeDocument::new(requested, "", "", writer.finish())));
         }
 
+        let content = source.strip_prefix('\u{feff}').unwrap_or(source);
+        let (_, body) = FrontMatter::split(content);
+        let mut writer = Writer::new(context.allocator());
         let offset = (source.len() - body.len()) as u32;
         let start = requested.start.max(offset);
         if start >= requested.end {

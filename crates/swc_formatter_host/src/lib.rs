@@ -15,6 +15,7 @@
 
 mod context;
 mod embedded;
+mod front_matter;
 mod range;
 
 use std::{fmt, range::Range};
@@ -28,9 +29,11 @@ pub use embedded::{
     EmbeddedOptions, FallbackReason, InputKind, InputOrigin, TemplateDocument, TemplateLayout,
     TemplateQuasi, TemplateRequest, TextRequest, write_fenced_body,
 };
+pub use front_matter::{FrontMatterSlot, write_front_matter};
 pub use range::{
     FormatEdit, FormatRangeError, RangeDocument, RangeDocumentProducer, selected_text,
 };
+pub use swc_next_front_matter::FrontMatter;
 
 /// A language-specific source-to-document implementation.
 ///

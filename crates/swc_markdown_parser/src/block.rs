@@ -792,26 +792,16 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
     }
 }
 
-/// Whether a line without its ending closes front matter with the given opener and language tag.
-pub fn is_front_matter_closing_line(line: &str, opening: &str, explicit_language: &str) -> bool {
-    let line = line.trim_end_matches([' ', '\t']);
-    line == opening || opening == "---" && matches!(explicit_language, "" | "yaml") && line == "..."
-}
+pub use swc_next_front_matter::is_closing_line as is_front_matter_closing_line;
 
 /// The delimiter and trimmed language tag on a potential front matter opening line.
 pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)> {
-    let (delimiter, remainder) = line.split_at_checked(3)?;
-    if !matches!(delimiter, "---" | "+++") {
+    let (delimiter, tag) = swc_next_front_matter::opener(line)?;
+    if dialect == Dialect::Extended && !line[delimiter.len()..].trim_matches([' ', '\t']).is_empty()
+    {
         return None;
     }
-    let language = remainder.trim();
-    let valid = match dialect {
-        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
-        _ => language
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-    };
-    valid.then_some((delimiter, language))
+    Some((delimiter, tag))
 }
 
 fn frontmatter(

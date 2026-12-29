@@ -16,6 +16,10 @@ options.syntax.dialect = Dialect::Vue;
 let output = markup::format("<template><b>{{x+y}}</b></template>", options)?;
 ```
 
+HTML documents recognize YAML (`---`) and TOML (`+++`) front matter.
+The built-in host formats YAML and preserves TOML. Use
+`markup::format_with_dispatcher` to supply a TOML formatter.
+
 Use `markup::format_range` for a half-open UTF-8 byte selection. Pass the
 complete source so a template can use the script language declared elsewhere
 in the component. A selection inside a script or style body covers its

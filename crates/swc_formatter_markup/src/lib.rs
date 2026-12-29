@@ -21,11 +21,13 @@ mod xml;
 
 pub use handlebars::handlebars_to_doc;
 use swc_next_formatter_core::{Doc, GroupId, Writer};
-use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext, InputKind};
+use swc_next_formatter_host::{
+    DocumentProducer, EmbeddedError, FormatContext, FrontMatter, FrontMatterSlot, InputKind,
+    write_front_matter,
+};
 pub use swc_next_markup_parser::Dialect;
 use swc_next_markup_parser::{Namespace, SyntaxKind as S, TokenKind as K};
 
-use embedded::HtmlHeader;
 use syntax::{
     Kind::{Region as R, Token as T},
     Node, siblings, split,
@@ -82,14 +84,25 @@ impl DocumentProducer for MarkupDocumentProducer {
 }
 
 impl MarkupDocumentProducer {
-    /// Build instructions without a file BOM. Fragments omit the file's final newline.
+    /// Build instructions without a file BOM. Only standalone documents add a final newline.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
-        self.write_input(context, source, options, false)
+        self.write_with_front_matter(context, source, options, None)
+    }
+
+    /// Optionally defer a complete HTML header to an external printer.
+    pub fn write_with_front_matter<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        options: SyntaxOptions,
+        slot: Option<&mut FrontMatterSlot<'a>>,
+    ) -> Result<Writer<'a>, EmbeddedError> {
+        self.write_input(context, source, options, false, slot)
             .map(|(writer, _)| writer)
     }
 
@@ -103,7 +116,7 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<(Writer<'a>, bool), EmbeddedError> {
-        self.write_input(context, source.trim_ascii(), options, true)
+        self.write_input(context, source.trim_ascii(), options, true, None)
     }
 
     fn write_input<'a>(
@@ -112,6 +125,7 @@ impl MarkupDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
         template: bool,
+        slot: Option<&mut FrontMatterSlot<'a>>,
     ) -> Result<(Writer<'a>, bool), EmbeddedError> {
         u32::try_from(source.len()).map_err(EmbeddedError::new)?;
         let kind = if template {
@@ -123,24 +137,26 @@ impl MarkupDocumentProducer {
         let mut w = Writer::new(context.allocator());
         let (mut f, header) = Formatter::from_source(context, source, options, kind);
         f.template = template;
+        let has_body = !f.source.trim_ascii().is_empty();
         if let Some(header) = header {
-            f.html_header(&header, &mut w)?;
-            if !f.source.trim_ascii().is_empty() {
+            write_front_matter(&mut w, context, header, slot)?;
+            if has_body {
+                w.hard_line();
+                w.hard_line();
+            } else if !context.is_embedded() {
                 w.hard_line();
             }
         }
         let entries = syntax::parse(f.source, options.dialect, fragment);
         let Some(root) = f.prepare(&entries, kind) else {
-            w.literal_text(f.source);
+            w.literal_text(f.verbatim(0, f.source));
             return Ok((w, false));
         };
-        if !f.source.trim_ascii().is_empty() {
+        if has_body {
             // Each indexed region typically emits both text and layout instructions.
             w.reserve_instructions(entries.len() * 2);
             f.root(root, fragment, &mut w)?;
-            if !fragment && !f.verbatim_tail(root) {
-                w.hard_line();
-            }
+            f.finish_document(root, kind, &mut w);
         } else if fragment && !f.source.is_empty() {
             w.space();
         }
@@ -197,15 +213,15 @@ impl<'a, 'host> Formatter<'a, 'host> {
         source: &'a str,
         options: SyntaxOptions,
         kind: InputKind,
-    ) -> (Self, Option<HtmlHeader<'a>>) {
+    ) -> (Self, Option<FrontMatter<'a>>) {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let header = if kind == InputKind::Document && options.dialect == Dialect::Html {
-            HtmlHeader::parse(source)
+        let (header, source) = if kind == InputKind::Document && options.dialect == Dialect::Html {
+            FrontMatter::split(source)
         } else {
-            None
+            (None, source)
         };
         let formatter = Self {
-            source: header.as_ref().map_or(source, |header| header.rest),
+            source,
             context,
             options,
             typescript: options.dialect == Dialect::Astro,
@@ -260,6 +276,22 @@ impl<'a, 'host> Formatter<'a, 'host> {
 
     fn dialect(&self) -> Dialect {
         self.options.dialect
+    }
+
+    // A parent supplies the closing line even for plaintext and unfinished
+    // source. Preserve any whitespace that precedes the line endings.
+    fn verbatim(&self, start: u32, raw: &'a str) -> &'a str {
+        if self.context.is_embedded() && start as usize + raw.len() == self.source.len() {
+            raw.trim_end_matches(['\r', '\n'])
+        } else {
+            raw
+        }
+    }
+
+    fn finish_document(&self, root: Node<'_>, kind: InputKind, w: &mut Writer<'a>) {
+        if kind == InputKind::Document && !self.context.is_embedded() && !self.verbatim_tail(root) {
+            w.hard_line();
+        }
     }
 
     // A trailing newline would become part of plaintext or an unfinished

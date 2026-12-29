@@ -50,6 +50,17 @@ pub struct BuiltinFormatters {
     pub yaml: YamlSyntaxOptions,
 }
 
+// The parent can preserve invalid JavaScript. Nested formatter failures
+// must reach the caller even when JavaScript is itself embedded.
+fn js_fallback<'a>(error: FormatError) -> DispatchResult<Doc<'a>> {
+    match error.into_kind() {
+        FormatErrorKind::Embedded(error) => Err(error),
+        FormatErrorKind::Parse(_) | FormatErrorKind::Unsupported { .. } => {
+            Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+        }
+    }
+}
+
 impl BuiltinFormatters {
     fn js_program<'a>(
         &self,
@@ -57,14 +68,10 @@ impl BuiltinFormatters {
         source: &'a str,
         producer: EcmaDocumentProducer,
     ) -> DispatchResult<Doc<'a>> {
-        match context
+        context
             .produce(&producer, source, &self.js)
-            .map_err(FormatError::into_kind)
-        {
-            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
-            Err(FormatErrorKind::Embedded(error)) => Err(error),
-            Err(_) => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
-        }
+            .map(DispatchOutcome::Formatted)
+            .or_else(js_fallback)
     }
 
     /// Share quote and prose options with embedded YAML documents.
@@ -85,11 +92,6 @@ impl BuiltinFormatters {
     }
 }
 
-// Adapt producers that return complete files to the embedded body contract.
-fn embedded_body(doc: Doc<'_>) -> DispatchOutcome<Doc<'_>> {
-    DispatchOutcome::Formatted(doc.strip_trailing_hardline())
-}
-
 impl EmbeddedDispatcher for BuiltinFormatters {
     fn dispatch_text<'a>(
         &self,
@@ -108,7 +110,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             };
             return context
                 .produce(&MarkupDocumentProducer, request.source, &options)
-                .map(embedded_body);
+                .map(DispatchOutcome::Formatted);
         }
         if context.input_kind() == InputKind::Fragment {
             use swc_next_formatter_js::MdxBlock;
@@ -117,10 +119,9 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 "mdx-esm" => MdxBlock::Esm,
                 _ => return self.markup_fragment(context, request),
             };
-            return Ok(
-                swc_next_formatter_js::mdx_to_doc(context, request.source, self.js, kind)
-                    .map_or(unsupported, DispatchOutcome::Formatted),
-            );
+            return swc_next_formatter_js::try_mdx_to_doc(context, request.source, self.js, kind)
+                .map(|doc| doc.map_or(unsupported, DispatchOutcome::Formatted))
+                .or_else(js_fallback);
         }
         // Like Prettier, match the language as written: `JS` is not `js`.
         let language = match request.language {
@@ -132,9 +133,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 dialect,
                 ..self.css
             };
-            return Ok(context
-                .produce(&CssDocumentProducer, request.source, &options)
-                .map_or(unsupported, DispatchOutcome::Formatted));
+            return CssDocumentProducer.dispatch(context, request.source, options);
         }
         let (lang, source_type) = match request.language {
             "handlebars" | "hbs" => {
@@ -149,7 +148,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             "graphql" | "gql" | "graphqls" => {
                 return Ok(context
                     .produce(&GraphqlDocumentProducer, request.source, &self.graphql)
-                    .map_or(unsupported, embedded_body));
+                    .map_or(unsupported, DispatchOutcome::Formatted));
             }
             language @ ("json" | "jsonc" | "json.stringify") => {
                 let kind = match language {
@@ -160,7 +159,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 let producer = JsonDocumentProducer::new(kind);
                 return Ok(context
                     .produce(&producer, request.source, &self.json)
-                    .map_or(unsupported, embedded_body));
+                    .map_or(unsupported, DispatchOutcome::Formatted));
             }
             "yaml" | "yml" => {
                 return Ok(context

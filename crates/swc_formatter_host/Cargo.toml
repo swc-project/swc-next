@@ -11,3 +11,4 @@ version              = "0.13.0"
 [dependencies]
 swc_next_allocator      = { workspace = true }
 swc_next_formatter_core = { workspace = true }
+swc_next_front_matter   = { workspace = true }

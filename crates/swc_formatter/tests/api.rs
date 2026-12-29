@@ -4003,6 +4003,32 @@ fn css_front_matter() {
     );
     assert_eq!(format(&output, options).unwrap(), output);
 
+    let mut limited = options;
+    limited.embedded.max_depth = 0;
+    let error = format(source, limited).unwrap_err();
+    assert_eq!(error.span, text_range(source, "---\nlabel:    图\n---"));
+
+    let quoted = "---\n- name:    \"---\"\n---\n";
+    let output = format(quoted, options).unwrap();
+    assert_eq!(output, quoted);
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let dots = "---\ntitle:    \"Loading...\"\n---\na{color:red}";
+    let output = format(dots, options).unwrap();
+    assert_eq!(
+        output,
+        "---\ntitle:    \"Loading...\"\n---\n\na {\n  color: red;\n}\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let toml = "\u{feff}+++\ntitle  = '图'\n+++\na{color:red}";
+    let output = format(toml, options).unwrap();
+    assert_eq!(
+        output,
+        "\u{feff}+++\ntitle  = '图'\n+++\n\na {\n  color: red;\n}\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
     options.embedded.enabled = false;
     let output = format(source, options).unwrap();
     assert_eq!(
@@ -4102,6 +4128,16 @@ fn css_ranges() {
     let edit = format_range(&output, 0..output.len() as u32, options).unwrap();
     assert!(edit.is_none());
 
+    let source = "+++\ntitle  = '图'\n+++\na{color:red}";
+    let edit = format_range(source, text_range(source, "title"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "red"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "color:red");
+    assert_eq!(edit.replacement, "color: red;");
+
     let source = "\u{feff}---\nfoo: [1,2]\n---\na{x:y}";
     let edit = format_range(source, text_range(source, "x:y"), options)
         .unwrap()
@@ -4176,6 +4212,41 @@ fn markup_documents() {
 }
 
 #[test]
+fn markup_front_matter() {
+    use swc_next_formatter::markup::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    let source = "\u{feff}---\rtitle:   Hi\r...\r<p>x</p>";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, "\u{feff}---\ntitle: Hi\n...\n\n<p>x</p>\n");
+
+    let source = "+++\ndescription = '''\n---\n...\n'''\n+++\n<p   >x</p>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "+++\ndescription = '''\n---\n...\n'''\n+++\n\n<p>x</p>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.embedded.max_depth = 1;
+    let source = "<style>---\ra:  1\r---\ra{x:y}</style>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "<style>\n  ---\n  a:  1\n  ---\n  a{x:y}\n</style>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let source = "<style>+++\ntitle  = 'Hi'\n+++\na{x:y}</style>";
+    let output = format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "<style>\n  +++\n  title  = 'Hi'\n  +++\n  a{x:y}\n</style>\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+}
+
+#[test]
 fn svelte_whitespace() {
     use swc_next_formatter::markup::{Dialect, FormatOptions, HtmlWhitespaceSensitivity, format};
 
@@ -4217,6 +4288,15 @@ fn markdown_markup() {
 
     let output = format("```html\n<p   >hello</p>\n```\n", options).unwrap();
     assert_eq!(output, "```html\n<p>hello</p>\n```\n");
+
+    let output = format("```html\n---\na:   3\n---\n```\n", options).unwrap();
+    assert_eq!(output, "```html\n---\na: 3\n---\n```\n");
+
+    let source = "```html\n<plaintext>example\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "```html\n<span attr=\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
 }
 
 #[test]
@@ -4288,6 +4368,53 @@ fn markup_ranges() {
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "<text x=\"1\">a   b</text>");
+}
+
+#[test]
+fn markup_range_embedding() {
+    use swc_next_formatter::markup::{MarkupDocumentProducer, SyntaxOptions};
+
+    struct Guest(Range<u32>);
+
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch_text<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
+            let syntax = SyntaxOptions::default();
+            let selected =
+                context.produce_range(&MarkupDocumentProducer, request.source, self.0, &syntax);
+            let selected = selected.unwrap().unwrap();
+            assert_eq!(
+                selected.source_range(),
+                (0..request.source.len() as u32).into()
+            );
+            Ok(DispatchOutcome::Formatted(selected.into_document()))
+        }
+    }
+
+    let session = FormatSession::default();
+    let source = "<p  >x</p>";
+    let syntax = SyntaxOptions::default();
+    let selected = text_range(source, "p");
+    let root = session.produce_range(&MarkupDocumentProducer, source, selected, &syntax);
+    assert_eq!(
+        root.unwrap().unwrap().print(session.print_options()),
+        "<p>x</p>\n"
+    );
+
+    for range in [selected, (0..source.len() as u32).into()] {
+        let guest = Guest(range);
+        let context = session.context_with_dispatcher(&guest, EmbeddedOptions::default());
+        for kind in [InputKind::Document, InputKind::Fragment] {
+            let outcome = context.embed_text("html", kind, source).unwrap();
+            let DispatchOutcome::Formatted(body) = outcome else {
+                panic!("expected an embedded document")
+            };
+            assert_eq!(body.print(session.print_options()), "<p>x</p>");
+        }
+    }
 }
 
 #[test]
@@ -4446,6 +4573,9 @@ fn markdown_graphql() {
     let options = FormatOptions::default();
     let output = format("```gql\nquery{a}\n```\n", options).unwrap();
     assert_eq!(output, "```gql\nquery {\n  a\n}\n```\n");
+
+    let output = format("```graphql\nquery{a} # tail\n```\n", options).unwrap();
+    assert_eq!(output, "```graphql\nquery {\n  a\n} # tail\n```\n");
 
     let source = "```graphql\nquery{  a\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
@@ -4746,6 +4876,9 @@ fn markdown_json_fences() {
     let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
     assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
 
+    let output = format("```jsonc\n{\"x\":1} // tail\n```\n", options).unwrap();
+    assert_eq!(output, "```jsonc\n{ \"x\": 1 } // tail\n```\n");
+
     let output = format("```json.stringify\n[1,2]\n```\n", options).unwrap();
     assert_eq!(output, "```json.stringify\n[\n  1,\n  2\n]\n```\n");
 
@@ -4863,6 +4996,9 @@ fn mdx_expressions() {
 
 #[test]
 fn mdx_modules() {
+    use swc_next_formatter::markdown::format;
+    use swc_next_formatter_host::EmbeddedErrorKind;
+
     check_mdx(
         "export const s = `a\n\nb  c`\n\n#  title",
         "export const s = `a\n\nb  c`;\n\n# title\n",
@@ -4884,6 +5020,11 @@ fn mdx_modules() {
     );
 
     check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
+
+    let mut limited = mdx_options();
+    limited.embedded.max_depth = 1;
+    let error = format("export const theme = css`color:red;`", limited).unwrap_err();
+    assert_eq!(error.kind(), EmbeddedErrorKind::DepthLimit { max_depth: 1 });
 
     let body = "A paragraph.\n\n".repeat(30);
     let source = format!("export const copy = `{body}End.`\n\n#   Next\n");
@@ -5356,6 +5497,23 @@ fn markdown_fence_dispatch() {
         swc_next_formatter_host::EmbeddedErrorKind::DepthLimit { max_depth: 1 }
     );
 
+    let stylesheet = "```css\n---\na:     1\n---\na{color:red}\n```\n";
+    let error = format(stylesheet, options).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        swc_next_formatter_host::EmbeddedErrorKind::DepthLimit { max_depth: 1 }
+    );
+
+    let invalid = "```css\na{\n```\n";
+    assert_eq!(format(invalid, options).unwrap(), invalid);
+
+    options.embedded.max_depth = 2;
+    let result = format(stylesheet, options).unwrap();
+    assert_eq!(
+        result,
+        "```css\n---\na: 1\n---\n\na {\n  color: red;\n}\n```\n"
+    );
+
     options.embedded.enabled = false;
     let unformatted = "```ts\nconst x:number=1\n```\n";
     assert_eq!(format(unformatted, options).unwrap(), unformatted);
@@ -5388,6 +5546,62 @@ fn markdown_embedded_host() {
     let ast = swc_next_formatter::markdown::parse_document(input);
     let output = markdown::format_ast_with_dispatcher(&ast, options, &dispatcher).unwrap();
     assert_eq!(output, input);
+}
+
+#[test]
+fn front_matter_guests() {
+    use swc_next_formatter::{css, markdown, markup};
+
+    struct Toml(&'static [&'static str]);
+
+    impl EmbeddedDispatcher for Toml {
+        fn dispatch_text<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
+            assert_eq!(context.input_kind(), InputKind::Document);
+            assert_eq!(request.language, "toml");
+            assert_eq!(request.source, "count=1\n");
+            let mut writer = Writer::new(context.allocator());
+            for part in self.0 {
+                writer.text(*part);
+            }
+            Ok(DispatchOutcome::Formatted(writer.finish()))
+        }
+    }
+
+    let source = "+++\r\ncount=1\r\n+++";
+    let guest = Toml(&["count = 1"]);
+    let expected = "+++\ncount = 1\n+++\n";
+    let css_options = css::FormatOptions::default();
+    let stylesheet = css::format_with_dispatcher(source, css_options, &guest).unwrap();
+    assert_eq!(stylesheet, expected);
+
+    let html =
+        markup::format_with_dispatcher(source, markup::FormatOptions::default(), &guest).unwrap();
+    assert_eq!(html, expected);
+
+    let markdown =
+        markdown::format_with_dispatcher(source, markdown::FormatOptions::default(), &guest)
+            .unwrap();
+    assert_eq!(markdown, expected);
+
+    let collision = Toml(&["+", "++"]);
+    let output = css::format_with_dispatcher(source, css_options, &collision).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let multiline = Toml(&["title = \"\"\"a\n+", "++\nb\"\"\""]);
+    let output = css::format_with_dispatcher(source, css_options, &multiline).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let quoted = Toml(&["title = '+++'"]);
+    let output = css::format_with_dispatcher(source, css_options, &quoted).unwrap();
+    assert_eq!(output, "+++\ncount=1\n+++\n");
+
+    let other = Toml(&["title = '---...'"]);
+    let output = css::format_with_dispatcher(source, css_options, &other).unwrap();
+    assert_eq!(output, "+++\ntitle = '---...'\n+++\n");
 }
 
 #[test]
@@ -5441,7 +5655,7 @@ fn markdown_front_matter_dispatch() {
     );
 
     let body = "key: |\n  ---\n  ...\n";
-    assert_eq!(body_after_formatting(source, body), body);
+    assert_eq!(body_after_formatting(source, body), original);
 
     let body = "message: |+\r  value\r\r";
     assert_eq!(

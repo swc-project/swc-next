@@ -23,7 +23,8 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
             return Ok(Some(RangeDocument::whole(context.allocator(), source, doc)));
         }
 
-        let (mut f, _) = Formatter::from_source(context, source, *options, context.input_kind());
+        let kind = context.input_kind();
+        let (mut f, _) = Formatter::from_source(context, source, *options, kind);
         let offset = (source.len() - f.source.len()) as u32;
         let start = requested.start.max(offset);
         if start >= requested.end {
@@ -36,9 +37,8 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
         }
         let start = start - offset + (text.len() - text.trim_ascii_start().len()) as u32;
         let range = (start..start + trimmed.len() as u32).into();
-        let fragment = context.input_kind() == InputKind::Fragment;
-        let entries = syntax::parse(f.source, options.dialect, fragment);
-        let Some(root) = f.prepare(&entries, context.input_kind()) else {
+        let entries = syntax::parse(f.source, options.dialect, kind == InputKind::Fragment);
+        let Some(root) = f.prepare(&entries, kind) else {
             return Ok(None);
         };
         let mut w = Writer::new(context.allocator());
@@ -47,8 +47,8 @@ impl RangeDocumentProducer for MarkupDocumentProducer {
         };
         let start = offset + bounds.start;
         let end = offset + bounds.end;
-        if start == 0 && end as usize == source.len() && !fragment && !f.verbatim_tail(root) {
-            w.hard_line();
+        if start == 0 && end as usize == source.len() {
+            f.finish_document(root, kind, &mut w);
         }
         let doc = RangeDocument::from_source_line(source, start..end, w.finish());
         // Gaps in mixed or preserved content can be character data.

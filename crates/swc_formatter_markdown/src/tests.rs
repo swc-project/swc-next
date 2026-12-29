@@ -2598,6 +2598,10 @@ fn front_matter_dispatch() {
     let source = "---\n  message: |+\n    value  \n\n---\n";
     let result = format_ast(&parse(source), context, SyntaxOptions::default()).unwrap();
     assert_eq!(result, source);
+
+    let source = "---\r\nname: α\r\ntag: β\r\n---\r\n";
+    let result = format_ast(&parse(source), context, SyntaxOptions::default()).unwrap();
+    assert_eq!(result, "---\nname: α\ntag: β\n---\n");
 }
 
 #[test]

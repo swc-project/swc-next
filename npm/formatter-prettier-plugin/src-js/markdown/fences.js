@@ -20,7 +20,7 @@ function validateModule({ program }) {
 }
 
 export async function embedBlock(block, options, textToDoc) {
-  const depth = options.__swcMarkdownEmbedDepth ?? 0;
+  const depth = options.__swcEmbedDepth ?? 0;
   if (block.mdx) {
     const mixed = block.language === "mdx-jsx-text";
     const jsx = mixed || block.language === "mdx-jsx";
@@ -30,7 +30,7 @@ export async function embedBlock(block, options, textToDoc) {
         rootMarker: jsx ? "mdx" : undefined,
         __onHtmlBindingRoot: jsx ? undefined : validateModule,
         [requestedRange]: undefined,
-        __swcMarkdownEmbedDepth: depth + 1,
+        __swcEmbedDepth: depth + 1,
       });
       if (!mixed) return doc;
       // Preserve forced group breaks while keeping JSX text on its logical line.
@@ -61,7 +61,6 @@ export async function embedBlock(block, options, textToDoc) {
     }
   }
   const frontMatter = "opening" in block;
-  if (frontMatter && !block.body) return printFrontMatter(block, "");
   const child =
     frontMatter && block.language === "yaml"
       ? {
@@ -71,6 +70,7 @@ export async function embedBlock(block, options, textToDoc) {
         }
       : resolveEmbeddedLanguage(block.language, options.plugins);
   if (!child) return;
+  if (frontMatter && !block.body) return printFrontMatter(block, "");
 
   try {
     // SWC YAML formats a complete document. Prettier fence parsers expect
@@ -82,7 +82,7 @@ export async function embedBlock(block, options, textToDoc) {
       ...child,
       // The guest formats its own source, independently of the Markdown selection.
       [requestedRange]: undefined,
-      __swcMarkdownEmbedDepth: depth + 1,
+      __swcEmbedDepth: depth + 1,
     };
     const doc = await textToDoc(source, config);
     if (frontMatter) return printFrontMatter(block, doc, complete);
@@ -210,7 +210,7 @@ function choice(a, b) {
   };
 }
 
-function longestRun(doc, marker, hasTrim, fragmentsOnly = false) {
+function longestRun(doc, marker, hasTrim) {
   function text(value) {
     // A later trim can remove intervening spaces, including a flat line.
     if (hasTrim) value = value.trimEnd();
@@ -224,9 +224,6 @@ function longestRun(doc, marker, hasTrim, fragmentsOnly = false) {
       if (end === i + 1) start = end;
       longest = Math.max(longest, end);
     }
-    // A front matter closer must occupy a line by itself. Exclude
-    // delimiters within quoted scalars or other non-marker text.
-    if (fragmentsOnly && start !== value.trimEnd().length) return separator;
     return {
       start,
       end,
@@ -269,19 +266,21 @@ function longestRun(doc, marker, hasTrim, fragmentsOnly = false) {
 }
 
 function printFrontMatter(block, body, complete) {
-  // A guest may move a document marker to column zero in any layout.
-  const closer = frontMatterCloser(block.opening);
+  const delimiter = block.opening.slice(0, 3);
+  const dots = frontMatterCloser(block.opening)?.test("...");
   let unsafe = false;
+  let endsInMarker = false;
+  let endsInDot = false;
   let hasTrim = false;
-  const fragments = new Set();
   const doc = utils.replaceEndOfLine(body);
   const last = utils.mapDoc(doc, (part) => {
-    if (typeof part === "string") {
-      unsafe ||= closer?.test(part);
-      if (/^(?:-{1,2}|\+{1,2}|\.{1,2})[ \t]*$/u.test(part))
-        fragments.add(part[0]);
-      return part ? "text" : "";
+    const text = part.type === "align" ? part.n : part;
+    if (typeof text === "string") {
+      unsafe ||= text.includes(delimiter) || (dots && text.includes("..."));
+      endsInMarker ||= text.endsWith(delimiter[0]);
+      endsInDot ||= text.endsWith(".");
     }
+    if (typeof part === "string") return part ? "text" : "";
     hasTrim ||= part.type === "trim";
     if (Array.isArray(part)) return part.findLast(Boolean) ?? "";
     if (part.type === "fill") return part.parts.findLast(Boolean) ?? "";
@@ -292,22 +291,19 @@ function printFrontMatter(block, body, complete) {
         : part.flatContents || part.breakContents;
     return part.contents ?? "";
   });
+  // A split marker needs an exposed end. A trim can expose one later.
   if (unsafe) return;
-  // Plugins may split a closing delimiter over adjacent text nodes.
-  for (const marker of fragments) {
-    if (
-      closer?.test(marker.repeat(3)) &&
-      longestRun(doc, marker, hasTrim, true) >= 3
-    )
-      return;
-  }
+  if ((endsInMarker || hasTrim) && longestRun(doc, delimiter[0], hasTrim) >= 3)
+    return;
+  if (dots && (endsInDot || hasTrim) && longestRun(doc, ".", hasTrim) >= 3)
+    return;
   // textToDoc strips the layout line from a complete SWC document.
   // A Prettier guest can retain it inside the alignment of a YAML scalar.
-  return builders.markAsRoot([
+  return [
     block.opening,
     builders.hardline,
     doc,
     last && (complete || last !== "line") ? builders.literalline : "",
     block.closing,
-  ]);
+  ];
 }

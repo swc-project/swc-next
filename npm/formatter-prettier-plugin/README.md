@@ -27,6 +27,17 @@ Markdown and MDX recognize HTML and JSX comment markers. Insertion adds
 stylesheet docblock rules after front matter. SWC skips insertion before a
 leading `@charset` to keep the encoding declaration first.
 
+### Front matter
+
+CSS, SCSS, Less, HTML, Markdown and MDX recognize YAML (`---`) and TOML
+(`+++`) front matter at the start of a document. Prettier uses `swc-yaml`
+when registered and its YAML parser otherwise. Load a TOML plugin to format
+TOML headers. SWC keeps the original header and formats the rest of the file
+if embedding is disabled, a parser is unavailable, or formatting fails.
+It also preserves the header if the formatted content could contain its
+closing marker, even inside a string. A YAML header opened with `---`
+accepts both `---` and `...` as closing markers.
+
 ### JavaScript and TypeScript
 
 ```js

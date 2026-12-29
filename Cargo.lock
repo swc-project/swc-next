@@ -4155,6 +4155,7 @@ version = "0.13.0"
 dependencies = [
  "swc_next_allocator",
  "swc_next_formatter_core",
+ "swc_next_front_matter",
 ]
 
 [[package]]
@@ -4227,6 +4228,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_front_matter"
+version = "0.13.0"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "swc_next_generator_bridge"
 version = "0.13.0"
 dependencies = [
@@ -4277,6 +4285,7 @@ dependencies = [
  "smallvec",
  "swc_next_allocator",
  "swc_next_ecma_parser",
+ "swc_next_front_matter",
  "swc_next_simd",
  "unicase",
  "unicode-properties",

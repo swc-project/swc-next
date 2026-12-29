@@ -65,7 +65,6 @@ fn body<'a>(
                 let doc = context
                     .produce(&GraphqlDocumentProducer, text, &options)
                     .ok()?
-                    .strip_trailing_hardline()
                     .map_text(escape_template_text);
                 w.write_doc(&doc);
             }
