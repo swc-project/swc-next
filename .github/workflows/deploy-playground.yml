@@ -36,17 +36,22 @@ jobs:
         run: pnpm --filter playground check
       - name: Build playground
         run: pnpm build:playground
+      - name: Prepare Wrangler directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/wrangler"
+          printf '{}\n' > "$RUNNER_TEMP/wrangler/package.json"
       - name: Deploy to Cloudflare Pages
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: website/playground
-          packageManager: pnpm
+          workingDirectory: ${{ runner.temp }}/wrangler
+          packageManager: npm
           wranglerVersion: 4.177.0
           command: >-
             pages deploy dist
+            --cwd=${{ github.workspace }}/website/playground
             --project-name=swc-next-playground
             --branch=main
             --commit-hash=${{ github.sha }}
