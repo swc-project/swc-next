@@ -792,3 +792,34 @@ test("parseSync semantic reference.space and isType are orthogonal across value,
     );
   }
 });
+
+test("parseSync semantic binding.kind and space flags stay orthogonal", () => {
+  const source = [
+    'import a, { type b } from "mod";',
+    "type T = string;",
+    "namespace TypeNs { export type P = 1; }",
+    "namespace ValueNs { export const v = 1; }",
+    "const Merged = 1; namespace Merged { export type P = 1; }",
+    "declare const Env: string;",
+    "class Cls {}",
+    "enum En { A }",
+  ].join("\n");
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { semantic } = parse(source, { lang: "ts", sourceType: "module", semantic: true });
+    const summary = (name) => {
+      const b = semantic.bindings.find((entry) => entry.name === name);
+      return [b?.kind, b?.isValue, b?.isType, b?.isNamespace];
+    };
+
+    assert.deepEqual(summary("a"), ["import", true, true, true]);
+    assert.deepEqual(summary("b"), ["import", false, true, true]);
+    assert.deepEqual(summary("T"), ["type", false, true, false]);
+    assert.deepEqual(summary("TypeNs"), ["namespace", false, false, true]);
+    assert.deepEqual(summary("ValueNs"), ["namespace", true, false, true]);
+    assert.deepEqual(summary("Merged"), ["const", true, false, true]);
+    assert.deepEqual(summary("Env"), ["const", true, false, false]);
+    assert.deepEqual(summary("Cls"), ["class", true, true, false]);
+    assert.deepEqual(summary("En"), ["enum", true, true, true]);
+  }
+});

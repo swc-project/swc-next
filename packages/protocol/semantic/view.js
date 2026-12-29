@@ -178,6 +178,10 @@ class BindingView {
   get isType() {
     return this.#semantic.raw.symbolVisibleIn(this.#id, ReferenceSpace.Type);
   }
+
+  get isNamespace() {
+    return this.#semantic.raw.symbolVisibleIn(this.#id, ReferenceSpace.Namespace);
+  }
 }
 
 class ScopeView {

@@ -62,10 +62,12 @@ export interface Binding<TNode = Node> {
   readonly isReferenced: boolean;
   /** Whether this binding has no write references and at most one runtime value declaration. */
   readonly isConstant: boolean;
-  /** Whether this binding is visible in runtime value space. */
+  /** Whether this binding is visible in value space (including ambient declarations such as `declare const`). */
   readonly isValue: boolean;
   /** Whether this binding is visible in TypeScript type space. */
   readonly isType: boolean;
+  /** Whether this binding is visible in TypeScript namespace space. */
+  readonly isNamespace: boolean;
 }
 
 /** A lexical scope in the semantic model. */

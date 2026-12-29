@@ -83,7 +83,7 @@ function toLittleEndianU32(input) {
 export function deriveBindingKind(flags) {
   if ((flags & SymbolFlags.PARAMETER) !== 0) return BindingKind.Param;
   if ((flags & SymbolFlags.CATCH_VAR) !== 0) return BindingKind.Catch;
-  if ((flags & SymbolFlags.IMPORT) !== 0) return BindingKind.Import;
+  if ((flags & SymbolFlags.ANY_IMPORT) !== 0) return BindingKind.Import;
   if ((flags & SymbolFlags.CLASS) !== 0) return BindingKind.Class;
   if ((flags & SymbolFlags.FUNCTION) !== 0) return BindingKind.Function;
   if (
@@ -98,6 +98,7 @@ export function deriveBindingKind(flags) {
     return (flags & SymbolFlags.CONST_VAR) !== 0 ? BindingKind.Const : BindingKind.Let;
   }
   if ((flags & SymbolFlags.FUNCTION_SCOPED_VAR) !== 0) return BindingKind.Var;
+  if ((flags & SymbolFlags.NAMESPACE_MODULE) !== 0) return BindingKind.Namespace;
   return BindingKind.Type;
 }
 
