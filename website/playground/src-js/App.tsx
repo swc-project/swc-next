@@ -21,7 +21,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { CSSProperties, KeyboardEvent } from "react";
 import swcLogo from "../../docs/docs/public/images/swc.png";
-import AstTree from "./components/AstTree";
+import { stringify } from "./ast";
+import AstPanel from "./components/AstPanel";
 import CodeEditor, { type Editor } from "./components/CodeEditor";
 import OptionsPanel from "./components/OptionsPanel";
 import SemanticView from "./components/SemanticView";
@@ -31,6 +32,8 @@ import SourceMapPanel, {
   useSourceMapView,
 } from "./components/SourceMapPanel";
 import {
+  astJsonAtom,
+  astPositionsAtom,
   sourceAtom,
   optionsAtom,
   themeAtom,
@@ -55,19 +58,6 @@ import { useCompiler } from "./useCompiler";
 const TABS = ["code", "ast", "semantic"] as const;
 const commit = process.env.SWC_COMMIT;
 
-function stringify(value: unknown) {
-  return JSON.stringify(
-    value,
-    (_, item) =>
-      typeof item === "bigint"
-        ? `${item}n`
-        : item instanceof RegExp
-          ? item.toString()
-          : item,
-    2,
-  );
-}
-
 export default function App() {
   useCompiler();
   const input = useRef<Editor | null>(null);
@@ -76,6 +66,8 @@ export default function App() {
   const options = useAtomValue(optionsAtom);
   const [theme, setTheme] = useAtom(themeAtom);
   const [tab, setTab] = useAtom(tabAtom);
+  const astJson = useAtomValue(astJsonAtom);
+  const astPositions = useAtomValue(astPositionsAtom);
   const canPreviewMap = tab === "code" && options.sourceMap;
   const [savedMapView, setMapView] = useSourceMapView(options.sourceMap);
   const mapView = canPreviewMap ? savedMapView : null;
@@ -137,7 +129,7 @@ export default function App() {
   function serializeOutput() {
     if (!result) return "";
     if (tab === "code") return result.code;
-    if (tab === "ast") return stringify(result.ast);
+    if (tab === "ast") return stringify(result.ast, !astJson || astPositions);
     return stringify(result.semantic);
   }
   async function copyOutput() {
@@ -476,7 +468,7 @@ export default function App() {
                   <span>Loading WebAssembly compiler…</span>
                 </div>
               ) : tab === "ast" ? (
-                <AstTree />
+                <AstPanel input={input} ast={result.ast} />
               ) : tab === "semantic" ? (
                 <SemanticView />
               ) : hasErrors ? (
@@ -524,7 +516,9 @@ export default function App() {
             </div>
             <div className="flex h-9 shrink-0 items-center gap-2.5 border-t border-border px-5 text-xs whitespace-nowrap text-muted tabular-nums @max-[410px]:gap-1 @max-[410px]:px-3">
               {tab === "ast" ? (
-                <span className="truncate">Click a node to locate source</span>
+                <span className="truncate">
+                  Hover to preview · Click to locate source
+                </span>
               ) : tab === "semantic" ? (
                 <span className="truncate">
                   Hover or click to highlight bindings

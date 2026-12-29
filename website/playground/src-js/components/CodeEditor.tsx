@@ -18,23 +18,52 @@ globalThis.MonacoEnvironment = {
     ),
 };
 
+// Use the same token colors for Monaco and the ESTree view.
+export const editorPalette = {
+  dark: {
+    foreground: "#d0d6e0",
+    keyword: "#bab6e3",
+    string: "#b5c8b4",
+    number: "#d4ba8c",
+    type: "#d0c8ad",
+    selection: "#35364b",
+  },
+  light: {
+    foreground: "#000000",
+    keyword: "#0000ff",
+    string: "#a31515",
+    number: "#098658",
+    type: "#008080",
+    selection: "#add6ff",
+  },
+};
+
+function tokenRules(colors: typeof editorPalette.dark) {
+  return [
+    { token: "keyword", foreground: colors.keyword },
+    { token: "string", foreground: colors.string },
+    { token: "number", foreground: colors.number },
+    { token: "type.identifier", foreground: colors.type },
+    { token: "string.key.json", foreground: colors.foreground },
+    { token: "string.value.json", foreground: colors.string },
+    { token: "keyword.json", foreground: colors.keyword },
+  ];
+}
+
 monaco.editor.defineTheme("workspace-dark", {
   base: "vs-dark",
   inherit: true,
   rules: [
     { token: "comment", foreground: "8a8f98" },
-    { token: "keyword", foreground: "bab6e3" },
-    { token: "string", foreground: "b5c8b4" },
-    { token: "number", foreground: "d4ba8c" },
-    { token: "type.identifier", foreground: "d0c8ad" },
+    ...tokenRules(editorPalette.dark),
   ],
   colors: {
     "editor.background": "#0b0c0d",
-    "editor.foreground": "#d0d6e0",
+    "editor.foreground": editorPalette.dark.foreground,
     "editorLineNumber.foreground": "#747983",
     "editorLineNumber.activeForeground": "#a2a6af",
     "editor.lineHighlightBackground": "#111214",
-    "editor.selectionBackground": "#35364b",
+    "editor.selectionBackground": editorPalette.dark.selection,
     "editor.inactiveSelectionBackground": "#272936",
     "editorWidget.background": "#191a1b",
     "editorWidget.border": "#292c31",
@@ -43,9 +72,11 @@ monaco.editor.defineTheme("workspace-dark", {
 monaco.editor.defineTheme("workspace-light", {
   base: "vs",
   inherit: true,
-  rules: [],
+  rules: tokenRules(editorPalette.light),
   colors: {
     "editor.background": "#ffffff",
+    "editor.foreground": editorPalette.light.foreground,
+    "editor.selectionBackground": editorPalette.light.selection,
     "editor.lineHighlightBackground": "#f7f7f8",
     "editorLineNumber.foreground": "#797d85",
   },

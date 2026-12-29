@@ -19,9 +19,7 @@
   --ring: #6e79d6;
   --green: #91b49e;
   --red: #df858b;
-  --ast-key: #b1b5c1;
   --ast-type: #c9bbe5;
-  --ast-string: #a8c3a0;
   --ast-number: #d4ba8c;
   font-feature-settings: "cv01", "ss03";
   font-optical-sizing: auto;
@@ -46,9 +44,7 @@
   --ring: #5e6ad2;
   --green: #437b55;
   --red: #b84550;
-  --ast-key: #565d70;
   --ast-type: #8653a0;
-  --ast-string: #47793d;
   --ast-number: #9b6830;
 }
 
@@ -65,9 +61,7 @@
   --color-input: var(--input);
   --color-accent: var(--accent);
   --color-ring: var(--ring);
-  --color-ast-key: var(--ast-key);
   --color-ast-type: var(--ast-type);
-  --color-ast-string: var(--ast-string);
   --color-ast-number: var(--ast-number);
   --color-success: var(--green);
   --color-error: var(--red);
@@ -164,6 +158,15 @@
   .options-panel details[open]::details-content {
     grid-template-rows: 1fr;
   }
+}
+
+.ast-json-focus {
+  background: color-mix(in srgb, var(--vscode-editor-selectionBackground) 55%, transparent);
+}
+
+.ast-preview {
+  background: var(--vscode-editor-selectionBackground);
+  border-radius: 2px;
 }
 
 .source-map-hit {
