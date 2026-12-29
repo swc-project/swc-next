@@ -76,6 +76,21 @@ fn render(source: &str, options: Options, config: &str) -> String {
 }
 
 #[test]
+fn css_objects() {
+    let jsx = Options {
+        lang: Lang::Jsx,
+        ..Default::default()
+    };
+    let output = render(
+        "const p = 'red'; export function App({background}) { return <div css={{background, get color() { return p; }}} />; }",
+        jsx,
+        "{}",
+    );
+    assert!(output.contains("$_css={{"));
+    assert!(output.find("return p;").unwrap() < output.find("var _StyledDiv").unwrap());
+}
+
+#[test]
 fn explicit_config() {
     let options = Options::default();
     let output = render(

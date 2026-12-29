@@ -240,7 +240,16 @@ impl<'a> CssProp<'_, 'a> {
         let p = ident(self.ast, "p");
         member(self.ast, p, self.ast.get_utf8(name))
     }
-    fn object(&mut self, obj: ObjectExpression, attrs: &mut Vec<JsxAttributeItem>) {
+    fn object(&mut self, obj: ObjectExpression, attrs: &mut Vec<JsxAttributeItem>) -> Expr {
+        // Keep methods and accessors in their original lexical scope, outside
+        // the generated props callback.
+        if obj.properties(self.ast).iter().any(|slot| {
+            let prop = self.ast.get_node_in_sub_range(slot);
+            matches!(self.ast.object_property_kind_data(prop), ObjectPropertyKindData::ObjectProperty(p)
+                if p.method(self.ast) || p.kind(self.ast) != PropertyKind::Init)
+        }) {
+            return self.forward(Expr::ObjectExpression(obj), attrs);
+        }
         for slot in obj.properties(self.ast).iter() {
             match self
                 .ast
@@ -249,7 +258,8 @@ impl<'a> CssProp<'_, 'a> {
                 ObjectPropertyKindData::SpreadElement(s) => {
                     let e = s.argument(self.ast);
                     if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
-                        self.object(o, attrs);
+                        let value = self.object(o, attrs);
+                        s.set_argument(self.ast, value);
                     } else {
                         let e = self.forward(e, attrs);
                         s.set_argument(self.ast, e);
@@ -266,11 +276,9 @@ impl<'a> CssProp<'_, 'a> {
                     }
                     let e = p.value(self.ast);
                     if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
-                        self.object(o, attrs);
-                    } else if !is_literal(self.ast, e)
-                        && !p.method(self.ast)
-                        && p.kind(self.ast) == PropertyKind::Init
-                    {
+                        let value = self.object(o, attrs);
+                        p.set_value(self.ast, value);
+                    } else if !is_literal(self.ast, e) {
                         let e = self.forward(e, attrs);
                         p.set_value(self.ast, e);
                         p.set_shorthand(self.ast, false);
@@ -278,6 +286,7 @@ impl<'a> CssProp<'_, 'a> {
                 }
             }
         }
+        Expr::ObjectExpression(obj)
     }
     fn css_tag(&self, expr: Expr) -> bool {
         if self.bindings.import(self.ast, expr) == Some(Import::Css) {
@@ -328,7 +337,7 @@ impl<'a> CssProp<'_, 'a> {
                 match self.ast.expr_data(e) {
                     ExprData::ObjectExpression(o) => {
                         let start = attrs.len();
-                        self.object(o, attrs);
+                        let e = self.object(o, attrs);
                         let style = if attrs.len() == start {
                             e
                         } else {
