@@ -264,7 +264,7 @@ impl<'a> Formatter<'a, '_> {
             end,
             contents,
         } = content;
-        let empty = contents.trim_ascii().is_empty();
+        let empty = contents.trim_ascii_start().is_empty();
         let collapse = end.is_some()
             && match self.dialect() {
                 Dialect::Xml => contents.is_empty(),

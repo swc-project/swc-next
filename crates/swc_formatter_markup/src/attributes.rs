@@ -69,12 +69,12 @@ impl<'a> Formatter<'a, '_> {
                 .split_whitespace()
                 .collect::<std::collections::HashSet<_>>()
         });
-        w.group_with_id(
-            (separate || line_comment || own_line).into(),
-            opening.group,
-            |w| {
-                w.text("<");
-                w.text(name);
+        // XML may break before the final bracket even without attributes.
+        let can_break = count != 0 || self.dialect() == Dialect::Xml;
+        let write = |w: &mut Writer<'a>| {
+            w.text("<");
+            w.text(name);
+            if count != 0 {
                 w.indent(|w| {
                     let mut previous = None;
                     for attr in attributes {
@@ -89,9 +89,7 @@ impl<'a> Formatter<'a, '_> {
                         } else {
                             w.line();
                         }
-                        let key = attr
-                            .find(T(K::AttributeName))
-                            .map_or("", |n| n.text(self.source));
+                        let key = attr.attribute_name(self.source).unwrap_or("");
                         if attr.damaged
                             || attr.kind == T(K::Comment)
                             || ignored
@@ -108,6 +106,15 @@ impl<'a> Formatter<'a, '_> {
                         } else {
                             let key = self.attribute_name(key, &opening);
                             if let Some(value) = attr.attribute_value() {
+                                if self.dialect() == Dialect::Xml {
+                                    xml::attribute(
+                                        attr.text(self.source),
+                                        key,
+                                        value.text(self.source),
+                                        w,
+                                    );
+                                    continue;
+                                }
                                 if self.dialect() == Dialect::Svelte
                                     && self.svelte_attribute(key, value, w)?
                                 {
@@ -123,42 +130,52 @@ impl<'a> Formatter<'a, '_> {
                     }
                     Ok::<_, EmbeddedError>(())
                 })?;
-                if closing {
-                    if opening.marker != EndMarker::Own
-                        || count == 0 && self.dialect() != Dialect::Xml
-                        || self.options.bracket_same_line
-                            && !line_comment
-                            && self.dialect() != Dialect::Astro
-                    {
-                        w.space();
-                    } else {
-                        w.line();
-                    }
-                    if opening.marker != EndMarker::Deferred {
-                        w.text("/>");
-                    }
-                } else if opening.bracket != Bracket::Deferred {
-                    if !script_src
-                        && (count != 0 || self.dialect() == Dialect::Xml)
-                        && ((!self.options.bracket_same_line || opening.shape == Content::Tight)
-                            && opening.bracket != Bracket::Preserve
-                            || line_comment)
-                    {
-                        w.soft_line();
-                    }
-                    w.text(">");
-                    if self.dialect() == Dialect::Svelte
-                        && self.options.bracket_same_line
-                        && opening.shape == Content::Empty
-                        && count > 0
+            }
+            if closing {
+                if opening.marker != EndMarker::Own
+                    || !can_break
+                    || self.options.bracket_same_line
                         && !line_comment
-                    {
-                        w.soft_line();
-                    }
+                        && self.dialect() != Dialect::Astro
+                {
+                    w.space();
+                } else {
+                    w.line();
                 }
-                Ok(())
-            },
-        )
+                if opening.marker != EndMarker::Deferred {
+                    w.text("/>");
+                }
+            } else if opening.bracket != Bracket::Deferred {
+                if !script_src
+                    && can_break
+                    && ((!self.options.bracket_same_line || opening.shape == Content::Tight)
+                        && opening.bracket != Bracket::Preserve
+                        || line_comment)
+                {
+                    w.soft_line();
+                }
+                w.text(">");
+                if self.dialect() == Dialect::Svelte
+                    && self.options.bracket_same_line
+                    && opening.shape == Content::Empty
+                    && count > 0
+                    && !line_comment
+                {
+                    w.soft_line();
+                }
+            }
+            Ok(())
+        };
+        // A named group can still control the edges of a hugged interpolation.
+        if can_break || opening.group.is_some() {
+            w.group_with_id(
+                (separate || line_comment || own_line).into(),
+                opening.group,
+                write,
+            )
+        } else {
+            write(w)
+        }
     }
 
     fn attribute_interpolations(
@@ -276,15 +293,6 @@ impl<'a> Formatter<'a, '_> {
         let tag = opening.name;
         let raw = node.text(self.source);
         let value = unquote(raw);
-        if self.dialect() == Dialect::Xml {
-            // A newline inside a quoted value is data, not a layout break.
-            if raw.contains('\r') {
-                w.text(raw.replace("\r\n", "\n").replace('\r', "\n"));
-            } else {
-                w.text(raw);
-            }
-            return Ok(());
-        }
         // A substitution may supply an entire unquoted value. Keep quoted
         // values on the ordinary quote path, without parsing them as code.
         let has_slot = self.contains_slot(raw);
@@ -374,17 +382,32 @@ impl<'a> Formatter<'a, '_> {
         }
         let single = self.options.jsx_single_quote
             && matches!(self.dialect(), Dialect::Astro | Dialect::Svelte);
-        // Only values containing both kinds of quote need counting and escaping.
-        let (quote, escape) = match (value.contains('"'), value.contains('\'')) {
-            (false, false) if single => ("'", false),
-            (false, _) => ("\"", false),
-            (true, false) => ("'", false),
-            (true, true) => {
-                let prefer_single =
-                    value.matches('"').count() + usize::from(single) > value.matches('\'').count();
-                (if prefer_single { "'" } else { "\"" }, true)
-            }
+        let (preferred, alternate) = if single { ("'", "\"") } else { ("\"", "'") };
+        // A plain quoted value cannot contain its own delimiter. Interpolations
+        // returned above, and decoding a quote entity shortens the value.
+        let original_quote = if raw.len() == value.len() + 2 {
+            raw.get(..1)
+        } else {
+            None
         };
+        let available = |quote: &str| original_quote == Some(quote) || !value.contains(quote);
+        let (quote, escape) = if available(preferred) {
+            (preferred, false)
+        } else if available(alternate) {
+            (alternate, false)
+        } else if value.matches(preferred).count() > value.matches(alternate).count() {
+            (alternate, true)
+        } else {
+            (preferred, true)
+        };
+        // Keep the existing width boundaries for Unicode text.
+        if original_quote == Some(quote)
+            && raw.is_ascii()
+            && (key != "class" || has_normalized_class_spacing(value))
+        {
+            w.literal_text(raw);
+            return Ok(());
+        }
         w.text(quote);
         if escape {
             w.literal_text(value.replace(quote, if quote == "\"" { "&quot;" } else { "&apos;" }));
@@ -416,6 +439,19 @@ impl<'a> Formatter<'a, '_> {
         w.text(quote);
         Ok(())
     }
+}
+
+// All dialects preserve single spaces between class names. Leave
+// other whitespace, including newlines, to the dialect's formatter.
+fn has_normalized_class_spacing(value: &str) -> bool {
+    let mut after_space = true;
+    for byte in value.bytes() {
+        if byte.is_ascii_whitespace() && (after_space || byte != b' ') {
+            return false;
+        }
+        after_space = byte == b' ';
+    }
+    !after_space
 }
 
 fn write_quoted<'a>(doc: Doc<'a>, w: &mut Writer<'a>) {

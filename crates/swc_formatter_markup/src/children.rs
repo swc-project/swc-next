@@ -267,8 +267,8 @@ impl<'a> Formatter<'a, '_> {
                         nodes = rest;
                     }
                 }
-                let text = node.text(self.source);
                 if matches!(node.kind, T(K::Text | K::Rcdata)) {
+                    let text = node.text(self.source);
                     let left = text.trim_ascii_start();
                     let trimmed = left.trim_ascii_end();
                     if trimmed.is_empty() {
@@ -278,9 +278,10 @@ impl<'a> Formatter<'a, '_> {
                     node.span.end = node.span.start + trimmed.len() as u32;
                 }
                 let comment = previous;
+                let mut current_comment = node.comment(self.source);
                 let mut verbatim = node.damaged || comment == Some("prettier-ignore");
                 if (self.dialect() != Dialect::Svelte || flow == Flow::Root)
-                    && node.comment(self.source) == Some("prettier-ignore-start")
+                    && current_comment == Some("prettier-ignore-start")
                 {
                     verbatim = true;
                     while let Some((next, rest)) = split(nodes) {
@@ -290,8 +291,9 @@ impl<'a> Formatter<'a, '_> {
                             break;
                         }
                     }
+                    current_comment = node.comment(self.source);
                 }
-                previous = node.comment(self.source);
+                previous = current_comment;
                 let position = Position {
                     top: flow == Flow::Root,
                     comment,
@@ -341,20 +343,20 @@ impl<'a> Formatter<'a, '_> {
 
     fn write_children<'t>(
         &self,
-        children: impl Iterator<Item = Child<'t>>,
+        mut children: impl Iterator<Item = Child<'t>>,
         flow: Flow,
         tail: Tail<'a>,
         w: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let mut children = children.peekable();
+        let mut next = children.next();
         let mut previous = None;
         let mut before = Gap::None;
         let mut previous_group = None;
-        while let Some(mut child) = children.next() {
+        while let Some(mut child) = next {
             if flow == Flow::Fragment && previous.is_none() && child.node.span.start != 0 {
                 w.space();
             }
-            let next = children.peek().copied();
+            next = children.next();
             if self.html_layout() {
                 let after = next.map_or(Gap::None, |next| self.html_gap(child, next, flow));
                 child.position.marker = if matches!(after, Gap::Tag | Gap::HardTag)
@@ -590,10 +592,8 @@ impl<'a> Formatter<'a, '_> {
             return Gap::Space;
         }
         if gap
-            .split_inclusive('\n')
-            .filter(|s| s.ends_with('\n'))
-            .nth(1)
-            .is_some()
+            .split_once('\n')
+            .is_some_and(|(_, rest)| rest.contains('\n'))
         {
             return Gap::Blank;
         }
@@ -773,25 +773,26 @@ impl<'a> Formatter<'a, '_> {
 }
 
 pub(super) fn words<'a>(text: &'a str, end: Option<&'a str>, w: &mut Writer<'a>) {
-    let word = |w: &mut Writer<'a>, value: &'a str, last: bool| {
+    let last_word = |w: &mut Writer<'a>, value: &'a str| {
         w.text(value);
-        if last && let Some(name) = end {
+        if let Some(name) = end {
             w.text("</");
             w.text(name);
         }
     };
     if !has_space(text) {
-        word(w, text, true);
+        last_word(w, text);
         return;
     }
     w.fill(|w| {
-        let mut words = text.split_ascii_whitespace().peekable();
-        while let Some(value) = words.next() {
-            let last = words.peek().is_none();
-            w.fill_entry(|w| word(w, value, last));
-            if !last {
-                w.fill_entry(|w| w.line());
-            }
+        let mut words = text.split_ascii_whitespace();
+        let Some(last) = words.next_back() else {
+            return;
+        };
+        for word in words {
+            w.fill_entry(|w| w.text(word));
+            w.fill_entry(Writer::line);
         }
+        w.fill_entry(|w| last_word(w, last));
     });
 }
