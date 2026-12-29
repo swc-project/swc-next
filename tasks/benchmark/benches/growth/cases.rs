@@ -91,7 +91,7 @@ pub const CSS_FORMAT: Case = Case {
 
 pub const GRAPHQL_PARSE: Case = Case {
     input: graphql_fields,
-    run: |source| swc_next_graphql_parser::parse(source, consume),
+    run: |source| swc_next_graphql_parser::parse(source, swc_next_graphql_parser::events(consume)),
 };
 
 pub const GRAPHQL_FORMAT: Case = Case {

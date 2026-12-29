@@ -3,7 +3,7 @@
 use memchr::{memchr, memchr2};
 use swc_next_simd::{cmp::SimdPartialEq, memchr::memchr4, u8x16};
 
-use crate::{ErrorKind, Event, EventKind, Owner, Sink, Span, SyntaxKind as K, recovery};
+use crate::{ErrorKind, Event, EventKind, Owner, Span, SyntaxKind as K, recovery};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum LexError {
@@ -40,27 +40,28 @@ impl Token {
 
     /// Delay comments and commas until the grammar has closed any preceding
     /// regions. Only a gap containing non-whitespace trivia needs a second pass.
-    pub(super) fn trivia(
+    pub(super) fn trivia<E>(
         &mut self,
         bytes: &[u8],
         previous_end: u32,
         context: K,
-        sink: &mut (impl Sink + ?Sized),
-    ) {
+        emit: &mut impl FnMut(Event) -> Result<(), E>,
+    ) -> Result<(), E> {
         if self.has_trivia {
-            self.emit_trivia(bytes, previous_end, context, sink);
+            self.emit_trivia(bytes, previous_end, context, emit)?;
             self.has_trivia = false;
         }
+        Ok(())
     }
 
     #[cold]
-    fn emit_trivia(
+    fn emit_trivia<E>(
         &self,
         bytes: &[u8],
         previous_end: u32,
         context: K,
-        sink: &mut (impl Sink + ?Sized),
-    ) {
+        emit: &mut impl FnMut(Event) -> Result<(), E>,
+    ) -> Result<(), E> {
         // The lookahead already checked this gap. Search for markers and
         // skip whole comments so commas inside them stay part of the comment.
         let mut cursor = previous_end as usize;
@@ -72,15 +73,16 @@ impl Token {
             } else {
                 (K::Comma, start + 1)
             };
-            sink.event(Event {
+            emit(Event {
                 kind: EventKind::Token {
                     kind,
                     owner: Owner::new(context),
                 },
                 span: (start as u32..end as u32).into(),
-            });
+            })?;
             cursor = end;
         }
+        Ok(())
     }
 }
 

@@ -1,10 +1,10 @@
 //! Parse GraphQL operations, fragments and schema definitions as syntax events.
 //!
-//! Use [`parse`] with a closure or [`parse_with`] with a custom [`Sink`].
+//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
 //! Tokens preserve the original spelling, including comments and commas.
 //! Whitespace and byte order marks between tokens remain in the source.
 //! [`Owner`] distinguishes names such as fields and aliases without a syntax tree.
-//! Both entry points also accept experimental fragment arguments.
+//! The parser also accepts experimental fragment arguments.
 //!
 //! Syntax errors are events. The parser closes incomplete regions and tries
 //! to resume at the next definition. The parser tracks up to 128 nested
@@ -14,7 +14,7 @@
 //! individual escapes. The parser does not resolve names or validate a schema.
 //!
 //! ```
-//! use swc_next_graphql_parser::{Event, EventKind, Sink, Span, SyntaxKind, parse_with, span_text};
+//! use swc_next_graphql_parser::{Event, EventKind, Sink, Span, SyntaxKind, parse, span_text};
 //!
 //! #[derive(Default)]
 //! struct Aliases(Vec<Span>);
@@ -31,7 +31,7 @@
 //!
 //! let source = "{ title: name }";
 //! let mut aliases = Aliases::default();
-//! parse_with(source, &mut aliases);
+//! parse(source, &mut aliases);
 //! assert_eq!(span_text(source, aliases.0[0]), "title");
 //! ```
 
@@ -43,7 +43,8 @@ mod recovery;
 mod syntax;
 
 pub use lexer::decode_escape;
-pub use parser::parse_with;
+pub use parser::parse;
+pub use swc_next_event_parser::Response;
 pub use syntax::{Owner, Region, SyntaxKind};
 
 /// Half-open UTF-8 byte offsets into the original input.
@@ -55,33 +56,14 @@ pub fn span_text(source: &str, span: impl Into<Span>) -> &str {
     &source[span.start as usize..span.end as usize]
 }
 
-/// Parse one GraphQL document, calling `emit` for each event in source order.
-///
-/// # Panics
-///
-/// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse(source: &str, mut emit: impl FnMut(Event)) {
-    parse_with(source, &mut emit);
-}
-
-/// Receives events synchronously in source order. Closures can also be sinks.
-pub trait Sink {
-    fn event(&mut self, event: Event);
-}
-
-impl<F: FnMut(Event)> Sink for F {
-    #[inline]
-    fn event(&mut self, event: Event) {
-        self(event);
-    }
-}
+swc_next_event_parser::define_sink!(Event);
 
 /// A syntax event in the original document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub kind: EventKind,
-    /// Tokens have disjoint, nonempty spans. Region boundaries and errors
-    /// have zero width. Use [`span_text`] to read gaps between events.
+    /// Only token events consume input. Their spans are disjoint and
+    /// nonempty. Region boundaries have zero width.
     pub span: Span,
 }
 
@@ -95,8 +77,8 @@ pub enum EventKind {
     End(Region),
     /// A source token and its grammatical context.
     Token { kind: SyntaxKind, owner: Owner },
-    /// A missing token or malformed syntax. Diagnostics are best effort and
-    /// parsing continues after an error.
+    /// Covers the offending token or the empty insertion point for missing
+    /// syntax. If parsing continues, the parser still emits tokens as usual.
     Error(ErrorKind),
 }
 

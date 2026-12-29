@@ -198,9 +198,12 @@ mod parser_benches {
 
     #[inline(never)]
     fn parse_graphql(source: &str) {
-        swc_next_graphql_parser::parse(source, |event| {
-            black_box(event);
-        });
+        swc_next_graphql_parser::parse(
+            source,
+            swc_next_graphql_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]

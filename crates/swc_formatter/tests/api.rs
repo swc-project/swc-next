@@ -4623,6 +4623,14 @@ fn graphql_documents() {
     let source = "query { f(x: \"😀\") ? }";
     let error = format(source, FormatOptions::default()).unwrap_err();
     assert_eq!(error.span, text_range(source, "?"));
+
+    let source = "query { f(a:3# comment\n}";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, (13..13).into());
+
+    let source = "query { f(a: 1e+) }";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "1e+"));
 }
 
 #[test]

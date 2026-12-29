@@ -34,26 +34,33 @@ fn record(source: &str) -> Document<'_> {
         s.chars()
             .all(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{feff}'))
     };
-    parse(source, |event| {
-        let span = event.span;
-        assert!(whitespace(span_text(source, end..span.start)));
-        let text = span_text(source, span);
-        assert_eq!(
-            text.is_empty(),
-            !matches!(event.kind, EventKind::Token { .. })
-        );
-        end = span.end;
-        match event.kind {
-            EventKind::Start(region) => stack.push((region, span.start)),
-            EventKind::End(region) => {
-                let (open, start) = stack.pop().unwrap();
-                assert_eq!(open, region);
-                doc.regions.push((region, span_text(source, start..end)));
+    parse(
+        source,
+        super::events(|event| {
+            let span = event.span;
+            assert!(whitespace(span_text(source, end..span.start)));
+            let text = span_text(source, span);
+            end = span.start;
+            match event.kind {
+                EventKind::Start(region) => {
+                    assert!(text.is_empty());
+                    stack.push((region, span.start));
+                }
+                EventKind::End(region) => {
+                    assert!(text.is_empty());
+                    let (open, start) = stack.pop().unwrap();
+                    assert_eq!(open, region);
+                    doc.regions.push((region, span_text(source, start..end)));
+                }
+                EventKind::Token { kind, owner } => {
+                    assert!(!text.is_empty());
+                    end = span.end;
+                    doc.tokens.push((kind, text, owner));
+                }
+                EventKind::Error(kind) => doc.errors.push((span.start, kind)),
             }
-            EventKind::Token { kind, owner } => doc.tokens.push((kind, text, owner)),
-            EventKind::Error(kind) => doc.errors.push((span.start, kind)),
-        }
-    });
+        }),
+    );
     assert!(stack.is_empty());
     assert!(whitespace(&source[end as usize..]));
     doc
@@ -63,6 +70,36 @@ fn valid(source: &str) -> Document<'_> {
     let doc = record(source);
     assert_eq!(doc.errors, []);
     doc
+}
+
+#[test]
+fn early_termination() {
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let source = "{ user { # profile\n name } }";
+    let mut last = None;
+    let sink = super::events(|event| {
+        last = Some(event.kind);
+        if matches!(
+            event.kind,
+            EventKind::Token {
+                kind: K::Comment,
+                ..
+            }
+        ) {
+            return Break(span_text(source, event.span));
+        }
+        Continue(())
+    });
+    let result = parse(source, sink);
+    assert_eq!(result, Break("# profile"));
+    assert!(matches!(
+        last,
+        Some(EventKind::Token {
+            kind: K::Comment,
+            ..
+        })
+    ));
 }
 
 #[test]

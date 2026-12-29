@@ -2,31 +2,36 @@
 //! an introducer or leaves the next token to its enclosing production.
 
 use crate::{
-    ErrorKind, Event, EventKind, Owner, Region, Sink, SyntaxKind as K, lexer, recovery, span_text,
+    ErrorKind, Event, EventKind, Owner, Region, Response, Sink, SyntaxKind as K, lexer, recovery,
+    span_text,
 };
 
-/// Parse a GraphQL document with a custom [`Sink`].
+/// Parse a GraphQL document in source order.
 ///
 /// # Panics
 ///
 /// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
+pub fn parse<R: Response>(source: &str, sink: impl Sink<R>) -> R {
+    R::from_result(document(source, crate::emitter(sink)))
+}
+
+fn document<E>(source: &str, emit: impl FnMut(Event) -> Result<(), E>) -> Result<(), E> {
     u32::try_from(source.len()).expect("GraphQL source exceeds u32::MAX bytes");
     let mut parser = Parser {
         source,
-        sink,
+        emit,
         token: lexer::scan(source, 0),
         end: 0,
         depth: 0,
         delimiters: recovery::Delimiters::BalancedUntil(0),
     };
     if parser.token.kind == K::Eof {
-        parser.missing(K::Definition);
+        parser.missing(K::Definition)?;
     }
     while parser.token.kind != K::Eof {
-        parser.definition();
+        parser.definition()?;
     }
-    parser.trivia(K::Document);
+    parser.trivia(K::Document)
 }
 
 #[derive(Clone, Copy)]
@@ -43,9 +48,9 @@ struct ValueContext {
     owner: K,
 }
 
-struct Parser<'src, 'sink, S: ?Sized> {
+struct Parser<'src, S> {
     source: &'src str,
-    sink: &'sink mut S,
+    emit: S,
     token: lexer::Token,
     // The last significant token ends a production even when lookahead
     // has already crossed comments, commas or CRLF.
@@ -54,7 +59,7 @@ struct Parser<'src, 'sink, S: ?Sized> {
     delimiters: recovery::Delimiters,
 }
 
-impl<S: Sink + ?Sized> Parser<'_, '_, S> {
+impl<E, S: FnMut(Event) -> Result<(), E>> Parser<'_, S> {
     fn text(&self) -> &str {
         span_text(self.source, self.token.span)
     }
@@ -74,11 +79,12 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         lexer::scan(self.source, self.token.span.end)
     }
 
-    fn commit_name(&mut self, context: K, next: lexer::Token) {
+    fn commit_name(&mut self, context: K, next: lexer::Token) -> Result<(), E> {
         debug_assert_eq!(self.token.kind, K::Ident);
-        self.trivia(K::Document);
-        self.emit_token(K::Ident, Owner::new(context).child(K::Name));
+        self.trivia(K::Document)?;
+        self.emit_token(K::Ident, Owner::new(context).child(K::Name))?;
         self.token = next;
+        Ok(())
     }
 
     fn on_new_line(&self) -> bool {
@@ -107,114 +113,127 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
             .unclosed(self.source.as_bytes(), open, self.token.span.end)
     }
 
-    fn boundary(&mut self, kind: EventKind, at: u32) {
-        self.sink.event(Event {
+    fn boundary(&mut self, kind: EventKind, at: u32) -> Result<(), E> {
+        (self.emit)(Event {
             kind,
             span: (at..at).into(),
-        });
+        })
     }
 
-    fn missing(&mut self, kind: K) {
-        self.boundary(EventKind::Error(ErrorKind::Expected(kind)), self.end);
+    fn emit_token_error(&mut self, error: ErrorKind) -> Result<(), E> {
+        (self.emit)(Event {
+            kind: EventKind::Error(error),
+            span: self.token.span,
+        })
     }
 
-    fn error_at_token(&mut self, error: ErrorKind) {
-        self.trivia(K::Document);
-        self.boundary(EventKind::Error(error), self.token.span.start);
-    }
-
-    fn unexpected(&mut self) {
-        if self.token.error.is_none() {
-            self.error_at_token(ErrorKind::Unexpected);
-        }
-        self.bump_as(K::Error, Owner::new(K::Document));
-    }
-
-    fn trivia(&mut self, context: K) {
-        self.token
-            .trivia(self.source.as_bytes(), self.end, context, self.sink);
-    }
-
-    fn start(&mut self, region: Region) {
-        self.trivia(K::Document);
-        self.boundary(EventKind::Start(region), self.token.span.start);
-    }
-
-    fn finish(&mut self, region: Region) {
-        self.boundary(EventKind::End(region), self.end);
-    }
-
-    fn bump_as(&mut self, kind: K, owner: Owner) {
-        if self.token.has_trivia_or_error() {
-            self.emit_pending(owner.kind);
-        }
-        self.emit_token(kind, owner);
-        self.token = lexer::scan(self.source, self.end);
+    fn missing(&mut self, kind: K) -> Result<(), E> {
+        self.boundary(EventKind::Error(ErrorKind::Expected(kind)), self.end)
     }
 
     #[cold]
-    fn emit_pending(&mut self, context: K) {
+    fn error_at_token(&mut self, error: ErrorKind) -> Result<(), E> {
+        self.trivia(K::Document)?;
+        self.emit_token_error(error)
+    }
+
+    fn unexpected(&mut self) -> Result<(), E> {
+        if self.token.error.is_none() {
+            self.error_at_token(ErrorKind::Unexpected)?;
+        }
+        self.bump_as(K::Error, Owner::new(K::Document))
+    }
+
+    fn trivia(&mut self, context: K) -> Result<(), E> {
+        self.token
+            .trivia(self.source.as_bytes(), self.end, context, &mut self.emit)
+    }
+
+    fn start(&mut self, region: Region) -> Result<(), E> {
+        self.trivia(K::Document)?;
+        self.boundary(EventKind::Start(region), self.token.span.start)
+    }
+
+    fn finish(&mut self, region: Region) -> Result<(), E> {
+        self.boundary(EventKind::End(region), self.end)
+    }
+
+    fn bump_as(&mut self, kind: K, owner: Owner) -> Result<(), E> {
+        if self.token.has_trivia_or_error() {
+            self.emit_pending(owner.kind)?;
+        }
+        self.emit_token(kind, owner)?;
+        self.token = lexer::scan(self.source, self.end);
+        Ok(())
+    }
+
+    #[cold]
+    fn emit_pending(&mut self, context: K) -> Result<(), E> {
         // A name or a directive location starts after the leading trivia.
         self.trivia(match context {
             K::Name | K::DirectiveLocation => K::Document,
             other => other,
-        });
+        })?;
         if let Some(error) = self.token.error {
-            self.boundary(EventKind::Error(error.into()), self.token.span.start);
+            self.emit_token_error(error.into())?;
         }
+        Ok(())
     }
 
-    fn emit_token(&mut self, kind: K, owner: Owner) {
-        self.sink.event(Event {
+    fn emit_token(&mut self, kind: K, owner: Owner) -> Result<(), E> {
+        (self.emit)(Event {
             kind: EventKind::Token { kind, owner },
             span: self.token.span,
-        });
+        })?;
         self.end = self.token.span.end;
+        Ok(())
     }
 
-    fn bump(&mut self, context: K) {
-        self.bump_as(self.token.kind, Owner::new(context));
+    fn bump(&mut self, context: K) -> Result<(), E> {
+        self.bump_as(self.token.kind, Owner::new(context))
     }
 
-    fn eat(&mut self, kind: K, context: K) -> bool {
+    fn eat(&mut self, kind: K, context: K) -> Result<bool, E> {
         if self.token.kind != kind {
-            return false;
+            return Ok(false);
         }
-        self.bump(context);
-        true
+        self.bump(context)?;
+        Ok(true)
     }
 
-    fn expect(&mut self, kind: K, context: K) {
-        if !self.eat(kind, context) {
-            self.missing(kind);
+    fn expect(&mut self, kind: K, context: K) -> Result<(), E> {
+        if !self.eat(kind, context)? {
+            self.missing(kind)?;
         }
+        Ok(())
     }
 
-    fn name(&mut self, context: K) {
-        self.name_in(Owner::new(context));
+    fn name(&mut self, context: K) -> Result<(), E> {
+        self.name_in(Owner::new(context))
     }
 
-    fn name_in(&mut self, context: Owner) {
+    #[inline]
+    fn name_in(&mut self, context: Owner) -> Result<(), E> {
         if self.token.kind == K::Ident {
-            self.bump_as(K::Ident, context.child(K::Name));
+            self.bump_as(K::Ident, context.child(K::Name))
         } else {
-            self.missing(K::Ident);
+            self.missing(K::Ident)
         }
     }
 
-    fn description(&mut self) {
+    fn description(&mut self) -> Result<(), E> {
         if self.token.kind == K::String {
-            self.bump_as(K::String, Owner::new(K::Description).child(K::StringValue));
+            self.bump_as(K::String, Owner::new(K::Description).child(K::StringValue))?;
         }
+        Ok(())
     }
 
-    fn definition(&mut self) {
+    fn definition(&mut self) -> Result<(), E> {
         if self.token.kind == K::String {
             if matches!(self.next_word(), "extend" | "") {
-                self.unexpected();
-                return;
+                return self.unexpected();
             }
-            self.description();
+            self.description()?;
         }
         match self.token.kind {
             K::LBrace => self.selection_set(),
@@ -230,147 +249,147 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         }
     }
 
-    fn operation(&mut self, keyword: K) {
+    fn operation(&mut self, keyword: K) -> Result<(), E> {
         self.bump_as(
             keyword,
             Owner::new(K::OperationDefinition).child(K::OperationType),
-        );
+        )?;
         if self.token.kind == K::Ident {
-            self.name(K::OperationDefinition);
+            self.name(K::OperationDefinition)?;
         }
-        self.variable_definitions();
-        self.directives(Values::Executable);
-        self.selection_set();
+        self.variable_definitions()?;
+        self.directives(Values::Executable)?;
+        self.selection_set()
     }
 
-    fn variable_definitions(&mut self) {
-        if !self.open_parameters(K::VariableDefinitions, K::VariableDefinition) {
-            return;
+    fn variable_definitions(&mut self) -> Result<(), E> {
+        if !self.open_parameters(K::VariableDefinitions, K::VariableDefinition)? {
+            return Ok(());
         }
         while matches!(self.token.kind, K::Dollar | K::String) {
-            self.trivia(K::VariableDefinitions);
-            self.start(Region::VariableDefinition);
-            self.description();
+            self.trivia(K::VariableDefinitions)?;
+            self.start(Region::VariableDefinition)?;
+            self.description()?;
             if self.token.kind != K::Dollar {
-                self.missing(K::Dollar);
-                self.finish(Region::VariableDefinition);
+                self.missing(K::Dollar)?;
+                self.finish(Region::VariableDefinition)?;
                 break;
             }
-            self.variable(K::VariableDefinition);
-            self.expect(K::Colon, K::VariableDefinition);
-            self.ty();
-            self.default_value();
-            self.directives(Values::Constant);
-            self.finish(Region::VariableDefinition);
+            self.variable(K::VariableDefinition)?;
+            self.expect(K::Colon, K::VariableDefinition)?;
+            self.ty()?;
+            self.default_value()?;
+            self.directives(Values::Constant)?;
+            self.finish(Region::VariableDefinition)?;
         }
-        self.expect(K::RParen, K::VariableDefinitions);
+        self.expect(K::RParen, K::VariableDefinitions)
     }
 
-    fn open_parameters(&mut self, list: K, item: K) -> bool {
+    fn open_parameters(&mut self, list: K, item: K) -> Result<bool, E> {
         if self.token.kind != K::LParen {
-            return false;
+            return Ok(false);
         }
         // The outer production owns trivia before '('. Only commas inside
         // the parentheses belong to the parameter list.
-        self.trivia(K::Document);
-        self.bump(list);
+        self.trivia(K::Document)?;
+        self.bump(list)?;
         if self.token.kind == K::RParen {
-            self.missing(item);
+            self.missing(item)?;
         }
-        true
+        Ok(true)
     }
 
-    fn fragment(&mut self) {
-        self.start(Region::Fragment);
-        self.bump_as(K::FragmentKw, Owner::new(K::FragmentDefinition));
+    fn fragment(&mut self) -> Result<(), E> {
+        self.start(Region::Fragment)?;
+        self.bump_as(K::FragmentKw, Owner::new(K::FragmentDefinition))?;
         if self.text() == "on" {
-            self.missing(K::FragmentName);
+            self.missing(K::FragmentName)?;
         } else {
-            self.name_in(Owner::new(K::FragmentDefinition).child(K::FragmentName));
+            self.name_in(Owner::new(K::FragmentDefinition).child(K::FragmentName))?;
         }
-        self.variable_definitions();
-        self.type_condition();
-        self.directives(Values::Executable);
-        self.selection_set();
-        self.finish(Region::Fragment);
+        self.variable_definitions()?;
+        self.type_condition()?;
+        self.directives(Values::Executable)?;
+        self.selection_set()?;
+        self.finish(Region::Fragment)
     }
 
-    fn type_condition(&mut self) {
+    fn type_condition(&mut self) -> Result<(), E> {
         if self.text() == "on" {
-            self.bump_as(K::OnKw, Owner::new(K::TypeCondition));
+            self.bump_as(K::OnKw, Owner::new(K::TypeCondition))?;
         } else {
-            self.missing(K::OnKw);
+            self.missing(K::OnKw)?;
         }
-        self.name(K::NamedType);
+        self.name(K::NamedType)
     }
 
-    fn selection_set(&mut self) {
+    fn selection_set(&mut self) -> Result<(), E> {
         if self.token.kind != K::LBrace {
-            self.missing(K::LBrace);
-            return;
+            return self.missing(K::LBrace);
         }
         self.nested(Region::SelectionSet, |p| {
             let open = p.token.span.start;
-            p.bump(K::SelectionSet);
+            p.bump(K::SelectionSet)?;
             while !p.at_definition(open) {
                 match p.token.kind {
-                    K::Ident => p.field(),
-                    K::Spread => p.spread(),
+                    K::Ident => p.field()?,
+                    K::Spread => p.spread()?,
                     K::RBrace | K::RBracket | K::RParen | K::Eof => break,
-                    _ => p.unexpected(),
+                    _ => p.unexpected()?,
                 }
             }
-            p.expect(K::RBrace, K::SelectionSet);
-        });
+            p.expect(K::RBrace, K::SelectionSet)
+        })
     }
 
-    fn field(&mut self) {
+    fn field(&mut self) -> Result<(), E> {
         let next = self.after_name();
         if next.kind == K::Colon {
-            self.commit_name(K::Alias, next);
-            self.bump(K::Alias);
-            self.name(K::Field);
+            self.commit_name(K::Alias, next)?;
+            self.bump(K::Alias)?;
+            self.name(K::Field)?;
         } else {
-            self.commit_name(K::Field, next);
+            self.commit_name(K::Field, next)?;
         }
-        self.arguments(Values::Executable);
-        self.directives(Values::Executable);
+        self.arguments(Values::Executable)?;
+        self.directives(Values::Executable)?;
         if self.token.kind == K::LBrace {
-            self.selection_set();
+            self.selection_set()?;
         }
+        Ok(())
     }
 
-    fn spread(&mut self) {
-        self.bump(K::Selection);
+    fn spread(&mut self) -> Result<(), E> {
+        self.bump(K::Selection)?;
         if self.token.kind == K::Ident && self.text() != "on" {
-            self.name_in(Owner::new(K::FragmentSpread).child(K::FragmentName));
-            self.arguments(Values::Executable);
-            self.directives(Values::Executable);
-            return;
+            self.name_in(Owner::new(K::FragmentSpread).child(K::FragmentName))?;
+            self.arguments(Values::Executable)?;
+            return self.directives(Values::Executable);
         }
         if self.text() == "on" {
-            self.type_condition();
+            self.type_condition()?;
         }
-        self.directives(Values::Executable);
-        self.selection_set();
+        self.directives(Values::Executable)?;
+        self.selection_set()
     }
 
-    fn directives(&mut self, values: Values) {
-        while self.eat(K::At, K::Directive) {
-            self.name(K::Directive);
-            self.arguments(values);
+    fn directives(&mut self, values: Values) -> Result<(), E> {
+        while self.eat(K::At, K::Directive)? {
+            self.name(K::Directive)?;
+            self.arguments(values)?;
         }
+        Ok(())
     }
 
-    fn arguments(&mut self, values: Values) {
+    fn arguments(&mut self, values: Values) -> Result<(), E> {
         if self.token.kind != K::LParen {
-            return;
+            return Ok(());
         }
-        self.start(Region::Arguments);
+        self.start(Region::Arguments)?;
         let open = self.token.span.start;
-        self.bump(K::Arguments);
+        self.bump(K::Arguments)?;
         if self.token.kind == K::RParen {
-            self.missing(K::Argument);
+            self.missing(K::Argument)?;
         }
         while self.token.kind == K::Ident {
             let next = self.after_name();
@@ -379,105 +398,105 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
             if next.kind != K::Colon && self.on_new_line() && self.unclosed(open) {
                 break;
             }
-            self.commit_name(K::Argument, next);
-            self.expect(K::Colon, K::Argument);
-            if self.missing_value_before_definition(open) || self.value(values) {
+            self.commit_name(K::Argument, next)?;
+            self.expect(K::Colon, K::Argument)?;
+            if self.missing_value_before_definition(open)? || self.value(values)? {
                 break;
             }
         }
-        self.expect(K::RParen, K::Arguments);
-        self.finish(Region::Arguments);
+        self.expect(K::RParen, K::Arguments)?;
+        self.finish(Region::Arguments)
     }
 
-    fn variable(&mut self, context: K) {
+    fn variable(&mut self, context: K) -> Result<(), E> {
         let region = Region::Variable {
             definition: context == K::VariableDefinition,
         };
-        self.start(region);
+        self.start(region)?;
         let variable = Owner::new(context).child(K::Variable);
-        self.bump_as(K::Dollar, variable);
-        self.name_in(variable);
-        self.finish(region);
+        self.bump_as(K::Dollar, variable)?;
+        self.name_in(variable)?;
+        self.finish(region)
     }
 
-    fn ty(&mut self) {
+    fn ty(&mut self) -> Result<(), E> {
         if self.token.kind == K::LBracket {
-            self.nested(Region::ListType, |p| {
-                p.bump(K::ListType);
-                p.ty();
-                if !p.eat(K::RBracket, K::ListType) {
-                    p.recover_list_type();
+            return self.nested(Region::ListType, |p| {
+                p.bump(K::ListType)?;
+                p.ty()?;
+                if !p.eat(K::RBracket, K::ListType)? {
+                    p.recover_list_type()?;
                 }
-                p.eat(K::Bang, K::NonNullType);
+                p.eat(K::Bang, K::NonNullType)?;
+                Ok(())
             });
-            return;
         }
         // A sibling declaration has its own ':' or argument list. Leave
         // the name to the caller, even when the preceding type is missing.
         if self.token.kind == K::Ident {
             let next = self.after_name();
             if matches!(next.kind, K::Colon | K::LParen) {
-                self.missing(K::Ident);
-                return;
+                return self.missing(K::Ident);
             }
-            self.commit_name(K::NamedType, next);
+            self.commit_name(K::NamedType, next)?;
         } else {
-            self.recover_type_name();
+            self.recover_type_name()?;
         }
-        self.eat(K::Bang, K::NonNullType);
+        self.eat(K::Bang, K::NonNullType)?;
+        Ok(())
     }
 
     // A contiguous run of invalid characters in a name is one type error.
     // Preserve the original token boundaries for the sink.
     #[cold]
-    fn recover_type_name(&mut self) {
+    fn recover_type_name(&mut self) -> Result<(), E> {
         if !self.token.is_unknown_char() {
-            self.missing(K::Ident);
-            return;
+            return self.missing(K::Ident);
         }
-        self.error_at_token(ErrorKind::Expected(K::Ident));
-        self.bump(K::NamedType);
+        self.error_at_token(ErrorKind::Expected(K::Ident))?;
+        self.bump(K::NamedType)?;
         while self.token.span.start == self.end && self.token.is_unknown_char() {
-            self.bump(K::NamedType);
+            self.bump(K::NamedType)?;
         }
+        Ok(())
     }
 
     // Commit to rejecting a malformed type suffix only if we can see its
     // closing bracket. A colon or '(' can introduce the next field.
     #[cold]
-    fn recover_list_type(&mut self) {
+    fn recover_list_type(&mut self) -> Result<(), E> {
         let mut cursor = self.token;
         while matches!(cursor.kind, K::Ident | K::Error | K::Bang) {
             cursor = lexer::scan(self.source, cursor.span.end);
         }
         if cursor.kind != K::RBracket {
-            self.missing(K::RBracket);
-            return;
+            return self.missing(K::RBracket);
         }
         while self.token.kind != K::RBracket {
-            self.unexpected();
+            self.unexpected()?;
         }
-        self.bump(K::ListType);
+        self.bump(K::ListType)
     }
 
-    fn default_value(&mut self) {
-        if self.eat(K::Equals, K::DefaultValue) {
-            self.value(Values::Constant);
+    fn default_value(&mut self) -> Result<(), E> {
+        if self.eat(K::Equals, K::DefaultValue)? {
+            self.value(Values::Constant)?;
         }
+        Ok(())
     }
 
     // After a colon, leave a new definition to the document parser before
     // its keyword can be consumed as an enum value.
-    fn missing_value_before_definition(&mut self, open: u32) -> bool {
+    fn missing_value_before_definition(&mut self, open: u32) -> Result<bool, E> {
         if !self.at_definition(open) {
-            return false;
+            return Ok(false);
         }
-        self.missing(K::Value);
-        true
+        self.missing(K::Value)?;
+        Ok(true)
     }
 
     // Return true when the caller must also leave its argument list.
-    fn value(&mut self, mode: Values) -> bool {
+    fn value(&mut self, mode: Values) -> Result<bool, E> {
         self.value_in(ValueContext {
             mode,
             root: self.token.kind,
@@ -485,38 +504,38 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         })
     }
 
-    fn value_in(&mut self, value: ValueContext) -> bool {
+    fn value_in(&mut self, value: ValueContext) -> Result<bool, E> {
         match self.token.kind {
             K::Dollar => {
                 if matches!(value.mode, Values::Constant) {
-                    self.error_at_token(ErrorKind::Unexpected);
+                    self.error_at_token(ErrorKind::Unexpected)?;
                 }
-                self.variable(K::Value);
+                self.variable(K::Value)?;
             }
-            K::String => self.bump_as(K::String, Owner::new(K::Value).child(K::StringValue)),
-            K::Int => self.bump(K::IntValue),
-            K::Float => self.bump(K::FloatValue),
+            K::String => self.bump_as(K::String, Owner::new(K::Value).child(K::StringValue))?,
+            K::Int => self.bump(K::IntValue)?,
+            K::Float => self.bump(K::FloatValue)?,
             K::Ident => match self.text() {
-                "true" => self.bump_as(K::TrueKw, Owner::new(K::BooleanValue)),
-                "false" => self.bump_as(K::FalseKw, Owner::new(K::BooleanValue)),
-                "null" => self.bump_as(K::NullKw, Owner::new(K::NullValue)),
-                _ => self.name(K::EnumValue),
+                "true" => self.bump_as(K::TrueKw, Owner::new(K::BooleanValue))?,
+                "false" => self.bump_as(K::FalseKw, Owner::new(K::BooleanValue))?,
+                "null" => self.bump_as(K::NullKw, Owner::new(K::NullValue))?,
+                _ => self.name(K::EnumValue)?,
             },
             K::LBracket | K::LBrace => return self.collection(value),
             K::Error => {
                 let broken = self.token.error == Some(lexer::LexError::LineBreakInString);
-                self.unexpected();
-                return broken && self.at_value_boundary(value.root);
+                self.unexpected()?;
+                return Ok(broken && self.at_value_boundary(value.root));
             }
             // Lists have no introducer for an item. Consume stray punctuation
             // here so the loop always advances. Other callers consumed ':' or '='.
-            _ if value.owner == K::ListValue => self.unexpected(),
-            _ => self.missing(K::Value),
+            _ if value.owner == K::ListValue => self.unexpected()?,
+            _ => self.missing(K::Value)?,
         }
-        false
+        Ok(false)
     }
 
-    fn collection(&mut self, value: ValueContext) -> bool {
+    fn collection(&mut self, value: ValueContext) -> Result<bool, E> {
         let (region, owner, close) = match self.token.kind {
             K::LBracket => (Region::ListValue, K::ListValue, K::RBracket),
             _ => (Region::ObjectValue, K::ObjectValue, K::RBrace),
@@ -524,31 +543,32 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         let mut stop = false;
         self.nested(region, |p| {
             let open = p.token.span.start;
-            p.bump(owner);
+            p.bump(owner)?;
             while !stop && !p.at_definition(open) {
                 match (owner, p.token.kind) {
                     (K::ObjectValue, K::Ident) => {
-                        p.trivia(owner);
-                        p.name(K::ObjectField);
-                        p.expect(K::Colon, K::ObjectField);
-                        if p.missing_value_before_definition(open) {
+                        p.trivia(owner)?;
+                        p.name(K::ObjectField)?;
+                        p.expect(K::Colon, K::ObjectField)?;
+                        if p.missing_value_before_definition(open)? {
                             break;
                         }
                     }
                     (K::ObjectValue, _) | (_, K::RBracket | K::RBrace | K::RParen | K::Eof) => {
                         break;
                     }
-                    _ => p.trivia(owner),
+                    _ => p.trivia(owner)?,
                 }
-                stop = p.value_in(ValueContext { owner, ..value });
+                stop = p.value_in(ValueContext { owner, ..value })?;
             }
             if stop && value.owner != K::Value {
-                p.missing(close);
+                p.missing(close)?;
             } else {
-                p.expect(close, owner);
+                p.expect(close, owner)?;
             }
-        });
-        stop
+            Ok(())
+        })?;
+        Ok(stop)
     }
 
     // Never reinterpret punctuation inside a broken string. Use the next
@@ -565,41 +585,45 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         self.token.kind == K::Ident && self.definition_header()
     }
 
-    fn nested(&mut self, region: Region, parse: impl FnOnce(&mut Self)) {
+    fn nested(
+        &mut self,
+        region: Region,
+        parse: impl FnOnce(&mut Self) -> Result<(), E>,
+    ) -> Result<(), E> {
         if self.depth == 128 {
-            self.skip_nested();
-            return;
+            return self.skip_nested();
         }
         self.depth += 1;
-        self.start(region);
-        parse(self);
-        self.finish(region);
+        self.start(region)?;
+        parse(self)?;
+        self.finish(region)?;
         self.depth -= 1;
+        Ok(())
     }
 
     // Continue after a deeply nested group without recursing, including
     // when the rest of the input consists only of opening delimiters.
     #[cold]
-    fn skip_nested(&mut self) {
-        self.error_at_token(ErrorKind::NestingLimit);
+    fn skip_nested(&mut self) -> Result<(), E> {
+        self.error_at_token(ErrorKind::NestingLimit)?;
         let mut depth = 0u32;
         loop {
             match self.token.kind {
                 K::LBrace | K::LBracket | K::LParen => depth += 1,
                 K::RBrace | K::RBracket | K::RParen => depth -= 1,
-                K::Eof => return,
+                K::Eof => return Ok(()),
                 _ => {}
             }
-            self.bump(K::Value);
+            self.bump(K::Value)?;
             if depth == 0 {
-                return;
+                return Ok(());
             }
         }
     }
 }
 
-impl<S: Sink + ?Sized> Parser<'_, '_, S> {
-    fn type_system(&mut self) {
+impl<E, S: FnMut(Event) -> Result<(), E>> Parser<'_, S> {
+    fn type_system(&mut self) -> Result<(), E> {
         // Look through "extend" before opening the region so the extension
         // keyword belongs to it. A preceding description stays outside.
         let extension = self.text() == "extend";
@@ -638,60 +662,61 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
             _ => None,
         };
         if let Some(region) = region {
-            self.start(region);
+            self.start(region)?;
         }
         if extension {
-            self.bump_as(K::ExtendKw, Owner::new(owner));
+            self.bump_as(K::ExtendKw, Owner::new(owner))?;
         }
-        self.bump_as(keyword, Owner::new(owner));
+        self.bump_as(keyword, Owner::new(owner))?;
         if keyword == K::DirectiveKw {
             return self.directive_definition(owner);
         }
         if keyword != K::SchemaKw {
-            self.name(owner);
+            self.name(owner)?;
         }
         let header_end = self.end;
         let implements =
             matches!(keyword, K::TypeKw | K::InterfaceKw) && self.text() == "implements";
         if implements {
-            self.bump_as(K::ImplementsKw, Owner::new(K::ImplementsInterfaces));
-            self.named_types(K::Ampersand, K::ImplementsInterfaces);
+            self.bump_as(K::ImplementsKw, Owner::new(K::ImplementsInterfaces))?;
+            self.named_types(K::Ampersand, K::ImplementsInterfaces)?;
         }
-        self.directives(Values::Constant);
+        self.directives(Values::Constant)?;
         match keyword {
-            K::SchemaKw if !extension || self.token.kind == K::LBrace => self.schema(owner),
-            K::UnionKw if self.eat(K::Equals, K::UnionMemberTypes) => {
-                self.named_types(K::Pipe, K::UnionMemberTypes);
+            K::SchemaKw if !extension || self.token.kind == K::LBrace => self.schema(owner)?,
+            K::UnionKw if self.eat(K::Equals, K::UnionMemberTypes)? => {
+                self.named_types(K::Pipe, K::UnionMemberTypes)?;
             }
             _ if region.is_some() && self.token.kind == K::LBrace => {
-                self.fields(keyword, implements)
+                self.fields(keyword, implements)?
             }
             _ => {}
         }
         if extension && self.end == header_end {
-            self.missing(K::TypeExtension);
+            self.missing(K::TypeExtension)?;
         }
         if let Some(region) = region {
-            self.finish(region);
+            self.finish(region)?;
         }
+        Ok(())
     }
 
-    fn named_types(&mut self, separator: K, context: K) {
-        self.eat(separator, context);
-        self.name(K::NamedType);
-        while self.eat(separator, context) {
-            self.name(K::NamedType);
+    fn named_types(&mut self, separator: K, context: K) -> Result<(), E> {
+        self.eat(separator, context)?;
+        self.name(K::NamedType)?;
+        while self.eat(separator, context)? {
+            self.name(K::NamedType)?;
         }
+        Ok(())
     }
 
-    fn schema(&mut self, owner: K) {
+    fn schema(&mut self, owner: K) -> Result<(), E> {
         let open = self.token.span.start;
-        if !self.eat(K::LBrace, owner) {
-            self.missing(K::LBrace);
-            return;
+        if !self.eat(K::LBrace, owner)? {
+            return self.missing(K::LBrace);
         }
         if self.token.kind == K::RBrace {
-            self.missing(K::RootOperationTypeDefinition);
+            self.missing(K::RootOperationTypeDefinition)?;
         }
         while self.token.kind == K::Ident && !self.at_definition(open) {
             let keyword = match self.text() {
@@ -703,14 +728,14 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
             self.bump_as(
                 keyword,
                 Owner::new(K::RootOperationTypeDefinition).child(K::OperationType),
-            );
-            self.expect(K::Colon, K::RootOperationTypeDefinition);
-            self.name(K::NamedType);
+            )?;
+            self.expect(K::Colon, K::RootOperationTypeDefinition)?;
+            self.name(K::NamedType)?;
         }
-        self.expect(K::RBrace, owner);
+        self.expect(K::RBrace, owner)
     }
 
-    fn fields(&mut self, keyword: K, implements: bool) {
+    fn fields(&mut self, keyword: K, implements: bool) -> Result<(), E> {
         let context = match keyword {
             K::EnumKw => K::EnumValuesDefinition,
             K::InputKw => K::InputFieldsDefinition,
@@ -718,112 +743,113 @@ impl<S: Sink + ?Sized> Parser<'_, '_, S> {
         };
         let region = Region::Fields { implements };
         let open = self.token.span.start;
-        self.start(region);
-        self.bump(context);
+        self.start(region)?;
+        self.bump(context)?;
         if self.token.kind == K::RBrace {
             self.missing(match context {
                 K::EnumValuesDefinition => K::EnumValueDefinition,
                 K::InputFieldsDefinition => K::InputValueDefinition,
                 _ => K::FieldDefinition,
-            });
+            })?;
         }
         while matches!(self.token.kind, K::Ident | K::String | K::Error) {
             if self.at_definition(open) {
                 break;
             }
             if self.token.kind == K::Error {
-                self.unexpected();
+                self.unexpected()?;
                 continue;
             }
-            self.description();
+            self.description()?;
             match context {
                 K::EnumValuesDefinition => {
                     if matches!(self.text(), "true" | "false" | "null") {
-                        self.error_at_token(ErrorKind::Unexpected);
+                        self.error_at_token(ErrorKind::Unexpected)?;
                     }
-                    self.name(K::EnumValue);
+                    self.name(K::EnumValue)?;
                 }
-                K::InputFieldsDefinition => self.input_value(context),
+                K::InputFieldsDefinition => self.input_value(context)?,
                 _ => {
-                    self.name(K::FieldDefinition);
-                    self.argument_definitions();
-                    self.type_annotation(K::FieldDefinition);
+                    self.name(K::FieldDefinition)?;
+                    self.argument_definitions()?;
+                    self.type_annotation(K::FieldDefinition)?;
                 }
             }
-            self.directives(Values::Constant);
+            self.directives(Values::Constant)?;
         }
-        self.expect(K::RBrace, context);
-        self.finish(region);
+        self.expect(K::RBrace, context)?;
+        self.finish(region)
     }
 
     // Without a colon, leave the next name available to start a new field.
-    fn type_annotation(&mut self, context: K) {
-        if self.eat(K::Colon, context) {
-            self.ty();
+    fn type_annotation(&mut self, context: K) -> Result<(), E> {
+        if self.eat(K::Colon, context)? {
+            self.ty()?;
         } else {
-            self.missing(K::Colon);
+            self.missing(K::Colon)?;
         }
+        Ok(())
     }
 
-    fn input_value(&mut self, context: K) {
-        self.name_in(Owner::new(context).child(K::InputValueDefinition));
-        self.type_annotation(K::InputValueDefinition);
-        self.default_value();
+    fn input_value(&mut self, context: K) -> Result<(), E> {
+        self.name_in(Owner::new(context).child(K::InputValueDefinition))?;
+        self.type_annotation(K::InputValueDefinition)?;
+        self.default_value()
     }
 
-    fn argument_definitions(&mut self) {
+    fn argument_definitions(&mut self) -> Result<(), E> {
         let open = self.token.span.start;
-        if !self.open_parameters(K::ArgumentsDefinition, K::InputValueDefinition) {
-            return;
+        if !self.open_parameters(K::ArgumentsDefinition, K::InputValueDefinition)? {
+            return Ok(());
         }
         while matches!(self.token.kind, K::Ident | K::String | K::Error) {
             if self.at_definition(open) {
                 break;
             }
             if self.token.kind == K::Error {
-                self.unexpected();
+                self.unexpected()?;
                 continue;
             }
-            self.trivia(K::ArgumentsDefinition);
-            self.start(Region::ArgumentDefinition);
-            self.description();
-            self.input_value(K::ArgumentsDefinition);
-            self.directives(Values::Constant);
-            self.finish(Region::ArgumentDefinition);
+            self.trivia(K::ArgumentsDefinition)?;
+            self.start(Region::ArgumentDefinition)?;
+            self.description()?;
+            self.input_value(K::ArgumentsDefinition)?;
+            self.directives(Values::Constant)?;
+            self.finish(Region::ArgumentDefinition)?;
         }
-        self.expect(K::RParen, K::ArgumentsDefinition);
+        self.expect(K::RParen, K::ArgumentsDefinition)
     }
 
-    fn directive_definition(&mut self, owner: K) {
-        self.expect(K::At, owner);
-        self.name(owner);
+    fn directive_definition(&mut self, owner: K) -> Result<(), E> {
+        self.expect(K::At, owner)?;
+        self.name(owner)?;
         if owner == K::DirectiveExtension {
             if self.token.kind != K::At {
-                self.missing(K::Directive);
+                self.missing(K::Directive)?;
             }
-            self.directives(Values::Constant);
-            return;
+            return self.directives(Values::Constant);
         }
-        self.argument_definitions();
-        self.directives(Values::Constant);
+        self.argument_definitions()?;
+        self.directives(Values::Constant)?;
         if self.text() == "repeatable" {
-            self.bump_as(K::RepeatableKw, Owner::new(K::DirectiveDefinition));
+            self.bump_as(K::RepeatableKw, Owner::new(K::DirectiveDefinition))?;
         }
         if self.text() == "on" {
-            self.bump_as(K::OnKw, Owner::new(K::DirectiveDefinition));
+            self.bump_as(K::OnKw, Owner::new(K::DirectiveDefinition))?;
         } else {
-            self.missing(K::OnKw);
+            self.missing(K::OnKw)?;
         }
-        self.eat(K::Pipe, K::DirectiveLocations);
+        self.eat(K::Pipe, K::DirectiveLocations)?;
         loop {
             if K::keyword(self.text()) != Some(K::Location) {
-                self.missing(K::DirectiveLocation);
+                self.missing(K::DirectiveLocation)?;
                 break;
             }
-            self.bump_as(K::Location, Owner::new(K::DirectiveLocation));
-            if !self.eat(K::Pipe, K::DirectiveLocations) {
+            self.bump_as(K::Location, Owner::new(K::DirectiveLocation))?;
+            if !self.eat(K::Pipe, K::DirectiveLocations)? {
                 break;
             }
         }
+        Ok(())
     }
 }
