@@ -167,6 +167,12 @@ fn values() {
             .contains(&(Region::ObjectValue, "{x: -1.25e+2}"))
     );
 
+    let doc = valid(r#"{ search(text: "Search articles about \"茶\"") }"#);
+    assert_eq!(
+        doc.spellings(K::String),
+        [r#""Search articles about \"茶\"""#]
+    );
+
     let doc = valid(r#"{ f(s: "\u{1F600} \uD83D\uDE00 😀") }"#);
     assert_eq!(doc.spellings(K::String), [r#""\u{1F600} \uD83D\uDE00 😀""#]);
     assert_eq!(super::decode_escape(r"\u{1F600}!"), Some(('😀', "!")));
@@ -254,6 +260,9 @@ fn invalid_values() {
     assert_eq!(doc.errors, [(7, InvalidNumber), (15, InvalidString)]);
     assert_eq!(doc.spellings(K::Error), ["1e+", r#""\q""#]);
 
+    let doc = record(r#"{ search(text: "an unfinished search"#);
+    assert_eq!(doc.spellings(K::Error), [r#""an unfinished search"#]);
+
     let doc = record(r#"{ f(s: "\uD800") }"#);
     assert_eq!(doc.errors, [(7, InvalidString)]);
 
@@ -296,6 +305,14 @@ fn definition_recovery() {
     assert_eq!(doc.errors, [(12, Expected(K::RBrace))]);
     assert_eq!(doc.names(K::OperationDefinition), ["A", "B"]);
     assert_eq!(doc.names(K::Field), ["id", "name"]);
+
+    let doc = record("query A { x\nquery B { y\nquery C { z\nquery D { id } }");
+    assert_eq!(
+        doc.errors,
+        [(11, Expected(K::RBrace)), (23, Expected(K::RBrace))]
+    );
+    assert_eq!(doc.names(K::OperationDefinition), ["A", "B", "C"]);
+    assert_eq!(doc.names(K::Field), ["x", "y", "z", "query", "D", "id"]);
 
     let doc = record("query A { f(a:\nquery B { id }");
     assert_eq!(doc.errors[0], (14, Expected(K::Value)));

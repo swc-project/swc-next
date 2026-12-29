@@ -1,6 +1,7 @@
 //! Scan raw spellings. Names become keywords only in the relevant production.
 
-use memchr::memchr2;
+use memchr::{memchr, memchr2};
+use swc_next_simd::{cmp::SimdPartialEq, memchr::memchr4, u8x16};
 
 use crate::{ErrorKind, Event, EventKind, Owner, Sink, Span, SyntaxKind as K, recovery};
 
@@ -25,26 +26,47 @@ pub(super) struct Token {
     pub kind: K,
     pub span: Span,
     pub error: Option<LexError>,
-    leading: u32,
+    has_trivia: bool,
 }
 
 impl Token {
+    pub(super) fn has_trivia_or_error(self) -> bool {
+        self.has_trivia || self.kind == K::Error
+    }
+
     pub(super) fn is_unknown_char(self) -> bool {
         self.kind == K::Error && self.error.is_none()
     }
 
     /// Delay comments and commas until the grammar has closed any preceding
     /// regions. Only a gap containing non-whitespace trivia needs a second pass.
-    pub(super) fn trivia(&mut self, bytes: &[u8], context: K, sink: &mut (impl Sink + ?Sized)) {
-        if self.leading != self.span.start {
-            self.emit_trivia(bytes, context, sink);
-            self.leading = self.span.start;
+    pub(super) fn trivia(
+        &mut self,
+        bytes: &[u8],
+        previous_end: u32,
+        context: K,
+        sink: &mut (impl Sink + ?Sized),
+    ) {
+        if self.has_trivia {
+            self.emit_trivia(bytes, previous_end, context, sink);
+            self.has_trivia = false;
         }
     }
 
-    fn emit_trivia(&self, bytes: &[u8], context: K, sink: &mut (impl Sink + ?Sized)) {
-        let mut start = self.leading as usize;
-        while start < self.span.start as usize {
+    #[cold]
+    fn emit_trivia(
+        &self,
+        bytes: &[u8],
+        previous_end: u32,
+        context: K,
+        sink: &mut (impl Sink + ?Sized),
+    ) {
+        // The lookahead already checked this gap. Search for markers and
+        // skip whole comments so commas inside them stay part of the comment.
+        let mut cursor = previous_end as usize;
+        let limit = self.span.start as usize;
+        while let Some(offset) = memchr2(b',', b'#', &bytes[cursor..limit]) {
+            let start = cursor + offset;
             let (kind, end) = if bytes[start] == b'#' {
                 (K::Comment, comment_end(bytes, start + 1))
             } else {
@@ -57,17 +79,17 @@ impl Token {
                 },
                 span: (start as u32..end as u32).into(),
             });
-            start = whitespace(bytes, end);
+            cursor = end;
         }
     }
 }
 
-fn whitespace(bytes: &[u8], mut pos: usize) -> usize {
+fn skip_whitespace(bytes: &[u8], mut pos: usize) -> (usize, Option<&u8>) {
     loop {
         match bytes.get(pos) {
             Some(b' ' | b'\r' | b'\n' | b'\t') => pos += 1,
             Some(0xef) if bytes[pos..].starts_with(b"\xef\xbb\xbf") => pos += 3,
-            _ => return pos,
+            other => return (pos, other),
         }
     }
 }
@@ -78,14 +100,18 @@ fn comment_end(bytes: &[u8], pos: usize) -> usize {
 }
 
 /// Look through comments and commas without staging a list of trivia.
-pub(super) fn significant(bytes: &[u8], mut pos: usize) -> usize {
+pub(super) fn significant(bytes: &[u8], pos: usize) -> usize {
+    skip_trivia(bytes, pos).0
+}
+
+fn skip_trivia(bytes: &[u8], mut pos: usize) -> (usize, Option<&u8>) {
     loop {
-        pos = whitespace(bytes, pos);
-        match bytes.get(pos) {
-            Some(b',') => pos += 1,
-            Some(b'#') => pos = comment_end(bytes, pos + 1),
-            _ => return pos,
-        }
+        let (start, byte) = skip_whitespace(bytes, pos);
+        pos = match byte {
+            Some(b',') => start + 1,
+            Some(b'#') => comment_end(bytes, start + 1),
+            _ => return (start, byte),
+        };
     }
 }
 
@@ -101,63 +127,105 @@ const NAME_CONTINUE: [bool; 256] = {
     table
 };
 
-pub(super) fn name_end(bytes: &[u8], mut pos: usize) -> usize {
-    while let Some(&b) = bytes.get(pos)
-        && NAME_CONTINUE[usize::from(b)]
-    {
-        pos += 1;
+// Keep the block loop on the token path. Recovery lookahead shares the
+// scalar scanner with the short tail.
+#[inline]
+fn scan_name(bytes: &[u8], pos: usize) -> usize {
+    let mut rest = &bytes[pos..];
+    // Check the bounds once per block and stop at the first non-name byte.
+    while let Some((head, tail)) = rest.split_first_chunk::<8>() {
+        for (offset, &byte) in head.iter().enumerate() {
+            if !NAME_CONTINUE[usize::from(byte)] {
+                return bytes.len() - rest.len() + offset;
+            }
+        }
+        rest = tail;
     }
-    pos
+    name_end(bytes, bytes.len() - rest.len())
+}
+
+pub(super) fn name_end(bytes: &[u8], pos: usize) -> usize {
+    let mut rest = &bytes[pos..];
+    while let Some((&byte, tail)) = rest.split_first()
+        && NAME_CONTINUE[usize::from(byte)]
+    {
+        rest = tail;
+    }
+    bytes.len() - rest.len()
 }
 
 pub(super) fn scan(source: &str, pos: u32) -> Token {
-    let bytes = source.as_bytes();
-    let leading = whitespace(bytes, pos as usize);
-    // Most gaps end at the first non-whitespace byte. Only comments and
-    // commas need another pass when the parser emits the trivia.
-    let start = match bytes.get(leading) {
-        Some(b',' | b'#') => significant(bytes, leading),
-        _ => leading,
+    let (start, byte) = skip_whitespace(source.as_bytes(), pos as usize);
+    match byte {
+        Some(b',' | b'#') => scan_after_trivia(source, start),
+        _ => scan_token(source, start, byte, false),
+    }
+}
+
+#[cold]
+fn scan_after_trivia(source: &str, pos: usize) -> Token {
+    let (start, byte) = skip_trivia(source.as_bytes(), pos);
+    scan_token(source, start, byte, true)
+}
+
+#[inline(always)]
+fn scan_token(source: &str, start: usize, byte: Option<&u8>, has_trivia: bool) -> Token {
+    // Names and single-byte punctuation account for most significant tokens.
+    const SIMPLE: [Option<K>; 256] = {
+        let mut table = [None; 256];
+        let mut i = 0;
+        while i < table.len() {
+            let byte = i as u8;
+            table[i] = match byte {
+                b'a'..=b'z' | b'A'..=b'Z' | b'_' => Some(K::Ident),
+                _ => K::punctuation_kind(byte),
+            };
+            i += 1;
+        }
+        table
     };
-    let mut end = start;
-    let mut error = None;
-    let kind = match bytes.get(start) {
-        None => K::Eof,
-        Some(b'a'..=b'z' | b'A'..=b'Z' | b'_') => {
-            end = name_end(bytes, start + 1);
-            K::Ident
+
+    let (kind, end) = match byte {
+        None => (K::Eof, start),
+        Some(&byte) => match SIMPLE[usize::from(byte)] {
+            Some(K::Ident) => (K::Ident, scan_name(source.as_bytes(), start + 1)),
+            Some(kind) => (kind, start + 1),
+            None => return scan_other(source, start, byte, has_trivia),
+        },
+    };
+    Token {
+        kind,
+        has_trivia,
+        span: (start as u32..end as u32).into(),
+        error: None,
+    }
+}
+
+// Keep the calls for literals out of the common token scanner.
+#[inline(never)]
+fn scan_other(source: &str, start: usize, byte: u8, has_trivia: bool) -> Token {
+    let bytes = source.as_bytes();
+    let (kind, end, error) = match byte {
+        b'"' => {
+            let (end, error) = string(bytes, start);
+            (K::String, end, error)
         }
-        Some(b'"') => {
-            (end, error) = string(bytes, start);
-            K::String
+        b'0'..=b'9' | b'-' => {
+            let (end, kind, valid) = number(bytes, start);
+            (kind, end, (!valid).then_some(LexError::Number))
         }
-        Some(b'0'..=b'9' | b'-') => {
-            let (next, kind, valid) = number(bytes, start);
-            end = next;
-            if !valid {
-                error = Some(LexError::Number);
-            }
-            kind
-        }
-        Some(b'.') if bytes[start..].starts_with(b"...") => {
-            end += 3;
-            K::Spread
-        }
-        Some(&byte) if byte.is_ascii() => {
-            end += 1;
-            K::punctuation(byte).unwrap_or(K::Error)
-        }
-        Some(_) => {
-            end += 1;
+        b'.' if bytes[start..].starts_with(b"...") => (K::Spread, start + 3, None),
+        _ => {
+            let mut end = start + 1;
             while !source.is_char_boundary(end) {
                 end += 1;
             }
-            K::Error
+            (K::Error, end, None)
         }
     };
     Token {
         kind: if error.is_some() { K::Error } else { kind },
-        leading: leading as u32,
+        has_trivia,
         span: (start as u32..end as u32).into(),
         error,
     }
@@ -199,16 +267,36 @@ fn number(bytes: &[u8], start: usize) -> (usize, K, bool) {
     (pos, kind, valid)
 }
 
+// Check a short prefix inline. For longer runs, leave the rest of the
+// search to memchr without rescanning the prefix.
+fn find_quote(bytes: &[u8]) -> Option<usize> {
+    let quote = u8x16::splat(b'"');
+    let mut offset = 0;
+    let (blocks, _) = bytes.as_chunks::<16>();
+    for block in blocks.iter().take(4) {
+        if let Some(lane) = u8x16::from_array(*block).simd_eq(quote).first_set() {
+            return Some(offset + lane);
+        }
+        offset += 16;
+    }
+    memchr(b'"', &bytes[offset..]).map(|tail| offset + tail)
+}
+
 fn string(bytes: &[u8], start: usize) -> (usize, Option<LexError>) {
     if bytes[start..].starts_with(b"\"\"\"") {
+        // Block strings only escape a triple quote. Backslashes elsewhere
+        // cannot affect the position of the closing delimiter.
         let mut pos = start + 3;
-        while let Some(offset) = memchr2(b'"', b'\\', &bytes[pos..]) {
+        while let Some(offset) = find_quote(&bytes[pos..]) {
             pos += offset;
-            match bytes[pos] {
-                b'\\' if bytes[pos + 1..].starts_with(b"\"\"\"") => pos += 4,
-                b'"' if bytes[pos..].starts_with(b"\"\"\"") => return (pos + 3, None),
-                _ => pos += 1,
+            if !bytes[pos + 1..].starts_with(b"\"\"") {
+                pos += 1;
+                continue;
             }
+            if bytes[pos - 1] != b'\\' {
+                return (pos + 3, None);
+            }
+            pos += 3;
         }
         return (
             unfinished_block_end(bytes, start + 3),
@@ -216,7 +304,12 @@ fn string(bytes: &[u8], start: usize) -> (usize, Option<LexError>) {
         );
     }
 
-    let mut pos = start + 1;
+    // Skip the ordinary prefix once. Subsequent escapes are often adjacent.
+    let body = start + 1;
+    let Some(offset) = memchr4(b'"', b'\\', b'\n', b'\r', &bytes[body..]) else {
+        return (bytes.len(), Some(LexError::String));
+    };
+    let mut pos = body + offset;
     let mut valid = true;
     while let Some(byte) = bytes.get(pos) {
         match byte {
