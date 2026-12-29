@@ -246,9 +246,9 @@ mod parser_benches {
         markdown_parser::parse(
             source,
             markdown::SyntaxOptions::default().parse_options(),
-            |event| {
+            markdown_parser::events(|event| {
                 black_box(event);
-            },
+            }),
         );
     }
 

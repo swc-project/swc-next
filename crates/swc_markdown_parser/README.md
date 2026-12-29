@@ -4,15 +4,15 @@
 and formatters. The API is experimental.
 
 ```rust
-use swc_next_markdown_parser::{EventKind, ParseOptions, SyntaxKind, parse, span_text};
+use swc_next_markdown_parser::{EventKind, ParseOptions, SyntaxKind, events, parse, span_text};
 
 let source = "[guide][docs]\n\n[docs]: /start";
-parse(source, ParseOptions::default(), |event| {
+parse(source, ParseOptions::default(), events(|event| {
     if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
         let entry = event.reference_definition().unwrap();
         assert_eq!(span_text(source, entry.definition.destination), "/start");
     }
-});
+}));
 ```
 
 The parser buffers block boundaries and definitions, then resolves inline
@@ -22,9 +22,9 @@ back to the original source, including container prefixes and line endings.
 Code blocks retain their original body lines. Consumers can borrow contiguous
 source, request normalized text, or build an offset map on demand.
 
-Use `parse_with` and a `Sink` to consume completed blocks and definitions.
+Pass a custom `Sink` to `parse` to consume completed blocks and definitions.
 Sinks can independently request syntax events and retained inline groups.
-Disabling both skips inline parsing. The closure passed to `parse` receives no
+Disabling both skips inline parsing. The `events` adapter receives no
 entity tokens. Set `Sink::ENTITY_EVENTS` to `true` on a custom sink to emit
 character references as separate tokens without splitting retained inline text.
 

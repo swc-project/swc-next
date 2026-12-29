@@ -126,7 +126,7 @@ pub const MARKDOWN_PARSE: Case = Case {
         swc_next_markdown_parser::parse(
             source,
             markdown::SyntaxOptions::default().parse_options(),
-            |event| consume(event),
+            swc_next_markdown_parser::events(|event| consume(event)),
         )
     },
 };

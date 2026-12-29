@@ -5,7 +5,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer, selected_text,
 };
-use swc_next_markdown_parser::{BlockEvent, Ignore, Span, parse_selected_with};
+use swc_next_markdown_parser::{BlockEvent, Ignore, Span, parse_selected};
 
 use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
@@ -56,7 +56,7 @@ fn source_range<'a>(
     let mut builder = Builder::default();
     let mut selected = None;
     let parse_options = options.parse_options();
-    parse_selected_with(source, parse_options, &mut builder, |roots| {
+    parse_selected(source, parse_options, &mut builder, |roots| {
         let blocks = roots.iter().map(|(span, event)| (span, Kind::event(event)));
         selected = selected_blocks(blocks, requested);
         selected.as_ref().map_or((0..0).into(), |w| w.context)

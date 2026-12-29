@@ -27,7 +27,7 @@ pub(super) fn parse(source: &str) -> Parsed<'_> {
 }
 pub(super) fn parse_with_options(source: &str, options: ParseOptions) -> Parsed<'_> {
     let mut recording = Recording::default();
-    md::parse_with(source, options, &mut recording);
+    md::parse(source, options, &mut recording);
     assert!(recording.stack.is_empty());
     Parsed {
         doc: recording.builder.into_document(source, options.syntax),
