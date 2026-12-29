@@ -1,36 +1,76 @@
 use super::{Entry, Formatter, K, Mode, Node, Token, Writer, inside, siblings, span_text, text};
+use crate::syntax::Kind;
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     // A descendant space is a possible break in a CSS compound, but a
     // fixed space in a preprocessor selector list.
-    fn simple_selector(&self, parts: &[Entry]) -> Option<&'a str> {
-        let first = parts.first()?;
+    fn try_simple_selector(&self, w: &mut Writer<'a>, parts: &[Entry]) -> bool {
+        let Some(first) = parts.first() else {
+            return false;
+        };
         let mut end = first.span.start;
         let mut after_colon = false;
+        let mut can_break = false;
         for part in parts {
-            if !matches!(
-                part.kind,
-                Token(K::Ident | K::Hash | K::Delim('.' | '*' | '&' | '-') | K::Colon)
-            ) {
-                return None;
+            match part.kind {
+                Token(K::Ident | K::Hash | K::Delim('.' | '*' | '&' | '-') | K::Colon) => {}
+                kind if !after_colon && combinator(kind) => can_break = true,
+                _ => return false,
             }
-            if end != part.span.start
-                && (!EXTENDED || span_text(self.source, end..part.span.start) != " ")
-            {
-                return None;
+            if end != part.span.start {
+                if EXTENDED && span_text(self.source, end..part.span.start) != " " {
+                    return false;
+                }
+                can_break |= !EXTENDED;
             }
             if after_colon && self.text(part.span).bytes().any(|c| c.is_ascii_uppercase()) {
-                return None;
+                return false;
             }
             after_colon = part.kind == Token(K::Colon);
             end = part.span.end;
         }
-        Some(self.text((first.span.start..end).into()))
+        let text = span_text(self.source, first.span.start..end);
+        if !can_break {
+            w.text(text);
+        } else if text.is_ascii() {
+            w.group(false, |w| w.indent(|w| self.selector_runs(w, parts)));
+        } else {
+            // Joining tokens can change the display width of a Unicode sequence.
+            return false;
+        }
+        true
+    }
+
+    // In a preprocessor selector, fixed descendant spaces stay in the
+    // source span and every combinator starts a new run. CSS can also
+    // break between descendants and keeps glued combinators together.
+    fn selector_runs(&self, w: &mut Writer<'a>, parts: &[Entry]) {
+        let mut after_combinator = None;
+        let runs = parts.chunk_by(|a, b| {
+            if EXTENDED {
+                !combinator(a.kind) && !combinator(b.kind)
+            } else {
+                a.span.end == b.span.start && combinator(a.kind) == combinator(b.kind)
+            }
+        });
+        for run in runs {
+            let first = &run[0];
+            let is_combinator = combinator(first.kind);
+            match after_combinator {
+                Some(true) if !EXTENDED || !is_combinator => w.space(),
+                Some(_) => w.line(),
+                None => {}
+            }
+            w.text(span_text(
+                self.source,
+                first.span.start..run.last().unwrap().span.end,
+            ));
+            after_combinator = Some(is_combinator);
+        }
     }
 
     pub(super) fn compound(&self, w: &mut Writer<'a>, parts: &[Entry]) {
-        if !EXTENDED && let Some(text) = self.simple_selector(parts) {
-            w.text(text);
+        if !EXTENDED && self.try_simple_selector(w, parts) {
             return;
         }
         let mut simple = 0;
@@ -40,17 +80,20 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                 simple += 1;
             }
             let before = prev.replace(n);
-            before.is_some_and(|p| p.span.end < n.span.start || combinator(n))
+            before.is_some_and(|p| p.span.end < n.span.start || combinator(n.kind))
         });
         if can_break {
             w.group(false, |w| {
                 w.indent(|w| {
-                    let mut previous = None;
+                    let mut previous: Option<Node<'_>> = None;
                     for part in siblings(parts) {
                         if let Some(n) = previous {
-                            if combinator(n) && combinator(part) && n.span.end == part.span.start {
+                            if combinator(n.kind)
+                                && combinator(part.kind)
+                                && n.span.end == part.span.start
+                            {
                                 // Keep multi-character combinators together.
-                            } else if combinator(n) {
+                            } else if combinator(n.kind) {
                                 w.space();
                             } else if n.kind == Token(K::Delim('|'))
                                 && self.source[..n.span.end as usize].ends_with("||")
@@ -58,7 +101,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                                     && self.source[part.span.start as usize..].starts_with("||")
                             {
                                 // The column combinator is distinct from a single namespace separator.
-                            } else if combinator(part) || n.span.end < part.span.start {
+                            } else if combinator(part.kind) || n.span.end < part.span.start {
                                 w.line();
                             }
                         }
@@ -94,10 +137,10 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             && super::one_of(self.text(only.span), &["from", "to"])
         {
             text::lowercase(w, self.text(only.span));
-        } else if EXTENDED && let Some(text) = self.simple_selector(parts) {
-            w.text(text);
         } else if EXTENDED {
-            self.list(w, parts, Mode::Selector);
+            if !self.try_simple_selector(w, parts) {
+                self.list(w, parts, Mode::Selector);
+            }
         } else {
             self.compound(w, parts);
         }
@@ -190,6 +233,6 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 }
 
-fn combinator(n: Node<'_>) -> bool {
-    matches!(n.kind, Token(K::Delim('>' | '+' | '~')))
+fn combinator(kind: Kind) -> bool {
+    matches!(kind, Token(K::Delim('>' | '+' | '~')))
 }

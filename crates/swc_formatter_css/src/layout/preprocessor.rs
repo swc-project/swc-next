@@ -4,7 +4,10 @@ use super::{
     CSS_SPACE, Entry, Formatter, K, Mode, Node, Region, S, Token, Writer, inside, siblings,
     span_text, text,
 };
-use crate::{Dialect, syntax::Kind};
+use crate::{
+    Dialect,
+    syntax::{Kind, single},
+};
 
 #[derive(Clone, Copy)]
 enum Gap {
@@ -342,9 +345,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub(super) fn dialect_sequence(&self, w: &mut Writer<'a>, parts: &[Entry], mode: Mode) {
-        if let Some(only) = siblings(parts).next()
-            && only.children.len() + 1 == parts.len()
-        {
+        if let Some(only) = single(parts) {
             self.single_value(w, only, mode, "");
             return;
         }

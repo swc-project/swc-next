@@ -37,6 +37,22 @@ pub(super) fn single(nodes: &[Entry]) -> Option<Node<'_>> {
     })
 }
 
+pub(super) fn has_multiple(nodes: &[Entry]) -> bool {
+    nodes.first().is_some_and(|first| first.width < nodes.len())
+}
+
+/// Return the entry offset of a token at this level, skipping whole regions.
+pub(super) fn find_token(nodes: &[Entry], token: K) -> Option<usize> {
+    let mut offset = 0;
+    while let Some(node) = nodes.get(offset) {
+        if node.kind == Kind::Token(token) {
+            return Some(offset);
+        }
+        offset += node.width;
+    }
+    None
+}
+
 pub(super) fn siblings(mut nodes: &[Entry]) -> impl Iterator<Item = Node<'_>> + Clone {
     std::iter::from_fn(move || {
         let first = nodes.first()?;
@@ -60,7 +76,7 @@ pub(super) fn parse(
     source: &str,
     dialect: Dialect,
     root: Root,
-    emit: impl FnMut(Node<'_>),
+    mut emit: impl FnMut(Node<'_>),
 ) -> Result<(), Error> {
     if source.len() > u32::MAX as usize {
         return Err(Error {
@@ -70,16 +86,14 @@ pub(super) fn parse(
     }
     // Index a single rule, then reuse its storage for the next one.
     // The formatter accepts PostCSS extensions in .css files too.
-    let (options, capacity) = match dialect {
-        Dialect::Css | Dialect::PostCss => (ParseOptions::POSTCSS, (source.len() / 8).clamp(4, 64)),
-        Dialect::Scss | Dialect::Less => {
-            (ParseOptions { dialect }, (source.len() / 5).clamp(8, 128))
-        }
+    let (options, estimate) = match dialect {
+        Dialect::Css | Dialect::PostCss => (ParseOptions::POSTCSS, (source.len() / 8).max(4)),
+        Dialect::Scss | Dialect::Less => (ParseOptions { dialect }, (source.len() / 5).max(8)),
     };
     let mut index = Index {
-        nodes: Vec::with_capacity(capacity.next_power_of_two()),
+        nodes: Vec::with_capacity(estimate.min(128).next_power_of_two()),
         open: 0,
-        emit,
+        emit: &mut emit,
         error: None,
     };
     match root {
@@ -93,15 +107,17 @@ pub(super) fn parse(
     Ok(())
 }
 
-struct Index<F> {
-    emit: F,
+// Erase only the per-item callback so file, range and attribute formatting
+// share the same parser. Individual events still use a concrete sink.
+struct Index<'a> {
+    emit: &'a mut dyn FnMut(Node<'_>),
     nodes: Vec<Entry>,
     // One-based index of the innermost open region, or zero at the root.
     open: usize,
     error: Option<Error>,
 }
 
-impl<F: FnMut(Node<'_>)> Sink for Index<F> {
+impl Sink for Index<'_> {
     // The parser knows the event variant at each call site. Keep the hot
     // operations here and the complete rule callback out of the token loop.
     #[inline(always)]
@@ -158,8 +174,7 @@ impl<F: FnMut(Node<'_>)> Sink for Index<F> {
     }
 }
 
-impl<F: FnMut(Node<'_>)> Index<F> {
-    #[inline(never)]
+impl Index<'_> {
     fn flush(&mut self) {
         let (first, children) = self.nodes.split_first().unwrap();
         (self.emit)(Node {

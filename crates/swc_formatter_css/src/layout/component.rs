@@ -2,7 +2,7 @@
 
 use super::{
     CSS_SPACE, Formatter, K, Mode, Node, Region, S, Spelling, Token, Writer, inside, one_of,
-    siblings, text,
+    siblings, text, value::contains_comma,
 };
 use crate::Dialect;
 
@@ -373,7 +373,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
             if opener.eq_ignore_ascii_case("var(") || opener.eq_ignore_ascii_case("env(") {
                 let args = inside(node);
                 if args.last().is_some_and(|arg| arg.kind != Token(K::Comma))
-                    && siblings(args).any(|n| n.kind == Token(K::Comma))
+                    && contains_comma(args)
                 {
                     w.literal_text(self.text(node.span));
                     return;
@@ -457,7 +457,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         {
             w.text(opener);
             let parts = inside(node);
-            if siblings(parts).any(|n| n.kind == Token(K::Comma)) {
+            if contains_comma(parts) {
                 w.group(parent == Mode::Value, |w| {
                     w.indent(|w| {
                         w.soft_line();

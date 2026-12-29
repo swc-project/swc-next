@@ -4,15 +4,41 @@ use super::{
     Entry, Formatter, K, Mode, Node, Region, S, Token, Writer, blank_line, inside,
     preprocessor::{comment, strip_comma},
     siblings, span_text,
-    value::groups,
+    value::{contains_comma, groups},
 };
-use crate::{Dialect, syntax::single};
+use crate::{
+    Dialect,
+    syntax::{has_multiple, single},
+};
 
 fn pair(parts: &[Entry]) -> bool {
     siblings(parts)
         .skip_while(|n| matches!(n.kind, Token(K::Comment | K::LineComment)))
         .nth(1)
         .is_some_and(|n| n.kind == Token(K::Colon))
+}
+
+// A top-level comma always separates arguments. In math mode a slash
+// also allows expression wrapping around comments or a key separator.
+fn is_expression(parts: &[Entry], math: bool) -> bool {
+    let mut allow_operator = parts.len() > 2;
+    let mut has_operator = false;
+    let mut has_division = false;
+    for node in siblings(parts) {
+        match node.kind {
+            Token(K::Comma) => return false,
+            Token(K::Comment | K::LineComment | K::Colon) => {
+                if !math {
+                    return false;
+                }
+                allow_operator = false;
+            }
+            Token(K::Delim('/')) if math => has_division = true,
+            Token(K::Delim('+' | '-' | '*' | '/')) => has_operator = true,
+            _ => {}
+        }
+    }
+    has_division || allow_operator && has_operator
 }
 
 fn argument_group<'a>(w: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) {
@@ -138,10 +164,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     w.text(", ");
                 }
             }
-            if list
-                && inner.len() != parts.len()
-                && !siblings(parts).any(|n| n.kind == Token(K::Comma))
-            {
+            if list && inner.len() != parts.len() && !contains_comma(parts) {
                 w.text(",");
             }
             return;
@@ -161,9 +184,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
         let context = mode;
         let pair_list = list && pair(inner);
-        let nested = mode == Mode::Map
-            && siblings(strip_comma(inner)).nth(1).is_some()
-            && siblings(inner).any(|n| n.kind == Token(K::Comma));
+        let nested = mode == Mode::Map && has_multiple(strip_comma(inner)) && contains_comma(inner);
         let map =
             matches!(mode, Mode::Map | Mode::List | Mode::ArgumentList) && (pair_list || nested);
         let force = map || mode == Mode::Configuration;
@@ -171,21 +192,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         let mode = if map { Mode::Map } else { mode };
         // In long expressions a break belongs after an operator. Leave
         // commas, annotations and map keys to the argument printer below.
-        let expression = allows_expression
-            && inner.len() > 2
-            && siblings(inner).any(|n| matches!(n.kind, Token(K::Delim('+' | '-' | '*' | '/'))))
-            && !siblings(inner).any(|n| {
-                matches!(
-                    n.kind,
-                    Token(K::Colon | K::Comma | K::Comment | K::LineComment)
-                )
-            });
-        if mode == Mode::Control
-            || expression
-            || mode == Mode::Math
-                && siblings(inner).any(|n| n.kind == Token(K::Delim('/')))
-                && !siblings(inner).any(|n| n.kind == Token(K::Comma))
-        {
+        if mode == Mode::Control || allows_expression && is_expression(inner, mode == Mode::Math) {
             argument_group(w, |w| {
                 if mode == Mode::Control {
                     w.group(false, |w| w.indent(|w| self.expression(w, inner, mode)));
@@ -216,7 +223,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                         && (note.kind == Token(K::Comment) || inner.len() == data.len() + 1))
                     || (list
                         && !pair_list
-                        && !siblings(strip_comma(data)).any(|n| n.kind == Token(K::Comma))))
+                        && !contains_comma(strip_comma(data))))
             {
                 annotations = &inner[data.len()..];
             } else if map
@@ -234,8 +241,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
         }
         let has_comma = data.last().is_some_and(|n| n.kind == Token(K::Comma));
         let parts = if scss { strip_comma(data) } else { inner };
-        let singleton =
-            list && !pair_list && has_comma && !siblings(parts).any(|n| n.kind == Token(K::Comma));
+        let singleton = list && !pair_list && has_comma && !contains_comma(parts);
         w.group(force, |w| {
             w.indent(|w| {
                 w.soft_line();
@@ -253,8 +259,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                     }
                     let first = offset == 0;
                     offset += group.len() + 1;
-                    if let Some(only) = siblings(group).next()
-                        && group.len() == 1 + only.children.len()
+                    if let Some(only) = single(group)
                         && mode != Mode::MapKey
                         && !comment(&group[0])
                     {
@@ -263,7 +268,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
                         preserve_blank = false;
                         continue;
                     }
-                    preserve_blank = siblings(group).nth(1).is_some();
+                    preserve_blank = has_multiple(group);
                     if scss
                         && preserve_blank
                         && named_args

@@ -4,7 +4,7 @@ use super::{
     CSS_SPACE, Entry, Formatter, K, Mode, Region, S, Token, Writer, preprocessor::comment,
     siblings, span_text, value::groups,
 };
-use crate::Dialect;
+use crate::{Dialect, syntax::single};
 
 impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     // A space between a mixin name and its arguments gives the lexer two
@@ -65,8 +65,7 @@ impl<'a, const EXTENDED: bool> Formatter<'a, EXTENDED> {
     }
 
     pub(super) fn control(&self, w: &mut Writer<'a>, name: &str, parts: &[Entry]) {
-        let enclosed = parts[0].kind == Region(S::Parentheses) && siblings(parts).nth(1).is_none();
-        if enclosed {
+        if single(parts).is_some_and(|node| node.kind == Region(S::Parentheses)) {
             self.sequence(w, parts, Mode::Control);
             w.space();
             return;
