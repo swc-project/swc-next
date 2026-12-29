@@ -363,8 +363,9 @@ impl Reduction {
             if !dormant.dropped.is_empty() {
                 self.inline_candidates.append(&mut dormant.dropped);
             }
-            self.inline_candidates
-                .sort_unstable_by_key(|candidate| candidate.extent.start);
+            crate::compress::sort_by_u32_key(&mut self.inline_candidates, |candidate| {
+                candidate.extent.start
+            });
             self.has_inline_candidates = !self.inline_candidates.is_empty();
             self.compared_reads_computed = false;
             self.compared_reads.clear();
@@ -385,8 +386,9 @@ impl Reduction {
             self.finish_record_candidates(ast, context, declarations);
         }
         // An initializer can read a binding inlined before it.
-        self.inline_candidates
-            .sort_unstable_by_key(|candidate| candidate.extent.start);
+        crate::compress::sort_by_u32_key(&mut self.inline_candidates, |candidate| {
+            candidate.extent.start
+        });
         self.has_inline_candidates = !self.inline_candidates.is_empty();
         if context.options.dead_code && self.has_inline_candidates {
             let semantic = context.semantic;
@@ -530,8 +532,9 @@ impl Reduction {
             {
                 dormant.dropped.retain(|c| !restored.contains(c.symbol));
             }
-            self.inline_candidates
-                .sort_unstable_by_key(|candidate| candidate.extent.start);
+            crate::compress::sort_by_u32_key(&mut self.inline_candidates, |candidate| {
+                candidate.extent.start
+            });
             self.has_inline_candidates = true;
             self.compared_reads_computed = false;
             self.compared_reads.clear();

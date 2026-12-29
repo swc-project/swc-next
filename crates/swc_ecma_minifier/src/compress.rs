@@ -104,6 +104,58 @@ use statements::StatementList;
 use value::Value;
 pub(crate) use value::{skip_parentheses, skip_parentheses_data};
 
+#[inline(never)]
+fn sort_u64_indices(keys: &mut [u64]) {
+    keys.sort_unstable();
+    for key in keys {
+        *key &= u64::from(u32::MAX);
+    }
+}
+
+/// Stably sorts `slice` by a `u32` key via the shared `[u64]::sort_unstable`
+/// instantiation, avoiding per-type `core::slice::sort` monomorphizations.
+pub(super) fn sort_by_u32_key<T>(slice: &mut [T], key: impl Fn(&T) -> u32) {
+    let len = slice.len();
+    if len <= 1 {
+        return;
+    }
+    let mut prev = key(&slice[0]);
+    let mut sorted = true;
+    for item in &slice[1..] {
+        let k = key(item);
+        if k < prev {
+            sorted = false;
+            break;
+        }
+        prev = k;
+    }
+    if sorted {
+        return;
+    }
+    let mut keys: Vec<u64> = slice
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (u64::from(key(item)) << 32) | (i as u64))
+        .collect();
+    sort_u64_indices(&mut keys);
+    const VISITED: u64 = 1 << 63;
+    for i in 0..len {
+        let mut src = (keys[i] as u32) as usize;
+        if (keys[i] & VISITED) != 0 || src == i {
+            keys[i] |= VISITED;
+            continue;
+        }
+        let mut cur = i;
+        keys[cur] |= VISITED;
+        while src != i {
+            slice.swap(cur, src);
+            cur = src;
+            src = (keys[cur] as u32) as usize;
+            keys[cur] |= VISITED;
+        }
+    }
+}
+
 /// The most times a function body is compressed again after a swapped `if`
 /// exposed statements at its end; see `StatementList::swapped_exit_ifs`.
 const MAX_TAIL_ROUNDS: u32 = 4;
@@ -4603,10 +4655,10 @@ impl Compressor {
             {
                 let rhs_left = skip_parentheses(ast, logical.left(ast));
                 let bindings = &self.candidates.stable_bindings;
-                let Some(&symbol) = bindings.get(&lhs.node_id()) else {
+                let Some(symbol) = bindings.get(&lhs.node_id()) else {
                     return;
                 };
-                if bindings.get(&rhs_left.node_id()) != Some(&symbol)
+                if bindings.get(&rhs_left.node_id()) != Some(symbol)
                     || !self.candidates.writable_bindings.contains(symbol)
                 {
                     return;

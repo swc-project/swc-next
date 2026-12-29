@@ -338,8 +338,9 @@ impl Reduction {
                 break;
             }
         }
-        self.record_candidates
-            .sort_unstable_by_key(|candidate| candidate.extent.start);
+        crate::compress::sort_by_u32_key(&mut self.record_candidates, |candidate| {
+            candidate.extent.start
+        });
     }
 
     #[inline]

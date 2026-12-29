@@ -292,7 +292,7 @@ impl Reduction {
 
         // Process downstream aliases before upstream aliases (reverse tree order
         // is guaranteed topological because every valid hop requires `reads_follow`).
-        candidates.sort_unstable_by_key(|a| std::cmp::Reverse(a.declarator.extent.start));
+        crate::compress::sort_by_u32_key(&mut candidates, |a| !a.declarator.extent.start);
         let mut candidate_by_symbol: FxHashMap<SymbolId, usize> =
             FxHashMap::with_capacity_and_hasher(candidates.len(), Default::default());
         for (index, cand) in candidates.iter().enumerate() {

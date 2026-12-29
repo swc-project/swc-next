@@ -546,9 +546,9 @@ impl Reduction {
                     RemovableKind::LoopHead => {}
                 }
             }
-            reduction
-                .group_members
-                .sort_unstable_by_key(|&(_, extent, _)| extent.start);
+            crate::compress::sort_by_u32_key(&mut reduction.group_members, |&(_, extent, _)| {
+                extent.start
+            });
             reduction.collect_initialized_function_reads(ast, context, declarations);
             if check_write_only {
                 reduction.collect_write_only(context, &write_only_candidates, &declarations.writes);
