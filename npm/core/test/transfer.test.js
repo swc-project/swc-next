@@ -216,3 +216,32 @@ test("codec round-trip preserves typed binding and decorated parameter spans", (
   }
   assert.deepEqual(secondSpan, [secondStart, secondStart + "longerValueName".length]);
 });
+
+test("typed binding spans survive annotation edits and respect explicit range changes", () => {
+  const source = "const value: { n: number } = obj;";
+  const sourceBytes = encodeSource(source);
+  const buffer = binding.parseSync(sourceBytes, source.length, encodeParserConfig({ lang: "ts" }));
+  const metadata = createRoundtripMetadata({ bindingEnds: true });
+  const { program } = decode(buffer, source, { metadata });
+  const decl = program.body[0].declarations[0];
+  const { id } = decl;
+
+  function encodedRange(binding) {
+    decl.id = binding;
+    const [, spans, kinds] = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
+    const view = new DataView(spans.buffer, spans.byteOffset, spans.byteLength);
+    const offset = kinds.indexOf(13) * 8; // BindingIdentifier
+    return [view.getUint32(offset, true), view.getUint32(offset + 4, true)];
+  }
+
+  const shifted = { ...id, start: id.start + 1 };
+  assert.deepEqual(encodedRange(shifted), [shifted.start, shifted.end]);
+
+  const annotation = { ...id.typeAnnotation, start: source.lastIndexOf(":") };
+  const replaced = { ...id, typeAnnotation: annotation };
+  assert.deepEqual(encodedRange(replaced), [id.start, source.indexOf(":")]);
+
+  const removed = { ...id, name: "v" };
+  delete removed.typeAnnotation;
+  assert.deepEqual(encodedRange(removed), [id.start, source.indexOf(":")]);
+});
