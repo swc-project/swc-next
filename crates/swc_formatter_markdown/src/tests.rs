@@ -210,6 +210,29 @@ fn list_indentation() {
     let bytes = encode(source, tabs);
     assert_eq!(reprint(source, &bytes, defaults), source);
     assert_eq!(reprint(source, &bytes, zero), "1. first\n2. second\n");
+
+    let wide = PrintOptions {
+        indent_width: 7.try_into().unwrap(),
+        ..tabs
+    };
+    let source = "9.  first\n10. second\n    - child\n";
+    let bytes = encode(source, defaults);
+    assert_eq!(
+        reprint(source, &bytes, zero),
+        "9. first\n10. second\n    - child\n"
+    );
+    assert_eq!(
+        reprint(source, &bytes, wide),
+        "9. first\n10. second\n       - child\n"
+    );
+
+    let source = "1.   parent\n     - child\n\n    code\n";
+    let bytes = encode(source, defaults);
+    assert_eq!(reprint(source, &bytes, zero), source);
+    assert_eq!(
+        reprint(source, &bytes, wide),
+        "1.   parent\n       - child\n\n    code\n"
+    );
 }
 
 #[test]
@@ -2727,10 +2750,10 @@ fn fence_body_lines() {
     let BlockKind::Fence(fence) = &mut document.blocks[0].kind else {
         panic!("expected a fenced code block");
     };
-    fence.replacement = Some("body\nnew line".into());
-    assert_eq!(fence.value(document.source), "body\nnew line");
+    fence.replacement = Some("body\n```".into());
+    assert_eq!(fence.value(document.source), "body\n```");
     assert_eq!(fence.original().value(document.source), "body");
     let session = FormatSession::default();
     let result = format_ast(&document, session.context(), SyntaxOptions::default()).unwrap();
-    assert_eq!(result, "```\nbody\nnew line\n```\n");
+    assert_eq!(result, "````\nbody\n```\n````\n");
 }

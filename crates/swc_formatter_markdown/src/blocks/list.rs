@@ -4,14 +4,15 @@ use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
 use swc_next_formatter_core::{IndentWidth, Writer};
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Dialect, Ignore, Task, interrupts_paragraph, is_table_delimiter_row,
+    Dialect, Ignore, InlineNodes, Task, interrupts_paragraph, is_table_delimiter_row, span_text,
 };
 
 mod spacing;
 
+use self::spacing::ListSpacing;
 use super::{
-    BlockLayout, Container, QuoteEnd, has_blank_line, indentation_before_code, inline_math_width,
-    lazy_html_opening,
+    BlockLayout, Container, InlinePlacement, QuoteEnd, has_blank_line, indentation_before_code,
+    inline_math_width, lazy_html_opening,
 };
 use crate::{Formatter, Prefix, ProseWrap};
 
@@ -38,15 +39,43 @@ impl ListLayout {
     // The enclosing item supplies the outer prefix. A single paragraph or
     // heading after a bullet has no numbering or hanging margin to adjust.
     pub(super) fn fixed_bullets(&self, list: &List) -> bool {
-        !list.ordered
-            && self.minimum_indent == 0
-            && list.items.iter().all(|item| {
-                let [block] = item.blocks.as_slice() else {
-                    return false;
-                };
-                matches!(block.kind, BlockKind::Paragraph(_) | BlockKind::Heading(_))
-            })
+        self.minimum_indent == 0 && is_simple_bullet_list(list)
     }
+}
+
+fn is_text_block(block: &Block) -> bool {
+    matches!(block.kind, BlockKind::Paragraph(_) | BlockKind::Heading(_))
+}
+
+fn is_simple_bullet_list(list: &List) -> bool {
+    !list.ordered
+        && list
+            .items
+            .iter()
+            .all(|item| matches!(item.blocks.as_slice(), [block] if is_text_block(block)))
+}
+
+// A trailing list of simple bullets has a fixed marker column. Its parent
+// can supply the hanging margin. Limit lookahead to these immediate children.
+fn can_separate_list(list: &List) -> bool {
+    list.items.iter().all(|item| match item.blocks.as_slice() {
+        [text] => is_text_block(text),
+        [text, tail] => {
+            is_text_block(text)
+                && matches!(&tail.kind, BlockKind::List(child) if is_simple_bullet_list(child))
+        }
+        _ => false,
+    })
+}
+
+fn item_paragraph(item: &ListItem) -> Option<(&Block, InlineNodes)> {
+    let [paragraph] = item.blocks.as_slice() else {
+        return None;
+    };
+    let BlockKind::Paragraph(nodes) = paragraph.kind else {
+        return None;
+    };
+    item.task.is_none().then_some((paragraph, nodes))
 }
 
 #[derive(Clone, Copy)]
@@ -55,13 +84,21 @@ pub(crate) struct ItemLayout {
     pub(super) needs_loose_separator: bool,
     pub(super) quote_end: QuoteEnd,
     pub(super) alternate_marker: bool,
-    pub(super) continuation_indent: &'static str,
+    pub(super) continuation: Continuation,
     // None when the first child starts on its own line.
     opening_bullets: Option<BulletRun>,
     task: Option<Task>,
 }
 
 impl ItemLayout {
+    pub(super) fn continuation_indent(&self) -> &'static str {
+        match self.continuation {
+            Continuation::Fixed(n) => &"   "[..usize::from(n)],
+            // The wrapper supplies the entire hanging indent when printing.
+            Continuation::Hanging(_) => "",
+        }
+    }
+
     pub(super) fn block_prefix(
         &self,
         block: &Block,
@@ -86,7 +123,10 @@ impl ItemLayout {
             BlockKind::Extension(BlockExtension::Math { .. } | BlockExtension::Footnote { .. }) => {
                 ("", "")
             }
-            _ => (self.continuation_indent, self.continuation_indent),
+            _ => {
+                let indent = self.continuation_indent();
+                (indent, indent)
+            }
         }
     }
 }
@@ -127,6 +167,29 @@ impl ItemSpacing {
     }
 }
 
+// A continuation whose content depends on source columns needs one fixed
+// prefix per item variant. Otherwise the child can carry its own alignment.
+#[derive(Clone, Copy)]
+pub(super) enum Continuation {
+    Fixed(u8),
+    Hanging(HangingIndent),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct HangingIndent {
+    // First content column before optional alignment.
+    base: u8,
+    aligned: u16,
+}
+
+impl HangingIndent {
+    fn columns(self, tab: usize) -> usize {
+        let base = usize::from(self.base);
+        tab.saturating_sub(base + alignment_padding(base, self.aligned, tab))
+            .min(3)
+    }
+}
+
 struct MarkerLayout {
     width: usize,
     source_width: usize,
@@ -141,6 +204,38 @@ struct MarkerLayout {
 }
 
 impl MarkerLayout {
+    // A marker that reaches the required column with its own padding needs
+    // no leading spaces determined by the previous item.
+    fn fixed_prefix(&self) -> bool {
+        self.aligned == 0
+            && !self.starts_with_list
+            && self.minimum_indent <= self.width + self.max_padding
+    }
+
+    // Moving these blocks changes only their indentation. Literal lines
+    // and tabs spanning the margin can require different text at different
+    // columns.
+    fn can_separate_body(&self, item: &ListItem, source: &str) -> bool {
+        let [first, rest @ ..] = item.blocks.as_slice() else {
+            return false;
+        };
+        (self.minimum_indent == 0 || self.fixed_prefix())
+            && is_text_block(first)
+            && rest.iter().all(|block| match &block.kind {
+                BlockKind::Blank | BlockKind::Fence(_) => true,
+                BlockKind::Paragraph(_) | BlockKind::Heading(_) => block.lines.len() == 1,
+                BlockKind::List(list) => can_separate_list(list),
+                BlockKind::BlockQuote(children) => children.iter().all(|b| {
+                    matches!(
+                        b.kind,
+                        BlockKind::Paragraph(_) | BlockKind::Heading(_) | BlockKind::Blank
+                    )
+                }),
+                _ => false,
+            })
+            && !span_text(source, item.span).contains('\t')
+    }
+
     fn spacing(&self, tab_width: usize, previous_limit: usize) -> ItemSpacing {
         // An ordered marker can keep source zeroes to protect a following
         // code block. Extra padding can also signal alignment on reparse.
@@ -156,12 +251,7 @@ impl MarkerLayout {
             .saturating_sub(margin)
             .min(self.source_width)
             .max(self.width);
-        let aligned_padding =
-            if tab_width < u16::BITS as usize && self.aligned & (1 << tab_width) != 0 {
-                marker_padding(marker, tab_width)
-            } else {
-                1
-            };
+        let aligned_padding = 1 + alignment_padding(marker + 1, self.aligned, tab_width);
         let padding = self
             .minimum_indent
             .saturating_sub(marker)
@@ -195,7 +285,7 @@ impl MarkerLayout {
     }
 
     fn fixed_spacing(&self) -> Option<ItemSpacing> {
-        if self.aligned != 0 || self.starts_with_list || self.needs_continuation {
+        if self.needs_continuation || !self.fixed_prefix() {
             return None;
         }
         if self.minimum_indent == 0 {
@@ -206,9 +296,7 @@ impl MarkerLayout {
                 continuation: 0,
             });
         }
-        // If marker padding alone reaches the minimum, no leading spaces
-        // depend on the previous item's content column.
-        (self.minimum_indent <= self.width + self.max_padding).then(|| self.spacing(0, 0))
+        Some(self.spacing(0, 0))
     }
 
     fn last_width(&self) -> u8 {
@@ -390,20 +478,20 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             }
         }
-        // Only a list whose opening depends on a delimiter needs a root
-        // boundary. Keep its first-item rules out of the ordinary item loop.
+        // Only a list whose opening depends on a delimiter needs a root boundary.
+        let mut write = |writer: &mut Writer<'a>| {
+            self.list_items(list, block, before_marker, number_at, writer)
+        };
         let result = if block.list.delimiter.is_some() {
-            writer.mark_as_root(|writer| {
-                self.list_items::<true>(list, block, before_marker, number_at, writer)
-            })
+            writer.mark_as_root(write)
         } else {
-            self.list_items::<false>(list, block, before_marker, number_at, writer)
+            write(writer)
         };
         self.lists_aligned = parent_aligned;
         result
     }
 
-    fn list_items<const PRESERVE_OPENING: bool>(
+    fn list_items(
         &mut self,
         list: &List,
         block: BlockLayout,
@@ -415,21 +503,58 @@ impl<'a> Formatter<'a, '_, '_> {
         // An ordinary item writes a marker, space, alignment pair, paragraph
         // and line break. Reserve once for the list, including recorded lists.
         writer.reserve_instructions(6 * list.items.len());
+        // Even a multiline paragraph has a fixed two-column prefix here.
+        // Delimiters and nested alternatives need the full block path.
+        let bullet = (!list.ordered
+            && layout.minimum_indent == 0
+            && layout.delimiter.is_none()
+            && block.inherited_delimiter.is_none()
+            && self.tab_widths == (0..=IndentWidth::MAX))
+            .then_some(if layout.alternate_marker { "* " } else { "- " });
         let mut separated = false;
+        let mut blank_before = false;
         let leading_limit = 3usize.saturating_sub(before_marker);
-        let mut max_leading =
-            [layout.first_leading_limit.min(leading_limit) as u8; IndentWidth::MAX as usize + 1];
+        let mut spacing = ListSpacing::new(layout.first_leading_limit.min(leading_limit));
         for (index, item) in list.items.iter().enumerate() {
+            if index != 0 {
+                writer.literal_line_with_indent();
+                if blank_before {
+                    separated = true;
+                    self.blank_line(writer);
+                }
+            }
+            let next = list.items.get(index + 1);
+            let blank_after =
+                next.is_some_and(|next| has_blank_line(self.text(item.span.end..next.span.start)));
             let blocks = item.blocks.as_slice();
-            let needs_delimiter = index == 0 && PRESERVE_OPENING;
+            if let Some(prefix) = bullet
+                && let Some((paragraph, nodes)) = item_paragraph(item)
+            {
+                writer.text(prefix);
+                self.aligned(
+                    Prefix::Columns(prefix.len()),
+                    writer,
+                    |formatter, writer| {
+                        formatter.inlines(
+                            paragraph,
+                            formatter.document.inlines(nodes),
+                            formatter.options.prose_wrap,
+                            InlinePlacement::Body,
+                            writer,
+                        );
+                    },
+                );
+                spacing.fixed_limit((prefix.len() - 1).min(leading_limit) as u8);
+                blank_before = blank_after;
+                continue;
+            }
+
+            let needs_delimiter = index == 0 && layout.delimiter.is_some();
             let marker_len = source_marker_len(item);
             let mut children = blocks
                 .iter()
                 .filter(|block| !matches!(block.kind, BlockKind::Blank));
             let first = children.next();
-            let next = list.items.get(index + 1);
-            let blank_after =
-                next.is_some_and(|next| has_blank_line(self.text(item.span.end..next.span.start)));
             let mut loose = blank_after;
             let mut adjacent_lists = false;
             let mut minimum_indent = if first.is_some() {
@@ -532,7 +657,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 _ => (4, false),
             };
             let number = list.ordered.then(|| number_at(index));
-            let marker = MarkerLayout {
+            let mut marker = MarkerLayout {
                 width: number.map_or(1, ordered_marker_width),
                 source_width: if list.ordered && first.is_some() {
                     marker_len
@@ -554,15 +679,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 let source = self.text(item.marker);
                 (source.ends_with(delimiter) && self.item_number(item) == Some(n)).then_some(source)
             });
-            let write = |formatter: &mut Self, writer: &mut Writer<'a>, columns: ItemSpacing| {
-                let ItemSpacing {
-                    marker: width,
-                    leading,
-                    padding,
-                    continuation,
-                } = columns;
-                let indent = columns.indent();
-                let marker = if let Some(number) = number {
+            let marker_text = |width: usize| {
+                if let Some(number) = number {
                     if let Some(original) = original_marker.filter(|s| s.len() == width) {
                         Cow::Borrowed(original)
                     } else {
@@ -573,80 +691,147 @@ impl<'a> Formatter<'a, '_, '_> {
                     Cow::Borrowed("*")
                 } else {
                     Cow::Borrowed("-")
-                };
-                writer.text(&"   "[..leading]);
-                writer.text(marker);
-                if let Some(first) = first {
-                    if !starts_on_next_line {
-                        writer.text(&"    "[..padding]);
-                    }
-                    let preceding_bullets = if index == 0 {
-                        layout.opening_bullets
-                    } else {
-                        BulletRun::default()
-                    };
-                    let opening_bullets = if list.ordered {
-                        BulletRun::default()
-                    } else {
-                        preceding_bullets.push(layout.alternate_marker)
-                    };
-                    let mut item_layout = ItemLayout {
-                        loose,
-                        needs_loose_separator: false,
-                        quote_end: if next.is_none() {
-                            block.quote_end
-                        } else {
-                            QuoteEnd::None
-                        },
-                        alternate_marker: layout.alternate_marker,
-                        opening_bullets: (!starts_on_next_line).then_some(opening_bullets),
-                        continuation_indent: &"   "[..continuation],
-                        task: item.task,
-                    };
-                    // A blank anywhere in the list preserves its paragraph wrappers.
-                    // Only the last item can need a gap between two child lists.
-                    if adjacent_lists && loose && !separated && next.is_none() {
-                        item_layout.needs_loose_separator =
-                            !formatter.has_item_separator(blocks, item_layout);
-                    }
-                    let container = Container::Item(item_layout);
-                    let changed_width = may_replay_html
-                        && formatter.original_item_widths
-                        && !formatter.item_width_matches(item, first, before_marker + indent);
-                    if changed_width {
-                        formatter.original_item_widths = false;
-                    }
-                    let result =
-                        formatter.aligned(Prefix::Columns(indent), writer, |formatter, writer| {
-                            if starts_on_next_line {
-                                writer.hard_line();
-                            }
-                            let delimiter = if index == 0 {
-                                layout.delimiter.or(block.inherited_delimiter)
-                            } else {
-                                None
-                            };
-                            formatter.nested_blocks(blocks, container, delimiter, writer)
-                        });
-                    if changed_width {
-                        formatter.original_item_widths = true;
-                    }
-                    result?;
                 }
-                Ok(())
             };
-            self.item_variants(writer, marker, &mut max_leading, write)?;
-            if next.is_some() {
-                writer.literal_line_with_indent();
-                // At the parent margin a blank after the opening item can
-                // turn a paragraph continuation into a second list.
-                if loose && (!needs_delimiter || blank_after) {
-                    separated = true;
-                    self.blank_line(writer);
+            let inherited = if index == 0 {
+                layout.delimiter.or(block.inherited_delimiter)
+            } else {
+                None
+            };
+            let separate_body = (marker.needs_continuation || marker.aligned != 0)
+                && !starts_on_next_line
+                && !adjacent_lists
+                && marker.can_separate_body(item, self.document.source);
+            let hanging = (separate_body && marker.needs_continuation).then_some(HangingIndent {
+                base: (marker.width + 1).max(marker.minimum_indent) as u8,
+                aligned: marker.aligned,
+            });
+            // The child's own scope makes this choice, so an extra hanging
+            // column does not create another variant of the whole item.
+            if hanging.is_some() {
+                marker.needs_continuation = false;
+            }
+            let item_layout = |continuation: usize| {
+                let preceding_bullets = if index == 0 {
+                    layout.opening_bullets
+                } else {
+                    BulletRun::default()
+                };
+                let opening_bullets = if list.ordered {
+                    BulletRun::default()
+                } else {
+                    preceding_bullets.push(layout.alternate_marker)
+                };
+                ItemLayout {
+                    loose,
+                    needs_loose_separator: false,
+                    quote_end: if next.is_none() {
+                        block.quote_end
+                    } else {
+                        QuoteEnd::None
+                    },
+                    alternate_marker: layout.alternate_marker,
+                    opening_bullets: (!starts_on_next_line).then_some(opening_bullets),
+                    continuation: hanging.map_or(
+                        Continuation::Fixed(continuation as u8),
+                        Continuation::Hanging,
+                    ),
+                    task: item.task,
                 }
+            };
+            // At the parent margin a blank after the opening item can
+            // turn a paragraph continuation into a second list.
+            blank_before = loose && (!needs_delimiter || blank_after);
+            if separate_body && marker.aligned != 0 {
+                writer.text(marker_text(marker.width));
+                // A single unbreakable paragraph needs only the marker gap.
+                if inherited.is_none()
+                    && self.options.prose_wrap != ProseWrap::Always
+                    && let Some((paragraph, nodes)) = item_paragraph(item)
+                    && let Some(text) =
+                        self.source_inline_line(paragraph, self.document.inlines(nodes))
+                {
+                    self.aligned_gap(writer, marker, &mut spacing)?;
+                    writer.text(text);
+                    continue;
+                }
+                // Fences distinguish a nested column from the document margin.
+                // The exact padding is left to the alignment around this fragment.
+                self.prefix_columns += marker.width + 1;
+                let body = writer
+                    .record_with_value(|w| self.item_body(blocks, item_layout(0), inherited, w));
+                self.prefix_columns -= marker.width + 1;
+                let (body, ()) = body?;
+                self.aligned_item(writer, marker, &mut spacing, body)?;
+            } else {
+                let write =
+                    |formatter: &mut Self, writer: &mut Writer<'a>, columns: ItemSpacing| {
+                        writer.text(&"   "[..columns.leading]);
+                        writer.text(marker_text(columns.marker));
+                        let Some(first) = first else {
+                            return Ok(());
+                        };
+                        if !starts_on_next_line {
+                            writer.text(&"    "[..columns.padding]);
+                        }
+                        let mut item_layout = item_layout(columns.continuation);
+                        // A blank anywhere in the list preserves its paragraph wrappers.
+                        // Only the last item can need a gap between two child lists.
+                        if adjacent_lists && loose && !separated && next.is_none() {
+                            item_layout.needs_loose_separator =
+                                !formatter.has_item_separator(blocks, item_layout);
+                        }
+                        let changed_width = may_replay_html
+                            && formatter.original_item_widths
+                            && !formatter.item_width_matches(
+                                item,
+                                first,
+                                before_marker + columns.indent(),
+                            );
+                        if changed_width {
+                            formatter.original_item_widths = false;
+                        }
+                        let result = formatter.aligned(
+                            Prefix::Columns(columns.indent()),
+                            writer,
+                            |formatter, writer| {
+                                if starts_on_next_line {
+                                    writer.hard_line();
+                                }
+                                formatter.item_body(blocks, item_layout, inherited, writer)
+                            },
+                        );
+                        if changed_width {
+                            formatter.original_item_widths = true;
+                        }
+                        result
+                    };
+                self.item_variants(writer, marker, &mut spacing, write)?;
             }
         }
         Ok(())
+    }
+
+    fn item_body(
+        &mut self,
+        blocks: &[Block],
+        layout: ItemLayout,
+        delimiter: Option<NonZeroU32>,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        let container = Container::Item(layout);
+        if let [block] = blocks
+            && is_text_block(block)
+        {
+            // A single text block has neither sibling gaps nor container state.
+            let layout = BlockLayout {
+                inherited_delimiter: delimiter,
+                ..BlockLayout::default()
+            };
+            return self.present_block(block, container, None, &layout, writer);
+        }
+        self.nested_blocks(blocks, container, delimiter, writer)
+            .map(|_| ())
     }
 
     fn has_item_separator(&self, blocks: &[Block], item: ItemLayout) -> bool {
@@ -715,7 +900,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         for (index, item) in list.items.iter().enumerate() {
             let width = marker_width(index);
-            let padding = marker_padding(width, tab_width);
+            let padding = 1 + extra_padding(width + 1, tab_width);
             if padding == 1 {
                 continue;
             }
@@ -752,12 +937,20 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 }
 
-fn marker_padding(width: usize, tab_width: usize) -> usize {
-    if tab_width == 0 {
-        return 1;
+fn alignment_padding(base: usize, aligned: u16, tab_width: usize) -> usize {
+    if tab_width < u16::BITS as usize && aligned & (1 << tab_width) != 0 {
+        extra_padding(base, tab_width)
+    } else {
+        0
     }
-    let extra = (tab_width - (width + 1) % tab_width) % tab_width;
-    if extra <= 3 { 1 + extra } else { 1 }
+}
+
+fn extra_padding(base: usize, tab_width: usize) -> usize {
+    if tab_width == 0 {
+        return 0;
+    }
+    let extra = (tab_width - base % tab_width) % tab_width;
+    if extra <= 3 { extra } else { 0 }
 }
 
 fn formats_children(kind: &BlockKind) -> bool {

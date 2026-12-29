@@ -1,32 +1,101 @@
-//! Choose list marker spacing and continuation alignment at print time.
+//! Keep list indentation decisions in the Doc. For column-independent
+//! contents, only the marker gap and continuation alignment vary.
 
-use swc_next_formatter_core::{IndentWidth, Writer};
+use swc_next_formatter_core::{Fragment, IndentWidth, Writer};
 use swc_next_formatter_host::EmbeddedError;
 
-use super::{ItemSpacing, MarkerLayout};
+use super::{HangingIndent, ItemSpacing, MarkerLayout};
 use crate::Formatter;
 
+pub(super) struct ListSpacing<'a> {
+    max_leading: [u8; IndentWidth::MAX as usize + 1],
+    // Consecutive single-line items with equal-width markers have the same
+    // padding and leave the same limits for the next marker.
+    padding: Option<(usize, Fragment<'a>)>,
+}
+
+impl ListSpacing<'_> {
+    pub(super) fn new(first_limit: usize) -> Self {
+        Self {
+            max_leading: [first_limit as u8; IndentWidth::MAX as usize + 1],
+            padding: None,
+        }
+    }
+
+    pub(super) fn fixed_limit(&mut self, limit: u8) {
+        self.max_leading.fill(limit);
+    }
+}
+
 impl<'a> Formatter<'a, '_, '_> {
+    pub(super) fn aligned_item(
+        &mut self,
+        writer: &mut Writer<'a>,
+        marker: MarkerLayout,
+        spacing: &mut ListSpacing<'a>,
+        body: Fragment<'a>,
+    ) -> Result<(), EmbeddedError> {
+        if body.has_line_breaks() {
+            return self.item_variants(writer, marker, spacing, |_, w, columns| {
+                w.text(&"    "[..columns.padding]);
+                w.align_spaces(columns.indent(), |w| w.write_fragment(body));
+                Ok(())
+            });
+        }
+
+        self.aligned_gap(writer, marker, spacing)?;
+        writer.write_fragment(body);
+        Ok(())
+    }
+
+    pub(super) fn aligned_gap(
+        &mut self,
+        writer: &mut Writer<'a>,
+        marker: MarkerLayout,
+        spacing: &mut ListSpacing<'a>,
+    ) -> Result<(), EmbeddedError> {
+        // Only the gap after the marker varies when the body cannot break.
+        let width = marker.width;
+        let spaces = if let Some((previous, spaces)) = spacing.padding
+            && previous == width
+        {
+            spaces
+        } else {
+            let (spaces, ()) = writer.record_with_value(|w| {
+                self.item_variants(w, marker, spacing, |_, w, columns| {
+                    w.text(&"    "[..columns.padding]);
+                    Ok(())
+                })
+            })?;
+            spacing.padding = Some((width, spaces));
+            spaces
+        };
+        writer.write_fragment(spaces);
+        Ok(())
+    }
+
+    #[inline]
     pub(super) fn item_variants(
         &mut self,
         writer: &mut Writer<'a>,
         marker: MarkerLayout,
-        max_leading: &mut [u8; IndentWidth::MAX as usize + 1],
+        layout: &mut ListSpacing<'a>,
         write: impl Fn(&mut Self, &mut Writer<'a>, ItemSpacing) -> Result<(), EmbeddedError>,
     ) -> Result<(), EmbeddedError> {
+        layout.padding = None;
         // Keep the next marker outside this item's content column.
         let next_limit = |columns: ItemSpacing| {
             columns.indent().saturating_sub(1).min(marker.leading_limit) as u8
         };
         if let Some(columns) = marker.fixed_spacing() {
-            max_leading.fill(next_limit(columns));
+            layout.fixed_limit(next_limit(columns));
             return write(self, writer, columns);
         }
-        let widths = self.tab_widths.clone();
-        let start = *widths.start();
-        let mut end = *widths.end();
-        let last = end.min(marker.last_width()).max(start);
-        let mut spacing = |width: u8| {
+        let last = marker
+            .last_width()
+            .clamp(*self.tab_widths.start(), *self.tab_widths.end());
+        let max_leading = &mut layout.max_leading;
+        let spacing = |width: u8| {
             let index = usize::from(width);
             let columns = marker.spacing(index, usize::from(max_leading[index]));
             let limit = next_limit(columns);
@@ -37,6 +106,47 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             columns
         };
+        self.indent_variants(writer, last, spacing, write)
+    }
+
+    pub(in crate::blocks) fn hanging_block(
+        &mut self,
+        writer: &mut Writer<'a>,
+        hanging: HangingIndent,
+        content: Fragment<'a>,
+    ) -> Result<(), EmbeddedError> {
+        // A neutral fragment has no line breaks. Keep it after the conditional
+        // gap so the variants only encode the spaces before the block.
+        let unbreakable = content.try_neutral().is_some();
+        self.indent_variants(
+            writer,
+            (hanging.base + 4).clamp(*self.tab_widths.start(), *self.tab_widths.end()),
+            |width| hanging.columns(width.into()),
+            |_, w, n| {
+                w.text(&"   "[..n]);
+                if !unbreakable {
+                    w.align_spaces(n, |w| w.write_fragment(content));
+                }
+                Ok(())
+            },
+        )?;
+        if unbreakable {
+            writer.write_fragment(content);
+        }
+        Ok(())
+    }
+
+    fn indent_variants<T: Copy + PartialEq>(
+        &mut self,
+        writer: &mut Writer<'a>,
+        last: u8,
+        mut spacing: impl FnMut(u8) -> T,
+        write: impl Fn(&mut Self, &mut Writer<'a>, T) -> Result<(), EmbeddedError>,
+    ) -> Result<(), EmbeddedError> {
+        let widths = self.tab_widths.clone();
+        let start = *widths.start();
+        let mut end = *widths.end();
+        debug_assert!(widths.contains(&last));
         let mut columns = spacing(last);
         let mut tail = None;
         // Adjacent widths with the same placement share a branch. Descendants

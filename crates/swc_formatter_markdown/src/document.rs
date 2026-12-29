@@ -230,6 +230,10 @@ pub struct Table {
 }
 
 impl Table {
+    pub(super) fn cell_count(&self) -> usize {
+        self.cells.len()
+    }
+
     /// Header cells in source order. Every parsed table has a header.
     pub fn header(&self) -> &[TableCell] {
         &self.cells[..self.row_ends[0] as usize]

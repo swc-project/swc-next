@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crate::document::{Block, CodeBlock};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{CodeSource, Fence, SourceLine};
+use swc_next_markdown_parser::{CodeSource, Fence, SourceLine, extent};
 
 use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
 
@@ -267,11 +267,22 @@ impl<'a> Formatter<'a, '_, '_> {
         code: &CodeBlock<T>,
     ) {
         let lines = self.code_lines(code);
-        let longest = lines
-            .clone()
-            .map(|(_, text)| maximum_run(text, info.marker))
-            .max()
-            .unwrap_or(0);
+        // Projected lines only remove source bytes or add spaces. When
+        // the physical span contains no marker, no logical line can either.
+        let rows = &code.original().lines;
+        let longest = if let Some(edit) = &code.replacement {
+            maximum_run(edit, info.marker)
+        } else if rows.is_empty()
+            || memchr::memchr(info.marker, self.text(extent(rows)).as_bytes()).is_none()
+        {
+            0
+        } else {
+            lines
+                .clone()
+                .map(|(_, text)| maximum_run(text, info.marker))
+                .max()
+                .unwrap_or(0)
+        };
         let delimiter = self.delimiter(info, longest);
         info.write(
             writer,
