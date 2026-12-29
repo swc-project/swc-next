@@ -72,7 +72,13 @@ impl Compressor {
                 matches!(ast.expr_data(expr), ExprData::NewExpression(new)
                     if self.creates_empty_collection(ast, new))
             };
-            !effects::may_have_side_effects_with_calls(ast, expr, &pure, &collection)
+            !effects::may_have_side_effects_with_calls(
+                ast,
+                expr,
+                self.options.side_effects,
+                &pure,
+                &collection,
+            )
         })
     }
 
@@ -413,7 +419,7 @@ impl Compressor {
             kept.extend(heritage);
             kept.extend(
                 keys.into_iter()
-                    .filter(|&key| effects::may_have_side_effects(ast, key)),
+                    .filter(|&key| effects::may_run_code(ast, key)),
             );
         }
         Some(if kept.is_empty() {

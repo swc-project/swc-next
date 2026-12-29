@@ -33,7 +33,7 @@ use super::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_run_code},
     order::TreeOrder,
     statements,
     value::{Value, skip_parentheses},
@@ -1709,7 +1709,11 @@ impl Compressor {
             }
         }
         let collapse = &self.candidates.collapse;
-        let strict = may_have_side_effects(ast, init);
+        let strict = if self.options.side_effects {
+            may_have_side_effects(ast, init)
+        } else {
+            may_run_code(ast, init)
+        };
         let callee = !is_member(ast, init)
             && (collapse.dynamic.is_known_empty()
                 || !collapse

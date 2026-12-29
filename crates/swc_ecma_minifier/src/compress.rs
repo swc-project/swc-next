@@ -5591,6 +5591,33 @@ mod tests {
     }
 
     #[test]
+    fn pure_initializers() {
+        let keep = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let source = "function f(){const unused=/*#__PURE__*/tag`css`}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("tag`css`"));
+
+        let source = "function f(){const unused=/*#__PURE__*/foo()}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("foo()"));
+
+        let source = "function f(){const unused=/*#__PURE__*/new Foo()}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("new Foo"));
+
+        let source = "function f(){class C { static x=/*#__PURE__*/foo() }}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("foo()"));
+
+        let source = "function f(){class C { [/*#__PURE__*/key()](){} }}";
+        let output = minify_compress_with(source, keep);
+        assert!(output.contains("key()"));
+    }
+
+    #[test]
     fn pure_annotations() {
         let output = minify_with_comments("/*#__PURE__*/tag`unused`;");
         assert_eq!(output, "");

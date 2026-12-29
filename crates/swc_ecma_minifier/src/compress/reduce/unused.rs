@@ -48,7 +48,7 @@ use crate::{
         builtins::{creates_empty_collection, is_object_literal, listed_object},
         effects::{
             class_members, class_part_runs_code, computed_keys, may_have_side_effects,
-            may_have_side_effects_with, may_have_side_effects_with_calls, may_run_code_with_calls,
+            may_have_side_effects_with, may_have_side_effects_with_calls, may_run_code,
             pure_arguments,
         },
         order::Extent,
@@ -621,7 +621,7 @@ impl Reduction {
                 } else {
                     // The traversal drops the keys without side effects.
                     for key in computed_keys(ast, class) {
-                        if !may_have_side_effects(ast, key) {
+                        if !may_run_code(ast, key) {
                             finder.visit(key.node_id());
                         }
                     }
@@ -819,6 +819,7 @@ impl Reduction {
             matches!(ast.expr_data(expr), ExprData::NewExpression(new)
                 if creates_empty_collection(ast, new, context.collections))
         };
+        let side_effects = context.options.side_effects;
         if flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
             // The traversal removes the body of a removed class whole, with
@@ -829,8 +830,9 @@ impl Reduction {
                     || self.dead.contains(node)
                     || self.pure_local_read(ast, context, node)
             };
-            let effects =
-                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &skipped, &collection);
+            let effects = |expr: Expr| {
+                may_have_side_effects_with_calls(ast, expr, side_effects, &skipped, &collection)
+            };
             return (!class_members(ast, class, &effects)
                 && !keeps_class(ast, context.semantic, class))
             .then_some((Container::Class(class), false));
@@ -860,44 +862,32 @@ impl Reduction {
                         init = object;
                     }
                 }
-                let has_effects =
-                    may_have_side_effects_with_calls(ast, init, &pure, &|expr| match ast
-                        .expr_data(expr)
-                    {
-                        ExprData::CallExpression(call) if context.options.side_effects => {
-                            let is_pure = self.is_pure_call(ast, context, declarations, call);
-                            if is_pure {
-                                used_pure_call.set(true);
-                            }
-                            is_pure
+                let pure_call = |expr| match ast.expr_data(expr) {
+                    ExprData::CallExpression(call) if side_effects => {
+                        let is_pure = self.is_pure_call(ast, context, declarations, call);
+                        if is_pure {
+                            used_pure_call.set(true);
                         }
-                        _ => collection(expr),
-                    });
-                if has_effects {
+                        is_pure
+                    }
+                    _ => collection(expr),
+                };
+                if may_have_side_effects_with_calls(ast, init, side_effects, &pure, &pure_call) {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
                     // declare the name. So it does a declarator whose side
                     // effects are all in code that a decided branch skips.
                     let skipped = |node: NodeId| pure(node) || self.dead.contains(node);
-                    let runs_code = || {
-                        // Without `side_effects`, the traversal keeps the
-                        // annotated calls around the skipped code, as `b()` in
-                        // `/* #__PURE__ */ b() && false ? a() : 1`.
-                        if !context.options.side_effects {
-                            return may_run_code_with_calls(ast, init, &skipped, &collection);
-                        }
-                        may_have_side_effects_with_calls(ast, init, &skipped, &|expr| match ast
-                            .expr_data(expr)
-                        {
-                            ExprData::CallExpression(call) => {
-                                self.is_pure_call(ast, context, declarations, call)
-                            }
-                            _ => collection(expr),
-                        })
-                    };
                     let removed = self.constant(ast, context, declarations, init).is_some()
-                        || !self.dead.is_known_empty() && !runs_code();
+                        || !self.dead.is_known_empty()
+                            && !may_have_side_effects_with_calls(
+                                ast,
+                                init,
+                                side_effects,
+                                &skipped,
+                                &pure_call,
+                            );
                     return removed.then_some((container, true));
                 }
                 used_pure_call.get()
