@@ -50,7 +50,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         };
         writer.space();
-        let wrap = self.options.prose_wrap;
+        let wrap = self.prose_wrap;
         self.aligned(Prefix::Footnote, writer, |formatter, writer| {
             if let BlockKind::Paragraph(nodes) = &first.kind
                 && children.next().is_none()

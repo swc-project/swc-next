@@ -1145,7 +1145,7 @@ impl<'a> Formatter<'a, '_, '_> {
         // Only paragraph layout sees both sides of every line. Link labels
         // and the wiki-link fallback must retain their own source breaks.
         let join_markers = wrap == ProseWrap::Preserve
-            && self.options.prose_wrap == ProseWrap::Preserve
+            && self.prose_wrap == ProseWrap::Preserve
             && matches!(block.kind, BlockKind::Paragraph(_));
         prose.finish(placement, join_markers);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
@@ -1520,14 +1520,12 @@ impl<'a> Formatter<'a, '_, '_> {
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
             if fold && !preserve_break {
                 // Like Prettier, `ProseWrap::Preserve` keeps the line breaks of a label.
-                let label = if !image
-                    && self.options.prose_wrap == ProseWrap::Preserve
-                    && label.contains('\n')
-                {
-                    Cow::Owned(trim_line_ends(&label))
-                } else {
-                    collapse_label(label)
-                };
+                let label =
+                    if !image && self.prose_wrap == ProseWrap::Preserve && label.contains('\n') {
+                        Cow::Owned(trim_line_ends(&label))
+                    } else {
+                        collapse_label(label)
+                    };
                 if wrap_label {
                     prose.reflow_text(&label);
                 } else {
@@ -1710,7 +1708,7 @@ impl<'a> Formatter<'a, '_, '_> {
     fn title(&self, block: &Block, span: Span) -> Option<Cow<'a, str>> {
         link_text::title(
             self.inline_source(block, span),
-            self.options.single_quote,
+            self.single_quote,
             &block.kind,
         )
     }
@@ -1736,7 +1734,7 @@ impl<'a> Formatter<'a, '_, '_> {
             write_inline_lines(writer, title, alignment);
             return;
         }
-        if self.options.prose_wrap != ProseWrap::Always {
+        if self.prose_wrap != ProseWrap::Always {
             writer.space();
             writer.text(destination);
             if let Some(title) = title {

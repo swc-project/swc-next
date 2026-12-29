@@ -23,14 +23,14 @@ impl DerefMut for Parsed<'_> {
 }
 
 pub(super) fn parse(source: &str) -> Parsed<'_> {
-    parse_with_options(source, ParseOptions::default())
+    parse_with_options(source, crate::SyntaxOptions::default().parse_options())
 }
 pub(super) fn parse_with_options(source: &str, options: ParseOptions) -> Parsed<'_> {
     let mut recording = Recording::default();
     md::parse_with(source, options, &mut recording);
     assert!(recording.stack.is_empty());
     Parsed {
-        doc: recording.builder.into_document(source, options.dialect),
+        doc: recording.builder.into_document(source, options.syntax),
         events: recording.records,
     }
 }
@@ -55,6 +55,7 @@ struct Recording {
 
 impl Sink for Recording {
     const INLINE_GROUPS: bool = true;
+    const ENTITY_EVENTS: bool = true;
 
     fn event(&mut self, event: md::Event<'_>) {
         let kind = match event.kind {

@@ -1,14 +1,17 @@
 use super::events::{Node, Parsed, parse, parse_with_options};
 use super::*;
 use md::{
-    InlineExtension, InlineKind, LinkTarget, ReferenceKind, SyntaxKind, SyntaxPart, SyntaxRole,
+    InlineExtension, InlineKind, Limits, LinkTarget, ReferenceKind, SyntaxKind, SyntaxPart,
+    SyntaxRole,
 };
 
 fn parse_extended(source: &str) -> Parsed<'_> {
     parse_with_options(
         source,
         ParseOptions {
-            dialect: Dialect::Extended,
+            syntax: Syntax {
+                dialect: Dialect::Extended,
+            },
             ..Default::default()
         },
     )
@@ -382,7 +385,7 @@ fn reference_precedence() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
         let parsed = links("See [1][Test Text](/guide).", options);
@@ -599,7 +602,7 @@ fn link_targets() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
         assert_shortcut(
@@ -747,7 +750,7 @@ fn autolinks() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
         assert_eq!(links("http://localhost", options), ["http://localhost"]);
@@ -906,7 +909,9 @@ fn autolinks() {
     assert!(links(source, ParseOptions::default()).is_empty());
 
     let extended = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..Default::default()
     };
     assert_eq!(links(source, extended), ["FtP://downloads.example.org/pub"]);
@@ -925,7 +930,7 @@ fn inline_html() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
 
@@ -1191,7 +1196,7 @@ fn delimited_containers() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
 
@@ -1299,7 +1304,7 @@ fn footnote_paragraphs() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
 
@@ -1448,7 +1453,7 @@ fn html_blocks() {
     };
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
 
@@ -1642,7 +1647,9 @@ fn table_boundaries() {
     assert!(matches!(doc.blocks[2].kind, BlockKind::List(_)));
 
     let extended = ParseOptions {
-        dialect: Dialect::Extended,
+        syntax: Syntax {
+            dialect: Dialect::Extended,
+        },
         ..Default::default()
     };
     for options in [ParseOptions::default(), extended] {
@@ -1796,7 +1803,7 @@ fn link_field_escapes() {
 }
 
 #[test]
-fn link_field_entities() {
+fn entity_events() {
     fn entities(source: &str) -> Vec<&str> {
         let document = parse(source);
         let syntax = document.syntax();
@@ -1806,6 +1813,18 @@ fn link_field_entities() {
             .map(|node| span_text(source, node.span))
             .collect()
     }
+
+    let doc = parse("α&amp;β");
+    let [text] = paragraph(&doc, &doc.blocks[0]) else {
+        panic!()
+    };
+    assert!(matches!(text.kind, InlineKind::Text));
+    assert_eq!(span_text(doc.source, text.span), "α&amp;β");
+
+    let text = entities("> α&amp;&#33;β");
+    assert_eq!(text, ["&amp;", "&#33;"]);
+
+    assert!(entities(r"\&amp; `&amp;`").is_empty());
 
     let fields = entities(r#"[x](<π&amp;> "&quot;\&amp;&#34;&unknown;")"#);
     assert_eq!(fields, ["&amp;", "&quot;", "&#34;"]);
@@ -1976,7 +1995,7 @@ fn extension_link_labels() {
 
     for dialect in [Dialect::Markdown, Dialect::Extended] {
         let options = ParseOptions {
-            dialect,
+            syntax: Syntax { dialect },
             ..Default::default()
         };
 
@@ -2009,14 +2028,20 @@ fn extension_link_labels() {
 #[test]
 fn recovery() {
     let short_input = ParseOptions {
-        max_input_bytes: Some(1),
+        limits: Limits {
+            max_input_bytes: Some(1),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let doc = parse_with_options("\u{feff}text\r\n", short_input);
     assert_eq!(doc.text(doc.blocks[0].span()), doc.source());
 
     let limited = ParseOptions {
-        max_inline_steps: Some(22),
+        limits: Limits {
+            max_inline_steps: Some(22),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -2038,7 +2063,10 @@ fn recovery() {
     let doc = parse_with_options(
         "é一",
         ParseOptions {
-            max_inline_steps: Some(1),
+            limits: Limits {
+                max_inline_steps: Some(1),
+                ..Default::default()
+            },
             ..Default::default()
         },
     );
@@ -2069,7 +2097,7 @@ fn recovery() {
 
     let source = format!(
         "{}text\n> more\nlast",
-        "> ".repeat(ParseOptions::default().max_nesting + 2)
+        "> ".repeat(ParseOptions::default().limits.max_nesting + 2)
     );
     let doc = parse(&source);
     let tree = doc.syntax();

@@ -1,5 +1,5 @@
 //! Parse Markdown with [`parse`] and a closure or [`parse_with`] and a custom [`Sink`].
-//! Set [`ParseOptions::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
+//! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
 
 mod block;
@@ -10,6 +10,7 @@ mod inline_store;
 mod link;
 #[cfg(feature = "mdx")]
 mod mdx;
+mod options;
 mod reference;
 mod source;
 pub mod syntax;
@@ -24,6 +25,7 @@ pub use code::{CodeSource, CodeSpan, MappedCode};
 pub use inline::{delimiter_flanking, emphasis_runs_match};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
+pub use options::{Dialect, Limits, ParseOptions, Syntax};
 pub use reference::character_reference;
 pub use syntax::event::{
     BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
@@ -31,43 +33,13 @@ pub use syntax::event::{
 pub use syntax::{SyntaxKind, SyntaxPart, SyntaxRole};
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
 pub use source::{SourceLine, SourceLines, Span, span_text};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Dialect {
-    #[default]
-    Markdown,
-    /// Includes alerts, description lists, footnote references, inline math and single-tilde strike.
-    Extended,
-    /// Markdown with JSX, embedded expressions and module declarations.
-    #[cfg(feature = "mdx")]
-    Mdx,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ParseOptions {
-    pub dialect: Dialect,
-    /// Maximum nested block or inline levels, up to the library's stack-safe ceiling.
-    pub max_nesting: usize,
-    /// Limit lookahead per inline paragraph independently of its input-dependent default.
-    pub max_inline_steps: Option<usize>,
-    /// Return one recoverable source region for documents exceeding this size in bytes.
-    pub max_input_bytes: Option<usize>,
-}
-impl Default for ParseOptions {
-    fn default() -> Self {
-        Self {
-            dialect: Dialect::Markdown,
-            max_nesting: MAX_DEPTH,
-            max_inline_steps: None,
-            max_input_bytes: None,
-        }
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryReason {
     Nesting,
@@ -121,9 +93,9 @@ impl Definitions {
 }
 
 #[derive(Default)]
-struct DefinitionIndex {
+struct DefinitionIndex<'a> {
     links: Definitions,
-    footnotes: HashSet<String>,
+    footnotes: HashSet<Cow<'a, str>>,
 }
 
 #[derive(Debug)]
@@ -295,7 +267,6 @@ pub enum InlineKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InlineExtension {
-    Entity,
     /// A double-bracket link on a single source line.
     WikiLink,
     /// An inline template tag or output expression.
@@ -392,7 +363,9 @@ mod tests {
     fn events() {
         let markdown = ParseOptions::default();
         let extended = ParseOptions {
-            dialect: Dialect::Extended,
+            syntax: Syntax {
+                dialect: Dialect::Extended,
+            },
             ..markdown
         };
         for options in [markdown, extended] {
@@ -408,19 +381,28 @@ mod tests {
         }
 
         let nesting = ParseOptions {
-            max_nesting: 2,
+            limits: Limits {
+                max_nesting: 2,
+                ..Default::default()
+            },
             ..markdown
         };
         assert_events("> > > nested", nesting);
 
         let work = ParseOptions {
-            max_inline_steps: Some(2),
+            limits: Limits {
+                max_inline_steps: Some(2),
+                ..Default::default()
+            },
             ..markdown
         };
         assert_events("αβ**🙂**", work);
 
         let size = ParseOptions {
-            max_input_bytes: Some(2),
+            limits: Limits {
+                max_input_bytes: Some(2),
+                ..Default::default()
+            },
             ..markdown
         };
         assert_events("\u{feff}α\r\n", size);
@@ -429,7 +411,9 @@ mod tests {
     #[cfg(feature = "mdx")]
     fn mdx_options() -> ParseOptions {
         ParseOptions {
-            dialect: Dialect::Mdx,
+            syntax: Syntax {
+                dialect: Dialect::Mdx,
+            },
             ..Default::default()
         }
     }
@@ -563,12 +547,17 @@ mod tests {
     fn event_ranges() {
         let markdown = ParseOptions::default();
         let extended = ParseOptions {
-            dialect: Dialect::Extended,
+            syntax: Syntax {
+                dialect: Dialect::Extended,
+            },
             ..markdown
         };
         let limited = ParseOptions {
-            max_inline_steps: Some(9),
-            max_nesting: 2,
+            limits: Limits {
+                max_inline_steps: Some(9),
+                max_nesting: 2,
+                ..Default::default()
+            },
             ..extended
         };
         for options in [
@@ -702,6 +691,12 @@ mod tests {
         }
 
         let markdown = ParseOptions::default();
+        let result = tokens("a&amp;b", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "a&amp;b")]);
+
+        let result = tokens("[x](/&amp;)", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "x")]);
+
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
 
@@ -748,7 +743,10 @@ mod tests {
         );
 
         let limited = ParseOptions {
-            max_inline_steps: Some(8),
+            limits: Limits {
+                max_inline_steps: Some(8),
+                ..Default::default()
+            },
             ..markdown
         };
         let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
@@ -777,7 +775,10 @@ mod tests {
             );
 
             let limited = ParseOptions {
-                max_inline_steps: Some(len + 1),
+                limits: Limits {
+                    max_inline_steps: Some(len + 1),
+                    ..Default::default()
+                },
                 ..markdown
             };
             let result = tokens(&source, limited);
@@ -794,7 +795,10 @@ mod tests {
     #[test]
     fn inline_html() {
         let limited = ParseOptions {
-            max_inline_steps: Some(64),
+            limits: Limits {
+                max_inline_steps: Some(64),
+                ..Default::default()
+            },
             ..ParseOptions::default()
         };
         let events = record::<true, false>("x [<? <?](url) <!--hi--> *ok*", limited).events;
@@ -891,14 +895,19 @@ mod tests {
         assert!(matches!(output.blocks.as_slice(), [BlockEvent::Table(_)]));
 
         let extended = ParseOptions {
-            dialect: Dialect::Extended,
+            syntax: Syntax {
+                dialect: Dialect::Extended,
+            },
             ..markdown
         };
         let output = blocks("Term\n: definition", extended);
         assert!(matches!(output.blocks.first(), Some(BlockEvent::Term)));
 
         let limited = ParseOptions {
-            max_nesting: 1,
+            limits: Limits {
+                max_nesting: 1,
+                ..Default::default()
+            },
             ..markdown
         };
         let output = blocks("> > nested", limited);

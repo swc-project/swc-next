@@ -65,7 +65,6 @@ pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
         InlineKind::SoftBreak => K::SoftBreak,
         InlineKind::Raw
         | InlineKind::Extension(InlineExtension::WikiLink | InlineExtension::Liquid) => K::Raw,
-        InlineKind::Extension(InlineExtension::Entity) => K::Entity,
         InlineKind::Extension(InlineExtension::Footnote { .. }) => K::FootnoteReference,
         InlineKind::Extension(InlineExtension::Math { display }) => K::Math { display: *display },
         InlineKind::Extension(InlineExtension::MdxJsx) => K::MdxJsx,
@@ -279,9 +278,9 @@ fn field_leaves<'a>(
     lines: &'a [SourceLine],
     span: Span,
     role: R,
+    entities: bool,
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
-    let entities = matches!(role, R::Destination | R::Title);
     let find = |bytes: &[u8]| {
         if entities {
             memchr::memchr2(b'\\', b'&', bytes)
@@ -333,16 +332,24 @@ pub(super) fn link_leaves<'a>(
     source: &str,
     lines: &'a [SourceLine],
     link: &Link,
+    entities: bool,
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
     match &link.target {
         LinkTarget::Reference {
             label: Some(span), ..
-        } => field_leaves(source, lines, *span, R::Reference, visit),
+        } => field_leaves(source, lines, *span, R::Reference, false, visit),
         LinkTarget::Inline { destination, title } => {
-            field_leaves(source, lines, *destination, R::Destination, &mut visit);
+            field_leaves(
+                source,
+                lines,
+                *destination,
+                R::Destination,
+                entities,
+                &mut visit,
+            );
             if let Some(span) = title {
-                field_leaves(source, lines, *span, R::Title, visit);
+                field_leaves(source, lines, *span, R::Title, entities, visit);
             }
         }
         _ => {}
@@ -352,12 +359,20 @@ pub(super) fn definition_leaves<'a>(
     source: &str,
     lines: &'a [SourceLine],
     d: &Definition,
+    entities: bool,
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
-    field_leaves(source, lines, d.label, R::Label, &mut visit);
-    field_leaves(source, lines, d.destination, R::Destination, &mut visit);
+    field_leaves(source, lines, d.label, R::Label, false, &mut visit);
+    field_leaves(
+        source,
+        lines,
+        d.destination,
+        R::Destination,
+        entities,
+        &mut visit,
+    );
     if let Some(span) = d.title {
-        field_leaves(source, lines, span, R::Title, visit);
+        field_leaves(source, lines, span, R::Title, entities, visit);
     }
 }
 

@@ -6,22 +6,22 @@ use md::{BlockEvent as B, Sink};
 
 /// Parse a Markdown document for formatting.
 pub fn parse_document(source: &str) -> Document<'_> {
-    parse_document_with_options(source, ParseOptions::default())
+    crate::SyntaxOptions::default().parse(source)
 }
 
 /// Build a formatter document from the parser's finalized events.
 pub fn parse_document_with_options(source: &str, options: ParseOptions) -> Document<'_> {
     let mut builder = Builder::default();
     md::parse_with(source, options, &mut builder);
-    builder.into_document(source, options.dialect)
+    builder.into_document(source, options.syntax)
 }
 
 impl Builder {
-    pub(crate) fn into_document(self, source: &str, dialect: Dialect) -> Document<'_> {
+    pub(crate) fn into_document(self, source: &str, syntax: Syntax) -> Document<'_> {
         let (lines, definitions, first_definitions, inline_store) = self.finished.unwrap();
         Document {
             source,
-            dialect,
+            syntax,
             lines,
             blocks: self.blocks,
             inline_store,

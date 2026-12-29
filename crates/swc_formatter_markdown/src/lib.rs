@@ -27,7 +27,7 @@ pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, Fragment, IndentWidth, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 pub use swc_next_markdown_parser::{
-    Dialect, Inline, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
+    Dialect, Inline, InlineKind, InlineNodes, Limits, Link, LinkTarget, ParseOptions, Syntax,
 };
 use swc_next_markdown_parser::{RecoveryReason, Span};
 
@@ -52,9 +52,12 @@ impl SyntaxOptions {
         parse_document_with_options(source, self.parse_options())
     }
 
-    fn parse_options(self) -> ParseOptions {
+    /// Parser options used by the source and range formatters.
+    pub fn parse_options(self) -> ParseOptions {
         ParseOptions {
-            dialect: self.dialect,
+            syntax: Syntax {
+                dialect: self.dialect,
+            },
             ..Default::default()
         }
     }
@@ -172,7 +175,8 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
         Self {
             document,
             context,
-            options,
+            prose_wrap: options.prose_wrap,
+            single_quote: options.single_quote,
             slots,
             prefix_columns: 0,
             blank_prefix: BlankPrefix::Empty,
@@ -188,7 +192,8 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
 struct Formatter<'a, 'services, 'slots> {
     document: &'slots Document<'a>,
     context: FormatContext<'a, 'services>,
-    options: SyntaxOptions,
+    prose_wrap: ProseWrap,
+    single_quote: bool,
     slots: Option<&'slots mut Vec<DeferredBlock<'a>>>,
     prefix_columns: usize,
     blank_prefix: BlankPrefix,

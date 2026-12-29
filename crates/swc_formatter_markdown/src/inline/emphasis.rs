@@ -264,7 +264,7 @@ impl<'a> EmphasisScope<'a> {
         let doc = parse_document_with_options(
             word,
             ParseOptions {
-                dialect: self.document.dialect(),
+                syntax: self.document.syntax(),
                 ..Default::default()
             },
         );

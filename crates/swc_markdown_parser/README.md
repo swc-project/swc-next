@@ -24,13 +24,15 @@ source, request normalized text, or build an offset map on demand.
 
 Use `parse_with` and a `Sink` to consume completed blocks and definitions.
 Sinks can independently request syntax events and retained inline groups.
-Disabling both skips inline parsing.
+Disabling both skips inline parsing. The closure passed to `parse` receives no
+entity tokens. Set `Sink::ENTITY_EVENTS` to `true` on a custom sink to emit
+character references as separate tokens without splitting retained inline text.
 
 The default dialect supports tables, task lists, front matter and fenced code.
 The extended dialect adds alerts, description lists, footnote references and
 inline math.
 
-Set `ParseOptions::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
+Set `Syntax::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
 expressions, comments, and module declarations. MDX events retain their source
 ranges and leave embedded code available to the host. The `mdx` Cargo feature
 is enabled by default. Set `default-features = false` on the parser dependency

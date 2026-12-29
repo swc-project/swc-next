@@ -37,6 +37,8 @@ them. The formatter consumes events directly, so its measurement includes parsin
 The `markdown` target measures event parsing and full formatting separately on
 three [documents](fixtures/markdown) with the Extended dialect.
 It also measures wrapped prose on the Nix changelog.
+The `parse/entities` case enables separate character reference tokens for
+`prettier-options.md`.
 
 The `markup` target uses [18 complete files](fixtures/markup) from
 [pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark
