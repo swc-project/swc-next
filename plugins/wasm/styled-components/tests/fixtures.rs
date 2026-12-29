@@ -76,6 +76,34 @@ fn render(source: &str, options: Options, config: &str) -> String {
 }
 
 #[test]
+fn explicit_config() {
+    let options = Options::default();
+    let output = render(
+        "import styled from 'styled-components'; const Box = styled.div.withConfig({'componentId': 'manual'})({});",
+        options,
+        "{}",
+    );
+    assert_eq!(output.matches("componentId").count(), 1);
+    assert!(output.contains("\"manual\""));
+
+    let output = render(
+        "import styled from 'styled-components'; const Box = styled.div.withConfig({componentId}).attrs({})({});",
+        options,
+        "{}",
+    );
+    assert_eq!(output.matches("componentId").count(), 1);
+    assert!(output.contains("ui__Box"));
+
+    let output = render(
+        "import styled from 'styled-components'; const Box = styled.div.withConfig({...ids, displayName: 'Box'})({});",
+        options,
+        "{}",
+    );
+    assert!(output.contains("...ids"));
+    assert!(!output.contains("componentId"));
+}
+
+#[test]
 fn bindings() {
     let tsx = Options {
         lang: Lang::Tsx,

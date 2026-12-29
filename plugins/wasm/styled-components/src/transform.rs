@@ -73,31 +73,39 @@ impl Transform<'_, '_> {
         result
     }
 
-    fn configure_call(&mut self, callee: Expr) -> Expr {
-        let Some((call, member)) = member_call(self.ast, callee) else {
-            return self.configure(callee, None);
-        };
-        let direct = key_name(self.ast, member.property(self.ast)) == Some("withConfig");
-        let config = if direct {
-            Some(call)
-        } else {
-            member_call(self.ast, member.object(self.ast))
-                .filter(|(_, inner)| {
-                    key_name(self.ast, inner.property(self.ast)) == Some("withConfig")
-                })
-                .map(|(call, _)| call)
-        };
-        let existing = config.and_then(|c| mergeable_config(self.ast, c));
-        // Upstream skips a direct withConfig(options)(styles), but an attrs
-        // application is a new outer call: append config if we can't merge it.
-        if direct && existing.is_none() {
-            callee
-        } else {
-            self.configure(callee, existing)
+    fn configure(&mut self, callee: Expr, tagged: bool) -> Expr {
+        let mut existing = None;
+        let mut display_name = self.config.display_name;
+        let mut hash = self.hash;
+        let mut current = callee;
+        while let Some((call, member)) = member_call(self.ast, current) {
+            if key_name(self.ast, member.property(self.ast)) == Some("withConfig") {
+                let object =
+                    first_arg(self.ast, call).and_then(|e| e.as_object_expression(self.ast));
+                if let Some(obj) = object {
+                    for slot in obj.properties(self.ast).iter() {
+                        let prop = self.ast.get_node_in_sub_range(slot);
+                        match config_key(self.ast, prop) {
+                            Some("displayName") => display_name = false,
+                            Some("componentId") => hash = None,
+                            // A spread or computed key can supply either option.
+                            None => return callee,
+                            Some(_) => {}
+                        }
+                    }
+                    if !tagged && existing.is_none() {
+                        existing = Some(obj);
+                    }
+                } else if !tagged && current == callee {
+                    return callee;
+                }
+            }
+            current = member.object(self.ast);
         }
-    }
 
-    fn configure(&mut self, callee: Expr, existing: Option<ObjectExpression>) -> Expr {
+        if !display_name && hash.is_none() {
+            return callee;
+        }
         let mut props: Vec<_> = existing
             .into_iter()
             .flat_map(|o| {
@@ -106,11 +114,11 @@ impl Transform<'_, '_> {
                     .map(|s| self.ast.get_node_in_sub_range(s))
             })
             .collect();
-        if self.config.display_name {
+        if display_name {
             let name = self.display_name();
             props.push(string_prop(self.ast, "displayName", &name));
         }
-        if let Some(hash) = self.hash {
+        if let Some(hash) = hash {
             let ns = &self.config.namespace;
             let sep = if ns.is_empty() { "" } else { "__" };
             let id = format!("{ns}{sep}sc-{hash:x}-{}", self.next_id);
@@ -216,10 +224,8 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
             self.config.pure && (styled || matches!(helper, Some(Import::Css | Import::Helper)));
         let configure = styled && (self.config.display_name || self.hash.is_some());
         if let Some(t) = tagged {
-            // Like upstream, chain generated config onto a tag; only the call form
-            // merges properties into an existing withConfig object.
             let tag = if configure {
-                self.configure(t.tag(self.ast), None)
+                self.configure(t.tag(self.ast), true)
             } else {
                 t.tag(self.ast)
             };
@@ -232,7 +238,7 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
             }
         } else if let ExprData::CallExpression(c) = self.ast.expr_data(expr) {
             if configure {
-                let callee = self.configure_call(c.callee(self.ast));
+                let callee = self.configure(c.callee(self.ast), false);
                 c.set_callee(self.ast, callee);
             }
             if pure {
@@ -249,21 +255,16 @@ fn member_call(ast: &Ast, expr: Expr) -> Option<(CallExpression, MemberExpressio
     (!member.computed(ast)).then_some((call, member))
 }
 
-fn mergeable_config(ast: &Ast, call: CallExpression) -> Option<ObjectExpression> {
-    let obj = first_arg(ast, call)?.as_object_expression(ast)?;
-    let already_named = obj.properties(ast).iter().any(|slot| {
-        let prop = ast.get_node_in_sub_range(slot);
-        let ObjectPropertyKindData::ObjectProperty(prop) = ast.object_property_kind_data(prop)
-        else {
-            return false;
-        };
-        !prop.shorthand(ast)
-            && matches!(
-                key_name(ast, prop.key(ast)),
-                Some("displayName" | "componentId")
-            )
-    });
-    (!already_named).then_some(obj)
+fn config_key<'a>(ast: &Ast<'a>, prop: ObjectPropertyKind) -> Option<&'a str> {
+    let ObjectPropertyKindData::ObjectProperty(prop) = ast.object_property_kind_data(prop) else {
+        return None;
+    };
+    match ast.property_key_data(prop.key(ast)) {
+        PropertyKeyData::IdentifierName(key) => Some(ast.get_utf8(key.name(ast))),
+        PropertyKeyData::Expr(key) => ast
+            .get_wtf8(key.as_string_literal(ast)?.value(ast))
+            .as_str(),
+    }
 }
 
 pub fn string(ast: &mut Ast, s: &str) -> StringLiteral {

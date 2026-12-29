@@ -8,7 +8,6 @@ export const Dynamic = styled.div.withConfig(getOptions()).withConfig({
 export const Named = styled.div.withConfig({
     displayName: "manual"
 }).withConfig({
-    displayName: "code__Named",
     componentId: "sc-d09c582-1"
 })([
     ``
@@ -16,14 +15,13 @@ export const Named = styled.div.withConfig({
 export const Quoted = styled.div.withConfig({
     "componentId": "manual"
 }).withConfig({
-    displayName: "code__Quoted",
-    componentId: "sc-d09c582-2"
+    displayName: "code__Quoted"
 })([
     ``
 ]);
 export const Next = styled.div.withConfig({
     displayName: "code__Next",
-    componentId: "sc-d09c582-3"
+    componentId: "sc-d09c582-2"
 })([
     ``
 ]);
