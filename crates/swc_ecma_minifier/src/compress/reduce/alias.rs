@@ -1093,6 +1093,8 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
         found: bool,
     }
     impl<'a> Visit<'a> for Finder<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
         fn ast(&self) -> &Ast<'a> {
             self.ast
         }

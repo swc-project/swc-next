@@ -209,6 +209,8 @@ fn private_key(ast: &Ast<'_>, key: PropertyKey) -> Option<Vec<u8>> {
 }
 
 impl<'a> Visit<'a> for Collector<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }

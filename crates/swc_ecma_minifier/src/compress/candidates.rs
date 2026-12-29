@@ -2850,6 +2850,8 @@ fn redeclares_catch_param(
         found: bool,
     }
     impl<'a> Visit<'a> for Binds<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
         fn ast(&self) -> &Ast<'a> {
             self.ast
         }
@@ -2887,6 +2889,8 @@ fn redeclares_catch_param(
         }
     }
     impl<'a> Visit<'a> for Redeclaration<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
         fn ast(&self) -> &Ast<'a> {
             self.ast
         }
