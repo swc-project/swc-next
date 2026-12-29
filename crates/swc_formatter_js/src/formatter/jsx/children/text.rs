@@ -16,7 +16,7 @@ pub(super) struct JsxTextChunks<'ast> {
     remaining: &'ast str,
     span: Span,
     pending: Option<JsxTextGap>,
-    pub(super) preserves_whitespace: bool,
+    preserves_whitespace: bool,
 }
 
 pub(super) enum JsxTextChunk<'ast> {
@@ -59,9 +59,27 @@ impl<'ast> JsxTextChunks<'ast> {
         }
     }
 
+    pub(super) fn has_opaque_space(mut self) -> bool {
+        let text = self.remaining;
+        if text.is_ascii() && memchr::memchr3(b'&', b'\x0b', b'\x0c', text.as_bytes()).is_none() {
+            return false;
+        }
+        while self.next().is_some() {
+            if self.preserves_whitespace {
+                return true;
+            }
+        }
+        false
+    }
+
     fn advance(&mut self, len: usize) -> (&'ast str, Span) {
         let (value, remaining) = self.remaining.split_at(len);
-        let end = self.span.end - remaining.len() as u32;
+        // Synthetic words can share one zero-width span.
+        let end = self
+            .span
+            .end
+            .saturating_sub(remaining.len() as u32)
+            .max(self.span.start);
         let source = Span::new(self.span.start, end);
         self.span.start = end;
         self.remaining = remaining;
@@ -183,10 +201,10 @@ fn jsx_numeric_space_prefix(text: &[u8]) -> Option<usize> {
     None
 }
 
-pub(super) fn jsx_text_may_need_edge_protection(text: &str) -> bool {
-    !text.is_ascii()
-        || text.contains("&#")
-        || memchr::memchr2(b'\x0b', b'\x0c', text.as_bytes()).is_some()
+// A horizontal gap joins a protected first word. A line break never does.
+pub(super) fn jsx_text_starts_with_opaque_space(text: &str) -> bool {
+    let rest = text.trim_start_matches([' ', '\t']);
+    !rest.starts_with(['\r', '\n']) && jsx_text_starts_with_edge_space(rest)
 }
 
 pub(super) fn jsx_text_has_trailing_inline_space(text: &str) -> bool {

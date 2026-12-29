@@ -114,6 +114,27 @@ fn formatting_results(
     [source_result, ast_result, document_result]
 }
 
+#[test]
+fn jsx_text_entities() {
+    let options = FormatOptions::prettier();
+    let source = "const x = <p>&lt;B/&gt; {name}&#32;more</p>;\n";
+    for decode_jsx_html_entities in [false, true] {
+        let parser = ParserOptions {
+            lang: Lang::Tsx,
+            decode_jsx_html_entities,
+            ..Default::default()
+        };
+        for result in formatting_results(source, parser) {
+            assert_eq!(result.unwrap(), source);
+        }
+
+        let bytes = format_to_doc_buffer(source, parser, options).unwrap();
+        let session = FormatSession::new(options.into());
+        let document = session.decode(&bytes).unwrap();
+        assert_eq!(document.print(session.print_options()), source);
+    }
+}
+
 fn range_edit(
     source: &str,
     requested: impl Into<Range<u32>>,
@@ -588,6 +609,37 @@ fn range_offsets() {
         invalid,
         Err(FormatRangeError::Format(error)) if matches!(error.kind(), FormatErrorKind::Parse(_))
     ));
+}
+
+#[test]
+fn edited_jsx_text() {
+    fn format_edited(source: &str) -> String {
+        let allocator = Allocator::new();
+        let producer = EcmaDocumentProducer::new(ParserOptions {
+            lang: Lang::Tsx,
+            decode_jsx_html_entities: true,
+            ..Default::default()
+        });
+        let mut program = producer.parse(&allocator, source).unwrap();
+        program.with_mut(|ast| {
+            let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+            let expression = statement
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast);
+            let element = expression.as_jsx_element(ast).unwrap();
+            let child = element.children(ast).get_node(ast, 0).unwrap();
+            let text = child.as_jsx_text(ast).unwrap();
+            assert_eq!(ast.get_utf8(text.value(ast)), "a&b");
+            let value = ast.add_utf8("x");
+            text.set_value(ast, value);
+        });
+        format_ast(&program, FormatOptions::prettier()).unwrap()
+    }
+
+    assert_eq!(format_edited("<p>a&b</p>;"), "<p>x</p>;\n");
+
+    assert_eq!(format_edited("<p>a&amp;b</p>;"), "<p>x</p>;\n");
 }
 
 #[test]
@@ -4037,6 +4089,38 @@ fn markup_documents() {
 }
 
 #[test]
+fn svelte_whitespace() {
+    use swc_next_formatter::markup::{Dialect, FormatOptions, HtmlWhitespaceSensitivity, format};
+
+    fn checked(source: &str, options: FormatOptions) -> String {
+        let output = format(source, options).unwrap();
+        assert_eq!(format(&output, options).unwrap(), output);
+        output
+    }
+
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Svelte;
+    options.syntax.bracket_same_line = true;
+    options.layout.line_width = 20;
+
+    let output = checked("<pre class='code-sample'> </pre>", options);
+    assert_eq!(output, "<pre\n  class=\"code-sample\"> </pre>\n");
+
+    let output = checked("<listing class='code-sample'>\n</listing>", options);
+    assert_eq!(output, "<listing\n  class=\"code-sample\">\n</listing>\n");
+
+    let output = checked("<script lang='ts' module> </script>", options);
+    assert!(output.contains(">\n</script>"));
+
+    options.syntax.html_whitespace_sensitivity = HtmlWhitespaceSensitivity::Ignore;
+    let output = checked("<textarea value='initial'></textarea>", options);
+    assert!(output.contains("></textarea"));
+
+    let output = checked("<div class='code-sample'></div>", options);
+    assert_eq!(output, "<div\n  class=\"code-sample\">\n</div>\n");
+}
+
+#[test]
 fn markdown_markup() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
@@ -4209,6 +4293,20 @@ fn graphql_documents() {
     let output = format("# @prettier\nquery{a}", options).unwrap();
     assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
 
+    let output = format("\"\"\" a\n\"\"\" type T{f:Int}", options).unwrap();
+    assert_eq!(
+        output,
+        "\"\"\" a\r\n\"\"\"\r\ntype T {\r\n  f: Int\r\n}\r\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let output = format("{f(x:\"\"\"\n  a \n   \n  b\t\n\"\"\")}", options).unwrap();
+    assert_eq!(
+        output,
+        "{\r\n  f(\r\n    x: \"\"\"\r\n    a \r\n     \r\n    b\t\r\n    \"\"\"\r\n  )\r\n}\r\n"
+    );
+    assert_eq!(format(&output, options).unwrap(), output);
+
     let source = "query { f(x: \"😀\") ? }";
     let error = format(source, FormatOptions::default()).unwrap_err();
     assert_eq!(error.span, text_range(source, "?"));
@@ -4346,7 +4444,7 @@ fn yaml_ignore() {
 
 #[test]
 fn yaml_scalars() {
-    use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
+    use swc_next_formatter::yaml::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
     let output = format_yaml("\t%YAML\t1.1\n---\non\n", options);
@@ -4357,6 +4455,18 @@ fn yaml_scalars() {
 
     let output = format_yaml("? |-\n  hello  \n# note\n: value\n", options);
     assert_eq!(output, "? |-\n  hello  \n# note\n: value\n");
+
+    let error = format("x: 'abc''", options).unwrap_err();
+    assert_eq!(error.span, (3..9).into());
+
+    let error = format("x: \"abc\\\"", options).unwrap_err();
+    assert_eq!(error.span, (3..9).into());
+
+    let output = format_yaml("x: ''''", options);
+    assert_eq!(output, "x: \"'\"\n");
+
+    let output = format_yaml("x: \"abc\\\\\"", options);
+    assert_eq!(output, "x: \"abc\\\\\"\n");
 
     let output = format_yaml("x: \"hello\\   \n  world\"\n", options);
     assert_eq!(output, "x: \"hello\\ \n  world\"\n");

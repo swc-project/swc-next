@@ -63,11 +63,15 @@ impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
                         self.error(ErrorKind::CommentNotAllowed, span)?;
                     }
                 }
+                Colon if state == St::Colon => state = St::ObjectValue,
                 Colon => {
-                    if state != St::Colon {
-                        self.error(ErrorKind::UnexpectedToken, span)?;
-                    }
-                    state = St::ObjectValue;
+                    self.error(ErrorKind::UnexpectedToken, span)?;
+                    state = match state {
+                        St::ObjectFirst | St::Key | St::ObjectNext => St::ObjectValue,
+                        // Accept another value or ']' without inventing a trailing comma.
+                        St::ArrayNext => St::ArrayFirst,
+                        _ => state,
+                    };
                 }
                 Comma => {
                     comma = span;

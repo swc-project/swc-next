@@ -88,6 +88,8 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
 enum Body {
     Rules,
     Style,
+    // The custom property probe has already ruled out nested selectors.
+    Declarations,
 }
 
 // A normal declaration fits in the fixed prefix. Keep that prefix in
@@ -253,6 +255,13 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
     // brace. In style blocks a dashed name and colon always commit to a
     // custom property, whose value may contain arbitrary blocks.
     fn item_kind(&mut self, body: Body) -> S {
+        if (EXTENDED || POSTCSS) && body == Body::Declarations && self.token.kind == K::Ident {
+            return if custom_name(span_text(self.source, self.token.span)) {
+                S::CustomProperty
+            } else {
+                S::Declaration
+            };
+        }
         if EXTENDED {
             return self.preprocessor_item(body);
         }
@@ -290,7 +299,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 }
             }
             return match body {
-                Body::Style => S::CustomProperty,
+                Body::Style | Body::Declarations => S::CustomProperty,
                 Body::Rules => S::InvalidRule,
             };
         }
@@ -467,7 +476,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                         return S::VariableDeclaration;
                     }
                     if custom_name(span_text(self.source, self.token.span)) {
-                        return if body == Body::Style {
+                        return if body != Body::Rules {
                             S::CustomProperty
                         } else {
                             S::InvalidRule
@@ -566,10 +575,22 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                     }
                     return matches!(self.ahead(i), K::Eof | K::RBrace | K::Semicolon);
                 }
+                K::RBrace => return false,
                 k if k.is_trivia() => continue,
                 K::Ident if state == State::Name => state = State::Colon,
                 K::Colon if state == State::Colon => state = State::FirstValue,
                 _ if matches!(state, State::Name | State::Colon) => return false,
+                K::InterpolationStart => {
+                    // These tokens will be replayed by group(). Use SassScript
+                    // rules now, so a line comment can hide a closing brace.
+                    let raw = std::mem::take(&mut self.lexer.raw_value);
+                    let closed = self.lookahead_group(&mut i, token);
+                    self.lexer.raw_value = raw;
+                    if !closed {
+                        return false;
+                    }
+                    state = State::Value;
+                }
                 K::LParen | K::Function | K::LBracket => {
                     depth += 1;
                     state = State::Value;
@@ -626,7 +647,7 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                     break;
                 }
                 if empty && kind == S::CustomProperty && self.declaration_block() {
-                    self.group(S::Block, K::RBrace, Some(Body::Style));
+                    self.group(S::Block, K::RBrace, Some(Body::Declarations));
                     empty = false;
                     continue;
                 }

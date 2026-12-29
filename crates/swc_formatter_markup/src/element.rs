@@ -292,18 +292,23 @@ impl<'a> Formatter<'a, '_> {
             Body::PreserveText if self.dialect() == Dialect::Svelte => Bracket::Preserve,
             _ => Bracket::Own,
         };
+        // Only ordinary Svelte children can take a soft line after '>'.
+        // Preserved text keeps its own whitespace, and embedded languages
+        // supply their own line breaks.
+        let body_owns_gap = self.dialect() == Dialect::Svelte
+            && (self.preserve_whitespace || !matches!(mode, Body::Empty | Body::Children));
         let shape = if collapse {
             Content::Collapsed
         } else if layout.dangling {
             Content::Whitespace
-        } else if !empty {
-            Content::Filled
         } else if self.dialect() == Dialect::Svelte
             && contents.is_empty()
             && end.is_some()
             && !self.block_child(node, position)
         {
             Content::Tight
+        } else if !empty || body_owns_gap {
+            Content::Filled
         } else {
             Content::Empty
         };

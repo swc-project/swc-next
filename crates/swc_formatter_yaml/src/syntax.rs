@@ -9,7 +9,7 @@ use swc_next_yaml_parser::{
     Span, bom_len, span_text,
 };
 
-use crate::{Error, lines::last_line_start, strip_line_break};
+use crate::{Error, lines::last_line_start, scalar::has_closing_quote, strip_line_break};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Node {
@@ -221,14 +221,18 @@ impl Builder<'_> {
                 return self.block_body(node, info, text);
             }
             Kind::Scalar(scalar) => {
-                let text = span_text(self.source, event.span);
+                // Only EOF recovery can leave an escaped quote as the final
+                // byte. A document marker has a line break before it.
                 if scalar.style != ScalarStyle::Plain
-                    && (text.len() < 2 || text.as_bytes().last() != text.as_bytes().first())
+                    && !has_closing_quote(
+                        &self.source.as_bytes()[start..end],
+                        scalar.has_escapes && end == self.source.len(),
+                    )
                 {
                     return Err(node.error("Unterminated quoted scalar"));
                 }
                 if scalar.multiline {
-                    self.advance_lines(start, text);
+                    self.advance_lines(start, span_text(self.source, event.span));
                 }
             }
             _ => {}

@@ -4,11 +4,11 @@ mod text;
 
 use self::text::{
     JsxSeparator, JsxTextChunk, JsxTextChunks, jsx_text_has_trailing_inline_space,
-    jsx_text_may_need_edge_protection,
+    jsx_text_starts_with_opaque_space,
 };
 use swc_next_ecma_ast::{
     Expr, ExprData, GetSpan, JsxChild, JsxChildData, JsxExpressionContainer, JsxExpressionData,
-    Span, SubRange,
+    JsxText, Span, SubRange, jsx::decode_jsx_entities_utf8,
 };
 
 use super::{Formatter, JsxBraceRole};
@@ -198,6 +198,7 @@ struct JsxChildrenStream {
     contains_text: bool,
     seen_expression: bool,
     has_empty_line: bool,
+    unchecked_text: Option<SubRange<JsxChild>>,
     opaque_text_edges: bool,
     mdx_root: bool,
 }
@@ -371,12 +372,26 @@ impl JsxChildrenStream {
                 let constraint =
                     jsx_line_constraint(formatter, previous_end, source.start, touches_space);
                 constraint.write(writer, FlatSeparator::Empty, |writer| {
-                    previous
-                        .line_to(next, text_line, self.opaque_text_edges)
-                        .write(writer);
+                    let opaque = text_line && self.has_opaque_text_edges(formatter);
+                    previous.line_to(next, text_line, opaque).write(writer);
                 });
             }
         });
+    }
+
+    // A later protected space can affect an earlier line break. Only the
+    // first physical text line needs to look ahead across sibling nodes.
+    fn has_opaque_text_edges(&mut self, formatter: &Formatter<'_, '_>) -> bool {
+        if let Some(children) = self.unchecked_text.take() {
+            let ast = formatter.ast;
+            self.opaque_text_edges = children.iter().any(|id| {
+                let child = ast.get_node_in_sub_range(id);
+                child.as_jsx_text(ast).is_some_and(|text| {
+                    JsxTextChunks::new(formatter.jsx_text(text), text.span(ast)).has_opaque_space()
+                })
+            });
+        }
+        self.opaque_text_edges
     }
 
     fn after(&mut self, edge: JsxContentEdge, source: Span, entry: FillEntry) {
@@ -507,6 +522,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
+    // Both decoding and an AST edit can shorten the text. Only restore the
+    // source spelling if it decodes to the current value.
+    fn jsx_text(&self, text: JsxText) -> &'ast str {
+        let span = text.span(self.ast);
+        let value = self.ast.get_utf8(text.value(self.ast));
+        let range = span.start as usize..span.end as usize;
+        if range.len() > value.len()
+            && let Some(raw) = self.ast.source().get(range)
+            && decode_jsx_entities_utf8(raw).as_deref() == Some(value)
+        {
+            return raw;
+        }
+        value
+    }
+
     fn format_jsx_children_inner(
         &mut self,
         children: SubRange<JsxChild>,
@@ -516,34 +546,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let mdx_siblings = mdx_root && children.len() > 1;
         let mut stream = JsxChildrenStream {
+            unchecked_text: Some(children),
             mdx_root,
             ..Default::default()
         };
         stream.layout.single_quote = self.options.quote_style == QuoteStyle::Single;
-        let prepare_text = children.len() > 1
-            && children.iter().any(|id| {
-                let child = ast.get_node_in_sub_range(id);
-                match ast.jsx_child_data(child) {
-                    JsxChildData::JsxText(text) => {
-                        jsx_text_may_need_edge_protection(ast.get_utf8(text.value(ast)))
-                    }
-                    _ => false,
-                }
-            });
-        let mut prepared_text = Vec::new();
-        // Plain ASCII text has no protected edges to coordinate.
-        if prepare_text {
-            for id in children.iter() {
-                let child = ast.get_node_in_sub_range(id);
-                if let JsxChildData::JsxText(text) = ast.jsx_child_data(child) {
-                    let mut chunks =
-                        JsxTextChunks::new(ast.get_utf8(text.value(ast)), text.span(ast));
-                    prepared_text.extend(chunks.by_ref());
-                    stream.opaque_text_edges |= chunks.preserves_whitespace;
-                }
-            }
-        }
-        let mut prepared_text = prepared_text.into_iter().peekable();
         let mut previous_ignore = false;
         writer.fill_with_empty_line_policy(|writer| {
             for (index, id) in children.iter().enumerate() {
@@ -573,16 +580,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         .previous
                         .as_ref()
                         .is_some_and(|(edge, ..)| edge.ends_with_space())
-                        || prepared_text.peek().is_some_and(|(chunk, source)| {
-                            source.start == child.span(ast).end
-                                && matches!(
-                                    chunk,
-                                    JsxTextChunk::Word {
-                                        starts_with_space: true,
-                                        ..
-                                    }
-                                )
-                        });
+                        || children
+                            .get_node(ast, index + 1)
+                            .and_then(|next| next.as_jsx_text(ast))
+                            .is_some_and(|text| {
+                                text.span(ast).start == child.span(ast).end
+                                    && jsx_text_starts_with_opaque_space(self.jsx_text(text))
+                            });
                     if touches_text_space {
                         stream.space_literal(child.span(ast), self, writer);
                     } else {
@@ -592,22 +596,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 if let JsxChildData::JsxText(text) = data {
                     let span = text.span(ast);
-                    let raw = ast.get_utf8(text.value(ast));
+                    let raw = self.jsx_text(text);
                     // A trailing same-line space separates this text run from the next tag.
                     let before_self_closing = children
                         .get_node(ast, index + 1)
                         .and_then(|next| next.as_jsx_element(ast))
                         .is_some_and(|element| element.opening_element(ast).self_closing(ast))
                         && !jsx_text_has_trailing_inline_space(raw);
-                    let meaningful = if !prepare_text {
-                        let chunks = JsxTextChunks::new(raw, span);
-                        stream.text(chunks, span, before_self_closing, self, writer)
-                    } else {
-                        let chunks = std::iter::from_fn(|| {
-                            prepared_text.next_if(|(_, source)| source.end <= span.end)
-                        });
-                        stream.text(chunks, span, before_self_closing, self, writer)
-                    };
+                    let chunks = JsxTextChunks::new(raw, span);
+                    let meaningful = stream.text(chunks, span, before_self_closing, self, writer);
                     // Ignore follows the original sibling, not its canonical spelling.
                     if meaningful {
                         previous_ignore = false;
