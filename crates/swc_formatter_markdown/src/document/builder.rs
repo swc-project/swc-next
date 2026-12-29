@@ -17,7 +17,7 @@ pub fn parse_document_with_options(source: &str, options: ParseOptions) -> Docum
 }
 
 impl Builder {
-    pub(super) fn into_document(self, source: &str, dialect: Dialect) -> Document<'_> {
+    pub(crate) fn into_document(self, source: &str, dialect: Dialect) -> Document<'_> {
         let (lines, definitions, first_definitions, inline_store) = self.finished.unwrap();
         Document {
             source,
@@ -32,7 +32,7 @@ impl Builder {
 }
 
 #[derive(Default)]
-pub(super) struct Builder {
+pub(crate) struct Builder {
     blocks: Vec<Block>,
     items: Vec<ListItem>,
     descriptions: Vec<Description>,

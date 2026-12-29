@@ -1,6 +1,8 @@
 //! Block recognition settles container boundaries, line projections, and all definitions.
 //! Drive the sink from that plan, committing inlines one paragraph or cell at a time.
 
+use std::{borrow::Borrow, range::Range};
+
 use super::{
     SyntaxKind as K, SyntaxPart, container_lines, covering_lines,
     fields::{
@@ -120,7 +122,7 @@ pub trait Sink {
     /// A source-ordered syntax event.
     fn event(&mut self, _event: Event<'_>) {}
 
-    /// Called once with the top-level block count before the first event.
+    /// Called once with the emitted top-level block count before the first event.
     fn start(&mut self, _blocks: usize) {}
 
     /// Number of cells in the following table, including the header.
@@ -170,12 +172,108 @@ pub fn parse(source: &str, options: ParseOptions, mut emit: impl FnMut(Event<'_>
 /// # Panics
 ///
 /// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse_with<S: Sink>(source: &str, mut options: ParseOptions, sink: &mut S) {
+pub fn parse_with<S: Sink>(source: &str, options: ParseOptions, sink: &mut S) {
+    parse_blocks(source, options, sink, |_| None);
+}
+
+/// Top-level blocks in source order, before inline parsing.
+/// These are the block recognizer's records. Details found when preparing
+/// inline content, such as closing ATX heading markers, are finalized by
+/// the time the sink receives [`Sink::block`].
+#[derive(Clone, Copy)]
+pub struct TopLevelBlocks<'a> {
+    chunks: &'a [Vec<Block>],
+    last: &'a [Block],
+    span: Span,
+}
+
+impl<'a> TopLevelBlocks<'a> {
+    /// Visit the original extent and type of each top-level block, including blanks.
+    pub fn iter(self) -> impl Iterator<Item = (Span, &'a BlockEvent)> + Clone {
+        self.chunks
+            .iter()
+            .map(Vec::as_slice)
+            .chain([self.last])
+            .flat_map(move |chunk| {
+                let mut records = chunk.iter();
+                std::iter::from_fn(move || {
+                    let block = records.next()?;
+                    skip_children(&block.kind, &mut records);
+                    let span = match block.kind {
+                        BlockEvent::Recovery(RecoveryReason::InputSize) => self.span,
+                        _ => block::extent(&block.lines),
+                    };
+                    Some((span, &block.kind))
+                })
+            })
+    }
+}
+
+// A chunk contains complete top-level subtrees in preorder.
+fn skip_children(event: &BlockEvent, records: &mut impl Iterator<Item = impl Borrow<Block>>) {
+    let mut remaining = event.child_count();
+    while remaining != 0 {
+        let child = records.next().expect("container child count");
+        remaining = remaining - 1 + child.borrow().kind.child_count();
+    }
+}
+
+impl BlockEvent {
+    fn child_count(&self) -> usize {
+        match self {
+            Self::Quote(n)
+            | Self::DescriptionList(n)
+            | Self::List { items: n, .. }
+            | Self::Item { children: n, .. }
+            | Self::Alert { children: n, .. }
+            | Self::Footnote { children: n, .. }
+            | Self::Description { children: n, .. } => *n,
+            Self::Entry {
+                terms,
+                descriptions,
+            } => terms + descriptions,
+            _ => 0,
+        }
+    }
+}
+
+/// Emit a contiguous range of complete top-level blocks, using zero-based block
+/// indices including blanks. References and source positions still cover the
+/// entire input. Only emitted blocks incur inline parsing. The document
+/// start and end events still delimit the full source.
+///
+/// # Panics
+///
+/// Panics for an invalid block range or an input larger than [`u32::MAX`].
+pub fn parse_selected_with<S: Sink>(
+    source: &str,
+    options: ParseOptions,
+    sink: &mut S,
+    select: impl FnOnce(TopLevelBlocks<'_>) -> Range<usize>,
+) {
+    parse_blocks(source, options, sink, |blocks| Some(select(blocks)));
+}
+
+fn parse_blocks<S: Sink>(
+    source: &str,
+    mut options: ParseOptions,
+    sink: &mut S,
+    select: impl FnOnce(TopLevelBlocks<'_>) -> Option<Range<usize>>,
+) {
     let span = source::full_span(source);
     options.max_nesting = options.max_nesting.min(crate::MAX_DEPTH);
     let lines = source::lines(source);
     let mut parser = block::Parser::new(source, options);
     let blocks = parser.blocks(lines.clone());
+    let selection = select(TopLevelBlocks {
+        chunks: &parser.chunks,
+        last: &parser.records,
+        span,
+    });
+    let count = selection.map_or(blocks, |range| {
+        assert!(range.start <= range.end && range.end <= blocks);
+        range.end - range.start
+    });
     let mut emitter = Emitter {
         cx: Context {
             source,
@@ -183,7 +281,7 @@ pub fn parse_with<S: Sink>(source: &str, mut options: ParseOptions, sink: &mut S
             index: parser.definition_index,
             definitions: parser.definitions,
             store: if S::INLINE_GROUPS {
-                InlineStore::with_capacity(blocks)
+                InlineStore::with_capacity(count)
             } else {
                 InlineStore::default()
             },
@@ -191,15 +289,26 @@ pub fn parse_with<S: Sink>(source: &str, mut options: ParseOptions, sink: &mut S
         scratch: inline::Scratch::default(),
         sink,
     };
-    emitter.sink.start(blocks);
+    emitter.sink.start(count);
     emitter.start(K::Document, span, &lines, Origin::Document);
-    for chunk in parser
+    let mut index = 0;
+    'chunks: for chunk in parser
         .chunks
         .into_iter()
         .chain(std::iter::once(parser.records))
     {
         let mut records = chunk.into_iter();
         while let Some(block) = records.next() {
+            if let Some(range) = selection {
+                if index == range.end {
+                    break 'chunks;
+                }
+                index += 1;
+                if index <= range.start {
+                    skip_children(&block.kind, &mut records);
+                    continue;
+                }
+            }
             emitter.block(block, &mut records, &lines);
         }
     }
@@ -451,20 +560,12 @@ impl<S: Sink> Emitter<'_, '_, S> {
                 send_group(self.sink, &mut self.cx, lines, group, None);
             }
             B::Table(table) => self.table(lines, table),
-            B::Quote(children)
-            | B::List {
-                items: children, ..
+            _ => {
+                let count = block.kind.child_count();
+                if count != 0 {
+                    self.blocks(records, count, lines);
+                }
             }
-            | B::Item { children, .. }
-            | B::Alert { children, .. }
-            | B::Footnote { children, .. }
-            | B::Description { children, .. }
-            | B::DescriptionList(children) => self.blocks(records, *children, lines),
-            B::Entry {
-                terms,
-                descriptions,
-            } => self.blocks(records, terms + descriptions, lines),
-            _ => {}
         }
         if let Some((kind, span)) = close {
             self.end(kind, span);

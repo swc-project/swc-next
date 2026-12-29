@@ -49,13 +49,14 @@ pub struct SyntaxOptions {
 
 impl SyntaxOptions {
     pub fn parse(self, source: &str) -> Document<'_> {
-        parse_document_with_options(
-            source,
-            ParseOptions {
-                dialect: self.dialect,
-                ..Default::default()
-            },
-        )
+        parse_document_with_options(source, self.parse_options())
+    }
+
+    fn parse_options(self) -> ParseOptions {
+        ParseOptions {
+            dialect: self.dialect,
+            ..Default::default()
+        }
     }
 }
 

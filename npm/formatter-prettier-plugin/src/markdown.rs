@@ -11,8 +11,8 @@ use swc_next_formatter::{
 use swc_next_formatter_core::{LineEnding, Writer};
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
-    Dialect, EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
-    bridge::{DeferredBlock, FenceBlankLines, deferred_document, deferred_range_document},
+    Dialect, EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
+    bridge::{DeferredBlock, FenceBlankLines, deferred_source_range, deferred_writer},
 };
 
 #[bridge(
@@ -31,20 +31,22 @@ pub fn format_markdown_doc_buffer_sync(
     let session = FormatSession::default();
     let context = session.context();
     if !include_embeds {
-        let doc = context
-            .produce(&MarkdownDocumentProducer, &source, &options)
+        let writer = MarkdownDocumentProducer
+            .write(context, &source, options)
             .map_err(|error| error.to_string())?;
-        return Ok(doc.encode());
+        return Ok(writer.with_doc(|doc| doc.encode()));
     }
     u32::try_from(source.len()).map_err(|_| "Markdown source exceeds u32::MAX bytes")?;
-    let (doc, blocks) = deferred_document(&options.parse(&source), context, options)
+    let (writer, blocks) = deferred_writer(&options.parse(&source), context, options)
         .map_err(|error| error.to_string())?;
-    let records = blocks
-        .into_iter()
-        .map(|block| encode_block(block, &session))
-        .collect::<Result<Vec<_>, _>>()?;
-    doc.encode_with_label_data(&records)
-        .map_err(|error| error.to_string())
+    writer.with_doc(|doc| {
+        let records = blocks
+            .into_iter()
+            .map(|block| encode_block(block, &session))
+            .collect::<Result<Vec<_>, _>>()?;
+        doc.encode_with_label_data(&records)
+            .map_err(|error| error.to_string())
+    })
 }
 
 #[bridge(
@@ -76,17 +78,17 @@ pub fn format_markdown_range_doc_buffer_sync(
         _ => return Err("invalid Markdown line ending".into()),
     });
     let requested = utf8_range(&source, start..end)?;
-    let ast = options.parse(&source);
     let builtin = BuiltinFormatters::for_markdown(options);
     let selected = if include_embeds && defer_embeds {
-        deferred_range_document(&ast, requested, session.context(), options)
+        deferred_source_range(&source, requested, session.context(), options)
     } else {
         let context = if include_embeds {
             session.context_with_dispatcher(&builtin, Default::default())
         } else {
             session.context()
         };
-        ast_range_to_doc(&ast, requested, context, options)
+        context
+            .produce_range(&MarkdownDocumentProducer, &source, requested, &options)
             .map(|selected| selected.map(|doc| (doc, Vec::new())))
     }
     .map_err(|error| error.to_string())?;
@@ -163,7 +165,7 @@ pub(crate) fn encode_block<'a>(
         // Keep the template's label namespace independent of the outer Doc.
         let mut template = Writer::new(session.allocator());
         layout.write_template(&mut template);
-        let bytes = template.finish().encode();
+        let bytes = template.with_doc(|doc| doc.encode());
         write_word(&mut record, bytes.len())?;
         record.extend(bytes);
     }

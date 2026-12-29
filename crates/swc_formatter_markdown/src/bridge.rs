@@ -4,13 +4,13 @@
 //! A successful fence replacement uses its own locally labeled template.
 
 use crate::document::Document;
-use swc_next_formatter_core::Doc;
+use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{EmbeddedError, FormatContext, FrontMatterSlot};
 
 use crate::{EmbeddedBlock, Formatter, SyntaxOptions};
 pub use crate::{
     fences::{FenceBlankLines, FenceLayout},
-    range::deferred_range_document,
+    range::{deferred_range_document, deferred_source_range},
 };
 
 /// A request for an external printer and the layout to use on success.
@@ -48,7 +48,18 @@ pub fn deferred_document<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<(Doc<'a>, Vec<DeferredBlock<'a>>), EmbeddedError> {
+    let (writer, slots) = deferred_writer(document, context, options)?;
+    Ok((writer.finish(), slots))
+}
+
+/// Collect requests in label order and leave the fallback in its writer.
+/// Use [`Writer::with_doc`] to encode it immediately without copying the root instructions.
+pub fn deferred_writer<'a>(
+    document: &Document<'a>,
+    context: FormatContext<'a, '_>,
+    options: SyntaxOptions,
+) -> Result<(Writer<'a>, Vec<DeferredBlock<'a>>), EmbeddedError> {
     let mut slots = Vec::new();
-    let doc = Formatter::new(document, context, options, Some(&mut slots)).document()?;
-    Ok((doc, slots))
+    let writer = Formatter::new(document, context, options, Some(&mut slots)).document_writer()?;
+    Ok((writer, slots))
 }

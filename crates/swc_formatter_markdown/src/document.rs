@@ -11,6 +11,7 @@ mod builder;
 mod events;
 #[cfg(test)]
 mod tests;
+pub(super) use builder::Builder;
 pub use builder::{parse_document, parse_document_with_options};
 
 #[derive(Debug)]

@@ -1,11 +1,11 @@
 use std::range::Range;
 
-use crate::document::{Block, BlockExtension, BlockKind, Document};
+use crate::document::{Block, BlockExtension, BlockKind, Builder, Document};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer, selected_text,
 };
-use swc_next_markdown_parser::Ignore;
+use swc_next_markdown_parser::{BlockEvent, Ignore, Span, parse_selected_with};
 
 use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
@@ -22,13 +22,59 @@ impl RangeDocumentProducer for MarkdownDocumentProducer {
         requested: Range<u32>,
         options: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
-        let Some(selected) = selection(source, requested)? else {
-            return Ok(None);
-        };
-        Formatter::new(&options.parse(source), context, *options, None)
-            .range(selected)
-            .map_err(Into::into)
+        source_range(source, requested, context, *options, None)
     }
+}
+
+/// Select a source range and collect its deferred embedded blocks in label order.
+pub fn deferred_source_range<'a>(
+    source: &'a str,
+    requested: impl Into<Range<u32>>,
+    context: FormatContext<'a, '_>,
+    options: SyntaxOptions,
+) -> Result<Option<(RangeDocument<'a>, Vec<DeferredBlock<'a>>)>, FormatRangeError> {
+    let mut slots = Vec::new();
+    let range = source_range(source, requested.into(), context, options, Some(&mut slots))?;
+    Ok(range.map(|doc| (doc, slots)))
+}
+
+fn source_range<'a>(
+    source: &'a str,
+    requested: Range<u32>,
+    context: FormatContext<'a, '_>,
+    options: SyntaxOptions,
+    slots: Option<&mut Vec<DeferredBlock<'a>>>,
+) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
+    let Some(requested) = selection(source, requested)? else {
+        return Ok(None);
+    };
+    if requested.start == 0 && requested.end as usize == source.len() {
+        return Formatter::new(&options.parse(source), context, options, slots)
+            .range(requested)
+            .map_err(Into::into);
+    }
+    let mut builder = Builder::default();
+    let mut selected = None;
+    parse_selected_with(source, options.parse_options(), &mut builder, |roots| {
+        let blocks = roots.iter().map(|(span, event)| (span, Kind::event(event)));
+        selected = selected_blocks(blocks, requested);
+        selected.as_ref().map_or((0..0).into(), |w| w.context)
+    });
+    let Some(Window {
+        blocks,
+        context: scope,
+        front_matter,
+    }) = selected
+    else {
+        return Ok(None);
+    };
+    let window = (blocks.start - scope.start..blocks.end - scope.start).into();
+    // Only the selected siblings and their layout neighbors were materialized.
+    // Keep this view local to the edit. Public document APIs use the full tree.
+    let view = builder.into_document(source, options.dialect);
+    Formatter::new(&view, context, options, slots)
+        .selected_range(requested, window, front_matter)
+        .map_err(Into::into)
 }
 
 /// Format complete top-level blocks intersecting one UTF-8 byte range of a parsed document.
@@ -99,16 +145,41 @@ impl<'a> Formatter<'a, '_, '_> {
             let doc = self.document()?;
             return Ok(Some(RangeDocument::whole(allocator, source, doc)));
         }
-        let blocks = &self.document.blocks;
+        let blocks = self
+            .document
+            .blocks
+            .iter()
+            .map(|b| (b.span(), Kind::block(&b.kind)));
         let Some(window) = selected_blocks(blocks, requested) else {
             return Ok(None);
         };
+        self.selected_range(requested, window.blocks, window.front_matter)
+    }
+
+    fn selected_range(
+        &mut self,
+        requested: Range<u32>,
+        window: Range<usize>,
+        front_matter: bool,
+    ) -> Result<Option<RangeDocument<'a>>, EmbeddedError> {
+        let blocks = &self.document.blocks;
+        // A request wholly within an ignored descendant has only one owning
+        // top-level block, including when its list has adjacent siblings.
+        if blocks[window].iter().any(|block| {
+            block.span().start <= requested.start
+                && requested.end <= block.span().end
+                && ignored_in_children(block, requested)
+        }) {
+            return Ok(None);
+        }
+        let source = self.document.source();
+        let allocator = self.context.allocator();
         let mut span = Range {
             start: blocks[window.start].span().start,
             end: blocks[window.end - 1].span().end,
         };
         let mut writer = Writer::new(allocator);
-        self.block_window(blocks, window, &mut writer)?;
+        self.block_window(blocks, window, front_matter, &mut writer)?;
         // Both hosts splice the file's trailing whitespace back from the original source.
         let printable_end = source.trim_end_matches(MARKDOWN_WHITESPACE).len() as u32;
         if span.end > printable_end {
@@ -119,50 +190,111 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 }
 
-fn selected_blocks(blocks: &[Block], requested: Range<u32>) -> Option<Range<usize>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Blank,
+    Ignore(Ignore),
+    List(bool),
+    FrontMatter,
+    Verbatim,
+    Other,
+}
+
+impl Kind {
+    fn event(event: &BlockEvent) -> Self {
+        match event {
+            BlockEvent::Blank => Self::Blank,
+            BlockEvent::Ignore(ignore) => Self::Ignore(*ignore),
+            BlockEvent::List { start, .. } => Self::List(start.is_some()),
+            BlockEvent::FrontMatter(_) => Self::FrontMatter,
+            BlockEvent::Recovery(_) | BlockEvent::Html => Self::Verbatim,
+            _ => Self::Other,
+        }
+    }
+
+    fn block(kind: &BlockKind) -> Self {
+        match kind {
+            BlockKind::Blank => Self::Blank,
+            BlockKind::Ignore(ignore) => Self::Ignore(*ignore),
+            BlockKind::List(list) => Self::List(list.ordered),
+            BlockKind::FrontMatter(_) => Self::FrontMatter,
+            BlockKind::Recovery(_) | BlockKind::Html => Self::Verbatim,
+            _ => Self::Other,
+        }
+    }
+}
+
+struct Window {
+    blocks: Range<usize>,
+    context: Range<usize>,
+    front_matter: bool,
+}
+
+// Both the parser's block plan and an existing AST use the same expansion.
+// Include the previous nonblank sibling for the opening layout.
+fn selected_blocks(
+    blocks: impl Iterator<Item = (Span, Kind)> + Clone,
+    requested: Range<u32>,
+) -> Option<Window> {
     let mut siblings = blocks
-        .iter()
         .enumerate()
-        .filter(|(_, b)| !matches!(b.kind, BlockKind::Blank))
+        .filter_map(|(index, (span, kind))| (kind != Kind::Blank).then_some((index, span, kind)))
         .peekable();
-    let last_ignore_end = blocks
-        .iter()
-        .rposition(|b| matches!(b.kind, BlockKind::Ignore(Ignore::End)));
-    let mut selected: Option<Range<usize>> = None;
-    while let Some((first, block)) = siblings.next() {
-        if block.span().start >= requested.end {
+    let front_matter = matches!(siblings.peek(), Some((0, _, Kind::FrontMatter)));
+    let mut selected: Option<Window> = None;
+    let mut previous = 0;
+    let mut can_close_ignore = true;
+    while let Some((first, span, kind)) = siblings.next() {
+        if span.start >= requested.end {
             break;
         }
-        let mut last = first;
-        match &block.kind {
-            BlockKind::Ignore(Ignore::Next) => {
-                siblings.next();
+        let before = previous;
+        previous = first;
+        let mut end = span.end;
+        match kind {
+            Kind::Ignore(Ignore::Next) => {
+                if let Some((target, ..)) = siblings.next() {
+                    previous = target;
+                }
                 continue;
             }
-            BlockKind::Ignore(Ignore::Start) if last_ignore_end.is_some_and(|end| first < end) => {
-                siblings.find(|(_, b)| matches!(b.kind, BlockKind::Ignore(Ignore::End)));
+            Kind::Ignore(Ignore::Start) if can_close_ignore => {
+                let mut rest = siblings.clone();
+                if let Some((last, ..)) = rest.find(|(_, _, k)| *k == Kind::Ignore(Ignore::End)) {
+                    siblings = rest;
+                    previous = last;
+                } else {
+                    // A subsequent opener cannot have a closer either.
+                    can_close_ignore = false;
+                }
                 continue;
             }
-            BlockKind::Ignore(_) | BlockKind::Recovery(_) | BlockKind::Html => {
-                continue;
-            }
-            BlockKind::List(list) => {
-                // Adjacent lists choose alternating markers together. Normalizing just one
-                // could join two lists even when their source contains a blank line.
-                while let Some((index, _)) = siblings.next_if(|(_, b)| matches!(&b.kind, BlockKind::List(next) if list.ordered == next.ordered)) {
-                    last = index;
+            Kind::Ignore(_) | Kind::Verbatim => continue,
+            Kind::List(_) => {
+                // Adjacent lists choose alternating markers together even
+                // when the source contains a blank line between them.
+                while let Some((last, span, _)) = siblings.next_if(|(_, _, k)| *k == kind) {
+                    previous = last;
+                    end = span.end;
                 }
             }
             _ => {}
         }
-        if requested.start < blocks[last].span().end
-            && !blocks[first..=last].iter().any(|b| {
-                b.span().start <= requested.start
-                    && requested.end <= b.span().end
-                    && ignored_in_children(b, requested)
-            })
-        {
-            selected.get_or_insert((first..last + 1).into()).end = last + 1;
+        if requested.start < end {
+            let last = previous + 1;
+            let window = selected.get_or_insert(Window {
+                blocks: (first..last).into(),
+                context: (before..last).into(),
+                front_matter,
+            });
+            window.blocks.end = last;
+            // List indentation looks past blank lines. A quote boundary
+            // only depends on the immediate successor, even when blank.
+            window.context.end = match siblings.peek() {
+                Some((next, ..)) if matches!(kind, Kind::List(_)) => next + 1,
+                Some(_) => last + 1,
+                None => last,
+            };
         }
     }
     selected
