@@ -183,7 +183,7 @@ impl Facts {
             I::IndentedLineGroup(_) => self.group_id(true),
             I::StartIndentIfBreak { target, .. } => self.indent_if_break(target),
             I::StartSpaceIndent(_) => self.space_indent(),
-            I::StartAlignText(_) | I::StartDedent | I::StartMarkRoot => {
+            I::StartAlignText(_) | I::StartDedent => {
                 self.require_rich_indent();
             }
             I::Fragment { elements, summary } => self.fragment(Fragment { elements, summary }),

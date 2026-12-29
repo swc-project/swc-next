@@ -703,7 +703,6 @@ impl<'a> Writer<'a> {
     }
 
     pub fn mark_as_root<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
-        self.facts.require_rich_indent();
         self.elements.push(Instruction::StartMarkRoot);
         let result = write(self);
         self.elements
@@ -712,8 +711,6 @@ impl<'a> Writer<'a> {
     }
 
     pub fn dedent_to_root<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
-        // Reading the default root needs no indentation history. A marked root
-        // requests that history at its own declaration.
         self.elements.push(Instruction::StartDedentToRoot);
         let result = write(self);
         self.elements

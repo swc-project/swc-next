@@ -1644,6 +1644,20 @@ fn space_indentation() {
     assert_eq!(Doc { ..nested }.print(tabs), "\n      \tx\n    y");
     assert_eq!(nested.print(zero), "\n   \tx\n y");
 
+    let aligned = rich_indentation_document(tabs, |w| {
+        w.align_spaces(2, |w| {
+            w.align(3, |w| {
+                w.indent(|w| {
+                    w.hard_line();
+                    w.text("x");
+                });
+                w.hard_line();
+                w.text("y");
+            });
+        });
+    });
+    assert_eq!(aligned, "\n  \t\tx\n     y");
+
     let prefix = rich_indentation_document(tabs, |w| {
         w.align_spaces(3, |w| {
             w.align_text("> ", |w| {
@@ -1756,6 +1770,56 @@ fn responsive_indentation() {
     assert_decoded_prints(Doc { ..projected }, spaces);
     assert_eq!(Doc { ..projected }.print(spaces), "?   a b");
     assert_eq!(projected.clean().print(tabs), "?\ta b");
+}
+
+#[test]
+fn root_indentation() {
+    let allocator = Allocator::new();
+    let spaces = PrintOptions::default();
+    let tabs = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        ..spaces
+    };
+
+    let nested = doc(&allocator, |w| {
+        w.align(1, |w| {
+            w.mark_as_root(|w| {
+                w.indent(|w| {
+                    w.mark_as_root(|w| {
+                        w.dedent_to_root(|w| w.dedent_to_root(Writer::hard_line));
+                        w.text("outer");
+                        w.line_suffix(|w| {
+                            w.literal_line();
+                            w.text("inner");
+                        });
+                    });
+                });
+            });
+        });
+        w.hard_line();
+        w.text("next");
+    });
+    assert!(!nested.root.rich_indent(IndentStyle::Tab));
+    for options in [spaces, tabs] {
+        assert_decoded_prints(Doc { ..nested }, options);
+    }
+    assert_eq!(Doc { ..nested }.print(spaces), "\n outer\n   inner\nnext");
+    assert_eq!(nested.print(tabs), "\n outer\n\t\tinner\nnext");
+
+    let absolute = doc(&allocator, |w| {
+        w.align(1, |w| {
+            w.mark_as_root(|w| {
+                w.absolute_indent(3, |w| {
+                    w.hard_line();
+                    w.text("x");
+                    w.literal_line();
+                    w.text("y");
+                });
+            });
+        });
+    });
+    assert_eq!(Doc { ..absolute }.print(spaces), "\n    x\ny");
+    assert_eq!(absolute.print(tabs), "\n\t\t\tx\ny");
 }
 
 #[test]
