@@ -60,7 +60,20 @@ const ObjectPropMixedInputs = (p)=>{
 };
 const SpreadObjectPropMixedInputs = (p)=>{
     const color = "red";
-    return <_StyledP13 $_css9={globalVar} $_css10={getAfterValue()} $_css11={globalVar} $_css12={getAfterValue()} $_css13={p.background} $_css14={globalVar} $_css15={getAfterValue()}>
+    return <_StyledP13 $_css9={{
+        ...{
+            "::before": { content: globalVar },
+            "::after": { content: getAfterValue() },
+            ...{
+                "::before": { content: globalVar },
+                "::after": { content: getAfterValue() }
+            }
+        },
+        background: p.background,
+        textAlign: "left",
+        "::before": { content: globalVar },
+        "::after": { content: getAfterValue() }
+    }}>
       A
     </_StyledP13>;
 };
@@ -75,7 +88,7 @@ var _StyledThing6 = styled(Thing3).withConfig({
     displayName: "code___StyledThing6",
     componentId: "sc-35b1796-3"
 })((p)=>({
-        [p.$_css20]: {
+        [p.$_css14]: {
             color: "red"
         }
     }));
@@ -83,7 +96,7 @@ var _StyledThing5 = styled(Thing3).withConfig({
     displayName: "code___StyledThing5",
     componentId: "sc-35b1796-4"
 })((p)=>({
-        [p.$_css19]: {
+        [p.$_css13]: {
             color: "red"
         }
     }));
@@ -91,7 +104,7 @@ var _StyledThing4 = styled(Thing3).withConfig({
     displayName: "code___StyledThing4",
     componentId: "sc-35b1796-5"
 })((p)=>({
-        [p.$_css18]: {
+        [p.$_css12]: {
             color: "red"
         }
     }));
@@ -99,7 +112,7 @@ var _StyledThing3 = styled(Thing3).withConfig({
     displayName: "code___StyledThing3",
     componentId: "sc-35b1796-6"
 })((p)=>({
-        color: p.$_css17
+        color: p.$_css11
     }));
 var _StyledThing = styled(Thing3).withConfig({
     displayName: "code___StyledThing",
@@ -115,31 +128,31 @@ function Thing4(props) {
 const RequiredComponentUsage = (p)=><_StyledSomeOtherComponent/>;
 const ObjectInterpolation = (p)=>{
     const theme = useTheme();
-    return <_StyledP14 $_css16={theme.colors.red}>
+    return <_StyledP14 $_css10={theme.colors.red}>
       H
     </_StyledP14>;
 };
 const ObjectInterpolationCustomComponent = (p)=>{
     const theme = useTheme();
-    return <_StyledThing3 $_css17={theme.colors.red}>
+    return <_StyledThing3 $_css11={theme.colors.red}>
       H
     </_StyledThing3>;
 };
 const ObjectInterpolationInKey = (p)=>{
     const theme = useTheme();
-    return <_StyledThing4 $_css18={theme.breakpoints.md}>
+    return <_StyledThing4 $_css12={theme.breakpoints.md}>
       H
     </_StyledThing4>;
 };
 const ObjectFnInterpolationInKey = (p)=>{
     const theme = useTheme();
-    return <_StyledThing5 $_css19={theme.breakpoints.md()}>
+    return <_StyledThing5 $_css13={theme.breakpoints.md()}>
       H
     </_StyledThing5>;
 };
 const ObjectFnSimpleInterpolationInKey = (p)=>{
     const foo = "@media screen and (max-width: 600px)";
-    return <_StyledThing6 $_css20={foo}>
+    return <_StyledThing6 $_css14={foo}>
       H
     </_StyledThing6>;
 };
@@ -148,10 +161,10 @@ const ObjectPropWithSpread = ()=>{
         color: "red"
     };
     const playing = true;
-    return <_StyledDiv $_css21={css} $_css22={playing ? {
-        opacity: 0,
-        bottom: "-100px"
-    } : {}}/>;
+    return <_StyledDiv $_css15={{
+        ...css,
+        ...(playing ? { opacity: 0, bottom: "-100px" } : {})
+    }}/>;
 };
 var _StyledSomeComponent = styled(SomeComponent).withConfig({
     displayName: "code___StyledSomeComponent",
@@ -290,42 +303,14 @@ var _StyledP12 = styled("p").withConfig({
 var _StyledP13 = styled("p").withConfig({
     displayName: "code___StyledP13",
     componentId: "sc-35b1796-28"
-})((p)=>({
-        ...{
-            "::before": {
-                content: p.$_css9
-            },
-            "::after": {
-                content: p.$_css10
-            },
-            ...{
-                "::before": {
-                    content: p.$_css11
-                },
-                "::after": {
-                    content: p.$_css12
-                }
-            }
-        },
-        background: p.$_css13,
-        textAlign: "left",
-        "::before": {
-            content: p.$_css14
-        },
-        "::after": {
-            content: p.$_css15
-        }
-    }));
+})((p)=>p.$_css9);
 var _StyledP14 = styled("p").withConfig({
     displayName: "code___StyledP14",
     componentId: "sc-35b1796-29"
 })((p)=>({
-        color: p.$_css16
+        color: p.$_css10
     }));
 var _StyledDiv = styled("div").withConfig({
     displayName: "code___StyledDiv",
     componentId: "sc-35b1796-30"
-})((p)=>({
-        ...p.$_css21,
-        ...p.$_css22
-    }));
+})((p)=>p.$_css15);

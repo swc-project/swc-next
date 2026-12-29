@@ -98,26 +98,26 @@ const ObjectPropWithSpread = ()=>{
         color: "red"
     };
     const playing = true;
-    return <_StyledDiv $_css14={css} $_css15={playing ? {
-        opacity: 0,
-        bottom: "-100px"
-    } : {}}/>;
+    return <_StyledDiv $_css14={{
+        ...css,
+        ...(playing ? { opacity: 0, bottom: "-100px" } : {})
+    }}/>;
 };
 const id = (x)=>x;
 const LocalCallInterpolation = (p)=>{
     const color = "red";
-    return <_StyledP14 $_css16={id(color)}>
+    return <_StyledP14 $_css15={id(color)}>
       H
     </_StyledP14>;
 };
 const LocalCallInterpolation2 = ()=>{
-    return <_StyledP15 $_css17={id("red")}>
+    return <_StyledP15 $_css16={id("red")}>
       H
     </_StyledP15>;
 };
 const LocalCallCssHelperProp = (p)=>{
     const color = "red";
-    return <_StyledP16 $_css18={id(color)}>
+    return <_StyledP16 $_css17={id(color)}>
       H
     </_StyledP16>;
 };
@@ -126,7 +126,7 @@ function Home() {
     const { x } = {
         x: 4
     };
-    return <_StyledDiv2 $_css19={myCss(2)} $_css20={myCss(x)}/>;
+    return <_StyledDiv2 $_css18={myCss(2)} $_css19={myCss(x)}/>;
 }
 const myCss = (x)=>css`
   margin: ${x}px;
@@ -143,30 +143,30 @@ const colorMap2 = {
 };
 const LocalMemberInterpolation = (p)=>{
     const color = "red";
-    return <_StyledP17 $_css21={colorMap[color]}>
+    return <_StyledP17 $_css20={colorMap[color]}>
       H
     </_StyledP17>;
 };
 const LocalMemberInterpolation2 = (p)=>{
     const color = "red";
-    return <_StyledP18 $_css22={colorMap[colorMap2[color]]}>
+    return <_StyledP18 $_css21={colorMap[colorMap2[color]]}>
       H
     </_StyledP18>;
 };
 const LocalMemberInterpolation3 = (p)=>{
     const color = "red";
-    return <_StyledP19 $_css23={colorMap[id(color)]}>
+    return <_StyledP19 $_css22={colorMap[id(color)]}>
       H
     </_StyledP19>;
 };
 const LocalMemberInterpolation4 = ()=>{
-    return <_StyledP20 $_css24={colorMap["red"]}>
+    return <_StyledP20 $_css23={colorMap["red"]}>
       H
     </_StyledP20>;
 };
 const LocalMemberCssHelperProp = (p)=>{
     const color = "red";
-    return <_StyledP21 $_css25={colorMap[color]}>
+    return <_StyledP21 $_css24={colorMap[color]}>
       H
     </_StyledP21>;
 };
@@ -216,38 +216,35 @@ var _StyledP13 = _styled("p")((p)=>({
             content: p.$_css13
         }
     }));
-var _StyledDiv = _styled("div")((p)=>({
-        ...p.$_css14,
-        ...p.$_css15
-    }));
+var _StyledDiv = _styled("div")((p)=>p.$_css14);
 var _StyledP14 = _styled("p")`
-        color: ${(p)=>p.$_css16};
+        color: ${(p)=>p.$_css15};
       `;
 var _StyledP15 = _styled("p")`
         /* direct call */
-        color: ${(p)=>p.$_css17};
+        color: ${(p)=>p.$_css16};
       `;
 var _StyledP16 = _styled("p")`
-        color: ${(p)=>p.$_css18};
+        color: ${(p)=>p.$_css17};
       `;
 var _StyledDiv2 = _styled("div")`
         /* direct */
-        ${(p)=>p.$_css19}
+        ${(p)=>p.$_css18}
         /* indirect */
-      ${(p)=>p.$_css20}
+      ${(p)=>p.$_css19}
       `;
 var _StyledP17 = _styled("p")`
-        color: ${(p)=>p.$_css21};
+        color: ${(p)=>p.$_css20};
       `;
 var _StyledP18 = _styled("p")`
-        color: ${(p)=>p.$_css22};
+        color: ${(p)=>p.$_css21};
       `;
 var _StyledP19 = _styled("p")`
-        color: ${(p)=>p.$_css23};
+        color: ${(p)=>p.$_css22};
       `;
 var _StyledP20 = _styled("p")`
-        color: ${(p)=>p.$_css24};
+        color: ${(p)=>p.$_css23};
       `;
 var _StyledP21 = _styled("p")`
-        color: ${(p)=>p.$_css25};
+        color: ${(p)=>p.$_css24};
       `;

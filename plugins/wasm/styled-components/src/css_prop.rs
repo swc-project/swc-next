@@ -241,49 +241,36 @@ impl<'a> CssProp<'_, 'a> {
         member(self.ast, p, self.ast.get_utf8(name))
     }
     fn object(&mut self, obj: ObjectExpression, attrs: &mut Vec<JsxAttributeItem>) -> Expr {
-        // Keep methods and accessors in their original lexical scope, outside
-        // the generated props callback.
-        if obj.properties(self.ast).iter().any(|slot| {
+        // Spreads must enumerate properties at the JSX site. Methods and
+        // accessors also need the lexical scope in which they were defined.
+        let properties = obj.properties(self.ast);
+        for slot in properties.iter() {
             let prop = self.ast.get_node_in_sub_range(slot);
-            matches!(self.ast.object_property_kind_data(prop), ObjectPropertyKindData::ObjectProperty(p)
-                if p.method(self.ast) || p.kind(self.ast) != PropertyKind::Init)
-        }) {
-            return self.forward(Expr::ObjectExpression(obj), attrs);
-        }
-        for slot in obj.properties(self.ast).iter() {
-            match self
-                .ast
-                .object_property_kind_data(self.ast.get_node_in_sub_range(slot))
+            if prop
+                .as_object_property(self.ast)
+                .is_none_or(|p| p.method(self.ast) || p.kind(self.ast) != PropertyKind::Init)
             {
-                ObjectPropertyKindData::SpreadElement(s) => {
-                    let e = s.argument(self.ast);
-                    if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
-                        let value = self.object(o, attrs);
-                        s.set_argument(self.ast, value);
-                    } else {
-                        let e = self.forward(e, attrs);
-                        s.set_argument(self.ast, e);
-                    }
-                }
-                ObjectPropertyKindData::ObjectProperty(p) => {
-                    if p.computed(self.ast)
-                        && let PropertyKeyData::Expr(e) =
-                            self.ast.property_key_data(p.key(self.ast))
-                        && !is_literal(self.ast, e)
-                    {
-                        let e = self.forward(e, attrs);
-                        p.set_key(self.ast, PropertyKey::Expr(e));
-                    }
-                    let e = p.value(self.ast);
-                    if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
-                        let value = self.object(o, attrs);
-                        p.set_value(self.ast, value);
-                    } else if !is_literal(self.ast, e) {
-                        let e = self.forward(e, attrs);
-                        p.set_value(self.ast, e);
-                        p.set_shorthand(self.ast, false);
-                    }
-                }
+                return self.forward(Expr::ObjectExpression(obj), attrs);
+            }
+        }
+        for slot in properties.iter() {
+            let prop = self.ast.get_node_in_sub_range(slot);
+            let p = prop.as_object_property(self.ast).unwrap();
+            if p.computed(self.ast)
+                && let PropertyKeyData::Expr(e) = self.ast.property_key_data(p.key(self.ast))
+                && !is_literal(self.ast, e)
+            {
+                let e = self.forward(e, attrs);
+                p.set_key(self.ast, PropertyKey::Expr(e));
+            }
+            let e = p.value(self.ast);
+            if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
+                let value = self.object(o, attrs);
+                p.set_value(self.ast, value);
+            } else if !is_literal(self.ast, e) {
+                let e = self.forward(e, attrs);
+                p.set_value(self.ast, e);
+                p.set_shorthand(self.ast, false);
             }
         }
         Expr::ObjectExpression(obj)

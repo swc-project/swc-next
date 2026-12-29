@@ -88,6 +88,13 @@ fn css_objects() {
     );
     assert!(output.contains("$_css={{"));
     assert!(output.find("return p;").unwrap() < output.find("var _StyledDiv").unwrap());
+
+    let output = render(
+        "export const App = () => <div css={{...shared}} title={update(shared)} />;",
+        jsx,
+        "{}",
+    );
+    assert!(output.find("...shared").unwrap() < output.find("update(shared)").unwrap());
 }
 
 #[test]
