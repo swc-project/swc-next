@@ -39,6 +39,7 @@ pub use printer::{CursorError, PrintResult};
 pub use writer::{FillEntry, FillSeparatorPolicy, GroupScope, IndentScope, Writer};
 
 use std::num::NonZeroU32;
+use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use crate::PrintOptions;
 use group::Group;
@@ -155,9 +156,14 @@ impl FragmentSummary {
     const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
     const MULTILINE_TEXT: u16 = 1 << 10;
     const SPACE_INDENT: u16 = 1 << 11;
+    const HAS_ALTERNATIVES: u16 = 1 << 12;
+    // Both bindings and references require renaming on document import.
+    const HAS_GROUP_IDS: u16 = 1 << 13;
+    const HAS_SUFFIX_BOUNDARY: u16 = 1 << 14;
 
     // Structural transforms visit even the inactive states of a source group.
-    const STRUCTURAL: u16 = Self::HAS_LABELS | Self::MULTILINE_TEXT;
+    const STRUCTURAL: u16 =
+        Self::HAS_LABELS | Self::MULTILINE_TEXT | Self::HAS_ALTERNATIVES | Self::HAS_GROUP_IDS;
 
     fn effect(self) -> BreakEffect {
         BreakEffect((self.0 & Self::REQUIRED) as u8)
@@ -316,6 +322,17 @@ impl<'a> Fragment<'a> {
             elements: ThinSlice::new(elements),
             summary,
         }
+    }
+
+    fn seal(
+        allocator: &'a Allocator,
+        instructions: &[Instruction<'a>],
+        summary: FragmentSummary,
+    ) -> Self {
+        // Only the sealed instructions need to live in the formatting arena.
+        let mut elements = ArenaVec::with_capacity_in(instructions.len(), allocator);
+        elements.extend_from_slice_copy(instructions);
+        Self::new(elements.into_bump_slice(), summary)
     }
 
     fn elements(self) -> &'a [Instruction<'a>] {
@@ -492,7 +509,7 @@ pub struct FlatFragment<'a>(Fragment<'a>);
 
 pub struct Doc<'a> {
     /// Arena owning instruction storage; no Prettier field.
-    allocator: &'a swc_next_allocator::Allocator,
+    allocator: &'a Allocator,
     /// The root Prettier Doc represented as a complete flat scope.
     root: Fragment<'a>,
     /// Capacity for local group decisions; no Prettier field.
@@ -538,9 +555,6 @@ impl<'a> Doc<'a> {
     /// delimiter across text boundaries and all possible group layouts.
     pub fn max_text_run(&self, marker: u8) -> usize {
         assert!(marker.is_ascii_graphic());
-        if !self.any_text(|text| text.as_bytes().contains(&marker)) {
-            return 0;
-        }
         query::runs::maximum(self.root, marker)
     }
 
@@ -561,7 +575,10 @@ impl<'a> Doc<'a> {
 
     /// Keep explicit group breaks and suppress optional wrapping in their children.
     pub fn unwrapped(mut self) -> Self {
-        self.root = transform::rewrite(self.allocator, self.root, transform::Operation::Unwrap);
+        let operation = transform::Operation::Unwrap {
+            anonymous: self.group_count == 0,
+        };
+        self.root = transform::rewrite(self.allocator, self.root, operation);
         self
     }
 
@@ -661,10 +678,7 @@ impl<'a> Doc<'a> {
     /// Distinct text ranges may consume at most eight times the byte length
     /// through the end of the string pool in decoding work. Exceeding this
     /// limit returns a resource error. This limit applies to decoding.
-    pub fn decode(
-        allocator: &'a swc_next_allocator::Allocator,
-        buffer: &'a [u8],
-    ) -> Result<Self, DocumentBufferError> {
+    pub fn decode(allocator: &'a Allocator, buffer: &'a [u8]) -> Result<Self, DocumentBufferError> {
         decode::decode(allocator, buffer)
     }
 

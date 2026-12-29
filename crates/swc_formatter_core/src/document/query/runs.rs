@@ -49,6 +49,12 @@ impl Runs {
         }
     }
 
+    // A mandatory separator blocks the suffix and any through path.
+    fn separate(&mut self) {
+        self.last = 0;
+        self.through = None;
+    }
+
     fn either(self, other: Self) -> Self {
         Self {
             first: self.first.max(other.first),
@@ -101,30 +107,135 @@ fn trimmed_text(text: &str, trims: bool) -> &str {
     }
 }
 
-pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
-    let mut summaries = FxHashMap::default();
-    let mut pending = vec![(root, false)];
-    let mut scopes = Vec::new();
-    let trims = super::any(root, |i| matches!(i, I::Trim));
-    while let Some((part, ready)) = pending.pop() {
-        let id = key(part.elements());
-        if summaries.contains_key(&id) {
-            continue;
+fn contains_marker(bytes: &[u8], marker: u8) -> bool {
+    // Punctuation often occupies a text instruction of its own.
+    match bytes {
+        [byte] => *byte == marker,
+        _ => bytes.contains(&marker),
+    }
+}
+
+fn is_separator(item: I<'_>, trims: bool) -> bool {
+    match item {
+        I::HardLine
+        | I::HardLineOnly
+        | I::LiteralLine
+        | I::LiteralLineOnly
+        | I::LiteralLineAtCurrentIndent => true,
+        I::NormalLine | I::NormalLiteralLine | I::IndentedLineGroup(_) | I::IndentPadding(_) => {
+            !trims
         }
-        if !ready {
-            pending.push((part, true));
-            for &item in part.elements() {
-                children(item, Operation::Clean, |child| pending.push((child, false)));
+        _ => false,
+    }
+}
+
+fn has_separator<'a>(
+    items: impl Iterator<Item = &'a I<'a>>,
+    left: bool,
+    marker: u8,
+    trims: bool,
+) -> bool {
+    for &item in items {
+        match item {
+            I::Text { source, .. } => {
+                let bytes = trimmed_text(source.as_str(), trims).as_bytes();
+                let edge = if left { bytes.last() } else { bytes.first() };
+                return edge.is_some_and(|&b| b != marker);
             }
+            I::StartGroup { .. }
+            | I::StartGroupWithFlatWidth { .. }
+            | I::EndGroup(_)
+            | I::StartIndent
+            | I::SoftLine
+            | I::SoftLineIfGroupBreaks(_)
+            | I::BreakParent => {}
+            // An optional indent may disappear. Look out of it, never into it.
+            I::StartIndentIfBreak { .. } if left => {}
+            I::EndIndent if !left => {}
+            _ => return is_separator(item, trims),
+        }
+    }
+    false
+}
+
+// Each neighboring gap can be inspected at most once from either side.
+// Stop at fragment and suffix boundaries, where a run can extend elsewhere.
+fn local_run(
+    elements: &[I<'_>],
+    index: usize,
+    text: &str,
+    marker: u8,
+    trims: bool,
+) -> Option<usize> {
+    let text = trimmed_text(text, trims);
+    let bytes = text.as_bytes();
+    if bytes.first() == Some(&marker)
+        && !has_separator(elements[..index].iter().rev(), true, marker, trims)
+    {
+        return None;
+    }
+    if bytes.last() == Some(&marker)
+        && !has_separator(elements[index + 1..].iter(), false, marker, trims)
+    {
+        return None;
+    }
+    Some(Runs::text(text, marker).longest)
+}
+
+pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
+    // A trim requires extended printing unless it is hidden in a retained
+    // source group's unused first state. The query visits those states too.
+    let may_trim = root.extended_print() || root.has_source_groups();
+    // If every run stops inside its fragment, taking the local maximum
+    // works even for repeated references. Only exposed edges need the DAG
+    // reduction below, including deferred alignment prefixes.
+    let mut longest = 0;
+    let may_join = super::any_leaf(root, |elements, index, item| {
+        let text = match *item {
+            I::Text { source, .. }
+            | I::TextIfFlat { source, .. }
+            | I::TextIfBreak { source, .. } => source.as_str(),
+            I::StartAlignText(prefix) => return contains_marker(prefix.source.as_bytes(), marker),
+            _ => return false,
+        };
+        if !contains_marker(text.as_bytes(), marker) {
+            return false;
+        }
+        let Some(length) = local_run(elements, index, text, marker, may_trim) else {
+            return true;
+        };
+        longest = longest.max(length);
+        false
+    });
+    if !may_join {
+        return longest;
+    }
+
+    let mut summaries = FxHashMap::<_, Runs>::default();
+    let mut pending = Vec::new();
+    let mut scopes = Vec::new();
+    let trims = may_trim && super::any_leaf(root, |_, _, i| matches!(i, I::Trim));
+    // Reduce each fragment as we read it. Only references to unfinished
+    // children need a resume point. A flat root needs no stack or cache.
+    let mut next = Some((root, 0, Runs::EMPTY));
+    'fragments: while let Some((part, start, mut runs)) = next.take().or_else(|| pending.pop()) {
+        let elements = part.elements();
+        let id = key(elements);
+        if start == 0 && summaries.contains_key(&id) {
             continue;
         }
-        let mut runs = Runs::EMPTY;
-        for (index, &item) in part.elements().iter().enumerate() {
+        for (index, &item) in elements.iter().enumerate().skip(start) {
             let current = match item {
                 I::Text { source, .. }
                 | I::TextIfFlat { source, .. }
                 | I::TextIfBreak { source, .. } => {
                     let text = trimmed_text(source.as_str(), trims);
+                    if !contains_marker(text.as_bytes(), marker) {
+                        if !text.is_empty() && matches!(item, I::Text { .. }) {
+                            runs.separate();
+                        }
+                        continue;
+                    }
                     let value = Runs::text(text, marker);
                     if matches!(item, I::Text { .. }) {
                         value
@@ -132,18 +243,9 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                         value.either(Runs::EMPTY)
                     }
                 }
-                I::HardLine
-                | I::HardLineOnly
-                | I::LiteralLine
-                | I::LiteralLineOnly
-                | I::LiteralLineAtCurrentIndent => Runs::default(),
-                I::NormalLine
-                | I::NormalLiteralLine
-                | I::IndentedLineGroup(_)
-                | I::IndentPadding(_)
-                    if !trims =>
-                {
-                    Runs::default()
+                _ if is_separator(item, trims) => {
+                    runs.separate();
+                    continue;
                 }
                 I::StartAlignText(prefix) => {
                     // Trim can expose the end of a pending prefix before the next text.
@@ -151,23 +253,27 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                     runs.outside(runs.last)
                 }
                 I::StartIndentIfBreak { end_offset, .. } | I::StartLineSuffix { end_offset } => {
-                    // A missing group binding can omit the whole indent scope.
-                    scopes.push((index + end_offset as usize, runs));
+                    // Keep the closing instruction itself. A nested fragment
+                    // can reach the same index while this scope is paused.
+                    scopes.push((&elements[index + end_offset as usize], runs));
                     runs = Runs::EMPTY;
                     continue;
                 }
                 I::EndIndent | I::EndLineSuffix
-                    if scopes.last().is_some_and(|&(end, _)| end == index) =>
+                    if scopes
+                        .last()
+                        .is_some_and(|&(end, _)| std::ptr::eq(end, &elements[index])) =>
                 {
                     let inner = runs;
                     runs = scopes.pop().unwrap().1;
                     if matches!(item, I::EndLineSuffix) {
                         inner.outside(inner.first)
                     } else {
+                        // An unbound group can omit the entire indent scope.
                         inner.either(Runs::EMPTY)
                     }
                 }
-                _ => {
+                _ if super::has_children(item) => {
                     // A named conditional with no binding can omit both arms.
                     let mut alternatives = match item {
                         I::Conditional(c) | I::FlatConditional(c) if c.test.is_named() => {
@@ -176,18 +282,30 @@ pub(in super::super) fn maximum(root: Fragment<'_>, marker: u8) -> usize {
                         _ => None,
                     };
                     children(item, Operation::Clean, |child| {
-                        let child: Runs = summaries[&key(child.elements())];
-                        alternatives =
-                            Some(alternatives.map_or(child, |prior| child.either(prior)));
+                        if let Some(&child) = summaries.get(&key(child.elements())) {
+                            alternatives =
+                                Some(alternatives.map_or(child, |prior| child.either(prior)));
+                        } else {
+                            // Resume this instruction after every missing child.
+                            let resume = next.replace((child, 0, Runs::EMPTY));
+                            pending.push(resume.unwrap_or((part, index, runs)));
+                        }
                     });
+                    if next.is_some() {
+                        continue 'fragments;
+                    }
                     let Some(value) = alternatives else { continue };
                     value
                 }
+                _ => continue,
             };
             runs = runs.then(current);
         }
-        debug_assert!(scopes.is_empty());
+        if pending.is_empty() {
+            debug_assert!(scopes.is_empty());
+            return runs.bound();
+        }
         summaries.insert(id, runs);
     }
-    summaries[&key(root.elements())].bound()
+    unreachable!("the root always completes last")
 }

@@ -10,7 +10,7 @@ use super::{
 };
 
 pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> bool {
-    any(root, |element| match element {
+    any_leaf(root, |_, _, element| match *element {
         I::Text { source, .. } | I::TextIfBreak { source, .. } | I::TextIfFlat { source, .. } => {
             predicate(source.as_str())
         }
@@ -20,17 +20,41 @@ pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> 
     })
 }
 
-fn any(root: Fragment<'_>, predicate: impl Fn(I<'_>) -> bool) -> bool {
+fn has_children(element: I<'_>) -> bool {
+    matches!(
+        element,
+        I::Fragment { .. }
+            | I::FlatFragment { .. }
+            | I::Conditional(_)
+            | I::FlatConditional(_)
+            | I::CompactGroup(_)
+            | I::SourceGroup(_)
+    )
+}
+
+// Probe the leaves of every retained layout, with their local context.
+fn any_leaf(
+    root: Fragment<'_>,
+    mut predicate: impl FnMut(&[I<'_>], usize, &I<'_>) -> bool,
+) -> bool {
     let mut visited = FxHashSet::default();
-    let mut pending = vec![root];
-    while let Some(fragment) = pending.pop() {
-        for &element in fragment.elements() {
-            if predicate(element) {
-                return true;
+    // Keep the next slice inline so only branches need a stack.
+    let mut pending = Vec::new();
+    let mut next = Some(root.elements());
+    while let Some(elements) = next.take().or_else(|| pending.pop()) {
+        for (index, element) in elements.iter().enumerate() {
+            if !has_children(*element) {
+                if predicate(elements, index, element) {
+                    return true;
+                }
+                continue;
             }
-            children(element, Operation::Clean, |child| {
-                if visited.insert(key(child.elements())) {
-                    pending.push(child);
+            children(*element, Operation::Clean, |child| {
+                let child = child.elements();
+                if visited.insert(key(child))
+                    && let Some(previous) = next.replace(child)
+                {
+                    pending.push(previous);
                 }
             });
         }
@@ -122,15 +146,7 @@ fn scan<'a, const FLAT: bool>(
         if predicate(element) {
             return Scan::Found;
         }
-        if matches!(
-            element,
-            I::Fragment { .. }
-                | I::FlatFragment { .. }
-                | I::Conditional(_)
-                | I::FlatConditional(_)
-                | I::CompactGroup(_)
-                | I::SourceGroup(_)
-        ) {
+        if has_children(element) {
             return Scan::Descend {
                 remaining: elements.as_slice(),
                 element,

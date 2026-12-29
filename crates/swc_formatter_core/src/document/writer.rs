@@ -6,8 +6,8 @@ use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
     AlignText, BreakEffect, Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment,
-    FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IndentIfBreakOptions,
-    IndentRange, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
+    FragmentCapabilities, Group, GroupId, GroupRequest, IndentIfBreakOptions, IndentRange,
+    Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup, RichIndentKind,
     facts::{Facts, ScopeFacts},
     instruction::IndentPart,
     query,
@@ -20,7 +20,7 @@ use crate::{IndentWidth, LineEnding, PrintOptions};
 pub struct Writer<'a> {
     allocator: &'a Allocator,
     elements: Vec<Instruction<'a>>,
-    recording_buffer: Vec<Instruction<'a>>,
+    recording: Option<Box<Self>>,
     facts: Facts,
     group_count: u32,
     last_unmeasured_group_end: usize,
@@ -68,7 +68,7 @@ impl<'a> Writer<'a> {
         Self {
             allocator,
             elements: Vec::new(),
-            recording_buffer: Vec::new(),
+            recording: None,
             facts: Facts::default(),
             group_count: 0,
             last_unmeasured_group_end: 0,
@@ -389,6 +389,7 @@ impl<'a> Writer<'a> {
     }
 
     pub fn line_suffix_boundary(&mut self) {
+        self.facts.line_suffix_boundary();
         self.elements.push(Instruction::LineSuffixBoundary);
     }
 
@@ -434,7 +435,7 @@ impl<'a> Writer<'a> {
                 ]
             )
         {
-            self.facts.end_group(request, scope.outer);
+            self.facts.end_group(request, Some(id), scope.outer);
             self.elements[scope.start] = Instruction::IndentedLineGroup(id);
             self.elements.truncate(scope.start + 1);
             self.last_unmeasured_group_end = scope.start + 1;
@@ -506,8 +507,6 @@ impl<'a> Writer<'a> {
             request,
             outer,
         } = scope;
-        let inner = self.facts.end_group(request, outer);
-        let effect = inner.effect();
         let distance = instruction_offset(self.elements.len() - start);
         let Instruction::StartGroup {
             effect: group_effect,
@@ -518,6 +517,8 @@ impl<'a> Writer<'a> {
         else {
             unreachable!("group scope retains its opening instruction");
         };
+        let inner = self.facts.end_group(request, *id, outer);
+        let effect = inner.effect();
         let measure =
             id.is_none() && matches!(request, GroupRequest::Auto) && !effect.preferred_breaks();
         *group_effect = effect;
@@ -626,6 +627,7 @@ impl<'a> Writer<'a> {
         write: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let start = self.elements.len();
+        self.facts.indent_if_break(options.target);
         self.elements.push(Instruction::StartIndentIfBreak {
             target: options.target,
             negate: options.negate,
@@ -842,27 +844,32 @@ impl<'a> Writer<'a> {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<(Fragment<'a>, T), E> {
-        let mut child = Self::new(self.allocator);
-        child.elements = mem::take(&mut self.recording_buffer);
-        child.group_count = self.group_count;
-        let value = write(&mut child)?;
+        // The callback can replace the child. Seal into the parent arena.
+        let allocator = self.allocator;
+        let child = self.recording_writer();
+        let value = write(child)?;
+        let fragment = child.seal_recording(allocator);
         self.group_count = child.group_count;
-        let summary = child.facts.scope.finish(&child.elements);
-        let fragment = Self::seal_fragment(self.allocator, &child.elements, summary);
-        child.elements.clear();
-        self.recording_buffer = child.elements;
         Ok((fragment, value))
     }
 
-    fn seal_fragment(
-        allocator: &'a Allocator,
-        instructions: &[Instruction<'a>],
-        summary: FragmentSummary,
-    ) -> Fragment<'a> {
-        // Only the sealed instructions need to live in the formatting arena.
-        let mut elements = ArenaVec::with_capacity_in(instructions.len(), allocator);
-        elements.extend_from_slice_copy(instructions);
-        Fragment::new(elements.into_bump_slice(), summary)
+    fn seal_recording(&self, allocator: &'a Allocator) -> Fragment<'a> {
+        let summary = self.facts.scope.finish(&self.elements);
+        Fragment::seal(allocator, &self.elements, summary)
+    }
+
+    fn recording_writer(&mut self) -> &mut Self {
+        // Keep one scratch writer per depth. Reset it here so that a failed
+        // callback can only leave behind the buffers for this and deeper scopes.
+        let child = self
+            .recording
+            .get_or_insert_with(|| Box::new(Self::new(self.allocator)));
+        child.allocator = self.allocator;
+        child.group_count = self.group_count;
+        child.facts = Facts::default();
+        child.last_unmeasured_group_end = 0;
+        child.elements.clear();
+        child
     }
 
     pub fn record_group_with_value<T, E>(
@@ -914,7 +921,7 @@ impl<'a> Writer<'a> {
         };
         let mut facts = Facts::default();
         facts.fragment(fragment);
-        facts.include_request(request);
+        facts.include_group(request, id);
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
                 request,
@@ -1108,19 +1115,19 @@ impl<'a> Writer<'a> {
     }
 
     pub fn finish(self) -> Doc<'a> {
-        drop(self.recording_buffer);
+        drop(self.recording);
         let summary = self.facts.scope.finish(&self.elements);
         Doc {
             allocator: self.allocator,
             group_count: self.group_count,
-            root: Self::seal_fragment(self.allocator, &self.elements, summary),
+            root: Fragment::seal(self.allocator, &self.elements, summary),
             label_data: &[],
         }
     }
 
     /// Consumes a document while its root instructions are still in the writer's buffer.
     pub fn with_doc<T>(self, consume: impl FnOnce(Doc<'_>) -> T) -> T {
-        drop(self.recording_buffer);
+        drop(self.recording);
         let root = Fragment::new(&self.elements, self.facts.scope.finish(&self.elements));
         consume(Doc {
             allocator: self.allocator,

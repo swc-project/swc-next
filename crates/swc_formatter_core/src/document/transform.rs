@@ -1,7 +1,7 @@
 //! Logical operations over immutable instruction fragments.
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::{Allocator, vec::ArenaVec};
+use swc_next_allocator::Allocator;
 
 use super::{
     Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment, FragmentSummary, Group,
@@ -84,7 +84,7 @@ pub(super) enum Operation<'a, 'op> {
     RemoveLines,
     PreserveBlankIndent,
     Inline,
-    Unwrap,
+    Unwrap { anonymous: bool },
     ReplaceEndOfLine(Fragment<'a>),
     Remap(u32),
     Labels(&'op [Option<Fragment<'a>>]),
@@ -95,6 +95,19 @@ pub(super) enum Operation<'a, 'op> {
 impl Operation<'_, '_> {
     fn removes_lines(self) -> bool {
         matches!(self, Self::RemoveLines | Self::Inline)
+    }
+
+    fn preserves_scope(self, flags: u16) -> bool {
+        match self {
+            Self::Remap(_) => flags & FragmentSummary::HAS_GROUP_IDS == 0,
+            Self::Labels(_) => flags & FragmentSummary::HAS_LABELS == 0,
+            // Only hard and literal lines can affect blank indentation. A
+            // non-primary candidate may contain either without propagating it.
+            Self::PreserveBlankIndent => {
+                flags & (FragmentSummary::INTRINSIC_LINES | FragmentSummary::HAS_ALTERNATIVES) == 0
+            }
+            _ => false,
+        }
     }
 
     // Substitutions and group renaming preserve ordinary layout markers.
@@ -124,6 +137,7 @@ impl Operation<'_, '_> {
     }
 }
 
+#[inline(always)]
 pub(super) fn children<'a>(
     element: Instruction<'a>,
     operation: Operation<'a, '_>,
@@ -167,9 +181,18 @@ pub(super) fn rewrite<'a>(
     root: Fragment<'a>,
     operation: Operation<'a, '_>,
 ) -> Fragment<'a> {
+    // Leave preserved scopes out of both the work list and the result map.
+    // Their original fragments are available directly to the parent.
+    if root.elements().is_empty() || operation.preserves_scope(root.summary.0) {
+        return root;
+    }
     let mut mapped = FxHashMap::default();
     let mut nodes = FxHashMap::default();
     let mut texts = FxHashMap::default();
+    // Scopes finish in postorder. Only the sealed instructions survive a rewrite.
+    let mut updated = Vec::new();
+    let mut ends = Vec::new();
+    let mut groups = Vec::new();
     let mut pending = vec![Work::Enter {
         elements: root.elements(),
         summary: Some(root.summary),
@@ -183,9 +206,31 @@ pub(super) fn rewrite<'a>(
                 capacity,
             } => (elements, summary, Some(capacity)),
         };
-        // Forced groups still own their line breaks. In their children
-        // only unforced groups and ordinary text are eligible for wrapping.
-        let operation = if matches!(operation, Operation::Unwrap) {
+        let id = key(elements);
+        if mapped.contains_key(&id) {
+            continue;
+        }
+        let operation = if let Operation::Unwrap { anonymous } = operation {
+            // A flat view drops indentation. A suffix queued outside this
+            // fragment can force a newline at a boundary inside it.
+            if anonymous
+                && let Some(summary) = original_summary
+                && summary.0
+                    & (FragmentSummary::REQUIRED
+                        | FragmentSummary::HAS_LABELS
+                        | FragmentSummary::HAS_ALTERNATIVES
+                        | FragmentSummary::HAS_SUFFIX_BOUNDARY)
+                    == 0
+                && let Some(flat) = Fragment::new(elements, summary).try_flat()
+            {
+                mapped.insert(
+                    id,
+                    summarize_array(allocator, [Instruction::flat_fragment(flat)]),
+                );
+                continue;
+            }
+            // Forced groups own their breaks. Their children still get to
+            // choose between preserving a break and projecting optional lines.
             let forced = matches!(elements.first(), Some(Instruction::StartGroup { effect, .. }) if effect.preferred_breaks());
             if forced {
                 Operation::Clean
@@ -195,28 +240,7 @@ pub(super) fn rewrite<'a>(
         } else {
             operation
         };
-        let id = key(elements);
-        if mapped.contains_key(&id) {
-            continue;
-        }
-        if matches!(operation, Operation::Labels(_))
-            && let Some(summary) = original_summary
-            && !summary.has_labels()
-        {
-            mapped.insert(id, Fragment::new(elements, summary));
-            continue;
-        }
         let Some(capacity) = capacity else {
-            // A subslice without a fragment summary is a complete inline group.
-            // Its closing marker retains the facts needed to reuse its instructions.
-            if matches!(operation, Operation::Labels(_))
-                && original_summary.is_none()
-                && let Some(Instruction::EndGroup(facts)) = elements.last()
-                && !facts.has_labels()
-            {
-                mapped.insert(id, Fragment::new(elements, facts.finish(elements)));
-                continue;
-            }
             let ready = pending.len();
             // Root fragments have checked u32 lengths, and every scheduled
             // slice is either another fragment or a subslice of one.
@@ -227,36 +251,52 @@ pub(super) fn rewrite<'a>(
                 summary: original_summary,
                 capacity,
             });
-            for scope in scopes(elements) {
-                if let [element] = scope {
-                    children(*element, operation, |child| {
-                        pending.push(Work::Enter {
-                            elements: child.elements(),
-                            summary: Some(child.summary),
-                        })
-                    });
-                } else {
-                    // This inline body becomes one shared reference. Carry its
-                    // emitted size instead of reserving the whole nested slice.
-                    let Work::Rewrite { capacity, .. } = &mut pending[ready] else {
-                        unreachable!("the parent rewrite remains scheduled while entering children")
-                    };
-                    *capacity -= (scope.len() - 1) as u32;
-                    pending.push(Work::Enter {
-                        elements: scope,
-                        summary: None,
-                    });
+            for (_, scope) in scopes(elements, operation) {
+                match scope {
+                    Scope::Copy(_) => {}
+                    Scope::Element(element) => {
+                        children(*element, operation, |child| {
+                            if !operation.preserves_scope(child.summary.0) {
+                                pending.push(Work::Enter {
+                                    elements: child.elements(),
+                                    summary: Some(child.summary),
+                                });
+                            }
+                        });
+                    }
+                    Scope::Group(scope) => {
+                        // This inline body becomes one shared reference. Carry its
+                        // emitted size instead of reserving the whole nested slice.
+                        let Work::Rewrite { capacity, .. } = &mut pending[ready] else {
+                            unreachable!(
+                                "the parent rewrite remains scheduled while entering children"
+                            )
+                        };
+                        *capacity -= (scope.len() - 1) as u32;
+                        if !operation.preserves_scope(group_facts(scope).flags()) {
+                            pending.push(Work::Enter {
+                                elements: scope,
+                                summary: None,
+                            });
+                        }
+                    }
                 }
             }
             continue;
         };
-        let lookup = |fragment: Fragment<'a>| mapped[&key(fragment.elements())];
+        let lookup = |fragment: Fragment<'a>| {
+            if operation.preserves_scope(fragment.summary.0) {
+                fragment
+            } else {
+                mapped[&key(fragment.elements())]
+            }
+        };
         let mut changed = false;
-        let mut updated = Vec::with_capacity(capacity as usize);
-        let mut ends = Vec::new();
-        let mut source_index = 0;
+        updated.clear();
+        updated.reserve(capacity as usize);
+        ends.clear();
         let mut skipped_label_depth = 0usize;
-        for scope in scopes(elements) {
+        for (source_index, scope) in scopes(elements, operation) {
             if let Some(&(end, start)) = ends.last()
                 && end == source_index
             {
@@ -267,7 +307,7 @@ pub(super) fn rewrite<'a>(
             }
             if let Operation::Labels(labels) = operation {
                 match scope {
-                    [Instruction::StartLabel(id)] => {
+                    Scope::Element(Instruction::StartLabel(id)) => {
                         if skipped_label_depth != 0 {
                             skipped_label_depth += 1;
                         } else if let Some(Some(replacement)) = labels.get(id.0 as usize) {
@@ -275,79 +315,83 @@ pub(super) fn rewrite<'a>(
                             skipped_label_depth = 1;
                         }
                         changed = true;
-                        source_index += 1;
                         continue;
                     }
-                    [Instruction::EndLabel] => {
+                    Scope::Element(Instruction::EndLabel) => {
                         skipped_label_depth = skipped_label_depth.saturating_sub(1);
                         changed = true;
-                        source_index += 1;
                         continue;
                     }
-                    _ if skipped_label_depth != 0 => {
-                        source_index += scope.len();
-                        continue;
-                    }
+                    _ if skipped_label_depth != 0 => continue,
                     _ => {}
                 }
             }
-            if let [element] = scope {
-                if matches!(operation, Operation::PreserveBlankIndent)
-                    && matches!(element, Instruction::HardLine | Instruction::Trim)
-                    && restore_blank_root(&mut updated)
-                {
-                    changed = true;
-                    if matches!(element, Instruction::Trim) {
-                        source_index += 1;
+            match scope {
+                Scope::Copy([item]) => updated.push(*item),
+                Scope::Copy(run) => updated.extend_from_slice(run),
+                Scope::Element(element) => {
+                    if matches!(operation, Operation::PreserveBlankIndent)
+                        && matches!(element, Instruction::HardLine | Instruction::Trim)
+                        && restore_blank_root(&mut updated)
+                    {
+                        changed = true;
+                        if matches!(element, Instruction::Trim) {
+                            continue;
+                        }
+                    }
+                    if operation.removes_lines()
+                        && matches!(
+                            element,
+                            Instruction::SoftLine
+                                | Instruction::SoftLiteralLine
+                                | Instruction::SoftLineIfGroupBreaks(_)
+                                | Instruction::TextIfBreak { .. }
+                        )
+                    {
+                        // A removed break has no text and needs no printer state.
+                        changed = true;
                         continue;
                     }
+                    // These nodes carry identity across distinct fragment views.
+                    let node = element.group_key();
+                    let mut map =
+                        || map_element(allocator, *element, operation, lookup, &mut texts);
+                    let next = match node {
+                        Some(node) => *nodes.entry(node).or_insert_with(map),
+                        None => map(),
+                    };
+                    changed |= next.is_some();
+                    let mut next = next.unwrap_or(*element);
+                    if let Some(distance) = end_offset(&mut next) {
+                        ends.push((source_index + *distance as usize, updated.len()));
+                    }
+                    updated.push(next);
                 }
-                if operation.can_copy(element) {
-                    updated.push(*element);
-                    source_index += 1;
-                    continue;
+                Scope::Group(scope) => {
+                    let facts = group_facts(scope);
+                    let fragment = if operation.preserves_scope(facts.flags()) {
+                        Fragment::new(scope, facts.finish(scope))
+                    } else {
+                        mapped[&key(scope)]
+                    };
+                    changed |= key(scope) != key(fragment.elements());
+                    updated.push(Instruction::fragment(fragment));
                 }
-                if operation.removes_lines()
-                    && matches!(
-                        element,
-                        Instruction::SoftLine
-                            | Instruction::SoftLiteralLine
-                            | Instruction::SoftLineIfGroupBreaks(_)
-                            | Instruction::TextIfBreak { .. }
-                    )
-                {
-                    // A removed break has no text and needs no printer state.
-                    changed = true;
-                    source_index += 1;
-                    continue;
-                }
-                // These nodes carry identity across distinct fragment views.
-                let node = element.group_key();
-                let mut map = || map_element(allocator, *element, operation, lookup, &mut texts);
-                let next = match node {
-                    Some(node) => *nodes.entry(node).or_insert_with(map),
-                    None => map(),
-                };
-                changed |= next.is_some();
-                let mut next = next.unwrap_or(*element);
-                if let Some(distance) = end_offset(&mut next) {
-                    ends.push((source_index + *distance as usize, updated.len()));
-                }
-                updated.push(next);
-            } else {
-                let fragment = mapped[&key(scope)];
-                changed |= key(scope) != key(fragment.elements());
-                updated.push(Instruction::fragment(fragment));
             }
-            source_index += scope.len();
         }
-        // Immutable scopes retain valid facts when unchanged. Renaming group
-        // identities also preserves their capabilities and cached measurements.
-        let retained =
-            original_summary.filter(|_| !changed || matches!(operation, Operation::Remap(_)));
-        let summary = retained.unwrap_or_else(|| summarize_elements(&mut updated));
+        // Renaming IDs preserves layout facts and cached measurements. An
+        // inline group only needs its capabilities classified when sealed.
+        let summary = if matches!(operation, Operation::Remap(_)) {
+            original_summary.unwrap_or_else(|| group_facts(elements).finish(&updated))
+        } else if let Some(summary) = original_summary
+            && !changed
+        {
+            summary
+        } else {
+            summarize_elements(&mut updated, &mut groups)
+        };
         let result = if changed {
-            store(allocator, updated, summary)
+            Fragment::seal(allocator, &updated, summary)
         } else {
             Fragment::new(elements, summary)
         };
@@ -384,24 +428,59 @@ fn end_offset<'e>(element: &'e mut Instruction<'_>) -> Option<&'e mut u32> {
     }
 }
 
+enum Scope<'a> {
+    Element(&'a Instruction<'a>),
+    Copy(&'a [Instruction<'a>]),
+    Group(&'a [Instruction<'a>]),
+}
+
 // Canonicalize complete inline groups so overlapping fragment views share the
 // same rewritten group. The enclosing group itself stays inline in its scope.
-fn scopes<'a>(elements: &'a [Instruction<'a>]) -> impl Iterator<Item = &'a [Instruction<'a>]> {
+fn scopes<'a>(
+    elements: &'a [Instruction<'a>],
+    operation: Operation<'a, '_>,
+) -> impl Iterator<Item = (usize, Scope<'a>)> {
     let mut index = 0;
     std::iter::from_fn(move || {
+        use Instruction as I;
         let start = index;
         let element = elements.get(start)?;
         index += 1;
-        if let Instruction::StartGroup { end_offset, .. }
-        | Instruction::StartGroupWithFlatWidth { end_offset, .. } = element
+        if let I::StartGroup { end_offset, .. } | I::StartGroupWithFlatWidth { end_offset, .. } =
+            element
         {
             let end = start + *end_offset as usize + 1;
             if start != 0 || end != elements.len() {
                 index = end;
+                return Some((start, Scope::Group(&elements[start..index])));
             }
         }
-        Some(&elements[start..index])
+        // Both passes skip runs that need neither child traversal nor a rewrite.
+        // A closing marker must start a step so its opener's offset can be patched.
+        if operation.can_copy(element) {
+            while let Some(next) = elements.get(index) {
+                if !operation.can_copy(next)
+                    || matches!(
+                        next,
+                        I::EndIndent | I::EndGroup(_) | I::EndFillPart | I::EndLineSuffix
+                    )
+                {
+                    break;
+                }
+                index += 1;
+            }
+            return Some((start, Scope::Copy(&elements[start..index])));
+        }
+        Some((start, Scope::Element(element)))
     })
+}
+
+// Inline groups carry the same facts as fragments, stored on the closing marker.
+fn group_facts(group: &[Instruction<'_>]) -> ScopeFacts {
+    let Some(Instruction::EndGroup(facts)) = group.last() else {
+        unreachable!("inline group ends with its closing marker")
+    };
+    *facts
 }
 
 fn same(left: Fragment<'_>, right: Fragment<'_>) -> bool {
@@ -604,8 +683,8 @@ pub(super) fn summarize<'a>(
     allocator: &'a Allocator,
     mut elements: Vec<Instruction<'a>>,
 ) -> Fragment<'a> {
-    let summary = summarize_elements(&mut elements);
-    store(allocator, elements, summary)
+    let summary = summarize_elements(&mut elements, &mut Vec::new());
+    Fragment::seal(allocator, &elements, summary)
 }
 
 /// Construct fixed instruction sequences directly in the arena.
@@ -613,26 +692,18 @@ pub(super) fn summarize_array<'a, const N: usize>(
     allocator: &'a Allocator,
     mut elements: [Instruction<'a>; N],
 ) -> Fragment<'a> {
-    let summary = summarize_elements(&mut elements);
+    let summary = summarize_elements(&mut elements, &mut Vec::new());
     Fragment::new(allocator.alloc(elements), summary)
 }
 
-#[inline(always)]
-fn store<'a>(
-    allocator: &'a Allocator,
-    elements: Vec<Instruction<'a>>,
-    summary: FragmentSummary,
-) -> Fragment<'a> {
-    let mut stored = ArenaVec::with_capacity_in(elements.len(), allocator);
-    stored.extend(elements);
-    Fragment::new(stored.into_bump_slice(), summary)
-}
-
-fn summarize_elements(elements: &mut [Instruction<'_>]) -> FragmentSummary {
+fn summarize_elements(
+    elements: &mut [Instruction<'_>],
+    groups: &mut Vec<(usize, ScopeFacts)>,
+) -> FragmentSummary {
     use Instruction as I;
 
     let mut facts = Facts::default();
-    let mut groups = Vec::new();
+    groups.clear();
     for index in 0..elements.len() {
         match facts.observe(elements[index]) {
             GroupBoundary::Start => {
@@ -642,14 +713,17 @@ fn summarize_elements(elements: &mut [Instruction<'_>]) -> FragmentSummary {
                 let (start, outer) = groups.pop().expect("group scopes are balanced");
                 let inner = match &mut elements[start] {
                     I::StartGroup {
-                        request, effect, ..
+                        request,
+                        effect,
+                        id,
+                        ..
                     } => {
-                        let inner = facts.end_group(*request, outer);
+                        let inner = facts.end_group(*request, *id, outer);
                         *effect = inner.effect();
                         inner
                     }
                     I::StartGroupWithFlatWidth { end_offset, .. } => {
-                        let inner = facts.end_group(GroupRequest::Auto, outer);
+                        let inner = facts.end_group(GroupRequest::Auto, None, outer);
                         let end_offset = *end_offset;
                         elements[start] = match flat_summary(&elements[start + 1..index]) {
                             Some(summary) => I::StartGroupWithFlatWidth {
