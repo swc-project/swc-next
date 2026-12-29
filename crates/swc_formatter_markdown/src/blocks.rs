@@ -1,4 +1,4 @@
-use std::{borrow::Cow, num::NonZeroU32, range::Range};
+use std::{num::NonZeroU32, range::Range};
 
 use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
@@ -473,7 +473,7 @@ impl<'a> Formatter<'a, '_, '_> {
         layout: &BlockLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        match container {
+        let mut write = |writer: &mut Writer<'a>| match container {
             Container::Item(item) => {
                 if let list::Continuation::Hanging(hanging) = item.continuation
                     && previous.is_some()
@@ -503,6 +503,19 @@ impl<'a> Formatter<'a, '_, '_> {
                 })
             }
             _ => self.block(block, container, previous, layout, "", writer),
+        };
+        // Literal lines in JSX attributes need the container prefix, without
+        // the extra hanging indent of a later block in a list item. Keep the
+        // root outside the label so deferred guests inherit the same margin.
+        if !matches!(container, Container::Document { .. })
+            && matches!(
+                block.kind,
+                BlockKind::Extension(BlockExtension::MdxJsx { .. })
+            )
+        {
+            writer.mark_as_root(write)
+        } else {
+            write(writer)
         }
     }
 
@@ -902,19 +915,26 @@ impl<'a> Formatter<'a, '_, '_> {
         language: &'static str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        if self.slots.is_none() && !self.context.embedding_enabled() {
-            self.raw_block(block, container, writer);
-            return Ok(());
-        }
         let span = block.span();
-        let body =
+        // Project the container once for both the guest and its fallback.
+        let source =
             if matches!(container, Container::Document { .. }) && !self.text(span).contains('\r') {
-                Cow::Borrowed(self.text(span).trim_start_matches([' ', '\t']))
+                self.text(span)
             } else {
-                let mut text = block.logical_text(self.document.source, span);
-                text.drain(..text.len() - text.trim_start_matches([' ', '\t']).len());
-                Cow::Owned(text)
+                self.context
+                    .allocator()
+                    .alloc_str(&block.logical_text(self.document.source, span))
             };
+        let body = source.trim_start_matches([' ', '\t']);
+        let fallback = |writer: &mut Writer<'a>| {
+            if matches!(container, Container::Item(_)) {
+                // The item supplies the opening column. Retain subsequent
+                // lines relative to its margin even when the guest declines.
+                writer.literal_text(body);
+            } else {
+                write_borrowed_lines(writer, source);
+            }
+        };
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(DeferredBlock {
@@ -922,11 +942,11 @@ impl<'a> Formatter<'a, '_, '_> {
                     start: span.start,
                     end: span.end,
                     language,
-                    body: body.into_owned(),
+                    body: body.to_owned(),
                 },
                 fence: None,
             });
-            writer.label(id, |writer| self.raw_block(block, container, writer));
+            writer.label(id, fallback);
         } else {
             // Breaking JSX text can insert explicit space expressions or
             // turn an inline element into a flow element with a paragraph.
@@ -941,7 +961,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     let doc = if mixed { doc.unwrapped() } else { doc };
                     writer.write_doc(&doc);
                 }
-                DispatchOutcome::Fallback(_) => self.raw_block(block, container, writer),
+                DispatchOutcome::Fallback(_) => fallback(writer),
             }
         }
         Ok(())

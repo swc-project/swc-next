@@ -5,7 +5,7 @@
 //! Modified for SWC Next.
 
 use std::hint::cold_path;
-use std::{borrow::Cow, mem};
+use std::{borrow::Cow, mem, ops::Range};
 
 use bitflags::bitflags;
 use indexmap::IndexMap;
@@ -16,7 +16,7 @@ use swc_next_ecma_ast::{AstUtf8, AstWtf8};
 
 use crate::util::code_point_at;
 use crate::{
-    TokenFlag,
+    ModuleStatus, TokenFlag,
     config::{NoTokenParserConfig, ParserConfig},
     lexer::{
         HandleTokenMode, Lexer, LexerState, LexicalError, lexical_error_help, lexical_error_message,
@@ -1719,7 +1719,165 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     pub(crate) fn module_needs_more_input_impl(mut self) -> bool {
         self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         let complete = self.advance().is_some() && self.parse_program_body().is_some();
-        !complete && self.lexer.cursor as usize == self.source.len()
+        self.module_incomplete(complete)
+    }
+
+    /// Refine possible module endings at line breaks in a host language.
+    /// Given source prefixes in increasing order, discard impossible ones
+    /// (empty range) and trim complete statements from the others. Return
+    /// whether the full module needs more input. A local export must also
+    /// name a binding from this module or one supplied by the host.
+    #[doc(hidden)]
+    pub fn module_prefixes(
+        self,
+        prefixes: &mut [Range<u32>],
+        is_bound: &mut dyn FnMut(&str) -> bool,
+    ) -> ModuleStatus {
+        C::module_prefixes(self, prefixes, is_bound)
+    }
+
+    pub(crate) fn module_prefixes_impl(
+        mut self,
+        prefixes: &mut [Range<u32>],
+        is_bound: &mut dyn FnMut(&str) -> bool,
+    ) -> ModuleStatus {
+        self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
+        let mut pending = prefixes.iter_mut().peekable();
+        let mut start = 0;
+        let mut bindings = None;
+        let complete = self.advance().is_some()
+            && self
+                .parse_body_with(None, self.statement_context, |parser, statement| {
+                    let end = parser.lexer.state.prev_token_end;
+                    // Start tracking names only for an actual local export
+                    // or a separator before the source of a re-export.
+                    if !parser.export_specifier_tags.is_empty()
+                        && let Some(export) = statement.as_export_named_declaration(&parser.ast)
+                        && !export.specifiers(&parser.ast).is_empty()
+                        && (export.source(&parser.ast).is_none()
+                            || pending.peek().is_some_and(|p| p.end < end))
+                    {
+                        let bindings = bindings.get_or_insert_with(|| {
+                            crate::module::Bindings::new(
+                                &parser.ast,
+                                &parser.scratch_statements.items,
+                            )
+                        });
+                        bindings.exports.push(export);
+                    } else if let Some(bindings) = &mut bindings {
+                        bindings.declare(&parser.ast, statement.node_id());
+                    }
+                    while let Some(prefix) = pending.next_if(|p| p.end < end) {
+                        prefix.start = start;
+                    }
+                    start = end;
+                    if !parser.cover.changes.is_empty() {
+                        parser
+                            .cover
+                            .commit_program_statement(&mut parser.diagnostics);
+                    }
+                })
+                .is_some();
+        for prefix in pending {
+            prefix.start = start;
+        }
+        if self.lexer.config.tokens() && self.comment_mode == CommentMode::Flat {
+            self.filter_module_prefixes(prefixes);
+        }
+        // A parse can run into host syntax before it commits the last
+        // declaration. Retry those remaining cuts with the full context.
+        let committed =
+            if !complete && (bindings.is_some() || !self.export_specifier_tags.is_empty()) {
+                let end = prefixes.partition_point(|p| p.end <= start);
+                for p in &mut prefixes[end..] {
+                    if p.start < p.end {
+                        p.start = 0;
+                    }
+                }
+                &mut prefixes[..end]
+            } else {
+                prefixes
+            };
+        let unresolved = bindings.is_some_and(|b| b.filter(&self.ast, committed, is_bound));
+        if self.module_incomplete(complete) {
+            ModuleStatus::Incomplete
+        } else if complete && unresolved {
+            ModuleStatus::UnresolvedExport
+        } else {
+            ModuleStatus::Complete
+        }
+    }
+
+    // Work from the parser's committed tokens. In particular, slashes and
+    // braces in regular expressions, JSX and templates already have their
+    // grammatical meaning. Stop filtering at the first unparsed byte.
+    fn filter_module_prefixes(&self, prefixes: &mut [Range<u32>]) {
+        let mut tokens = self.lexer.tokens.iter().peekable();
+        let mut comments = self.lexer.comments.iter().peekable();
+        let mut depth = 0usize;
+        let mut previous = 0;
+        for prefix in prefixes {
+            let end = prefix.end;
+            if end > self.lexer.cursor {
+                break;
+            }
+            while let Some(token) = tokens.next_if(|t| t.end() <= end) {
+                previous = token.end();
+                match token.tag() {
+                    TokenTag::LeftParen
+                    | TokenTag::LeftBracket
+                    | TokenTag::LeftBrace
+                    | TokenTag::TemplateHead => depth += 1,
+                    TokenTag::RightParen
+                    | TokenTag::RightBracket
+                    | TokenTag::RightBrace
+                    | TokenTag::TemplateTail => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            while comments.next_if(|c| c.span.end <= end).is_some() {}
+            let next = tokens.peek();
+            if previous == 0
+                || depth != 0
+                || next.is_some_and(|t| t.start() < end)
+                || comments.peek().is_some_and(|c| c.span.start < end)
+            {
+                prefix.start = end;
+                continue;
+            }
+
+            // A complete prefix can still extend across a line break, e.g.
+            // a following '[' may start either a member access or host text.
+            if previous > prefix.start
+                && let Some(next) = next
+                && next.end() <= self.lexer.state.prev_token_end
+                && !can_extend_module(next.tag())
+            {
+                prefix.start = end;
+                continue;
+            }
+
+            // With no intervening tokens, retry at most once, including
+            // gaps inside an unfinished comment or template literal.
+            previous = 0;
+        }
+    }
+
+    fn module_incomplete(&self, complete: bool) -> bool {
+        let end = self.source.len() as u32;
+        // Recovery can complete the body even when the final declaration
+        // still needs an initializer or another declarator.
+        if self.lexer.cursor != end {
+            return false;
+        }
+        let last = self.lexer.state.prev_token_end;
+        !complete
+            || self.diagnostics.entries.iter().any(|entry| match entry {
+                DiagnosticEntry::Reported(error) => {
+                    error.span.start == end || error.span.end == last
+                }
+                DiagnosticEntry::Deferred(_) => false,
+            })
     }
 
     /// Find the end of a leading `{ expression }` in a host language.
@@ -15278,6 +15436,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             message: Cow::Borrowed(message),
         }
     }
+}
+
+fn can_extend_module(tag: TokenTag) -> bool {
+    matches!(tag, TokenTag::Semicolon | TokenTag::From | TokenTag::With)
+        || tag.is_binary_operator_like()
+        || tag.precedence() != Precedence::Lowest && !tag.has_contextual_infix_prec()
 }
 
 fn member_expression_is_optional(mut member: MemberExpression, ast: &Ast<'_>) -> bool {

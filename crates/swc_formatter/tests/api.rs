@@ -5020,8 +5020,15 @@ fn mdx_options() -> swc_next_formatter::markdown::FormatOptions {
 }
 
 fn check_mdx(source: &str, expected: &str) {
+    check_mdx_with_options(source, expected, mdx_options());
+}
+
+fn check_mdx_with_options(
+    source: &str,
+    expected: &str,
+    options: swc_next_formatter::markdown::FormatOptions,
+) {
     use swc_next_formatter::markdown::{format, format_ast};
-    let options = mdx_options();
     let doc = options.syntax.parse(source);
     assert_eq!(format(source, options).unwrap(), expected);
     assert_eq!(format_ast(&doc, options).unwrap(), expected);
@@ -5095,8 +5102,41 @@ fn mdx_expressions() {
 
 #[test]
 fn mdx_modules() {
-    use swc_next_formatter::markdown::format;
+    use swc_next_formatter::markdown::{ProseWrap, format};
     use swc_next_formatter_host::EmbeddedErrorKind;
+
+    check_mdx("import A from 'a'", "import A from \"a\";\n");
+
+    check_mdx(
+        "export { name }\n\nfrom 'lib'\n\n#  next",
+        "export { name } from \"lib\";\n\n# next\n",
+    );
+
+    check_mdx(
+        "import { a as name } from 'pkg'\n\nexport {name}\n\nfrom \"lib\"",
+        "import { a as name } from \"pkg\";\n\nexport { name };\n\nfrom \"lib\"\n",
+    );
+
+    check_mdx("  import A from 'a'", " import A from 'a'\n");
+
+    check_mdx("export\tconst x = 1", " export const x = 1\n");
+
+    check_mdx("  import data\n===", " import data\n===\n");
+
+    check_mdx("# import data", "# import data\n");
+
+    check_mdx(
+        "<Notice>\n  import a CSV file.\n</Notice>",
+        "<Notice>\n import a CSV file.\n</Notice>\n",
+    );
+
+    let mut options = mdx_options();
+    for wrap in [ProseWrap::Always, ProseWrap::Never] {
+        options.syntax.prose_wrap = wrap;
+        let output = format("import\na CSV file.", options).unwrap();
+        assert_eq!(output, " import a CSV file.\n");
+        assert_eq!(format(&output, options).unwrap(), output);
+    }
 
     check_mdx(
         "export const s = `a\n\nb  c`\n\n#  title",
@@ -5120,6 +5160,12 @@ fn mdx_modules() {
 
     check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
 
+    let rows = "  { id: 1 },\n\n".repeat(30);
+    let module = format!("export const rows = [\n{rows}  {{ id: 2 }},\n]");
+    let source = format!("{module}\n\n#   After   #\n\n*Tail*   word.");
+    let expected = format!("{module};\n\n# After\n\n_Tail_ word.\n");
+    check_mdx(&source, &expected);
+
     let mut limited = mdx_options();
     limited.embedded.max_depth = 1;
     let error = format("export const theme = css`color:red;`", limited).unwrap_err();
@@ -5132,11 +5178,20 @@ fn mdx_modules() {
 
     let items = "  1,\n\n".repeat(80);
     let source = format!("export const items = [\n{items}]\n\n- first\n- second\n");
-    check_mdx(&source, &source);
+    let expected = format!(
+        "export const items = [\n{}\n];\n\n- first\n- second\n",
+        items.trim_end()
+    );
+    check_mdx(&source, &expected);
 }
 
 #[test]
 fn mdx_components() {
+    check_mdx(
+        "> <strong>Read\n</strong>more",
+        "> <strong>Read\n> </strong>more\n",
+    );
+
     check_mdx(
         "<Card>**title**</Card>\nmore",
         "<Card>**title**</Card>\nmore\n",
@@ -5196,6 +5251,31 @@ fn mdx_components() {
     check_mdx("> <UI.Card n={a+b}/>", "> <UI.Card n={a + b} />\n");
 
     check_mdx("> <X\r\n>   n={a+b}\r\n> />", "> <X n={a + b} />\n");
+
+    check_mdx(
+        "> <Box title=\"one\n> two\"/>",
+        "> <Box\n>   title=\"one\n> two\"\n> />\n",
+    );
+
+    check_mdx(
+        "- item\n<Box title=\"one\n  two\"/>\nnext",
+        "- item\n  <Box\n    title=\"one\n  two\"\n  />\n\nnext\n",
+    );
+
+    check_mdx(
+        "> item\n> {value} <Icon\n> title=\"one\" />\nnext",
+        "> item\n> {value} <Icon\n> title=\"one\" />\n\nnext\n",
+    );
+
+    let mut wide = mdx_options();
+    wide.layout.indent_width = 4.try_into().unwrap();
+    let source = "> - intro\n>   <Box title={`one\n>   \n>       two`}/>";
+    let expected = "> - intro\n>     <Box\n>         title={`one\n>   \n>       two`}\n>     />\n";
+    check_mdx_with_options(source, expected, wide);
+
+    wide.embedded.enabled = false;
+    let expected = "> - intro\n>     <Box title={`one\n>   \n>       two`}/>\n";
+    check_mdx_with_options(source, expected, wide);
 
     check_mdx("<A/><B/>", "<A />\n<B />\n");
 

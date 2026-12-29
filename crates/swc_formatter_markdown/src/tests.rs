@@ -1196,6 +1196,93 @@ fn paragraph_continuations() {
 }
 
 #[test]
+fn mdx_paragraphs() {
+    let layout = PrintOptions::default();
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..Default::default()
+    };
+
+    let source = "- <Button>Go</Button>\nmore\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- <Button>Go</Button>\n  more\n"
+    );
+
+    let source = "> <Check /> Done\nmore\n";
+    assert_eq!(format(source, layout, mdx), "> <Check /> Done\n> more\n");
+
+    let source = "- <Button />\nmore\n";
+    assert_eq!(format(source, layout, mdx), "- <Button />\n\nmore\n");
+
+    let source = "- a\n<span>b</span>\n";
+    assert_eq!(format(source, layout, mdx), "- a\n  <span>b</span>\n");
+
+    let source = "- [x] Hi\n  <Button>Go</Button>\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- [x] Hi\n      <Button>Go</Button>\n"
+    );
+
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions { prose_wrap, ..mdx };
+        let source = "<Notice>\nLabel\n{value}</Notice>\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "- Welcome\n{value} <Icon />\nNext\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "> Welcome\n> {value} <Icon /> {count}\n> Next\n";
+        assert_eq!(format(source, layout, syntax), source);
+    }
+
+    let reflow = SyntaxOptions {
+        prose_wrap: ProseWrap::Never,
+        ..mdx
+    };
+    let source = "Label\n{a} {b}\n";
+    assert_eq!(format(source, layout, reflow), "Label {a} {b}\n");
+
+    let source = "Label\n<Icon /> {a} {b}\n";
+    assert_eq!(format(source, layout, reflow), "Label <Icon /> {a} {b}\n");
+
+    let source = "Label\n{value} <Icon /> text\n";
+    assert_eq!(
+        format(source, layout, reflow),
+        "Label {value} <Icon /> text\n"
+    );
+
+    let wide_indent = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- a\n  {`foo\n    bar`}\n";
+    assert_eq!(format(source, wide_indent, mdx), source);
+
+    let source = "> 1. a\n>    {foo}\n";
+    assert_eq!(format(source, wide_indent, mdx), source);
+
+    let source = "- a\n  {{ value | upcase }} text\nnext\n";
+    let expected = "- a\n  {{ value | upcase }} text\n  next\n";
+    assert_eq!(format(source, layout, mdx), expected);
+
+    let mut plain = mdx;
+    plain.extensions_mut().liquid = false;
+    for syntax in [mdx, plain] {
+        let source = "- a\n{{ foo }}\n";
+        let document = syntax.parse(source);
+        assert!(matches!(
+            document.blocks[1].kind,
+            BlockKind::Extension(BlockExtension::MdxExpression)
+        ));
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "- a\n{{ foo }} text\n";
+        assert_eq!(format(source, layout, syntax), "- a\n  {{ foo }} text\n");
+    }
+}
+
+#[test]
 fn paragraph_boundaries() {
     let source = "a | b\n    > more\n--- | ---\n";
     assert_eq!(preserve(source), source);

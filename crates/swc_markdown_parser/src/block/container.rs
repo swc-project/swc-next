@@ -136,7 +136,7 @@ impl Parser<'_> {
                 if parent.is_none() && body[i - 1].blank(source) {
                     break;
                 }
-                if byte != b'{' && interrupts(source, line, &self.options.syntax) {
+                if !matches!(byte, b'{' | b'<') && interrupts(source, line, &self.options.syntax) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -415,6 +415,7 @@ enum OpenLeaf {
     Math(MathFence),
     Delimited {
         end: usize,
+        prose: bool,
     },
 }
 
@@ -572,11 +573,18 @@ impl ContainerScan {
         line: SourceLine,
         input: &mut ContainerInput<'_>,
     ) -> bool {
-        if !matches!(self.leaf, OpenLeaf::Paragraph(_))
-            || !(lazy_candidate(source, line, &self.syntax)
-                || line.first_content_byte(source) == Some(b'{')
-                    && self.syntax.extensions.liquid
-                    && self.lazy_liquid(source, line, input))
+        if !matches!(self.leaf, OpenLeaf::Paragraph(_)) {
+            return false;
+        }
+        #[cfg(feature = "mdx")]
+        if let Some(leaf) = self.mdx_flow(source, line, input) {
+            self.leaf = leaf;
+            return !matches!(self.leaf, OpenLeaf::None);
+        }
+        if !(lazy_candidate(source, line, &self.syntax)
+            || line.first_content_byte(source) == Some(b'{')
+                && self.syntax.extensions.liquid
+                && self.lazy_liquid(source, line, input))
         {
             return false;
         }
@@ -586,6 +594,41 @@ impl ContainerScan {
             OpenLeaf::Paragraph(line)
         };
         true
+    }
+
+    #[cfg(feature = "mdx")]
+    fn mdx_flow(
+        &self,
+        source: &str,
+        line: SourceLine,
+        input: &ContainerInput<'_>,
+    ) -> Option<OpenLeaf> {
+        if self.syntax.dialect != Dialect::Mdx
+            || !matches!(line.first_content_byte(source), Some(b'<' | b'{'))
+        {
+            return None;
+        }
+        let text = visible(source, line)?.content_text(source);
+        if !text.starts_with('{') && !crate::mdx::starts_tag(text) {
+            return None;
+        }
+        // Leave Liquid blocks and inline filters to the shared scan. An
+        // MDX object followed by JSX still takes priority over Liquid.
+        if self.syntax.extensions.liquid
+            && (text.starts_with("{{") || text.starts_with("{%"))
+            && (liquid_block_delimiter(text).is_some() || crate::mdx::expression(text).is_none())
+        {
+            return None;
+        }
+        let following = self.delimited_lines(source, &input.lines[1..]);
+        Some(match crate::mdx::container_flow(source, text, following) {
+            (0, true) => OpenLeaf::Paragraph(line),
+            (0, false) => OpenLeaf::None,
+            (n, prose) => OpenLeaf::Delimited {
+                end: input.start + n,
+                prose,
+            },
+        })
     }
 
     #[cold]
@@ -646,9 +689,13 @@ impl ContainerScan {
                 }
                 return ContainerLine::None;
             }
-            OpenLeaf::Delimited { end } => {
+            OpenLeaf::Delimited { end, prose } => {
                 if input.start == end {
-                    self.leaf = OpenLeaf::None;
+                    self.leaf = if prose {
+                        OpenLeaf::Paragraph(line)
+                    } else {
+                        OpenLeaf::None
+                    };
                 }
                 return ContainerLine::None;
             }
@@ -656,6 +703,11 @@ impl ContainerScan {
                 return ContainerLine::None;
             }
             OpenLeaf::Paragraph(previous) => {
+                #[cfg(feature = "mdx")]
+                if let Some(leaf) = self.mdx_flow(source, line, input) {
+                    self.leaf = leaf;
+                    return ContainerLine::None;
+                }
                 match paragraph_continuation(source, previous, line, &self.syntax) {
                     ParagraphContinuation::Text => {
                         self.leaf = OpenLeaf::Paragraph(line);
@@ -710,6 +762,11 @@ impl ContainerScan {
             return OpenLeaf::None;
         };
         let text = visible.content_text(source);
+        // Classify MDX flow runs before considering HTML or Liquid.
+        #[cfg(feature = "mdx")]
+        if let Some(leaf) = self.mdx_flow(source, line, input) {
+            return leaf;
+        }
         if let Some(mode) = html_mode(text) {
             if mode.closes_on(source, line) {
                 return OpenLeaf::None;
@@ -737,7 +794,7 @@ impl ContainerScan {
             return if end == input.start {
                 OpenLeaf::None
             } else {
-                OpenLeaf::Delimited { end }
+                OpenLeaf::Delimited { end, prose: false }
             };
         }
         if can_continue(source, line, &self.syntax) {

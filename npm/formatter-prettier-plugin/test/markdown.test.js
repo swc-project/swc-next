@@ -277,6 +277,24 @@ test("keeps the opening fence on one line when replacing the guest Doc", async (
   );
 });
 
+test("keeps the MDX container margin when replacing JSX in a list", async () => {
+  const guest = probe(undefined, () => [
+    '<Box title="one\ntwo',
+    builders.dedentToRoot(builders.literalline),
+    'three" />',
+  ]);
+  guest.parsers.__js_expression = guest.parsers.probe;
+  const options = {
+    parser: "swc-mdx",
+    plugins: [markdown, guest],
+    tabWidth: 4,
+  };
+  const source = "> - intro\n>   <Box/>\n";
+  const expected = '> - intro\n>     <Box title="one\n>   two\n>   three" />\n';
+  assert.equal(await formatWithPlugin(source, options), expected);
+  assert.equal(await formatWithPlugin(expected, options), expected);
+});
+
 test("retains container prefixes on literal lines in embedded documents", async () => {
   const quoted = "> ```yaml\n> message: |+\n>   value\n>\n> ```\n";
   assert.equal(await formatWithPrettierGuests(quoted), quoted);

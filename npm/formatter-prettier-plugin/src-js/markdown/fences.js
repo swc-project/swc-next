@@ -32,14 +32,20 @@ export async function embedBlock(block, options, textToDoc) {
         [requestedRange]: undefined,
         __swcEmbedDepth: depth + 1,
       });
-      if (!mixed) return doc;
+      if (!jsx) return doc;
       // Preserve forced group breaks while keeping JSX text on its logical line.
       const primary = utils.mapDoc(doc, (part) => {
-        if (part.type !== "group" || part.break || !part.expandedStates)
-          return part;
+        if (
+          !mixed ||
+          part.type !== "group" ||
+          part.break ||
+          !part.expandedStates
+        )
+          return restoreContainerPrefix(part);
         const { expandedStates, ...group } = part;
         return group;
       });
+      if (!mixed) return primary;
       // At the MDX root, a fill separator next to an expanded child must
       // break even at unlimited width. Leave nested JSX whitespace alone.
       if (primary.type === "fill") {
@@ -104,22 +110,26 @@ export async function embedBlock(block, options, textToDoc) {
   }
 }
 
+// Guest printers can emit raw newlines or reset to the enclosing root.
+// A literal line inside dedentToRoot still needs the container's margin.
+function restoreContainerPrefix(part) {
+  if (typeof part === "string")
+    return part.includes("\n") ? utils.replaceEndOfLine(part) : part;
+  if (part.type === "align" && part.n === Number.NEGATIVE_INFINITY)
+    return builders.dedentToRoot(builders.markAsRoot(part.contents));
+  return part;
+}
+
 function prepareFence(doc, minimum, block, complete) {
   const marker = minimum[0];
   let hasMarker = false;
   let hasTrim = false;
   let body = utils.mapDoc(doc, (part) => {
-    if (typeof part === "string") {
-      hasMarker ||= part.includes(marker);
-      return part.includes("\n") ? utils.replaceEndOfLine(part) : part;
-    }
+    if (typeof part === "string") hasMarker ||= part.includes(marker);
     hasTrim ||= part.type === "trim";
-    if (part.type !== "align") return part;
-    if (typeof part.n === "string") hasMarker ||= part.n.includes(marker);
-    // Restore the container prefix for literal lines after dedentToRoot.
-    return part.n === Number.NEGATIVE_INFINITY
-      ? builders.dedentToRoot(builders.markAsRoot(part.contents))
-      : part;
+    if (part.type === "align" && typeof part.n === "string")
+      hasMarker ||= part.n.includes(marker);
+    return restoreContainerPrefix(part);
   });
   const length = hasMarker ? longestRun(body, marker, hasTrim) + 1 : 0;
   // An external printer may reuse a marker-only fragment exponentially.
