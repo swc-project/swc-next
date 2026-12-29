@@ -51,19 +51,26 @@ impl Formatter<'_> {
             .trailing_commas
             .then(|| self.writer.name_open_group(&array.group));
         self.writer.soft_line();
-        let mut numbers = events
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, event)| matches!(event.kind, Integer | Number));
-        let (mut index, mut number) = numbers.next().expect("nonempty numeric array");
-        let mut leading = &events[..index];
+        let (mut leading, mut events) = split_before_number(events);
         let (last, trailing) = self.writer.fill(|writer| {
             loop {
-                let next = numbers.next();
-                let between = &events[index + 1..next.map_or(events.len(), |(j, _)| j)];
-                let (inline, rest) =
-                    split_comments(source, number, between, next.map(|(_, event)| event));
+                let number = events[0];
+                let (last, inline, rest) = match &events[1..] {
+                    // Without comments the gap starts just after the comma.
+                    [comma, value, ..]
+                        if comma.kind == Comma && matches!(value.kind, Integer | Number) =>
+                    {
+                        events = &events[2..];
+                        (*comma, &[][..], &[][..])
+                    }
+                    tail => {
+                        let (between, remaining) = split_before_number(tail);
+                        events = remaining;
+                        let (inline, rest) =
+                            split_comments(source, number, between, events.first().copied());
+                        (inline.last().copied().unwrap_or(number), inline, rest)
+                    }
+                };
                 writer.fill_entry(|writer| {
                     if !leading.is_empty() && write_leading(writer, source, leading, number) {
                         writer.text(span_text(source, number.span));
@@ -76,19 +83,16 @@ impl Formatter<'_> {
                             write_token_text(writer, source, comment);
                         }
                     }
-                    if next.is_some() {
+                    if !events.is_empty() {
                         writer.text(",");
                     } else if let Some(group) = group {
                         writer.if_break_for(ConditionTarget::Group(group), ",");
                     }
                 });
-                let Some((next_index, next)) = next else {
+                let Some(&next) = events.first() else {
                     return (last_content(inline).unwrap_or(number), rest);
                 };
-                let last = inline.last().copied().unwrap_or(number);
                 writer.fill_entry(|writer| write_separator(writer, source, last, rest, next));
-                index = next_index;
-                number = next;
                 leading = rest;
             }
         });
@@ -101,6 +105,15 @@ impl Formatter<'_> {
     }
 }
 
+fn split_before_number(events: &[Event]) -> (&[Event], &[Event]) {
+    let index = events
+        .iter()
+        .position(|e| matches!(e.kind, Integer | Number))
+        .unwrap_or(events.len());
+    events.split_at(index)
+}
+
+#[inline]
 fn write_separator(
     writer: &mut Writer<'_>,
     source: &str,
@@ -108,6 +121,10 @@ fn write_separator(
     leading: &[Event],
     next: Event,
 ) {
+    // A blank line requires at least two bytes in the gap.
+    if leading.is_empty() && next.span.start - last.span.end < 2 {
+        return writer.line();
+    }
     let first = leading.first().copied().unwrap_or(next);
     let before = gap(source, last, first);
     // A standalone block would attach to the preceding number on the
@@ -164,9 +181,6 @@ fn split_comments<'a>(
     between: &'a [Event],
     next: Option<Event>,
 ) -> (&'a [Event], &'a [Event]) {
-    if matches!(between, [] | [Event { kind: Comma, .. }]) {
-        return (between, &[]);
-    }
     let mut previous = number;
     let mut comma = None;
     for (i, &event) in between.iter().enumerate() {

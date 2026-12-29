@@ -1,31 +1,30 @@
-//! Print a comment-free layout without constructing general document instructions.
+//! Print a simple layout without constructing general document instructions.
 
 use swc_next_formatter_core::{IndentStyle, LineEnding, PrintOptions, measure_text_width};
 use swc_next_json_parser::span_text;
 
 use crate::{
     Position,
-    layout::{Gap, Group, MUST_BREAK, Node, Origin, Value},
+    layout::{Comment, Edge, Gap, Group, MUST_BREAK, Node, Value},
 };
 
 struct Frame {
     group: Group,
     end: usize,
     flat: bool,
-    first: bool,
+    start: u32,
 }
 
 pub(super) struct Output<'a> {
     pub text: String,
-    // A flat group forces all descendants flat. Only the start of a group
-    // and the numbers in a broken fill need an exact column.
-    column: usize,
     line: String,
     line_start: usize,
     base_indent: &'a str,
     ending: LineEnding,
-    indent: usize,
-    style: IndentStyle,
+    // Tabs emit one byte per level but advance by the configured width.
+    indent_columns: usize,
+    indent_bytes: usize,
+    indent_char: char,
 }
 
 fn line_ending(ending: LineEnding) -> &'static str {
@@ -37,40 +36,52 @@ fn line_ending(ending: LineEnding) -> &'static str {
 }
 
 impl<'a> Output<'a> {
-    pub fn new(source_len: usize, options: PrintOptions, position: Option<Position<'a>>) -> Self {
+    pub fn new(estimate: usize, options: PrintOptions, position: Option<Position<'a>>) -> Self {
         let eol = line_ending(options.line_ending);
         let base_indent = position.map_or("", |p| p.indent);
-        let capacity = source_len + if position.is_none() { eol.len() } else { 0 };
+        let indent_columns = usize::from(options.indent_width.value());
+        let (indent_bytes, indent_char) = match options.indent_style {
+            IndentStyle::Space => (indent_columns, ' '),
+            IndentStyle::Tab => (1, '\t'),
+        };
+        let capacity = estimate + if position.is_none() { eol.len() } else { 0 };
+        let mut text = String::new();
+        let _ = text.try_reserve_exact(capacity);
         Self {
-            text: String::with_capacity(capacity),
-            column: position.map_or(0, |p| measure_text_width(p.prefix)),
+            text,
             base_indent,
             ending: options.line_ending,
             line_start: eol.len() + base_indent.len(),
             line: String::new(),
-            indent: usize::from(options.indent_width.value()),
-            style: options.indent_style,
+            indent_columns,
+            indent_bytes,
+            indent_char,
         }
     }
 
-    pub fn line(&mut self, depth: usize) {
-        let columns = depth * self.indent;
-        self.column = self.base_indent.len() + columns;
-        let (unit, count) = match self.style {
-            IndentStyle::Space => (' ', columns),
-            IndentStyle::Tab => ('\t', depth),
-        };
-        let len = self.line_start + count;
+    fn line_with_column(&mut self, depth: usize) -> usize {
+        self.line(depth);
+        self.base_indent.len() + depth * self.indent_columns
+    }
+
+    // Keep the stringify token callback small enough to inline in the parser.
+    #[inline(never)]
+    pub fn hard_line(&mut self, depth: usize) {
+        self.line(depth);
+    }
+
+    fn line(&mut self, depth: usize) {
+        let len = self.line_start + depth * self.indent_bytes;
         if self.line.len() >= len {
             // The base prefix is always complete and all added indentation is ASCII.
             self.text.push_str(self.line.get(..len).unwrap());
         } else {
-            self.grow_line(unit, len);
+            self.grow_line(len);
         }
     }
 
     #[cold]
-    fn grow_line(&mut self, unit: char, len: usize) {
+    fn grow_line(&mut self, len: usize) {
         // Build the prefix only when a group actually breaks.
         if self.line.is_empty() {
             self.line.reserve(len);
@@ -78,7 +89,7 @@ impl<'a> Output<'a> {
             self.line.push_str(self.base_indent);
         }
         self.line
-            .extend(std::iter::repeat_n(unit, len - self.line.len()));
+            .extend(std::iter::repeat_n(self.indent_char, len - self.line.len()));
         self.text.push_str(&self.line);
     }
 }
@@ -86,6 +97,7 @@ impl<'a> Output<'a> {
 #[inline(never)]
 pub(super) fn print(
     nodes: &[Node<'_>],
+    mut comments: &[Comment],
     source: &str,
     options: PrintOptions,
     spacing: bool,
@@ -94,15 +106,21 @@ pub(super) fn print(
 ) -> String {
     let eol = line_ending(options.line_ending);
     let limit = usize::from(options.line_width);
-    let mut out = Output::new(source.len(), options, position);
+    // Budget a space or comma per value. Leave room for closing delimiters
+    // after long strings, and limit the excess for dense arrays.
+    let extra = nodes.len().clamp(source.len() / 64, source.len() / 12);
+    let mut out = Output::new(source.len() + extra, options, position);
+    // A flat group forces all descendants flat. Only the start of a group
+    // and the numbers in a broken fill need an exact column.
+    let mut column = position.map_or(0, |p| measure_text_width(p.prefix));
     let mut stack = Vec::<Frame>::new();
     for (index, node) in nodes.iter().enumerate() {
         let mut flat = false;
         let mut comma = false;
         let width = node.width as usize;
-        if let Some(parent) = stack.last_mut() {
+        if let Some(parent) = stack.last() {
             flat = parent.flat;
-            let first = std::mem::take(&mut parent.first);
+            let first = parent.start as usize + 1 == index;
             let end = match node.value {
                 Value::Text(_) => index + 1,
                 Value::Group(_, end) => end as usize,
@@ -110,7 +128,7 @@ pub(super) fn print(
             comma = end != parent.end || trailing;
             if !first {
                 out.text.push(',');
-                out.column += 1;
+                column += 1;
             }
             if flat {
                 if !first || parent.group == Group::Object && spacing {
@@ -119,25 +137,33 @@ pub(super) fn print(
             } else if parent.group == Group::Numbers
                 && !first
                 && node.gap != Gap::Blank
-                && out.column + 1 + width + usize::from(comma) <= limit
+                && column + 1 + width + usize::from(comma) <= limit
             {
                 out.text.push(' ');
-                out.column += 1;
+                column += 1;
             } else {
                 if node.gap == Gap::Blank {
                     out.text.push_str(eol);
                 }
-                out.line(stack.len());
+                column = out.line_with_column(stack.len());
             }
         }
-        if let Origin::Key(key) = node.origin {
+        while let Some(comment) = Comment::take(&mut comments, index, Edge::Item) {
+            out.text
+                .push_str(comment.text(source).trim_end_matches([' ', '\t']));
+            if comment.blank {
+                out.text.push_str(eol);
+            }
+            column = out.line_with_column(stack.len());
+        }
+        if let Some(key) = node.key() {
             out.text.push_str(span_text(source, key));
             out.text.push_str(": ");
         }
         match node.value {
             Value::Text(text) => {
                 out.text.push_str(text);
-                out.column += width;
+                column += width;
             }
             Value::Group(group, end) => {
                 let end = end as usize;
@@ -145,14 +171,14 @@ pub(super) fn print(
                 if end == index + 1 {
                     out.text.push_str(if object { "{}" } else { "[]" });
                 } else {
-                    flat |= node.width != MUST_BREAK
-                        && out.column + width + usize::from(comma) <= limit;
+                    flat |=
+                        node.width != MUST_BREAK && column + width + usize::from(comma) <= limit;
                     out.text.push(if object { '{' } else { '[' });
                     stack.push(Frame {
                         group,
                         end,
                         flat,
-                        first: true,
+                        start: index as u32,
                     });
                 }
             }
@@ -164,7 +190,17 @@ pub(super) fn print(
                 if trailing {
                     out.text.push(',');
                 }
-                out.line(stack.len());
+                while let Some(comment) =
+                    Comment::take(&mut comments, frame.start as usize, Edge::Close)
+                {
+                    if comment.blank {
+                        out.text.push_str(eol);
+                    }
+                    out.line(stack.len() + 1);
+                    out.text
+                        .push_str(comment.text(source).trim_end_matches([' ', '\t']));
+                }
+                column = out.line_with_column(stack.len());
             } else if object && spacing {
                 out.text.push(' ');
             }

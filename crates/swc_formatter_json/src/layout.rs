@@ -1,6 +1,8 @@
-//! Build a flat layout until the first comment. Each closed group records
-//! the index past its children and its width on a single line. On a comment,
-//! transfer this prefix to the Doc builder and stream the remaining events.
+//! Each closed group records the index past its children and its width on
+//! a single line. Standalone comments force breaks. Comments that need
+//! more than fixed text and line breaks switch the layout to the Doc builder.
+
+mod comments;
 
 use std::borrow::Cow;
 
@@ -8,7 +10,10 @@ use swc_next_formatter_core::{format_number, measure_text_width};
 use swc_next_formatter_host::FormatContext;
 use swc_next_json_parser::{Event, EventKind, Sink, Span, span_text};
 
-use super::{DocBuilder, Formatter, Items, SyntaxOptions, has_blank_line, has_newline};
+use super::{
+    DocBuilder, Formatter, Items, SyntaxOptions, has_blank_line, has_newline, is_verbatim_scalar,
+};
+pub(super) use comments::{Comment, Edge};
 
 pub(super) const MUST_BREAK: u32 = u32::MAX;
 
@@ -33,17 +38,11 @@ pub(super) enum Gap {
     Blank,
 }
 
-// A number in an array may need to resume a fill if a comment follows.
-// It never has a property key.
-#[derive(Clone, Copy)]
-pub(super) enum Origin {
-    Plain,
-    Key(Span),
-    Number { event: Event, comma: u32 },
-}
-
 pub(super) struct Node<'a> {
-    pub origin: Origin,
+    // A separate key, or the value token itself. Keep these fields next
+    // to the gap so a token's padding doesn't enlarge every layout node.
+    kind: EventKind,
+    span: Span,
     pub value: Value<'a>,
     pub width: u32,
     pub gap: Gap,
@@ -79,7 +78,6 @@ impl Open {
             }
             return Gap::Normal;
         }
-        self.width = self.width.saturating_add(2); // ", "
         if gap.len() < 2 {
             return Gap::Normal;
         }
@@ -104,12 +102,15 @@ impl Open {
             Group::Numbers if self.items.count < 2 => Group::Array,
             group => group,
         };
+        // Account for all ", " separators once, after the final item.
+        let commas = self.items.count.saturating_sub(1) as u32;
+        let width = self.width.saturating_add(commas.saturating_mul(2));
         let width = match group {
             Group::Object if self.has_blank => MUST_BREAK,
-            Group::Object if spacing && self.items.count != 0 => self.width.saturating_add(2),
+            Group::Object if spacing && self.items.count != 0 => width.saturating_add(2),
             Group::Numbers if self.has_blank => MUST_BREAK,
             Group::Array if self.items.is_matrix() => MUST_BREAK,
-            _ => self.width,
+            _ => width,
         };
         (group, width)
     }
@@ -120,10 +121,11 @@ pub(super) struct Builder<'a, 'ctx> {
     source: &'a str,
     syntax: SyntaxOptions,
     pub nodes: Vec<Node<'a>>,
+    pub comments: Vec<Comment>,
     stack: Vec<Open>,
     pending: Pending,
     previous: Option<Event>,
-    pub doc: Option<DocBuilder<'a>>,
+    doc: Option<DocBuilder<'a>>,
 }
 
 impl<'a, 'ctx> Builder<'a, 'ctx> {
@@ -132,9 +134,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
             context,
             source,
             syntax,
-            // Estimate one value per 24 bytes, bounding the initial allocation
-            // for inputs dominated by a few long strings.
-            nodes: Vec::with_capacity((source.len() / 24).min(8192)),
+            nodes: Vec::new(),
+            comments: Vec::new(),
             stack: Vec::new(),
             pending: Pending::default(),
             previous: None,
@@ -142,9 +143,30 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         }
     }
 
+    pub fn take_doc(&mut self) -> Option<DocBuilder<'a>> {
+        // The Doc builder handles comment-only documents and syntax errors.
+        if self.has_pending_comments() {
+            return Some(self.doc_builder());
+        }
+        self.doc.take()
+    }
+
+    // Keep document dispatch out of the direct layout loop.
+    #[cold]
+    fn doc_event(&mut self, event: Event) {
+        let doc = match &mut self.doc {
+            Some(doc) => doc,
+            None => {
+                let doc = self.doc_builder();
+                self.doc.insert(doc)
+            }
+        };
+        doc.event(event);
+    }
+
     // The parser keeps its cursor and stack. Only the consumer changes.
     #[cold]
-    fn start_doc(&mut self, comment: Event) {
+    fn doc_builder(&mut self) -> DocBuilder<'a> {
         let mut doc = DocBuilder::new(self.context, self.source, self.syntax);
         // Estimate one instruction per eight bytes, capping the initial allocation
         // for documents dominated by long strings or comments.
@@ -154,7 +176,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         for open in &self.stack {
             self.nodes[open.index].value = Value::Group(open.group, 0);
         }
-        doc.write_layout(&self.nodes);
+        let mut comments = self.comments.as_slice();
+        doc.write_layout(&self.nodes, &mut comments);
         doc.formatter.previous = if doc.prefix.numbers != 0 {
             // The open array has not decided between a fill and ordinary items.
             let start = self.stack.last().unwrap().start;
@@ -167,9 +190,9 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         };
         self.nodes = Vec::new();
         self.stack = Vec::new();
-        self.pending.emit(&mut doc);
-        doc.event(comment);
-        self.doc = Some(doc);
+        self.pending.emit(&mut doc, comments);
+        self.comments = Vec::new();
+        doc
     }
 
     fn close(&mut self, kind: EventKind) {
@@ -179,7 +202,7 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         // A group that must break never needs its key measured.
         let (group, mut width) = open.close(self.syntax.bracket_spacing);
         if width != MUST_BREAK
-            && let Origin::Key(key) = self.nodes[index].origin
+            && let Some(key) = self.nodes[index].key()
         {
             width = width.saturating_add(key_width(self.source, key));
         }
@@ -197,7 +220,7 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         let pending = std::mem::take(&mut self.pending);
         let key = pending.key;
         let start = if key.end == 0 { span.start } else { key.start };
-        let gap = self.stack.last_mut().map_or(Gap::Normal, |parent| {
+        let gap = if let Some(parent) = self.stack.last_mut() {
             // Objects check the line after the preceding property. Arrays
             // check the line after the comma, including numeric fills.
             let previous = self.previous.unwrap().span.end;
@@ -211,7 +234,23 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
                 kind,
                 self.syntax,
             )
-        });
+        } else {
+            // Only a root container may need more than one node.
+            let capacity = match kind {
+                ObjectStart | ArrayStart => (self.source.len() / 24).min(8192),
+                _ => 1,
+            };
+            self.nodes.reserve_exact(capacity);
+            Gap::Normal
+        };
+        let origin = if key.end == 0 {
+            event
+        } else {
+            Event {
+                kind: Key,
+                span: key,
+            }
+        };
         if matches!(kind, ObjectStart | ArrayStart) {
             let group = if kind == ObjectStart {
                 Group::Object
@@ -227,7 +266,8 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
                 has_blank: false,
             });
             self.nodes.push(Node {
-                origin: Origin::key(key),
+                kind: origin.kind,
+                span: origin.span,
                 value: Value::Group(group, 0),
                 width: 0,
                 gap,
@@ -235,22 +275,11 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
             return;
         }
         let (origin, text) = if key.end != 0
-            && kind != Number
             && &self.source.as_bytes()[key.end as usize..span.start as usize] == b": "
+            && is_verbatim_scalar(kind)
         {
-            (
-                Origin::Plain,
-                span_text(self.source, (key.start..span.end).into()),
-            )
+            (event, span_text(self.source, (key.start..span.end).into()))
         } else {
-            let origin = if key.end == 0 && matches!(kind, Number | Integer) {
-                Origin::Number {
-                    event,
-                    comma: pending.comma,
-                }
-            } else {
-                Origin::key(key)
-            };
             let raw = span_text(self.source, span);
             let text = if kind == Number {
                 match format_number(raw) {
@@ -266,15 +295,21 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         if let Some(parent) = self.stack.last_mut() {
             parent.items.push(None);
             if parent.width != MUST_BREAK || parent.group == Group::Numbers {
-                width = measure_text_width(text) as u32;
-                if let Origin::Key(key) = origin {
+                // All values in an active numeric prefix are ASCII.
+                width = if parent.group == Group::Numbers {
+                    text.len() as u32
+                } else {
+                    text_width(text)
+                };
+                if origin.kind == Key {
                     width = width.saturating_add(key_width(self.source, key));
                 }
                 parent.width = parent.width.saturating_add(width);
             }
         }
         self.nodes.push(Node {
-            origin,
+            kind: origin.kind,
+            span: origin.span,
             value: Value::Text(text),
             width,
             gap,
@@ -288,14 +323,20 @@ impl Sink for Builder<'_, '_> {
     fn event(&mut self, event: Event) {
         use EventKind::*;
 
-        if let Some(doc) = &mut self.doc {
-            return doc.event(event);
+        if self.doc.is_some() {
+            return self.doc_event(event);
         }
         match event.kind {
             Key => self.pending.key = event.span,
             Colon => self.pending.colon = event.span.end,
             Comma => self.pending.comma = event.span.end,
             ArrayEnd | ObjectEnd => {
+                if self.has_pending_comments() {
+                    if self.pending.comma == 0 {
+                        return self.doc_event(event);
+                    }
+                    self.close_comments();
+                }
                 self.pending.comma = 0;
                 self.close(event.kind);
                 self.previous = Some(event);
@@ -304,30 +345,39 @@ impl Sink for Builder<'_, '_> {
                 self.value(event);
                 self.previous = Some(event);
             }
-            BlockComment | LineComment => self.start_doc(event),
+            LineComment | BlockComment => self.comment(event),
             Invalid => unreachable!(),
         }
     }
 }
 
-impl Origin {
-    fn key(span: Span) -> Self {
-        if span.end == 0 {
-            Self::Plain
-        } else {
-            Self::Key(span)
-        }
+impl Node<'_> {
+    pub fn key(&self) -> Option<Span> {
+        (self.kind == EventKind::Key).then_some(self.span)
     }
 }
 
 fn key_width(source: &str, key: Span) -> u32 {
-    (measure_text_width(span_text(source, key)) as u32).saturating_add(2)
+    text_width(span_text(source, key)).saturating_add(2)
+}
+
+// JSON strings cannot contain unescaped bytes below 0x20. ASCII tokens
+// and any joined ": " separator therefore occupy one column per byte.
+fn text_width(text: &str) -> u32 {
+    if text.is_ascii() {
+        text.len() as u32
+    } else {
+        measure_text_width(text) as u32
+    }
 }
 
 impl Pending {
-    fn emit(&self, doc: &mut DocBuilder<'_>) {
+    fn emit(&self, doc: &mut DocBuilder<'_>, comments: &[Comment]) {
         if self.comma != 0 {
             doc.event(punctuation(EventKind::Comma, self.comma));
+        }
+        for comment in comments {
+            doc.event(comment.event());
         }
         if self.key.end != 0 {
             doc.event(Event {
@@ -350,50 +400,69 @@ fn punctuation(kind: EventKind, end: u32) -> Event {
 
 struct Frame {
     group: Group,
-    first: usize,
+    start: usize,
     end: usize,
 }
 
 impl<'a> DocBuilder<'a> {
     // Closed groups have a known end. Leave the others on the formatter's
-    // stack so it can continue them as soon as the first comment arrives.
-    fn write_layout(&mut self, nodes: &[Node<'a>]) {
+    // stack so it can consume the rest of the events.
+    fn write_layout(&mut self, nodes: &[Node<'a>], comments: &mut &[Comment]) {
         let mut frames = Vec::<Frame>::new();
         for (index, node) in nodes.iter().enumerate() {
             let parent = frames.last();
             if parent.is_some_and(|frame| frame.group == Group::Numbers) {
-                let Origin::Number { event, comma } = node.origin else {
-                    unreachable!()
-                };
-                if comma != 0 {
-                    self.prefix
-                        .events
-                        .push(punctuation(EventKind::Comma, comma));
-                }
-                self.prefix.events.push(event);
-                self.prefix.numbers += 1;
+                self.push_number(Event {
+                    kind: node.kind,
+                    span: node.span,
+                });
             } else {
                 if let Some(frame) = parent {
+                    self.formatter.layout_separator(
+                        frame.group,
+                        frame.start + 1 == index,
+                        node.gap,
+                    );
+                }
+                while let Some(comment) = Comment::take(comments, index, Edge::Item) {
                     self.formatter
-                        .layout_separator(frame.group, frame.first == index, node.gap);
+                        .writer
+                        .text(comment.text(self.formatter.source));
+                    self.formatter.writer.hard_line();
+                    if comment.blank {
+                        self.formatter.writer.hard_line();
+                    }
                 }
                 self.formatter.layout_node(node);
                 if let Value::Group(group, end) = node.value {
                     frames.push(Frame {
                         group,
-                        first: index + 1,
+                        start: index,
                         end: end as usize,
                     });
                 }
             }
             while frames.last().is_some_and(|frame| frame.end == index + 1) {
-                self.finish_group(frames.pop().unwrap());
+                self.finish_group(frames.pop().unwrap(), comments);
             }
         }
     }
 
-    fn finish_group(&mut self, frame: Frame) {
-        let empty = frame.first == frame.end;
+    fn push_number(&mut self, event: Event) {
+        if let Some(&previous) = self.prefix.events.last() {
+            // Only a Doc needs the exact position of the comma. The parser
+            // validated a single separator in this comment-free gap.
+            let gap = super::gap(self.formatter.source, previous, event);
+            let offset = gap.iter().position(|&byte| byte == b',').unwrap();
+            let end = previous.span.end + offset as u32 + 1;
+            self.prefix.events.push(punctuation(EventKind::Comma, end));
+        }
+        self.prefix.events.push(event);
+        self.prefix.numbers += 1;
+    }
+
+    fn finish_group(&mut self, frame: Frame, comments: &mut &[Comment]) {
+        let empty = frame.start + 1 == frame.end;
         let formatter = &mut self.formatter;
         if frame.group == Group::Numbers {
             formatter.numeric_array(&self.prefix.events, self.prefix.numbers);
@@ -401,6 +470,13 @@ impl<'a> DocBuilder<'a> {
             self.prefix.numbers = 0;
         } else if !empty && formatter.options.trailing_commas {
             formatter.writer.if_break(",");
+        }
+        while let Some(comment) = Comment::take(comments, frame.start, Edge::Close) {
+            formatter.writer.hard_line();
+            if comment.blank {
+                formatter.writer.hard_line();
+            }
+            formatter.writer.text(comment.text(formatter.source));
         }
         let object = frame.group == Group::Object;
         let kind = if object {
@@ -418,7 +494,7 @@ impl<'a> DocBuilder<'a> {
 
 impl<'a> Formatter<'a> {
     fn layout_node(&mut self, node: &Node<'a>) {
-        if let Origin::Key(key) = node.origin {
+        if let Some(key) = node.key() {
             self.writer.text(span_text(self.source, key));
             self.writer.text(": ");
         }

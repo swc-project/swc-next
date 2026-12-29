@@ -2959,12 +2959,41 @@ fn json_comments() {
     let output = format_json("{\"url\":\"https://example.com\"}", jsonc, layout);
     assert_eq!(output, "{ \"url\": \"https://example.com\" }\n");
 
+    let source = "// file\n{\n// workers\n\"pool\":[1,2],\n\n// enable\n\"on\":true}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "// file\n{\n  // workers\n  \"pool\": [1, 2],\n\n  // enable\n  \"on\": true,\n}\n"
+    );
+
+    let source = "{\n// workers\n\"pool\":[1,2],\n// wait\n\"delay\":/* ms */10}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // workers\n  \"pool\": [1, 2],\n  // wait\n  \"delay\": /* ms */ 10,\n}\n"
+    );
+
     let source = "// file\n{\"n\":/* units */1,// n\n\"a\":[true,],}";
     let output = format_json(source, jsonc, layout);
     assert_eq!(
         output,
         "// file\n{\n  \"n\": /* units */ 1, // n\n  \"a\": [true],\n}\n"
     );
+
+    let source = "[// first\n{\"n\":1,\n// inside\n},\n// outside\n]";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "[\n  // first\n  {\n    \"n\": 1,\n    // inside\n  },\n  // outside\n]\n"
+    );
+
+    let narrow = PrintOptions {
+        line_width: 6,
+        indent_style: IndentStyle::Tab,
+        ..layout
+    };
+    let output = format_json("[// a\n1,2,3]", jsonc, narrow);
+    assert_eq!(output, "[\n\t// a\n\t1, 2,\n\t3,\n]\n");
 
     let output = format_json("[// empty\n]", jsonc, layout);
     assert_eq!(output, "[\n  // empty\n]\n");
@@ -3013,6 +3042,13 @@ fn json_comments() {
 
     let output = format_json("{\"files\":[\n  /* main */ \"index.ts\"\n]}", jsonc, layout);
     assert_eq!(output, "{ \"files\": [/* main */ \"index.ts\"] }\n");
+
+    let source = "{/* build */\n\"target\": \"es2022\" /* language */, \"strict\":true}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  /* build */\n  \"target\": \"es2022\" /* language */,\n  \"strict\": true,\n}\n"
+    );
 
     let output = format_json("{\"a\":1 /* c */\n,\"b\":2}", jsonc, layout);
     assert_eq!(output, "{ \"a\": 1 /* c */, \"b\": 2 }\n");

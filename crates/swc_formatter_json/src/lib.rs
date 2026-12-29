@@ -281,16 +281,13 @@ impl<'a> DocBuilder<'a> {
 
     // A nested container disqualifies its parent, so only one numeric
     // prefix can be pending, regardless of nesting depth.
-    fn array_item(&mut self, event: Event) {
+    fn finish_numeric_prefix(&mut self, event: Event) {
         use EventKind::*;
         let Self {
             formatter,
             prefix,
             separator: pending,
         } = self;
-        if prefix.try_push(formatter.source, event) {
-            return;
-        }
         let count = std::mem::take(&mut prefix.numbers);
         if event.kind == ArrayEnd && count > 1 {
             formatter.numeric_array(&prefix.events, count);
@@ -306,6 +303,9 @@ impl<'a> DocBuilder<'a> {
 }
 
 impl Sink for DocBuilder<'_> {
+    // Collect numeric items in the parser loop. Only the first event
+    // outside the prefix needs to decide between a fill and normal items.
+    #[inline(always)]
     fn event(&mut self, event: Event) {
         if self
             .formatter
@@ -313,7 +313,10 @@ impl Sink for DocBuilder<'_> {
             .is_some_and(|e| e.kind == EventKind::ArrayStart)
             && self.separator.comments.is_empty()
         {
-            return self.array_item(event);
+            if !self.prefix.try_push(self.formatter.source, event) {
+                self.finish_numeric_prefix(event);
+            }
+            return;
         }
         self.formatter.event(event, &mut self.separator);
     }
@@ -353,7 +356,7 @@ impl<'a> Formatter<'a> {
         let layout = context.print_options();
         let mut tree = layout::Builder::new(context, source, syntax);
         let result = parse_with(source, ParseOptions::JSONC, &mut tree);
-        let Some(doc) = tree.doc else {
+        let Some(doc) = tree.take_doc() else {
             if let Err(error) = result {
                 if tree.nodes.is_empty() && missing_value_at_eof(source, error) {
                     return Ok(String::new());
@@ -362,6 +365,7 @@ impl<'a> Formatter<'a> {
             }
             return Ok(printer::print(
                 &tree.nodes,
+                &tree.comments,
                 source,
                 layout,
                 syntax.bracket_spacing,
@@ -418,6 +422,7 @@ impl<'a> Formatter<'a> {
 
     // Keep the directive in the queue until the last token of the ignored
     // item. Ordinary events never need to inspect the suppression state.
+    #[cold]
     fn commented(&mut self, event: Event, pending: &mut PendingSeparator) {
         use EventKind::*;
 
@@ -692,12 +697,10 @@ impl<'a> Formatter<'a> {
     // Only join text separated by a fixed space. Nested groups and numbers
     // that may need normalization still own their value instructions.
     fn property(&mut self, key: Event, value: Event) {
-        use EventKind::*;
-
         if gap(self.source, key, value) != b": " {
             self.writer.text(span_text(self.source, key.span));
             self.writer.text(": ");
-        } else if matches!(value.kind, String | Integer | True | False | Null) {
+        } else if is_verbatim_scalar(value.kind) {
             self.scopes.last_mut().unwrap().items.push(None);
             self.writer.text(span_text(
                 self.source,
@@ -950,6 +953,14 @@ fn write_multiline_comment<'a>(writer: &mut Writer<'a>, text: &'a str, first_end
         writer.literal_line();
         writer.literal_text(skip_newline(rest));
     }
+}
+
+// Joining a scalar to adjacent text requires its entire source spelling.
+// A normalized number can borrow only a prefix of the original token.
+fn is_verbatim_scalar(kind: EventKind) -> bool {
+    use EventKind::*;
+
+    matches!(kind, String | Integer | True | False | Null)
 }
 
 fn ends_value(kind: EventKind) -> bool {
