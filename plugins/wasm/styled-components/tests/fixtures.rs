@@ -152,6 +152,19 @@ fn pure_annotations() {
     let source = "const Box = styled.div.attrs({role: 'button'})``;";
     let output = render_styled(source, options, config);
     assert!(output.contains("#__PURE__"));
+
+    let source = "const sc = require('styled-components'); css(log());";
+    let output = render(source, options, config);
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const sc = require('styled-components'); styled.div``;";
+    let output = render(source, options, config);
+    assert!(output.contains("withConfig"));
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const sc = require('styled-components'); sc.default.div``;";
+    let output = render(source, options, config);
+    assert!(output.contains("#__PURE__"));
 }
 
 #[test]

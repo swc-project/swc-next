@@ -7,6 +7,7 @@ use crate::Config;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Import {
     Styled,
+    GlobalStyled,
     Namespace,
     Require(BindingIdentifier),
     CssProp,
@@ -158,13 +159,17 @@ impl<'a> Bindings<'a> {
             }
         }
         if required {
+            // The upstream CommonJS transform also handles a free `styled`.
+            // It does not prove that this name, or any helper, is imported.
             for entry in semantic.iter_references() {
                 if entry.reference.symbol.is_none()
                     && let NodeKindData::IdentifierReference(i) =
                         ast.kind_data(entry.reference.node)
-                    && let Some(kind) = exported(ast.get_utf8(i.name(ast)))
+                    && ast.get_utf8(i.name(ast)) == "styled"
                 {
-                    bindings.references.insert(i.node_id(), kind);
+                    bindings
+                        .references
+                        .insert(i.node_id(), Import::GlobalStyled);
                 }
             }
         }
@@ -198,18 +203,27 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    pub fn is_styled(&self, ast: &Ast, tag: Expr) -> bool {
+    pub fn styled_factory(&self, ast: &Ast, tag: Expr) -> Option<Import> {
+        let factory = |expr| {
+            self.import(ast, expr)
+                .filter(|kind| matches!(kind, Import::Styled | Import::GlobalStyled))
+        };
         match ast.expr_data(tag) {
-            ExprData::MemberExpression(m) if !m.computed(ast) => {
-                self.import(ast, m.object(ast)) == Some(Import::Styled)
-                    && key_name(ast, m.property(ast)).and_then(exported).is_none()
+            ExprData::MemberExpression(m)
+                if !m.computed(ast)
+                    && key_name(ast, m.property(ast)).and_then(exported).is_none() =>
+            {
+                factory(m.object(ast))
             }
-            ExprData::CallExpression(c) => {
-                self.import(ast, c.callee(ast)) == Some(Import::Styled)
-                    || matches!(ast.expr_data(c.callee(ast)), ExprData::MemberExpression(m) if !m.computed(ast) && self.is_styled(ast, m.object(ast)))
-            }
-            ExprData::ParenthesizedExpression(p) => self.is_styled(ast, p.expression(ast)),
-            _ => false,
+            ExprData::CallExpression(c) => factory(c.callee(ast)).or_else(|| {
+                let m = c.callee(ast).as_member_expression(ast)?;
+                if m.computed(ast) {
+                    return None;
+                }
+                self.styled_factory(ast, m.object(ast))
+            }),
+            ExprData::ParenthesizedExpression(p) => self.styled_factory(ast, p.expression(ast)),
+            _ => None,
         }
     }
 }

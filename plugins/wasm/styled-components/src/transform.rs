@@ -205,8 +205,12 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
         };
         let helper = self.bindings.import(self.ast, callee);
         let css_prop = helper == Some(Import::CssProp);
-        let styled = css_prop || self.bindings.is_styled(self.ast, callee);
-        let recognized = styled
+        let factory = if css_prop {
+            helper
+        } else {
+            self.bindings.styled_factory(self.ast, callee)
+        };
+        let recognized = factory.is_some()
             || matches!(
                 helper,
                 Some(Import::Css | Import::Helper | Import::Effectful)
@@ -224,8 +228,9 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
         }
         let pure = self.config.pure
             && (matches!(helper, Some(Import::Css | Import::Helper))
-                || styled && pure_builder(self.ast, callee));
-        let configure = styled && (self.config.display_name || self.hash.is_some());
+                || matches!(factory, Some(Import::Styled | Import::CssProp))
+                    && pure_builder(self.ast, callee));
+        let configure = factory.is_some() && (self.config.display_name || self.hash.is_some());
         if let Some(t) = tagged {
             let tag = if configure {
                 self.configure(t.tag(self.ast), true)
