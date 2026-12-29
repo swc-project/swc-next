@@ -348,7 +348,9 @@ fn eval_string_method(
             let pos = arg_to_int(args.get(1).copied())?;
             let haystack = to_utf16(s);
             let start = clamp_index(pos, haystack.len());
-            Some(FoldedString::Boolean(haystack[start..].starts_with(&needle)))
+            Some(FoldedString::Boolean(
+                haystack[start..].starts_with(&needle),
+            ))
         }
         "endsWith" => {
             let needle = to_utf16(&arg_to_string(args.first().copied())?);

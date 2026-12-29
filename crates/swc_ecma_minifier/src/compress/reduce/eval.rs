@@ -1026,7 +1026,13 @@ impl Reduction {
             && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
         {
             value.map_or(Eval::Constant(Value::Undefined), |value| {
-                self.eval(ast, context, declarations, value, EvalMode::new(false, false, false))
+                self.eval(
+                    ast,
+                    context,
+                    declarations,
+                    value,
+                    EvalMode::new(false, false, false),
+                )
             })
         } else {
             Eval::Never
@@ -1651,8 +1657,14 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval_cached(ast, context, declarations, binary.left(ast), mode, cache)
-                    {
+                    match self.eval_cached(
+                        ast,
+                        context,
+                        declarations,
+                        binary.left(ast),
+                        mode,
+                        cache,
+                    ) {
                         Eval::Never => Eval::Never,
                         Eval::Pending => {
                             if matches!(

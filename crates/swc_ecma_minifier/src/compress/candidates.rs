@@ -528,8 +528,7 @@ impl StableBindings {
                 .binary_search_by_key(&key, |&entry| (entry >> 32) as u32)
             {
                 if stable_symbols.contains(aliased.target) {
-                    self.entries[index] =
-                        (u64::from(key) << 32) | (aliased.target.index() as u64);
+                    self.entries[index] = (u64::from(key) << 32) | (aliased.target.index() as u64);
                 } else {
                     drop_nodes.insert(aliased.node);
                     any_dropped = true;
@@ -654,12 +653,18 @@ fn collect_typeof_symbol(
         }
         let reference = semantic.reference(id);
         if reference.symbol == Some(symbol_id) {
-            reads.push((u64::from(reference.node.index() as u32) << 32) | (declaration.node.index() as u64));
+            reads.push(
+                (u64::from(reference.node.index() as u32) << 32)
+                    | (declaration.node.index() as u64),
+            );
         }
     }
     if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
         for &id in extra {
-            reads.push((u64::from(semantic.reference(id).node.index() as u32) << 32) | (declaration.node.index() as u64));
+            reads.push(
+                (u64::from(semantic.reference(id).node.index() as u32) << 32)
+                    | (declaration.node.index() as u64),
+            );
         }
     }
 }
@@ -718,12 +723,17 @@ fn collect_typeof_var(
         }
         let reference = semantic.reference(id);
         if reference.symbol == Some(symbol_id) {
-            reads.push((u64::from(reference.node.index() as u32) << 32) | (binding_id.index() as u64));
+            reads.push(
+                (u64::from(reference.node.index() as u32) << 32) | (binding_id.index() as u64),
+            );
         }
     }
     if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
         for &id in extra {
-            reads.push((u64::from(semantic.reference(id).node.index() as u32) << 32) | (binding_id.index() as u64));
+            reads.push(
+                (u64::from(semantic.reference(id).node.index() as u32) << 32)
+                    | (binding_id.index() as u64),
+            );
         }
     }
 }
@@ -1667,10 +1677,9 @@ impl Candidates {
                         stable_sorted = false;
                     }
                     last_stable_node = reference.node;
-                    candidates
-                        .stable_bindings
-                        .entries
-                        .push((u64::from(reference.node.index() as u32) << 32) | (symbol.index() as u64));
+                    candidates.stable_bindings.entries.push(
+                        (u64::from(reference.node.index() as u32) << 32) | (symbol.index() as u64),
+                    );
                 }
             }
             candidates.stable_bindings.finish(stable_sorted);

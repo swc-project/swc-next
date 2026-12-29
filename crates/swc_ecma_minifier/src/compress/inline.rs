@@ -2793,7 +2793,8 @@ impl<'a> ScopeCache<'a> {
                     *has_high_slot = true;
                 }
                 *len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                self.slots.push((u64::from(slot) << 32) | (symbol.index() as u64));
+                self.slots
+                    .push((u64::from(slot) << 32) | (symbol.index() as u64));
                 return;
             }
         }
@@ -2853,7 +2854,8 @@ impl<'a> ScopeCache<'a> {
                     has_high_slot = true;
                 }
                 len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                self.slots.push((u64::from(slot) << 32) | (symbol.index() as u64));
+                self.slots
+                    .push((u64::from(slot) << 32) | (symbol.index() as u64));
             } else {
                 self.record_unslotted(
                     ast,
@@ -2900,7 +2902,8 @@ impl<'a> ScopeCache<'a> {
                             has_high_slot = true;
                         }
                         len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                        self.slots.push((u64::from(slot) << 32) | (symbol.index() as u64));
+                        self.slots
+                            .push((u64::from(slot) << 32) | (symbol.index() as u64));
                     } else {
                         self.record_unslotted(
                             ast,
@@ -3114,9 +3117,10 @@ impl<'a> ShadowContext<'a> {
 
     fn set_candidates(&mut self, candidates: &[Candidate]) {
         self.by_use.clear();
-        self.by_use.extend(candidates.iter().enumerate().map(|(index, candidate)| {
-            (u64::from(candidate.use_extent.start) << 32) | (index as u64)
-        }));
+        self.by_use
+            .extend(candidates.iter().enumerate().map(|(index, candidate)| {
+                (u64::from(candidate.use_extent.start) << 32) | (index as u64)
+            }));
         self.by_use.sort_unstable();
         self.visited.resize(candidates.len(), 0);
     }
