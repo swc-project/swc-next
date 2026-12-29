@@ -11,7 +11,7 @@ use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession, TemplateRequest};
 
 use crate::{
-    FormatError, FormatErrorKind, FormatOptions, SyntaxOptions,
+    FormatError, FormatErrorKind, LineEnding, SyntaxOptions,
     formatter::{EmbeddedTemplates, Formatter},
 };
 
@@ -435,11 +435,12 @@ fn resolve_program_templates<'a>(
 pub fn format_to_doc_buffer(
     source: &str,
     parser_options: ParserOptions,
-    options: FormatOptions,
+    syntax: SyntaxOptions,
+    line_ending: LineEnding,
 ) -> Result<Vec<u8>, FormatError> {
-    let session = FormatSession::new(options.into());
+    let session = FormatSession::for_document(line_ending);
     let producer = EcmaDocumentProducer::new(parser_options);
-    let writer = producer.write(session.context(), source, options.into())?;
+    let writer = producer.write(session.context(), source, syntax)?;
     Ok(writer.with_doc(|doc| doc.encode()))
 }
 
@@ -538,7 +539,7 @@ fn program_formatter<'a, 'host>(
         ast,
         syntax,
         context.allocator(),
-        context.print_options().line_ending,
+        context.line_ending(),
         context.input_origin(),
         context.is_embedded(),
         templates,
@@ -550,17 +551,19 @@ fn program_formatter<'a, 'host>(
 pub fn format_to_doc_buffer_with_embeds(
     source: &str,
     parser_options: ParserOptions,
-    options: FormatOptions,
+    syntax: SyntaxOptions,
+    line_ending: LineEnding,
 ) -> Result<Vec<u8>, FormatError> {
-    let session = FormatSession::new(options.into());
+    let session = FormatSession::for_document(line_ending);
     EcmaDocumentProducer::new(parser_options)
-        .produce_with_embeds(session.context(), source, options.into())?
+        .produce_with_embeds(session.context(), source, syntax)?
         .encode()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FormatOptions;
     use swc_next_ecma_ast::Lang;
 
     fn reprint(source: &str, options: FormatOptions) -> String {
@@ -568,13 +571,8 @@ mod tests {
             lang: Lang::Ts,
             ..Default::default()
         };
-        let base = FormatOptions {
-            experimental_ternaries: options.experimental_ternaries,
-            ..FormatOptions::prettier()
-        };
-        let encoded = format_to_doc_buffer(source, parser, base).unwrap();
-        let direct = format_to_doc_buffer(source, parser, options).unwrap();
-        assert_eq!(encoded, direct);
+        let encoded =
+            format_to_doc_buffer(source, parser, options.into(), options.line_ending).unwrap();
         let session = FormatSession::new(options.into());
         session.decode(&encoded).unwrap().print(options.into())
     }

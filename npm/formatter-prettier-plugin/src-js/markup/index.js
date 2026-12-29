@@ -6,10 +6,7 @@ import {
   frontMatterPrinter,
   printWithEmbeds,
 } from "../embedded.js";
-import {
-  options as jsOptions,
-  toFormatterConfig,
-} from "../javascript/options.js";
+import { options as jsOptions, toDocConfig } from "../javascript/options.js";
 import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
 import {
@@ -98,7 +95,7 @@ const printer = {
       binding,
       source,
       {
-        ...toFormatterConfig(options),
+        ...toDocConfig(options),
         dialect: node.dialect,
         htmlWhitespaceSensitivity: options.htmlWhitespaceSensitivity,
         vueIndentScriptAndStyle: options.vueIndentScriptAndStyle,

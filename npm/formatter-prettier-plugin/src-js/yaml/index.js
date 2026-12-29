@@ -27,7 +27,6 @@ function prefersJson(options) {
 
 function formatDocument(binding, source, options, range) {
   const config = {
-    indentWidth: options.tabWidth,
     proseWrap: options.proseWrap,
     singleQuote: options.singleQuote,
     bracketSpacing: options.bracketSpacing,

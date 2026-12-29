@@ -27,11 +27,8 @@ export function toParserConfig(lang, filepath = "") {
   };
 }
 
-export function toFormatterConfig(options) {
+export function toDocConfig(options) {
   return {
-    lineWidth: options.printWidth,
-    indentStyle: options.useTabs ? "tab" : "space",
-    indentWidth: options.tabWidth,
     lineEnding: options.endOfLine,
     semicolons: options.semi ? "always" : "as-needed",
     quoteStyle: options.singleQuote ? "single" : "double",

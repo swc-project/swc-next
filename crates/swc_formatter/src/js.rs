@@ -27,8 +27,14 @@ use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_sourc
 // that embed JS alongside other languages. Layout stays with the session.
 impl From<FormatOptions> for BuiltinFormatters {
     fn from(options: FormatOptions) -> Self {
+        Self::from(formatter::SyntaxOptions::from(options))
+    }
+}
+
+impl From<formatter::SyntaxOptions> for BuiltinFormatters {
+    fn from(options: formatter::SyntaxOptions) -> Self {
         Self {
-            js: options.into(),
+            js: options,
             css: crate::css::SyntaxOptions {
                 single_quote: options.quote_style == formatter::QuoteStyle::Single,
                 trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
@@ -215,20 +221,21 @@ impl TryFrom<JsFormatterConfig> for FormatOptions {
     type Error = InvalidIndentWidth;
 
     fn try_from(options: JsFormatterConfig) -> Result<Self, Self::Error> {
-        options.resolve(Self::default())
+        let layout = PrintConfig {
+            line_width: options.line_width,
+            indent_style: options.indent_style,
+            indent_width: options.indent_width,
+            line_ending: options.line_ending,
+        }
+        .resolve(Self::default().into())?;
+        Ok(Self::from_parts(layout, options.syntax()))
     }
 }
 
 impl JsFormatterConfig {
-    fn resolve(self, defaults: FormatOptions) -> Result<FormatOptions, InvalidIndentWidth> {
-        let layout = PrintConfig {
-            line_width: self.line_width,
-            indent_style: self.indent_style,
-            indent_width: self.indent_width,
-            line_ending: self.line_ending,
-        }
-        .resolve(defaults.into())?;
-        let syntax = formatter::SyntaxOptions {
+    fn syntax(self) -> formatter::SyntaxOptions {
+        let defaults = formatter::SyntaxOptions::default();
+        formatter::SyntaxOptions {
             semicolons: self
                 .semicolons
                 .map(Into::into)
@@ -269,8 +276,7 @@ impl JsFormatterConfig {
             experimental_ternaries: self
                 .experimental_ternaries
                 .unwrap_or(defaults.experimental_ternaries),
-        };
-        Ok(FormatOptions::from_parts(layout, syntax))
+        }
     }
 }
 
@@ -404,10 +410,10 @@ pub mod bridge {
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
-    use swc_next_formatter_core::Writer;
+    use swc_next_formatter_core::{LineEnding, Writer};
     use swc_next_formatter_host::{FormatSession, InputOrigin, TemplateRequest};
     use swc_next_formatter_js::{
-        EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
+        EcmaDocumentProducer, FormatError, FormatErrorKind, FormatRangeError, SyntaxOptions,
     };
 
     use super::{
@@ -418,11 +424,28 @@ pub mod bridge {
 
     pub use crate::bridge::FormatDocOutput;
 
+    /// Inputs for an unprinted JS document. The target line ending matters for
+    /// preserving literal newlines inside JSX attributes.
+    #[derive(Clone, Copy, Debug)]
+    pub struct JsDocOptions {
+        pub syntax: SyntaxOptions,
+        pub line_ending: LineEnding,
+    }
+
+    impl Default for JsDocOptions {
+        fn default() -> Self {
+            Self {
+                syntax: SyntaxOptions::default(),
+                line_ending: LineEnding::Lf,
+            }
+        }
+    }
+
     /// Parse source and produce a document or a source diagnostic.
     pub fn format_doc(
         source: String,
         parser: Option<ParserOptions>,
-        options: Option<JsFormatterConfig>,
+        options: Option<JsDocOptions>,
     ) -> Result<FormatDocOutput, String> {
         format_plugin_doc(source, parser, options, false, InputOrigin::Unspecified)
     }
@@ -431,22 +454,21 @@ pub mod bridge {
     pub fn format_plugin_doc(
         source: String,
         parser: Option<ParserOptions>,
-        options: Option<JsFormatterConfig>,
+        options: Option<JsDocOptions>,
         include_embeds: bool,
         input_origin: InputOrigin,
     ) -> Result<FormatDocOutput, String> {
-        let options = FormatOptions::try_from(options.unwrap_or_default())
-            .map_err(|error| error.to_string())?;
-        let session = FormatSession::new(options.into());
+        let options = options.unwrap_or_default();
+        let session = FormatSession::for_document(options.line_ending);
         let context = session.context().with_input_origin(input_origin);
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
         let result = if include_embeds {
             producer
-                .produce_with_embeds(context, &source, options.into())
+                .produce_with_embeds(context, &source, options.syntax)
                 .and_then(|doc| doc.encode_with_template_data(encode_template_data))
         } else {
             producer
-                .write(context, &source, options.into())
+                .write(context, &source, options.syntax)
                 .map(|writer| writer.with_doc(|doc| doc.encode()))
         };
         match result {
@@ -478,16 +500,12 @@ pub mod bridge {
     pub fn format_range_doc(
         source: String,
         parser: Option<ParserOptions>,
-        options: Option<JsFormatterConfig>,
+        options: Option<JsDocOptions>,
         requested: impl Into<Range<u32>>,
-        defaults: FormatOptions,
         host: RangeHost<'_>,
     ) -> Result<FormatDocOutput, String> {
-        let options = options
-            .unwrap_or_default()
-            .resolve(defaults)
-            .map_err(|error| error.to_string())?;
-        let session = FormatSession::new(options.into());
+        let options = options.unwrap_or_default();
+        let session = FormatSession::for_document(options.line_ending);
         let bytes = utf8_range(&source, requested)?;
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
         let selected = match host {
@@ -498,14 +516,14 @@ pub mod bridge {
                 session.context().with_input_origin(input_origin),
                 &source,
                 bytes,
-                options.into(),
+                options.syntax,
                 formatted_arguments,
             ),
             RangeHost::Native => {
-                let builtins = crate::BuiltinFormatters::from(options);
+                let builtins = crate::BuiltinFormatters::from(options.syntax);
                 session
                     .context_with_dispatcher(&builtins, Default::default())
-                    .produce_range(&producer, &source, bytes, &options.into())
+                    .produce_range(&producer, &source, bytes, &options.syntax)
                     .map(|doc| doc.map(Into::into))
             }
         };
@@ -548,7 +566,7 @@ pub mod bridge {
     }
 
     #[bridge]
-    impl BridgeDecodeOptional for JsFormatterConfig {
+    impl BridgeDecodeOptional for JsDocOptions {
         type Wire = Vec<u8>;
 
         fn decode_optional(bytes: Self::Wire) -> Option<Option<Self>> {
@@ -561,11 +579,7 @@ pub mod bridge {
                 _ => return None,
             };
             let (mask, layout) = decode_layout(&bytes[..13], known_mask)?;
-            Some(Some(Self {
-                line_width: layout.line_width,
-                indent_style: layout.indent_style,
-                indent_width: layout.indent_width,
-                line_ending: layout.line_ending,
+            let config = JsFormatterConfig {
                 semicolons: field(
                     mask,
                     4,
@@ -626,6 +640,11 @@ pub mod bridge {
                     &[JsOperatorPosition::End, JsOperatorPosition::Start],
                 )?,
                 experimental_ternaries: field(mask, 15, extra[2], &[false, true])?,
+                ..Default::default()
+            };
+            Some(Some(Self {
+                syntax: config.syntax(),
+                line_ending: layout.line_ending.map_or(LineEnding::Lf, Into::into),
             }))
         }
     }

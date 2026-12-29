@@ -18,7 +18,8 @@ fn format(source: &str, layout: PrintOptions, syntax: SyntaxOptions) -> String {
     let produced = session
         .produce(&MarkdownDocumentProducer, source, &syntax)
         .unwrap();
-    let from_ast = format_ast(&parse(source), session.context(), syntax).unwrap();
+    let from_ast =
+        format_ast_with_layout(&parse(source), session.context(), syntax, layout).unwrap();
     let result = produced.print(layout);
     assert_eq!(from_ast, result);
     let repeated = session
@@ -33,8 +34,17 @@ fn format_ast<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<String, EmbeddedError> {
+    format_ast_with_layout(document, context, syntax, PrintOptions::default())
+}
+
+fn format_ast_with_layout<'a>(
+    document: &Document<'a>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    layout: PrintOptions,
+) -> Result<String, EmbeddedError> {
     let writer = ast_to_writer(document, context, syntax)?;
-    Ok(writer.with_doc(|doc| doc.print(context.print_options())))
+    Ok(writer.with_doc(|doc| doc.print(layout)))
 }
 
 #[test]
@@ -2004,10 +2014,11 @@ fn format_extended(source: &str, layout: PrintOptions, syntax: SyntaxOptions) ->
         ..ParseOptions::default()
     };
     let print = |source: &str| {
-        format_ast(
+        format_ast_with_layout(
             &parse_with_options(source, options),
             session.context(),
             syntax,
+            layout,
         )
         .unwrap()
     };
@@ -2205,7 +2216,8 @@ fn display_math() {
     fn round_trip(source: &str, options: ParseOptions, layout: PrintOptions) -> String {
         let session = FormatSession::new(layout);
         let format = |parsed: &Document<'_>| {
-            format_ast(parsed, session.context(), SyntaxOptions::default()).unwrap()
+            format_ast_with_layout(parsed, session.context(), SyntaxOptions::default(), layout)
+                .unwrap()
         };
         let parsed = parse_with_options(source, options);
         let formatted = format(&parsed);
@@ -2517,8 +2529,9 @@ fn front_matter_boundary() {
     ) -> String {
         let session = FormatSession::new(layout);
         let document = parse_with_options(source, parsing);
-        let print =
-            |document: &Document<'_>| format_ast(document, session.context(), syntax).unwrap();
+        let print = |document: &Document<'_>| {
+            format_ast_with_layout(document, session.context(), syntax, layout).unwrap()
+        };
         let output = print(&document);
         let reparsed = parse_with_options(&output, parsing);
         let structure = |document: &Document<'_>| {
@@ -2664,7 +2677,7 @@ fn fence_slots() {
     assert_eq!(slot.meta.as_deref(), Some("flags"));
     assert_eq!(slot.body, "α\n");
     assert_eq!(dispatcher.calls.get(), 0);
-    let formatted = fallback.print(context.print_options());
+    let formatted = fallback.print(session.print_options());
     assert_eq!(
         formatted,
         "λ\n\n> ```short flags\n> α\n> ```\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n"
@@ -2674,14 +2687,14 @@ fn fence_slots() {
     let syntax = SyntaxOptions::default();
     let (fallback, slots) = plugin_document(&parse(source), context, syntax).unwrap();
     assert_eq!(slots.len(), 1);
-    assert_eq!(fallback.print(context.print_options()), source);
+    assert_eq!(fallback.print(session.print_options()), source);
 
     let result = context
         .produce(&MarkdownDocumentProducer, source, &syntax)
         .unwrap();
     assert_eq!(dispatcher.calls.get(), 1);
     assert_eq!(
-        result.print(context.print_options()),
+        result.print(session.print_options()),
         "- parent\n\n  ```short\n  short\n  ```\n"
     );
 }

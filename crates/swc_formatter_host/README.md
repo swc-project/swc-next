@@ -15,7 +15,7 @@ An `EmbeddedDispatcher` can implement either or both methods.
 | `embed_text` | `dispatch_text` | `TextRequest` with a source string | `DispatchResult<Doc>` |
 | `embed_template` | `dispatch_template` | `TemplateRequest` with literal segments between expressions | `DispatchResult<TemplateDocument>` |
 
-Both calls inherit the session’s layout, allocator, and nesting limit.
+Both calls inherit the output line ending, allocator, and nesting limit. The host chooses widths and indentation when printing the document.
 `DispatchOutcome::Fallback` asks the parent to use its ordinary layout for that site.
 Construct each template slot with `Writer::interpolation_slot` and add it to the Doc with `Writer::write_fragment`.
 

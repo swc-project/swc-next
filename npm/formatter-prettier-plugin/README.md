@@ -269,8 +269,8 @@ On a Prettier host with `printer.getRangeNodes`, selections expand to complete
 mapping pairs or sequence items. Flow collections and multiline scalars stay
 with their entry. For native or Wasm formatting, pass the result of
 `formatRange` from `@swc-next/formatter-prettier-plugin/yaml/native` to
-`printRange` from `@swc-next/formatter`. Both use UTF-16 offsets. Pass the
-same `indentWidth` to both calls when customizing indentation.
+`printRange` from `@swc-next/formatter`. Both use UTF-16 offsets. Set
+`indentWidth` on `printRange` to customize indentation.
 
 ### Markdown
 

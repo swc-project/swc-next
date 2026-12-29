@@ -16,26 +16,15 @@ function printMarkdown(node, options, textToDoc) {
     dialect: options.parser === "swc-mdx" ? "mdx" : "markdown",
     proseWrap: options.proseWrap,
     singleQuote: options.singleQuote,
-    lineWidth: options.printWidth,
-    indentWidth: options.tabWidth,
-    indentStyle: options.useTabs ? "tab" : "space",
-    lineEnding: requested ? "lf" : options.endOfLine,
     includeEmbeds: embedsEnabled(options),
   };
-  const buffer = requested
-    ? formatMarkdownDocBuffer(
-        binding.formatMarkdownRangeDocBufferSync,
-        source,
-        config,
-        requested.start,
-        requested.end,
-        true,
-      )
-    : formatMarkdownDocBuffer(
-        binding.formatMarkdownDocBufferSync,
-        source,
-        config,
-      );
+  const buffer = formatMarkdownDocBuffer(
+    binding,
+    source,
+    config,
+    requested,
+    true,
+  );
   const { doc, labelData } = decodeDoc(buffer, options);
   // Range buffers append the bounds after the embed labels.
   const range =

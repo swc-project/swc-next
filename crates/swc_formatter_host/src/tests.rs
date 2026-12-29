@@ -66,7 +66,7 @@ struct Call {
     depth: u8,
     input_kind: InputKind,
     origin: InputOrigin,
-    layout: PrintOptions,
+    line_ending: LineEnding,
 }
 
 #[derive(Default)]
@@ -85,7 +85,7 @@ impl EmbeddedDispatcher for Dispatcher {
             depth: context.depth(),
             input_kind: context.input_kind(),
             origin: context.input_origin(),
-            layout: context.print_options(),
+            line_ending: context.line_ending(),
         });
         match request.language {
             "text" => {
@@ -165,7 +165,7 @@ fn embedded_dispatch() {
     let session = FormatSession::default();
     let dispatcher = Dispatcher::default();
     let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
-    let layout = context.print_options();
+    let layout = session.print_options();
     assert_eq!(context.depth(), 0);
     assert_eq!(context.input_kind(), InputKind::Document);
     assert_eq!(context.input_origin(), InputOrigin::Unspecified);
@@ -179,7 +179,7 @@ fn embedded_dispatch() {
             depth: 1,
             input_kind: InputKind::Fragment,
             origin: InputOrigin::Unspecified,
-            layout,
+            line_ending: layout.line_ending,
         }]
     );
 
@@ -197,14 +197,14 @@ fn embedded_dispatch() {
                 depth: 1,
                 input_kind: InputKind::Document,
                 origin: InputOrigin::CodeFence,
-                layout
+                line_ending: layout.line_ending,
             },
             Call {
                 language: "text".into(),
                 depth: 2,
                 input_kind: InputKind::Fragment,
                 origin: InputOrigin::Unspecified,
-                layout
+                line_ending: layout.line_ending,
             },
         ]
     );
@@ -254,14 +254,14 @@ fn embedded_fallbacks() {
         input_kind: InputKind::Fragment,
     };
     let original = parent(context, "\u{feff} raw  ", &unsupported).unwrap();
-    assert_eq!(original.print(context.print_options()), "[\u{feff} raw  ]");
+    assert_eq!(original.print(session.print_options()), "[\u{feff} raw  ]");
 
     let empty = ParentOptions {
         language: "empty",
         input_kind: InputKind::Fragment,
     };
     let document = parent(context, "raw", &empty).unwrap();
-    assert_eq!(document.print(context.print_options()), "[]");
+    assert_eq!(document.print(session.print_options()), "[]");
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn embedded_errors() {
     );
 
     let document = parent(context, "next", &TEXT).unwrap();
-    assert_eq!(document.print(context.print_options()), "[next]");
+    assert_eq!(document.print(session.print_options()), "[next]");
     assert_eq!(dispatcher.calls.borrow().last().unwrap().depth, 1);
 
     dispatcher.calls.borrow_mut().clear();
@@ -374,7 +374,7 @@ fn debug_output() {
     let outcome = DispatchOutcome::Formatted(document);
     let output = format!("{outcome:?}");
     assert!(!output.contains(source));
-    assert_eq!(formatted(outcome).print(context.print_options()), source);
+    assert_eq!(formatted(outcome).print(session.print_options()), source);
 }
 
 #[test]
@@ -400,29 +400,16 @@ fn embedded_storage() {
 }
 
 #[test]
-fn embedded_layout() {
-    let session = FormatSession::default();
+fn embedded_line_endings() {
+    let session = FormatSession::for_document(LineEnding::CrLf);
     let dispatcher = Dispatcher::default();
     let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
-    let layout = PrintOptions {
-        line_width: 20,
-        line_ending: LineEnding::CrLf,
-        ..context.print_options()
-    };
     let nested = ParentOptions {
         language: "nested",
         input_kind: InputKind::Document,
     };
-    let child = context.with_print_options(layout);
-    let document = parent(child, "a\nb", &nested).unwrap();
-    assert_eq!(document.print(layout), "[[a\r\nb]]");
-    assert_eq!(dispatcher.calls.borrow()[0].layout, layout);
-    assert_eq!(dispatcher.calls.borrow()[1].layout, layout);
-
-    let document = parent(context, "a\nb", &TEXT).unwrap();
-    assert_eq!(document.print(context.print_options()), "[a\nb]");
-    assert_eq!(
-        dispatcher.calls.borrow().last().unwrap().layout,
-        session.print_options()
-    );
+    let document = parent(context, "a\nb", &nested).unwrap();
+    assert_eq!(document.print(session.print_options()), "[[a\r\nb]]");
+    assert_eq!(dispatcher.calls.borrow()[0].line_ending, LineEnding::CrLf);
+    assert_eq!(dispatcher.calls.borrow()[1].line_ending, LineEnding::CrLf);
 }

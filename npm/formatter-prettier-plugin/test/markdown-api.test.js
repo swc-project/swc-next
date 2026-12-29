@@ -5,21 +5,14 @@ import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
 import { formatRange } from "@swc-next/formatter-prettier-plugin/markdown/native";
 import { readDocument } from "@swc-next/protocol/document";
-import {
-  formatMarkdownDocBufferSync,
-  formatMarkdownRangeDocBufferSync,
-} from "../dist/binding.js";
+import * as binding from "../dist/binding.js";
 import {
   decodeEmbeddedBlocks,
   formatMarkdownDocBuffer,
 } from "../src-js/markdown/format.js";
 
 function formatDocSync(source, options) {
-  const doc = formatMarkdownDocBuffer(
-    formatMarkdownDocBufferSync,
-    source,
-    options,
-  );
+  const doc = formatMarkdownDocBuffer(binding, source, options);
   const embeds = decodeEmbeddedBlocks(readDocument(doc).labelData, source);
   return { doc, embeds };
 }
@@ -29,10 +22,6 @@ test("returns labeled documents and UTF-16 fence spans", () => {
     "文😀\r\n\r\n```ts example\r\nconst café=1\r\n```\r\n\r\n~~~text\r\nλ\r\n~~~";
   const { doc, embeds } = formatDocSync(source, {
     proseWrap: "always",
-    lineWidth: 31,
-    indentStyle: "tab",
-    indentWidth: 4,
-    lineEnding: "crlf",
   });
   assert(doc instanceof Uint8Array);
   assert.equal(new TextDecoder().decode(doc.subarray(0, 4)), "SWCD");
@@ -66,12 +55,9 @@ test("returns labeled documents and UTF-16 fence spans", () => {
 
 test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges", () => {
   const source = "😀\r\n\r\n<My.View n={a+b}/>\r\n";
-  const options = { dialect: "mdx", lineWidth: 32 };
+  const options = { dialect: "mdx" };
   const { doc, embeds } = formatDocSync(source, options);
-  assert.deepEqual(
-    doc,
-    formatDocSync(source, { ...options, lineWidth: 80 }).doc,
-  );
+  assert.ok(doc instanceof Uint8Array);
   const start = source.indexOf("<");
   const end = source.indexOf(">") + 1;
   assert.deepEqual(embeds, [
@@ -98,11 +84,10 @@ test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges"
   });
 });
 
-test("preserves blank line policy independently of fence width", () => {
+test("preserves the blank line policy of each deferred fence", () => {
   const source =
     "> [^x]:\n>     ```js\n>     first\n>     ```\n\n> ```js\n> second\n> ```\n";
-  const { doc, embeds } = formatDocSync(source, { lineWidth: 20 });
-  assert.deepEqual(doc, formatDocSync(source, { lineWidth: 80 }).doc);
+  const { embeds } = formatDocSync(source);
   assert.equal(embeds[0].blankLines, "preserve");
   assert.equal(embeds[1].blankLines, "trim");
 });
@@ -132,7 +117,6 @@ test("validates Markdown options before invoking the binding", () => {
   assert.throws(() => formatDocSync("", { dialect: "unknown" }), TypeError);
   assert.throws(() => formatDocSync("", { proseWrap: "unknown" }), TypeError);
   assert.throws(() => formatDocSync("", { includeEmbeds: "off" }), TypeError);
-  assert.throws(() => formatDocSync("", { indentWidth: 65 }), RangeError);
 });
 
 test("keeps the printable fence info alongside decoded fields", () => {
@@ -155,14 +139,10 @@ test("keeps the printable fence info alongside decoded fields", () => {
 test("indexes front matter and fences in the same document", () => {
   const source = "---\r\nname: 文😀\r\n...  \r\n\r\n```js\r\n42\r\n```\r\n";
   const { doc, embeds } = formatDocSync(source);
-  const buffer = formatMarkdownDocBufferSync(
+  const buffer = binding.formatMarkdownDocBufferSync(
     source,
     0,
     false,
-    80,
-    2,
-    false,
-    0,
     true,
     false,
   );
@@ -184,11 +164,10 @@ test("indexes front matter and fences in the same document", () => {
   assert.equal(embeds[1].start, source.indexOf("```js"));
 
   const selected = formatMarkdownDocBuffer(
-    formatMarkdownRangeDocBufferSync,
+    binding,
     source,
     {},
-    2,
-    source.indexOf("42") + 1,
+    { start: 2, end: source.indexOf("42") + 1 },
     true,
   );
   const labels = readDocument(selected).labelData.slice(0, -1);
@@ -279,4 +258,17 @@ test("both Markdown parses wrap the source and the root embeds only selected blo
     ["yaml", "name: 文😀\n"],
     ["swc", "selected"],
   ]);
+});
+
+test("native Markdown ranges pass the output line ending to embedded JSX", () => {
+  const options = { lineEnding: "crlf" };
+  function format(source) {
+    const range = { start: 0, end: source.length };
+    const selected = formatRange(source, range, options);
+    return printRange(source, selected, options);
+  }
+
+  const edit = format('```jsx\nconst x=<Box title="a\nb" />;\n```\n');
+  assert.match(edit.replacement, /title="a&#10;b"/u);
+  assert.equal(format(edit.replacement), null);
 });

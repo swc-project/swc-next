@@ -1,7 +1,7 @@
 use std::{borrow::Cow, fmt, range::Range};
 
 use swc_next_allocator::Allocator;
-use swc_next_formatter_core::{Doc, PrintOptions};
+use swc_next_formatter_core::{Doc, LineEnding};
 
 use crate::{
     DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
@@ -12,7 +12,7 @@ use crate::{
 /// Per-input view of a formatting session and its embedded-language services.
 ///
 /// The storage lifetime is independent of the borrowed dispatcher lifetime.
-/// Copies share the arena and services, with their own layout and depth values.
+/// Copies share the arena, output line ending and services.
 /// Embedded dispatch derives a child context. Producing a document on that
 /// child retains its depth.
 /// Debug output displays effective configuration and depth, omitting arena and
@@ -22,7 +22,6 @@ pub struct FormatContext<'a, 'services> {
     session: &'a FormatSession,
     dispatcher: Option<&'services dyn EmbeddedDispatcher>,
     embedded_options: EmbeddedOptions,
-    print_options: PrintOptions,
     input_kind: InputKind,
     input_origin: InputOrigin,
     depth: u8,
@@ -38,7 +37,6 @@ impl<'a, 'services> FormatContext<'a, 'services> {
             session,
             dispatcher,
             embedded_options,
-            print_options: session.print_options(),
             input_kind: InputKind::Document,
             input_origin: InputOrigin::Unspecified,
             depth: 0,
@@ -50,19 +48,9 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         self.session.allocator()
     }
 
-    /// Returns layout options inherited by this input and its children.
-    pub fn print_options(self) -> PrintOptions {
-        self.print_options
-    }
-
-    /// Changes layout for this context and its descendants, retaining depth
-    /// and services. Other contexts from the same session are unaffected.
-    #[must_use]
-    pub fn with_print_options(self, print_options: PrintOptions) -> Self {
-        Self {
-            print_options,
-            ..self
-        }
+    /// Output line ending used to preserve values such as multiline JSX attributes.
+    pub fn line_ending(self) -> LineEnding {
+        self.session.print_options().line_ending
     }
 
     /// Returns this input's envelope. Roots are complete documents; children
@@ -245,7 +233,7 @@ impl fmt::Debug for FormatContext<'_, '_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("FormatContext")
-            .field("print_options", &self.print_options)
+            .field("line_ending", &self.line_ending())
             .field("embedded_options", &self.embedded_options)
             .field("input_kind", &self.input_kind)
             .field("input_origin", &self.input_origin)

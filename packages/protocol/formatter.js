@@ -2,13 +2,15 @@
 // Keep in sync with crates/swc_formatter/src/{lib,js}.rs.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
+const lineEnding = ["lineEnding", ["lf", "crlf", "cr"]];
 const layout = [
   ["lineWidth", 65535],
   ["indentStyle", ["tab", "space"]],
   ["indentWidth", 64],
-  ["lineEnding", ["lf", "crlf", "cr"]],
+  lineEnding,
 ];
-const syntax = [
+const docOptions = [
+  lineEnding,
   ["semicolons", ["always", "as-needed"]],
   ["quoteStyle", ["double", "single"]],
   ["jsxQuoteStyle", ["double", "single"]],
@@ -23,18 +25,19 @@ const syntax = [
   ["experimentalTernaries", [false, true]],
 ];
 
-function encodeConfig(options, fields) {
+function encodeConfig(options, fields, first = 0) {
   if (options == null) return new Uint8Array();
   if (typeof options !== "object" || Array.isArray(options)) {
     throw new TypeError("options must be an object");
   }
   // Version u32, presence mask u32, line width u16, then one byte per field.
-  const buffer = new Uint8Array(9 + fields.length);
+  const buffer = new Uint8Array(9 + first + fields.length);
   const view = new DataView(buffer.buffer);
   view.setUint32(0, 1, true);
   let mask = 0;
-  for (let index = 0; index < fields.length; index++) {
-    const [name, domain] = fields[index];
+  for (let i = 0; i < fields.length; i++) {
+    const index = first + i;
+    const [name, domain] = fields[i];
     const value = options[name];
     if (value == null) continue;
     let encoded;
@@ -60,7 +63,8 @@ export function encodePrintConfig(options) {
 }
 
 export function encodeFormatterConfig(options) {
-  return encodeConfig(options, [...layout, ...syntax]);
+  // Preserve v1 field positions. Only the printer reads the first three options.
+  return encodeConfig(options, docOptions, 3);
 }
 
 export function validateSourceRange(source, range) {

@@ -4,7 +4,7 @@ use swc_next_bridge::bridge;
 use swc_next_formatter::{
     BuiltinFormatters,
     bridge::FormatDocOutput,
-    js::{FormatOptions, JsFormatterConfig},
+    js::bridge::JsDocOptions,
     markup::{Dialect, HtmlWhitespaceSensitivity, MarkupDocumentProducer},
 };
 use swc_next_formatter_core::LabelId;
@@ -21,7 +21,7 @@ pub fn format_markup_doc_buffer_sync(
     whitespace: u32,
     indent_blocks: bool,
     include_embeds: bool,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     template: bool,
 ) -> Result<FormatDocOutput, String> {
     let input = markup_options(dialect, whitespace, indent_blocks, include_embeds, options)?;
@@ -58,7 +58,7 @@ pub fn format_markup_range_doc_buffer_sync(
     whitespace: u32,
     indent_blocks: bool,
     include_embeds: bool,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
     start: u32,
     end: u32,
 ) -> Result<FormatDocOutput, String> {
@@ -92,7 +92,7 @@ fn markup_options(
     whitespace: u32,
     indent_blocks: bool,
     include_embeds: bool,
-    options: Option<JsFormatterConfig>,
+    options: Option<JsDocOptions>,
 ) -> Result<MarkupInput, String> {
     let dialect = match dialect {
         0 => Dialect::Html,
@@ -109,14 +109,13 @@ fn markup_options(
         2 => HtmlWhitespaceSensitivity::Ignore,
         _ => return Err("invalid HTML whitespace sensitivity".into()),
     };
-    let js =
-        FormatOptions::try_from(options.unwrap_or_default()).map_err(|error| error.to_string())?;
-    let mut host = BuiltinFormatters::from(js);
+    let options = options.unwrap_or_default();
+    let mut host = BuiltinFormatters::from(options.syntax);
     host.markup.dialect = dialect;
     host.markup.html_whitespace_sensitivity = html_whitespace_sensitivity;
     host.markup.vue_indent_script_and_style = indent_blocks;
     Ok(MarkupInput {
-        session: FormatSession::new(js.into()),
+        session: FormatSession::for_document(options.line_ending),
         host,
         embedded: EmbeddedOptions {
             enabled: include_embeds,

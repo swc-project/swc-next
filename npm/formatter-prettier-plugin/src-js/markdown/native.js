@@ -7,14 +7,12 @@ import { getBinding } from "../load-binding.js";
 import { formatMarkdownDocBuffer } from "./format.js";
 
 export function formatRange(source, requested, options) {
-  const { start, end } = validateSourceRange(source, requested);
+  const selection = validateSourceRange(source, requested);
   const docBuffer = formatMarkdownDocBuffer(
-    getBinding().formatMarkdownRangeDocBufferSync,
+    getBinding(),
     source,
     options ?? {},
-    start,
-    end,
-    false,
+    selection,
   );
   const range = decodeRangeRecord(
     readDocument(docBuffer).labelData,

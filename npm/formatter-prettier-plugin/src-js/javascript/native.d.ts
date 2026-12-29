@@ -1,11 +1,9 @@
-/** Native JS/TS parser, syntax and layout options for one formatting request. */
+/** Parser and syntax options for a native JS/TS selection. */
 export interface FormatRangeOptions {
   lang?: "js" | "jsx" | "ts" | "tsx" | "dts" | "mts" | "cts";
   sourceType?: "script" | "module" | "commonjs" | "unambiguous";
   semanticErrors?: boolean;
-  lineWidth?: number;
-  indentStyle?: "tab" | "space";
-  indentWidth?: number;
+  /** Match the printer to preserve newlines in JSX attribute values. */
   lineEnding?: "lf" | "crlf" | "cr";
   semicolons?: "always" | "as-needed";
   quoteStyle?: "double" | "single";

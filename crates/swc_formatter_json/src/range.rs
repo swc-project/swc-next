@@ -112,7 +112,7 @@ pub fn format_range(
             doc.print(options.layout)
         } else {
             producer.print(
-                session.context(),
+                &session,
                 span_text(source, range),
                 options.syntax,
                 Some(position),

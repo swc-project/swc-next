@@ -49,13 +49,12 @@ test("reports YAML errors at UTF-16 source offsets", async () => {
   });
 });
 
-test("native YAML ranges preserve UTF-16 offsets and forward layout options", () => {
+test("native YAML ranges preserve UTF-16 offsets and defer indentation to the printer", () => {
   const source =
     '文:   1\r\nroot:\r\n  name:   {greeting: "😀"}\r\n  last:  2\r\n';
   const start = source.indexOf("😀") + 1;
   const selection = { start, end: start + 1 };
   const options = {
-    indentWidth: 4,
     singleQuote: true,
     bracketSpacing: false,
     trailingCommas: "none",
@@ -76,7 +75,7 @@ test("native YAML ranges preserve UTF-16 offsets and forward layout options", ()
   });
   assert.equal(formatRange(source, { start, end: start }), null);
   assert.throws(
-    () => formatRange(source, selection, { indentWidth: 65 }),
+    () => printRange(source, document, { indentWidth: 65 }),
     RangeError,
   );
   assert.throws(

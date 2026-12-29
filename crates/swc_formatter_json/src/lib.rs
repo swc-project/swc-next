@@ -99,9 +99,8 @@ pub struct FormatOptions {
 /// comments alone. Invalid input returns an error.
 pub fn format(source: &str, kind: SourceKind, options: FormatOptions) -> Result<String, Error> {
     let session = FormatSession::new(options.layout);
-    let context = session.context();
     let producer = JsonDocumentProducer::new(kind);
-    let mut output = producer.print(context, source, options.syntax, None)?;
+    let mut output = producer.print(&session, source, options.syntax, None)?;
     if source.starts_with('\u{feff}') {
         output.insert(0, '\u{feff}');
     }
@@ -134,19 +133,19 @@ impl JsonDocumentProducer {
 
     fn print<'a>(
         &self,
-        context: FormatContext<'a, '_>,
+        session: &'a FormatSession,
         source: &'a str,
         syntax: SyntaxOptions,
         position: Option<Position<'a>>,
     ) -> Result<String, Error> {
         match self.kind {
             SourceKind::Json | SourceKind::Jsonc => {
-                Formatter::print(context, source, self.kind, self.syntax(syntax), position)
+                Formatter::print(session, source, self.kind, self.syntax(syntax), position)
             }
             SourceKind::JsonStringify | SourceKind::PackageJson => stringify::print(
                 source,
                 self.sort_package_json(syntax),
-                context.print_options(),
+                session.print_options(),
             ),
         }
     }
@@ -347,14 +346,14 @@ impl<'a> Formatter<'a> {
     }
 
     fn print(
-        context: FormatContext<'a, '_>,
+        session: &'a FormatSession,
         source: &'a str,
         kind: SourceKind,
         syntax: SyntaxOptions,
         position: Option<Position<'a>>,
     ) -> Result<String, Error> {
-        let layout = context.print_options();
-        let mut tree = layout::Builder::new(context, source, syntax);
+        let layout = session.print_options();
+        let mut tree = layout::Builder::new(session.context(), source, syntax);
         let result = parse_with(source, ParseOptions::JSONC, &mut tree);
         let Some(doc) = tree.take_doc() else {
             if let Err(error) = result {

@@ -56,10 +56,6 @@ test("invalid API options are rejected before formatting", () => {
     TypeError,
   );
   assert.throws(
-    () => formatDocBufferSync("", script, { indentWidth: 65 }),
-    RangeError,
-  );
-  assert.throws(
     () => formatDocBufferSync("", script, { objectWrap: true }),
     TypeError,
   );
@@ -102,11 +98,7 @@ test("round-trips a native Doc inside a Prettier group", () => {
 test("reflows tuple indentation after a Prettier Doc round trip", () => {
   const source =
     "type X = [A, Ref<A, B> | AB extends null ? Result<K, V> : undefined];";
-  const native = formatDocBufferSync(
-    source,
-    { lang: "ts" },
-    { indentStyle: "space" },
-  );
+  const native = formatDocBufferSync(source, { lang: "ts" });
   const { doc } = decodeDoc(native);
   assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
   const returned = encodeDoc(doc).buffer;

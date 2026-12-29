@@ -17,10 +17,7 @@ import {
   formatJsonDocBufferSync,
 } from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
-import {
-  toFormatterConfig,
-  toParserConfig,
-} from "../src-js/javascript/options.js";
+import { toDocConfig, toParserConfig } from "../src-js/javascript/options.js";
 import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
@@ -157,7 +154,13 @@ async function formatSwcWithSwcFormatter(
   jsonParser,
 ) {
   const normalized = normalizeInput(source, options);
-  const config = toFormatterConfig(normalized.options);
+  const config = toDocConfig(normalized.options);
+  const layout = {
+    lineWidth: normalized.options.printWidth,
+    indentWidth: normalized.options.tabWidth,
+    indentStyle: normalized.options.useTabs ? "tab" : "space",
+    lineEnding: normalized.options.endOfLine,
+  };
   const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
   if (jsonParser) {
     const buffer = formatJsonDoc(
@@ -166,7 +169,7 @@ async function formatSwcWithSwcFormatter(
       jsonParser,
       { ...config, filepath },
     );
-    return bom + printDocBufferSync(buffer, config);
+    return bom + printDocBufferSync(buffer, layout);
   }
   let buffer = formatJsDoc(
     formatJsDocBufferSync,
@@ -184,7 +187,7 @@ async function formatSwcWithSwcFormatter(
     });
     buffer = encodeDoc(doc).buffer;
   }
-  return bom + printDocBufferSync(buffer, config);
+  return bom + printDocBufferSync(buffer, layout);
 }
 
 async function format(formatter) {

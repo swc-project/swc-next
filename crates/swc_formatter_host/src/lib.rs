@@ -21,7 +21,7 @@ mod range;
 use std::{fmt, range::Range};
 
 use swc_next_allocator::Allocator;
-use swc_next_formatter_core::{Doc, DocumentBufferError, PrintOptions};
+use swc_next_formatter_core::{Doc, DocumentBufferError, LineEnding, PrintOptions};
 
 pub use context::FormatContext;
 pub use embedded::{
@@ -87,6 +87,15 @@ impl FormatSession {
         }
     }
 
+    /// Creates a session for a host that prints the document separately.
+    /// Producers only need the target line ending to protect significant newlines.
+    pub fn for_document(line_ending: LineEnding) -> Self {
+        Self::new(PrintOptions {
+            line_ending,
+            ..Default::default()
+        })
+    }
+
     /// Returns the arena for document and producer storage.
     ///
     /// Arena allocations do not run destructors. Producers must release
@@ -95,7 +104,7 @@ impl FormatSession {
         &self.allocator
     }
 
-    /// Returns the shared layout options for document construction and printing.
+    /// Returns the session's options for final printing.
     pub fn print_options(&self) -> PrintOptions {
         self.print_options
     }

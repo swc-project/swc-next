@@ -47,8 +47,9 @@ export interface FormatEdit extends SourceRange {
 }
 
 /**
- * Print the replacement in its original line context. Pass the same source and
- * layout used for document production. A null or unchanged document yields null.
+ * Print the replacement in its original source. Width and indentation belong
+ * here. Match the producer's lineEnding for JSX attributes.
+ * A null or unchanged document yields null.
  */
 export declare function printRange(
   source: string,

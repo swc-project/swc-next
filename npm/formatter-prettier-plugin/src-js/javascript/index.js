@@ -17,7 +17,7 @@ import {
 } from "./templates.js";
 import { embedTemplate } from "./embed.js";
 import { formatDocument, formatJsDoc } from "./format.js";
-import { toFormatterConfig, toParserConfig } from "./options.js";
+import { toDocConfig, toParserConfig } from "./options.js";
 export { options } from "./options.js";
 
 function preprocess(node, options) {
@@ -25,7 +25,7 @@ function preprocess(node, options) {
   const binding = getBinding();
   const source = range?.source ?? node.source;
   const parserOptions = toParserConfig(node.lang, options.filepath);
-  const config = toFormatterConfig(options);
+  const config = toDocConfig(options);
   try {
     const includeEmbeds = options.embeddedLanguageFormatting !== "off";
     // Prettier identifies the enclosing plugin by its parser name.

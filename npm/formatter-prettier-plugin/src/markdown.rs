@@ -8,7 +8,7 @@ use swc_next_formatter::{
     BuiltinFormatters,
     bridge::{utf8_range, utf16_range_record},
 };
-use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions, Writer};
+use swc_next_formatter_core::{LineEnding, Writer};
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
     Dialect, EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
@@ -16,35 +16,19 @@ use swc_next_formatter_markdown::{
 };
 
 #[bridge(
-    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean",
+    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, includeEmbeds: boolean, mdx: boolean",
     ts_return_type = "Uint8Array"
 )]
 /// Produces a SWCD document with optional records for deferred Markdown blocks.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "The binding passes scalar options across the native and Wasm ABIs."
-)]
 pub fn format_markdown_doc_buffer_sync(
     source: String,
     prose_wrap: u32,
     single_quote: bool,
-    line_width: u32,
-    indent_width: u32,
-    use_tabs: bool,
-    line_ending: u32,
     include_embeds: bool,
     mdx: bool,
 ) -> Result<Vec<u8>, String> {
-    let (layout, options) = markdown_options(
-        mdx,
-        prose_wrap,
-        single_quote,
-        line_width,
-        indent_width,
-        use_tabs,
-        line_ending,
-    )?;
-    let session = FormatSession::new(layout);
+    let options = markdown_options(mdx, prose_wrap, single_quote)?;
+    let session = FormatSession::default();
     let context = session.context();
     if !include_embeds {
         let doc = context
@@ -64,7 +48,7 @@ pub fn format_markdown_doc_buffer_sync(
 }
 
 #[bridge(
-    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean",
+    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean, lineEnding: number",
     ts_return_type = "Uint8Array"
 )]
 /// Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds.
@@ -76,26 +60,21 @@ pub fn format_markdown_range_doc_buffer_sync(
     source: String,
     prose_wrap: u32,
     single_quote: bool,
-    line_width: u32,
-    indent_width: u32,
-    use_tabs: bool,
-    line_ending: u32,
     include_embeds: bool,
     mdx: bool,
     start: u32,
     end: u32,
     defer_embeds: bool,
+    line_ending: u32,
 ) -> Result<Vec<u8>, String> {
-    let (layout, options) = markdown_options(
-        mdx,
-        prose_wrap,
-        single_quote,
-        line_width,
-        indent_width,
-        use_tabs,
-        line_ending,
-    )?;
-    let session = FormatSession::new(layout);
+    let options = markdown_options(mdx, prose_wrap, single_quote)?;
+    // Native selections can format JSX attributes inside MDX or a code fence.
+    let session = FormatSession::for_document(match line_ending {
+        0 => LineEnding::Lf,
+        1 => LineEnding::CrLf,
+        2 => LineEnding::Cr,
+        _ => return Err("invalid Markdown line ending".into()),
+    });
     let requested = utf8_range(&source, start..end)?;
     let ast = options.parse(&source);
     let builtin = BuiltinFormatters::for_markdown(options);
@@ -129,40 +108,18 @@ fn markdown_options(
     mdx: bool,
     prose_wrap: u32,
     single_quote: bool,
-    line_width: u32,
-    indent_width: u32,
-    use_tabs: bool,
-    line_ending: u32,
-) -> Result<(PrintOptions, SyntaxOptions), String> {
+) -> Result<SyntaxOptions, String> {
     let prose_wrap = match prose_wrap {
         0 => ProseWrap::Preserve,
         1 => ProseWrap::Always,
         2 => ProseWrap::Never,
         _ => return Err("invalid Markdown prose wrap option".into()),
     };
-    let options = SyntaxOptions {
+    Ok(SyntaxOptions {
         dialect: if mdx { Dialect::Mdx } else { Dialect::Markdown },
         prose_wrap,
         single_quote,
-    };
-    let line_ending = match line_ending {
-        0 => LineEnding::Lf,
-        1 => LineEnding::CrLf,
-        2 => LineEnding::Cr,
-        _ => return Err("invalid Markdown line ending".into()),
-    };
-    let indent_width = u8::try_from(indent_width).map_err(|_| "invalid Markdown indent width")?;
-    let layout = PrintOptions {
-        line_width: u16::try_from(line_width).map_err(|_| "invalid Markdown line width")?,
-        indent_width: IndentWidth::try_from(indent_width).map_err(|error| error.to_string())?,
-        indent_style: if use_tabs {
-            IndentStyle::Tab
-        } else {
-            IndentStyle::Space
-        },
-        line_ending,
-    };
-    Ok((layout, options))
+    })
 }
 
 pub(crate) fn encode_block<'a>(

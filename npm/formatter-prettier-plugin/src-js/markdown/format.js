@@ -7,56 +7,43 @@ const fenceBlankLines = ["unindented", "trim", "preserve"];
 const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
 export function formatMarkdownDocBuffer(
-  formatBuffer,
+  binding,
   source,
   options = {},
-  ...rangeArgs
+  range,
+  deferEmbeds = false,
 ) {
   if (typeof source !== "string")
     throw new TypeError("source must be a string");
   const {
     proseWrap = "preserve",
     singleQuote = false,
-    lineWidth = 80,
-    indentStyle = "space",
-    indentWidth = 2,
-    lineEnding = "lf",
     includeEmbeds = true,
     dialect = "markdown",
   } = options;
   const mode = proseWrapModes.indexOf(proseWrap);
-  const ending = lineEndings.indexOf(lineEnding);
   if (mode < 0) throw new TypeError("invalid Markdown proseWrap");
-  if (ending < 0) throw new TypeError("invalid Markdown lineEnding");
   if (typeof singleQuote !== "boolean") {
     throw new TypeError("singleQuote must be a boolean");
   }
   if (typeof includeEmbeds !== "boolean") {
     throw new TypeError("includeEmbeds must be a boolean");
   }
-  if (!Number.isInteger(lineWidth) || lineWidth < 0 || lineWidth > 65535) {
-    throw new RangeError("invalid Markdown lineWidth");
-  }
-  if (!Number.isInteger(indentWidth) || indentWidth < 0 || indentWidth > 64) {
-    throw new RangeError("invalid Markdown indentWidth");
-  }
-  if (indentStyle !== "space" && indentStyle !== "tab") {
-    throw new TypeError("invalid Markdown indentStyle");
-  }
   if (dialect !== "markdown" && dialect !== "mdx") {
     throw new TypeError("invalid Markdown dialect");
   }
-  return formatBuffer(
-    source,
-    mode,
-    singleQuote,
-    lineWidth,
-    indentWidth,
-    indentStyle === "tab",
+  const args = [source, mode, singleQuote, includeEmbeds, dialect === "mdx"];
+  if (!range) return binding.formatMarkdownDocBufferSync(...args);
+
+  const { lineEnding = "lf" } = options;
+  const ending = lineEndings.indexOf(lineEnding);
+  if (ending < 0) throw new TypeError("invalid Markdown lineEnding");
+  return binding.formatMarkdownRangeDocBufferSync(
+    ...args,
+    range.start,
+    range.end,
+    deferEmbeds,
     ending,
-    includeEmbeds,
-    dialect === "mdx",
-    ...rangeArgs,
   );
 }
 

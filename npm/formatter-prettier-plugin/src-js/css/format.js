@@ -18,9 +18,6 @@ export function formatCssDoc(binding, source, options, range) {
     dialect = inferDialect(options.filepath),
     singleQuote = false,
     trailingCommas = "all",
-    lineWidth = 80,
-    indentWidth = 2,
-    indentStyle = "space",
     includeEmbeds = true,
   } = options;
   const mode = dialects.indexOf(dialect);
@@ -29,23 +26,13 @@ export function formatCssDoc(binding, source, options, range) {
     throw new TypeError("singleQuote must be a boolean");
   if (!["all", "es5", "none"].includes(trailingCommas))
     throw new TypeError("invalid trailingCommas");
-  if (!Number.isInteger(lineWidth) || lineWidth < 0 || lineWidth > 65535)
-    throw new RangeError("invalid stylesheet lineWidth");
-  if (!Number.isInteger(indentWidth) || indentWidth < 0 || indentWidth > 64)
-    throw new RangeError("invalid stylesheet indentWidth");
-  if (
-    !["space", "tab"].includes(indentStyle) ||
-    typeof includeEmbeds !== "boolean"
-  )
-    throw new TypeError("invalid stylesheet layout options");
+  if (typeof includeEmbeds !== "boolean")
+    throw new TypeError("includeEmbeds must be a boolean");
   const args = [
     source,
     mode,
     singleQuote,
     trailingCommas !== "none",
-    lineWidth,
-    indentWidth,
-    indentStyle === "tab",
     includeEmbeds,
   ];
   const result = range
