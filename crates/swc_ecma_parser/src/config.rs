@@ -2,6 +2,23 @@ use swc_next_ecma_ast::{AstCtx, Diagnostic};
 
 use crate::parser::{FragmentContext, ParseReturn, Parser};
 
+/// Compile-time configuration for [`Parser`] (for example, whether tokens are collected).
+///
+/// # Monomorphization sharing
+///
+/// Because [`Parser`] is generic over `C: ParserConfig`, calling a generic parsing entry point
+/// directly from downstream crates causes rustc to monomorphize a separate copy of the parser
+/// inside each calling crate. Even with fat LTO, distinct per-crate instantiations are not
+/// always merged, which significantly bloats binaries that link multiple parser callers (such
+/// as `swc_next`, `swc_next_ecma_minifier`, `swc_next_formatter_js`, and
+/// `swc_next_markdown_parser`).
+///
+/// To keep a single shared instantiation per built-in config inside `swc_next_ecma_parser`,
+/// every public parsing entry point on [`Parser`] dispatches through a `#[doc(hidden)]` method
+/// on this trait that has concrete overrides on [`TokenParserConfig`] and
+/// [`NoTokenParserConfig`]. New public parsing entry points on [`Parser`] must follow the same
+/// pattern; leaving an entry point generic causes its downstream callers to emit an extra copy
+/// of the parser alongside the shared one.
 pub trait ParserConfig: Clone {
     fn tokens(&self) -> bool;
 
