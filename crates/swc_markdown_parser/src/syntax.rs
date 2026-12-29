@@ -54,8 +54,9 @@ pub enum SyntaxKind {
     Term,
     Description,
     Math {
-        /// Block math or an inline span delimited by two or more dollars.
-        display: bool,
+        /// True for a math block, including inside a list or quote. Inline math
+        /// stays inline at any delimiter width. See [`crate::Event::parts`] for the markers.
+        block: bool,
     },
     /// A character reference emitted when [`crate::Sink::ENTITY_EVENTS`] is set.
     Entity,

@@ -296,6 +296,7 @@ pub enum InlineExtension {
         label: Span,
     },
     Math {
+        /// Number of dollar signs in each delimiter.
         width: u32,
     },
     /// A JSX tag, including its attributes.
@@ -985,11 +986,11 @@ mod tests {
     fn mdx_extensions() {
         let mut mdx = mdx_options();
         let source = "See $x^{a*b*c}$ and {value}";
-        assert!(spans(source, mdx, SyntaxKind::Math { display: false }).is_empty());
+        assert!(spans(source, mdx, SyntaxKind::Math { block: false }).is_empty());
 
         mdx.syntax.extensions.inline_math = InlineMath::SingleOrMore;
         assert_eq!(
-            spans(source, mdx, SyntaxKind::Math { display: false }),
+            spans(source, mdx, SyntaxKind::Math { block: false }),
             ["$x^{a*b*c}$"]
         );
         assert_eq!(spans(source, mdx, SyntaxKind::MdxExpression), ["{value}"]);
@@ -1016,20 +1017,24 @@ mod tests {
     fn math_delimiters() {
         let mut options = ParseOptions::default();
         let source = "a $x$ and $$y$$ and $$$x $$ y$$$";
-        let inline = SyntaxKind::Math { display: false };
-        let display = SyntaxKind::Math { display: true };
+        let inline = SyntaxKind::Math { block: false };
+        let block = SyntaxKind::Math { block: true };
         assert!(spans(source, options, inline).is_empty());
-        assert!(spans(source, options, display).is_empty());
+        assert!(spans(source, options, block).is_empty());
 
         options.syntax.extensions.inline_math = InlineMath::DoubleOrMore;
-        assert!(spans(source, options, inline).is_empty());
-        assert_eq!(spans(source, options, display), ["$$y$$", "$$$x $$ y$$$"]);
+        assert_eq!(spans(source, options, inline), ["$$y$$", "$$$x $$ y$$$"]);
+        assert!(spans(source, options, block).is_empty());
 
         options.syntax.extensions.inline_math = InlineMath::SingleOrMore;
-        assert_eq!(spans(source, options, inline), ["$x$"]);
+        assert_eq!(
+            spans(source, options, inline),
+            ["$x$", "$$y$$", "$$$x $$ y$$$"]
+        );
+
         let mut markers = Vec::new();
         parse("see $$$x$$$", options, |event| {
-            if event.kind == EventKind::Token(display) {
+            if event.kind == EventKind::Token(inline) {
                 for part in event.parts(&mut Vec::new()) {
                     markers.push(part.span);
                 }
@@ -1041,14 +1046,19 @@ mod tests {
         let parsed = blocks(source, options);
         assert!(matches!(parsed.blocks[0], BlockEvent::Paragraph));
 
-        options.syntax.extensions.inline_math = InlineMath::Off;
         options.syntax.extensions.block_math = BlockMath::Paired;
-        assert_eq!(spans(source, options, display), [source]);
-        assert!(spans("a $$x$$", options, display).is_empty());
-        assert!(spans("$$ title\nx", options, display).is_empty());
+        assert_eq!(spans(source, options, block), [source]);
+
+        let mixed = "> see $$x$$\n>\n> $$\n> y\n> $$";
+        assert_eq!(spans(mixed, options, inline), ["$$x$$"]);
+        assert_eq!(spans(mixed, options, block), ["$$\n> y\n> $$"]);
+
+        options.syntax.extensions.inline_math = InlineMath::Off;
+        assert!(spans("a $$x$$", options, inline).is_empty());
+        assert!(spans("$$ title\nx", options, block).is_empty());
 
         options.syntax.extensions.block_math = BlockMath::Fenced;
-        assert_eq!(spans("$$ title\nx", options, display), ["$$ title\nx"]);
+        assert_eq!(spans("$$ title\nx", options, block), ["$$ title\nx"]);
     }
 
     #[test]
