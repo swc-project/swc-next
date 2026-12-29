@@ -81,6 +81,15 @@ impl<'ast> RecordedCollection<'ast> {
     }
 }
 
+/// Inspect only the syntax inside source parentheses. This says nothing
+/// about whether the formatter may remove them.
+pub(super) fn unparenthesized(ast: &Ast<'_>, mut expr: Expr) -> Expr {
+    while let ExprData::ParenthesizedExpression(pair) = ast.expr_data(expr) {
+        expr = pair.expression(ast);
+    }
+    expr
+}
+
 fn is_single_token_value(data: ExprData) -> bool {
     matches!(
         data,

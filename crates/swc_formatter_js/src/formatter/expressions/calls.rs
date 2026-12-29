@@ -9,7 +9,6 @@ use super::{
     JsxCallbackContext, MemberLayout, TailOwner,
 };
 use crate::formatter::comments::{CommentBinding, ExpressionTail};
-use crate::formatter::literals::StringContext;
 use crate::formatter::suppression::ContentMode;
 use crate::formatter::types::generics::CallTypeArgumentLayout;
 use crate::{FormatError, document::Writer};
@@ -140,8 +139,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     rhs_text_is_short(ast.get_utf8(literal.pattern(ast)), MAX_SHORT_ARGUMENT_UTF16)
                 }
                 ExprData::StringLiteral(literal) => {
-                    let text = self.string_literal_text(literal, StringContext::Expression);
-                    rhs_text_is_short(&text, MAX_SHORT_ARGUMENT_UTF16)
+                    self.string_argument_is_short(literal, MAX_SHORT_ARGUMENT_UTF16)
                 }
                 ExprData::TemplateLiteral(template) => {
                     self.single_template_raw(template).is_some_and(|raw| {
