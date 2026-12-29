@@ -1,9 +1,7 @@
 //! Index source-ordered regions without allocating a children list per element.
 //! Retain text whitespace. Tags and attribute values own their source spans,
 //! so the index only needs their structural children and closing markers.
-use swc_next_markup_parser::{
-    Event, EventKind, ParseOptions, Sink, Span, parse_fragment_with, parse_with, span_text,
-};
+use swc_next_markup_parser::{Event, EventKind, ParseOptions, Sink, Span, span_text};
 
 use crate::{Dialect, K, S};
 
@@ -151,9 +149,9 @@ pub(super) fn parse(source: &str, dialect: Dialect, fragment: bool) -> Vec<Entry
     };
     let options = ParseOptions { dialect };
     if fragment {
-        parse_fragment_with(source, options, &mut index);
+        swc_next_markup_parser::parse_fragment(source, options, &mut index);
     } else {
-        parse_with(source, options, &mut index);
+        swc_next_markup_parser::parse(source, options, &mut index);
     }
     if index.nodes.len() == MAX_ENTRIES {
         // Discard the partial index and let the caller preserve the entire source.

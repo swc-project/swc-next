@@ -262,9 +262,13 @@ mod parser_benches {
 
     #[inline(never)]
     fn parse_markup(source: &str, dialect: MarkupDialect) {
-        markup_parser::parse(source, markup_parser::ParseOptions { dialect }, |event| {
-            black_box(event);
-        });
+        markup_parser::parse(
+            source,
+            markup_parser::ParseOptions { dialect },
+            markup_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     markup_benchmark! {

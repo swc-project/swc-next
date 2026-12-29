@@ -8,6 +8,7 @@ repository.workspace = true
 version              = "0.13.0"
 
 [dependencies]
-memchr        = { workspace = true }
-smallvec      = { workspace = true, features = ["union"] }
-swc_next_simd = { workspace = true, features = ["memchr"] }
+memchr                = { workspace = true }
+smallvec              = { workspace = true, features = ["union"] }
+swc_next_event_parser = { workspace = true }
+swc_next_simd         = { workspace = true, features = ["memchr"] }

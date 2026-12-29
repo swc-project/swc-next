@@ -2,7 +2,7 @@
 
 use super::{
     AttributeSyntax, Attributes, ChildNamespace, Element, Grammar, Interpolation, Open, Parser, S,
-    Sink, TagSyntax, html, space,
+    TagSyntax, html, space,
 };
 
 pub(super) enum Vue {
@@ -63,12 +63,15 @@ impl Grammar for Vue {
         }
     }
 
-    fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
+    fn template<E, T: FnMut(crate::Event) -> Result<(), E>>(
+        &mut self,
+        p: &mut Parser<'_, T>,
+    ) -> Result<bool, E> {
         if !p.rest().starts_with("{{") {
-            return false;
+            return Ok(false);
         }
-        p.interpolation(Interpolation::Vue);
-        true
+        p.interpolation(Interpolation::Vue)?;
+        Ok(true)
     }
 
     fn attribute_name(text: &str) -> &str {

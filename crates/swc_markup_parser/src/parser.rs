@@ -13,7 +13,8 @@ mod vue;
 mod xml;
 
 use crate::{
-    Dialect, ErrorKind as Error, Namespace, ParseOptions, Sink, SyntaxKind as S, TokenKind as K,
+    Dialect, ErrorKind as Error, Namespace, ParseOptions, Response, Sink, SyntaxKind as S,
+    TokenKind as K,
 };
 use attributes::{AttributeSyntax, Attributes, TrailingSlash};
 use cursor::{entity, scan_name, space, spaces};
@@ -22,54 +23,60 @@ use foreign::ChildNamespace;
 use stack::{Context, Open};
 use tags::{Content, Element, TagSyntax};
 
-/// Parse a file using a custom [Sink]. All regions are balanced even after
+/// Parse a file. Completed streams have balanced regions even after
 /// errors. At 256 nested regions the remaining input is one invalid token.
 ///
 /// # Panics
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized)) {
-    parse(source, options, S::Document, sink);
+pub fn parse<R: Response>(source: &str, options: ParseOptions, sink: impl Sink<R>) -> R {
+    R::from_result(document(source, options, S::Document, crate::emitter(sink)))
 }
 
-/// Parse template contents with no component file envelope.
+/// Parse template contents outside a file envelope. Vue starts in template
+/// mode and Astro treats a leading `---` as ordinary text.
 ///
 /// # Panics
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_fragment_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized)) {
-    parse(source, options, S::Fragment, sink);
+pub fn parse_fragment<R: Response>(source: &str, options: ParseOptions, sink: impl Sink<R>) -> R {
+    R::from_result(document(source, options, S::Fragment, crate::emitter(sink)))
 }
 
-fn parse(source: &str, options: ParseOptions, root: S, sink: &mut (impl Sink + ?Sized)) {
+fn document<E>(
+    source: &str,
+    options: ParseOptions,
+    root: S,
+    emit: impl FnMut(crate::Event) -> Result<(), E>,
+) -> Result<(), E> {
     u32::try_from(source.len()).expect("markup source exceeds u32::MAX bytes");
     let mut p = Parser {
         source,
-        sink,
+        emit,
         pos: 0,
         stack: Vec::new(),
         context: Context::TEMPLATE,
         boundaries: Default::default(),
     };
-    p.start(root);
+    p.start(root)?;
     if source.starts_with('\u{feff}') {
-        p.take(K::Bom, '\u{feff}'.len_utf8());
+        p.take(K::Bom, '\u{feff}'.len_utf8())?;
     }
     match options.dialect {
-        Dialect::Html => p.children(html::Html { root }),
-        Dialect::Xml => p.children(xml::Xml),
-        Dialect::Vue => p.children(vue::Vue::new(root)),
-        Dialect::Astro => p.astro(root),
-        Dialect::Svelte => p.children(svelte::Svelte),
-        Dialect::Angular => p.children(angular::Angular),
+        Dialect::Html => p.children(html::Html { root })?,
+        Dialect::Xml => p.children(xml::Xml)?,
+        Dialect::Vue => p.children(vue::Vue::new(root))?,
+        Dialect::Astro => p.astro(root)?,
+        Dialect::Svelte => p.children(svelte::Svelte)?,
+        Dialect::Angular => p.children(angular::Angular)?,
     }
-    p.unwind(0);
-    p.end(root);
+    p.unwind(0)?;
+    p.end(root)
 }
 
-struct Parser<'a, 's, T: ?Sized> {
+struct Parser<'a, T> {
     source: &'a str,
-    sink: &'s mut T,
+    emit: T,
     pos: usize,
     stack: Vec<Open<'a>>,
     context: Context,
@@ -109,8 +116,11 @@ trait Grammar: Sized {
         false
     }
 
-    fn template<T: Sink + ?Sized>(&mut self, _p: &mut Parser<'_, '_, T>) -> bool {
-        false
+    fn template<E, T: FnMut(crate::Event) -> Result<(), E>>(
+        &mut self,
+        _p: &mut Parser<'_, T>,
+    ) -> Result<bool, E> {
+        Ok(false)
     }
 
     fn next_delimiter(bytes: &[u8]) -> Option<usize> {
@@ -132,36 +142,35 @@ trait Grammar: Sized {
     fn attribute_value(_attrs: &mut Attributes, _name: &str, _value: Option<&[u8]>) {}
 }
 
-impl<T: Sink + ?Sized> Parser<'_, '_, T> {
-    fn children<G: Grammar>(&mut self, mut grammar: G) {
+impl<E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'_, T> {
+    fn children<G: Grammar>(&mut self, mut grammar: G) -> Result<(), E> {
         self.context = G::ROOT;
         while self.pos < self.source.len() {
             if self.stack.len() >= 256 {
-                self.error(Error::NestingLimit);
-                self.take(K::Invalid, self.rest().len());
-                break;
+                self.error(Error::NestingLimit)?;
+                return self.take(K::Invalid, self.rest().len());
             }
             let before = self.pos;
-            self.child(&mut grammar);
+            self.child(&mut grammar)?;
             debug_assert!(self.pos > before);
         }
+        Ok(())
     }
 
-    fn child<G: Grammar>(&mut self, grammar: &mut G) {
+    fn child<G: Grammar>(&mut self, grammar: &mut G) -> Result<(), E> {
         let rest = self.rest_bytes();
         // Keep literal grammars known at compile time at every depth.
         let literal = G::ROOT.literal || self.context.literal;
         // A template can resume in code or an ICU case header before the
         // next byte has any meaning as markup.
-        if !literal && grammar.template(self) {
-            return;
+        if !literal && grammar.template(self)? {
+            return Ok(());
         }
-        if rest.starts_with(b"<") && self.markup(grammar) {
-            return;
+        if rest.starts_with(b"<") && self.markup(grammar)? {
+            return Ok(());
         }
         if let Some(n) = entity(rest) {
-            self.take(K::Entity, n);
-            return;
+            return self.take(K::Entity, n);
         }
         // Consume a character even when an opener was literal. Delimiters
         // are ASCII, so the next match is always on a character boundary.
@@ -171,6 +180,6 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         } else {
             G::next_delimiter(bytes)
         };
-        self.take(K::Text, n.map_or(rest.len(), |n| n + 1));
+        self.take(K::Text, n.map_or(rest.len(), |n| n + 1))
     }
 }

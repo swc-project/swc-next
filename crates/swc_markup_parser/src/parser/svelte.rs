@@ -1,6 +1,6 @@
 use super::{
     AttributeSyntax, Attributes, ChildNamespace, Content, Element, Error, Grammar, Interpolation,
-    K, Namespace, Open, Parser, S, Sink, TrailingSlash, html,
+    K, Namespace, Open, Parser, S, TrailingSlash, html,
 };
 use crate::BlockKind as Block;
 
@@ -49,12 +49,15 @@ impl Grammar for Svelte {
         (open == "tfoot" && next == "tbody") || html::closes(open, next)
     }
 
-    fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
+    fn template<E, T: FnMut(crate::Event) -> Result<(), E>>(
+        &mut self,
+        p: &mut Parser<'_, T>,
+    ) -> Result<bool, E> {
         if !p.rest().starts_with('{') {
-            return false;
+            return Ok(false);
         }
-        p.svelte_tag();
-        true
+        p.svelte_tag()?;
+        Ok(true)
     }
 
     fn directive(_attrs: &mut Attributes, name: &str, _tail: &str) -> bool {
@@ -100,8 +103,8 @@ fn spaces(text: &str) -> usize {
     text.len() - text.trim_start_matches(whitespace).len()
 }
 
-impl<T: Sink + ?Sized> Parser<'_, '_, T> {
-    fn svelte_tag(&mut self) {
+impl<E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'_, T> {
+    fn svelte_tag(&mut self) -> Result<(), E> {
         let rest = self.rest();
         // Legacy templates allow whitespace between the brace and marker.
         // Leave it in the expression for ordinary interpolations.
@@ -114,8 +117,8 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         let word = &tail[..len];
         match marker {
             b'#' if let Some(kind) = block(word) => {
-                self.start(S::Block(kind));
-                self.svelte_header(S::BlockHeader, gap, len);
+                self.start(S::Block(kind))?;
+                self.svelte_header(S::BlockHeader, gap, len)?;
                 self.stack.push(Open::Block(kind));
             }
             b'/' if let Some(kind) = block(word)
@@ -126,18 +129,18 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                     .iter()
                     .rposition(|f| matches!(*f, Open::Block(k) if k == kind));
                 if let Some(i) = target {
-                    self.unwind(i + 1);
+                    self.unwind(i + 1)?;
                 } else {
-                    self.error(Error::UnexpectedBlock);
+                    self.error(Error::UnexpectedBlock)?;
                 }
-                self.start(S::BlockEnd);
-                self.svelte_marker(gap, len);
-                self.take(K::Whitespace, spaces(self.rest()));
-                self.take(K::Delimiter, 1);
-                self.end(S::BlockEnd);
+                self.start(S::BlockEnd)?;
+                self.svelte_marker(gap, len)?;
+                self.take(K::Whitespace, spaces(self.rest()))?;
+                self.take(K::Delimiter, 1)?;
+                self.end(S::BlockEnd)?;
                 if target.is_some() {
                     self.pop();
-                    self.end(S::Block(kind));
+                    self.end(S::Block(kind))?;
                 }
             }
             b':' => {
@@ -149,9 +152,9 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                             | (Open::Block(Block::Await), "then" | "catch")
                     )
                 {
-                    self.unwind(i + 1);
+                    self.unwind(i + 1)?;
                 } else {
-                    self.error(Error::UnexpectedBlock);
+                    self.error(Error::UnexpectedBlock)?;
                 }
                 // The condition starts after both keywords. Leaving `if` in
                 // the expression would make a leading regexp look like division.
@@ -165,28 +168,29 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                 } else {
                     len
                 };
-                self.svelte_header(S::BlockHeader, gap, len);
+                self.svelte_header(S::BlockHeader, gap, len)?;
             }
-            b'@' => self.svelte_header(S::SpecialTag, gap, len),
-            _ => self.interpolation(Interpolation::Braces),
+            b'@' => self.svelte_header(S::SpecialTag, gap, len)?,
+            _ => self.interpolation(Interpolation::Braces)?,
         }
+        Ok(())
     }
 
-    fn svelte_marker(&mut self, gap: usize, len: usize) {
+    fn svelte_marker(&mut self, gap: usize, len: usize) -> Result<(), E> {
         if gap == 0 {
-            self.take(K::Delimiter, 2);
+            self.take(K::Delimiter, 2)?;
         } else {
-            self.take(K::Delimiter, 1);
-            self.take(K::Whitespace, gap);
-            self.take(K::Delimiter, 1);
+            self.take(K::Delimiter, 1)?;
+            self.take(K::Whitespace, gap)?;
+            self.take(K::Delimiter, 1)?;
         }
-        self.take(K::Keyword, len);
+        self.take(K::Keyword, len)
     }
 
-    fn svelte_header(&mut self, kind: S, gap: usize, len: usize) {
-        self.start(kind);
-        self.svelte_marker(gap, len);
-        self.expression_after("}", spaces(self.rest()));
-        self.end(kind);
+    fn svelte_header(&mut self, kind: S, gap: usize, len: usize) -> Result<(), E> {
+        self.start(kind)?;
+        self.svelte_marker(gap, len)?;
+        self.expression_after("}", spaces(self.rest()))?;
+        self.end(kind)
     }
 }

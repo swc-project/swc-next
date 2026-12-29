@@ -156,7 +156,13 @@ pub const MARKDOWN_RANGE: Case = Case {
 
 pub const MARKUP_PARSE: Case = Case {
     input: html_elements,
-    run: |source| swc_next_markup_parser::parse(source, Default::default(), consume),
+    run: |source| {
+        swc_next_markup_parser::parse(
+            source,
+            Default::default(),
+            swc_next_markup_parser::events(consume),
+        )
+    },
 };
 
 pub const MARKUP_FORMAT: Case = Case {
@@ -173,19 +179,27 @@ pub const MARKUP_RECOVERY: Case = Case {
         let source = format!("<template>{elements}</template>");
         #[cfg(debug_assertions)]
         {
-            use swc_next_markup_parser::{ErrorKind, EventKind, ParseOptions, parse};
+            use swc_next_markup_parser::{ErrorKind, EventKind, ParseOptions, events, parse};
             let mut errors = 0;
-            parse(&source, ParseOptions::VUE, |event| {
-                if event.kind == EventKind::Error(ErrorKind::UnterminatedExpression) {
-                    errors += 1;
-                }
-            });
+            parse(
+                &source,
+                ParseOptions::VUE,
+                events(|event| {
+                    if event.kind == EventKind::Error(ErrorKind::UnterminatedExpression) {
+                        errors += 1;
+                    }
+                }),
+            );
             assert_eq!(errors, n);
         }
         source
     },
     run: |source| {
-        swc_next_markup_parser::parse(source, swc_next_markup_parser::ParseOptions::VUE, consume)
+        swc_next_markup_parser::parse(
+            source,
+            swc_next_markup_parser::ParseOptions::VUE,
+            swc_next_markup_parser::events(consume),
+        )
     },
 };
 

@@ -1,6 +1,6 @@
 use super::{
-    AttributeSyntax, Attributes, Error, Grammar, Interpolation, K, Open, Parser, S, Sink,
-    scan_name, space, spaces,
+    AttributeSyntax, Attributes, Error, Grammar, Interpolation, K, Open, Parser, S, scan_name,
+    space, spaces,
 };
 use crate::BlockKind as Block;
 
@@ -15,22 +15,25 @@ impl Grammar for Angular {
         ..AttributeSyntax::PLAIN
     };
 
-    fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
+    fn template<E, T: FnMut(crate::Event) -> Result<(), E>>(
+        &mut self,
+        p: &mut Parser<'_, T>,
+    ) -> Result<bool, E> {
         if matches!(p.stack.last(), Some(Open::Expansion)) {
-            p.expansion_case();
-            return true;
+            p.expansion_case()?;
+            return Ok(true);
         }
         let text = p.rest();
-        match text.as_bytes()[0] {
-            b'@' => p.control(&text[1..]),
+        Ok(match text.as_bytes()[0] {
+            b'@' => p.control(&text[1..])?,
             b'{' if text.starts_with("{{") => {
-                p.interpolation(Interpolation::Angular);
+                p.interpolation(Interpolation::Angular)?;
                 true
             }
-            b'{' => p.expansion(&text[1..]),
-            b'}' => p.close_brace(),
+            b'{' => p.expansion(&text[1..])?,
+            b'}' => p.close_brace()?,
             _ => false,
-        }
+        })
     }
 
     fn next_delimiter(bytes: &[u8]) -> Option<usize> {
@@ -76,13 +79,13 @@ impl Grammar for Angular {
     }
 }
 
-impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
+impl<'a, E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'a, T> {
     /// Angular finds the HTML value boundary before interpreting the
     /// interpolation. A missing closing brace must not hide the next tag.
-    pub(super) fn angular_attribute_value(&mut self, first: u8) -> &'a [u8] {
+    pub(super) fn angular_attribute_value(&mut self, first: u8) -> Result<&'a [u8], E> {
         let quoted = matches!(first, b'"' | b'\'');
         if quoted {
-            self.take(K::Quote, 1);
+            self.take(K::Quote, 1)?;
         }
         let bytes = self.rest_bytes();
         let start = self.pos;
@@ -90,10 +93,10 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             // Consume plain text up to the closing quote in one pass.
             // Only the remaining entities and interpolations need a limit.
             let prefix = memchr::memchr3(first, b'&', b'{', bytes).unwrap_or(bytes.len());
-            self.take(K::AttributeText, prefix);
+            self.take(K::AttributeText, prefix)?;
             if bytes.get(prefix) == Some(&first) {
-                self.take(K::Quote, 1);
-                return &bytes[..prefix];
+                self.take(K::Quote, 1)?;
+                return Ok(&bytes[..prefix]);
             }
             memchr::memchr(first, &bytes[prefix..]).map_or(bytes.len(), |n| prefix + n)
         } else {
@@ -102,29 +105,30 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                 .unwrap_or(bytes.len())
         };
         let end = start + len;
-        while let Some(delimiter) =
-            self.text_before_interpolation(K::AttributeText, end, Angular::INTERPOLATION, |bytes| {
-                memchr::memchr2(b'&', b'{', bytes)
-            })
-        {
+        while let Some(delimiter) = self.text_before_interpolation(
+            K::AttributeText,
+            end,
+            Angular::INTERPOLATION,
+            |bytes| memchr::memchr2(b'&', b'{', bytes),
+        )? {
             let Some(n) = self.interpolation_len(delimiter, end) else {
                 // Angular retains an incomplete attribute interpolation as text.
-                self.take(K::AttributeText, end - self.pos);
+                self.take(K::AttributeText, end - self.pos)?;
                 break;
             };
-            self.emit_interpolation(delimiter, Some(n), end);
+            self.emit_interpolation(delimiter, Some(n), end)?;
         }
         if quoted {
             if len == bytes.len() {
-                self.error(Error::UnterminatedAttribute);
+                self.error(Error::UnterminatedAttribute)?;
             } else {
-                self.take(K::Quote, 1);
+                self.take(K::Quote, 1)?;
             }
         }
-        &bytes[..len]
+        Ok(&bytes[..len])
     }
 
-    fn control(&mut self, tail: &str) -> bool {
+    fn control(&mut self, tail: &str) -> Result<bool, E> {
         let mut len = tail.bytes().take_while(u8::is_ascii_alphabetic).count();
         let word = &tail[..len];
         if tail
@@ -132,7 +136,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             .get(len)
             .is_some_and(|&b| !matches!(b, b'(' | b'{') && !space(b))
         {
-            return false;
+            return Ok(false);
         }
         let kind = match word {
             "if" => Block::If,
@@ -161,18 +165,18 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             "loading" => Block::Loading,
             "error" => Block::Error,
             "let" => {
-                self.start(S::LetDeclaration);
-                self.take(K::Keyword, len + 1);
-                self.expression(";");
-                self.end(S::LetDeclaration);
-                return true;
+                self.start(S::LetDeclaration)?;
+                self.take(K::Keyword, len + 1)?;
+                self.expression(";")?;
+                self.end(S::LetDeclaration)?;
+                return Ok(true);
             }
             _ => {
                 let rest = &tail[len + spaces(&tail[len..])..];
                 if !word.is_empty() && rest.starts_with(['(', '{']) {
-                    self.error(Error::UnexpectedBlock);
+                    self.error(Error::UnexpectedBlock)?;
                 }
-                return false;
+                return Ok(false);
             }
         };
 
@@ -181,72 +185,72 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         let never = kind == Block::Default && header.starts_with("never");
         let case = matches!(kind, Block::Case | Block::Default);
         if !header.starts_with(['(', '{']) && !never && !(case && case_label(header)) {
-            return false;
+            return Ok(false);
         }
-        self.start(S::Block(kind));
-        self.start(S::BlockHeader);
-        self.take(K::Keyword, len + 1);
-        self.whitespace();
+        self.start(S::Block(kind))?;
+        self.start(S::BlockHeader)?;
+        self.take(K::Keyword, len + 1)?;
+        self.whitespace()?;
         if never {
-            self.expression(";");
-            self.end(S::BlockHeader);
-            self.end(S::Block(kind));
-            return true;
+            self.expression(";")?;
+            self.end(S::BlockHeader)?;
+            self.end(S::Block(kind))?;
+            return Ok(true);
         }
         if header.starts_with('(') {
-            self.take(K::Delimiter, 1);
-            self.expression(")");
-            self.whitespace();
+            self.take(K::Delimiter, 1)?;
+            self.expression(")")?;
+            self.whitespace()?;
         }
         if self.rest().starts_with('{') {
-            self.take(K::Delimiter, 1);
-            self.end(S::BlockHeader);
+            self.take(K::Delimiter, 1)?;
+            self.end(S::BlockHeader)?;
             self.stack.push(Open::Block(kind));
         } else {
             // Consecutive switch labels share the body of the final label.
             if !case || !case_label(self.rest()) {
-                self.error(Error::UnclosedBlock);
+                self.error(Error::UnclosedBlock)?;
             }
-            self.end(S::BlockHeader);
-            self.end(S::Block(kind));
+            self.end(S::BlockHeader)?;
+            self.end(S::Block(kind))?;
         }
-        true
+        Ok(true)
     }
 
-    fn close_brace(&mut self) -> bool {
+    fn close_brace(&mut self) -> Result<bool, E> {
         let Some(i) = self
             .stack
             .iter()
             .rposition(|f| matches!(f, Open::Block(_) | Open::Case))
         else {
-            return false;
+            return Ok(false);
         };
-        self.unwind(i + 1);
+        self.unwind(i + 1)?;
         match self.pop() {
             Open::Case => {
-                self.take(K::Delimiter, 1);
-                self.end(S::ExpansionCase);
+                self.take(K::Delimiter, 1)?;
+                self.end(S::ExpansionCase)?;
             }
             Open::Block(kind) => {
-                self.start(S::BlockEnd);
-                self.take(K::Delimiter, 1);
-                self.end(S::BlockEnd);
-                self.end(S::Block(kind));
+                self.start(S::BlockEnd)?;
+                self.take(K::Delimiter, 1)?;
+                self.end(S::BlockEnd)?;
+                self.end(S::Block(kind))?;
             }
             _ => unreachable!(),
         }
-        true
+        Ok(true)
     }
 
     /// A message has two comma-separated header fields followed by cases.
     /// Nested messages and interpolation in case bodies use the ordinary
     /// template parser.
-    fn expansion(&mut self, tail: &str) -> bool {
+    fn expansion(&mut self, tail: &str) -> Result<bool, E> {
         let Some(first) = tail.find([',', '{', '}', '<']) else {
-            return false;
+            return Ok(false);
         };
         if !tail[first..].starts_with(',') {
-            return false;
+            return Ok(false);
         }
         let start = first + 1 + spaces(&tail[first + 1..]);
         let len = tail[start..]
@@ -257,53 +261,51 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             &tail[start..start + len],
             "plural" | "select" | "selectordinal"
         ) {
-            return false;
+            return Ok(false);
         }
         let end = start + len + spaces(&tail[start + len..]);
         if !tail[end..].starts_with(',') {
-            return false;
+            return Ok(false);
         }
-        self.start(S::Expansion);
-        self.take(K::Delimiter, 1);
-        self.take(K::Expression, first);
-        self.take(K::Delimiter, 1);
-        self.whitespace();
-        self.take(K::Keyword, len);
-        self.whitespace();
-        self.take(K::Delimiter, 1);
+        self.start(S::Expansion)?;
+        self.take(K::Delimiter, 1)?;
+        self.take(K::Expression, first)?;
+        self.take(K::Delimiter, 1)?;
+        self.whitespace()?;
+        self.take(K::Keyword, len)?;
+        self.whitespace()?;
+        self.take(K::Delimiter, 1)?;
         self.stack.push(Open::Expansion);
-        true
+        Ok(true)
     }
 
-    fn expansion_case(&mut self) {
+    fn expansion_case(&mut self) -> Result<(), E> {
         let text = self.rest();
         let gap = spaces(text);
         if gap > 0 {
-            self.take(K::Whitespace, gap);
-            return;
+            return self.take(K::Whitespace, gap);
         }
         if text.starts_with('}') {
-            self.take(K::Delimiter, 1);
+            self.take(K::Delimiter, 1)?;
             self.pop();
-            self.end(S::Expansion);
-            return;
+            return self.end(S::Expansion);
         }
         let n = text.find(['{', '}']).unwrap_or(text.len());
         if !text[n..].starts_with('{') || n == 0 {
-            self.error(Error::UnexpectedBlock);
-            self.take(K::Invalid, n.max(1));
-            return;
+            self.error(Error::UnexpectedBlock)?;
+            return self.take(K::Invalid, n.max(1));
         }
-        self.start(S::ExpansionCase);
+        self.start(S::ExpansionCase)?;
         self.take(
             K::Keyword,
             text[..n]
                 .trim_end_matches([' ', '\t', '\r', '\n', '\x0c'])
                 .len(),
-        );
-        self.whitespace();
-        self.take(K::Delimiter, 1);
+        )?;
+        self.whitespace()?;
+        self.take(K::Delimiter, 1)?;
         self.stack.push(Open::Case);
+        Ok(())
     }
 }
 
