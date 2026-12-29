@@ -1568,7 +1568,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// `fragment_context` controls `return`, `await`, and `yield`.
     /// Declarations and `new.target` follow the program's top-level rules.
-    pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+    pub fn parse_program_fragment(self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+        C::parse_program_fragment(self, fragment_context)
+    }
+
+    pub(crate) fn parse_program_fragment_impl(
+        mut self,
+        fragment_context: FragmentContext,
+    ) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
@@ -1852,6 +1859,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Parses the source as exactly one expression in `fragment_context`.
     pub fn parse_expression_fragment(
+        self,
+        fragment_context: FragmentContext,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        C::parse_expression_fragment(self, fragment_context)
+    }
+
+    pub(crate) fn parse_expression_fragment_impl(
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
