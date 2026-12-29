@@ -14,21 +14,27 @@ pub(super) enum ChildNamespace {
 
 impl ChildNamespace {
     pub(super) fn resolve(self, name: &str) -> Namespace {
-        match (self, name) {
-            (Self::AnnotationXml, "svg") => Namespace::Svg,
-            (Self::AnnotationXml, _) | (Self::MathText, "mglyph" | "malignmark") => {
-                Namespace::MathMl
-            }
-            (Self::MathText | Self::Inherit(Namespace::Html), "svg") => Namespace::Svg,
-            (Self::MathText | Self::Inherit(Namespace::Html), "math") => Namespace::MathMl,
-            (Self::MathText, _) => Namespace::Html,
-            (Self::Inherit(ns), _) => ns,
+        match self {
+            Self::Inherit(Namespace::Html) => html_child(name),
+            Self::Inherit(ns) => ns,
+            Self::MathText if matches!(name, "mglyph" | "malignmark") => Namespace::MathMl,
+            Self::MathText => html_child(name),
+            Self::AnnotationXml if name == "svg" => Namespace::Svg,
+            Self::AnnotationXml => Namespace::MathMl,
         }
     }
 }
 
-pub(super) fn html_encoding(value: &str) -> bool {
-    value.eq_ignore_ascii_case("text/html") || value.eq_ignore_ascii_case("application/xhtml+xml")
+fn html_child(name: &str) -> Namespace {
+    match name {
+        "svg" => Namespace::Svg,
+        "math" => Namespace::MathMl,
+        _ => Namespace::Html,
+    }
+}
+
+pub(super) fn html_encoding(value: &[u8]) -> bool {
+    value.eq_ignore_ascii_case(b"text/html") || value.eq_ignore_ascii_case(b"application/xhtml+xml")
 }
 
 pub(super) fn children(ns: Namespace, name: &str, html_annotation: bool) -> ChildNamespace {

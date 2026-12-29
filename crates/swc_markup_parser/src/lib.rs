@@ -35,7 +35,8 @@ pub fn split_expression_once<'a>(text: &'a str, separator: &str) -> Option<(&'a 
     if separator.is_empty() || !separator.is_ascii() {
         return None;
     }
-    let at = code::end(text, separator, code::Mode::Expression)?;
+    let at =
+        code::Boundaries::default().expression_len(text, 0, separator, code::Mode::Expression)?;
     Some((&text[..at], &text[at + separator.len()..]))
 }
 

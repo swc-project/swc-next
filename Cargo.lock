@@ -3922,6 +3922,7 @@ name = "swc_next_markup_parser"
 version = "0.13.0"
 dependencies = [
  "memchr",
+ "smallvec",
  "swc_next_simd",
 ]
 
