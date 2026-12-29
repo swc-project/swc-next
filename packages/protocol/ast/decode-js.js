@@ -4,6 +4,7 @@ import { createDecodeResult, emptyRecords } from "./decode-result.js";
 import {
   ASCII_CHARS,
   NATIVE_LITTLE_ENDIAN,
+  NODE_ID,
   copyLittleEndianI32,
   decodePool,
   readF64,
@@ -44,6 +45,8 @@ let pureCalls;
 let semNodeSemantic;
 let semNodesById;
 let semNodeNames;
+let semParentIds;
+let semParent = -1;
 let sourceLength = 0;
 let kinds = 0;
 let nodeFlags = 0;
@@ -139,6 +142,13 @@ function formalParameter(index) {
         result.end = end;
       } else {
         result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
+        if (semParentIds !== undefined) {
+          semNodesById[index] = result;
+          semParentIds[index] = semParent;
+          result[NODE_ID] = index;
+          semParentIds[_i32[payloadI32]] = index;
+          semParentIds[_i32[extraI32 + extraId + 3]] = index;
+        }
       }
   return result;
 }
@@ -177,6 +187,11 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (HOT_KIND_MAP[bytes[kinds + index]]) {
     case 2: {
@@ -607,12 +622,20 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       break;
     }
     default:
+      if (semParentIds !== undefined) semParent = prevParent;
       return nodeCold(index);
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -624,6 +647,11 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (bytes[kinds + index]) {
     case 0: {
@@ -898,17 +926,8 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       break;
     }
     case 59: {
-      extraId = _i32[payloadI32 + 1];
-      const f_pattern = node(_i32[payloadI32]);
-      const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
-      const left = f_pattern;
-      if (f_initializer === null) {
-        result = left;
-        result.end = end;
-      } else {
-        result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
-      }
-      break;
+      if (semParentIds !== undefined) semParent = prevParent;
+      return formalParameter(index);
     }
     case 60: {
       const f_argument = node(_i32[payloadI32]);
@@ -1125,14 +1144,24 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
     }
     default: {
       const kind = bytes[kinds + index];
-      if (HOT_KIND_MAP[kind] !== 0) return nodeHot(index);
+      if (HOT_KIND_MAP[kind] !== 0) {
+        if (semParentIds !== undefined) semParent = prevParent;
+        return nodeHot(index);
+      }
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1194,6 +1223,8 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
       semNodeNames = semMeta.nodeNames;
+      semParentIds = semMeta.parentIds;
+      semParent = -1;
     }
     sourceLength = srcLen;
     kinds = kOff;
@@ -1210,6 +1241,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       if (!(error instanceof RangeError) || isUnknownAst) {
         throw error;
       }
+      semParent = -1;
       node = nodeCold;
       try {
         return nodeCold(programIndex);
@@ -1228,6 +1260,8 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       semNodeSemantic = undefined;
       semNodesById = undefined;
       semNodeNames = undefined;
+      semParentIds = undefined;
+      semParent = -1;
     }
   };
 

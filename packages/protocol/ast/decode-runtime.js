@@ -89,6 +89,8 @@ export function readF64(i32, i32Index) {
   return _f64[0];
 }
 
+export const NODE_ID = Symbol("swcNodeId");
+
 export function copyLittleEndianI32(view) {
   const i32 = new Int32Array(view.byteLength >> 2);
   for (let offset = 0; offset + 4 <= view.byteLength; offset += 4) {

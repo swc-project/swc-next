@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { decode } from "@swc-next/protocol/ast/decode";
 import * as core from "@swc-next/core";
-import { langFromPath, parseSync, sourceTypeFromPath, transformSync } from "@swc-next/core";
+import { langFromPath, parseSync, sourceTypeFromPath, transformSync, walk } from "@swc-next/core";
 import { parseSync as parseStandalone } from "@swc-next/parser";
 
 test("parser options use strings without enum value exports", () => {
@@ -668,4 +668,79 @@ test("parseSync semantic option combines with semanticErrors, errorRecovery, and
     assert.equal(deepFn?.getBinding("M")?.kind, "namespace");
     assert.equal(deepFn?.getBinding("K")?.kind, "namespace");
   }
+});
+
+test("parseSync semantic parentOf matches ESTree parents without mutating enumerable keys", () => {
+  const cases = [
+    {
+      lang: "js",
+      source: [
+        "import { foo } from 'mod';",
+        "const a = foo(1, 2);",
+        "function fn(x, y = a, { z } = {}) { return [x, y, z]; }",
+        "export { a };",
+      ].join("\n"),
+    },
+    {
+      lang: "tsx",
+      source: [
+        "import type { Foo } from 'mod';",
+        "interface Dict { [key: string]: number }",
+        "const typed: number = 1;",
+        "function fn(this: Dict, a?: string, @dec b: number = typed, { c }: { c: Foo } = { c: 1 } as any) {",
+        "  try { return <div data-id={b}>{a}{c}</div>; } catch (err: unknown) { return err; }",
+        "}",
+        "class Box { constructor(@dec public x: number = 1, @dec readonly y?: string) {} }",
+      ].join("\n"),
+    },
+  ];
+
+  for (const parse of [parseSync, parseStandalone]) {
+    for (const { lang, source } of cases) {
+      const { program, semantic } = parse(source, { lang, sourceType: "module", semantic: true });
+
+      assert.equal(semantic.parentOf(program), null);
+      assert.doesNotThrow(() => JSON.stringify(program));
+      assert.equal(Object.keys(program).includes("parent"), false);
+
+      let visited = 0;
+      walk(program, {
+        enter(node, ctx) {
+          visited++;
+          assert.equal(
+            semantic.parentOf(node),
+            ctx.parent,
+            `${lang}: parent mismatch for ${node.type} (${node.start}..${node.end}) at key ${String(ctx.key)}`,
+          );
+        },
+      });
+      assert.ok(visited > 20);
+    }
+  }
+
+  const first = parseSync("const a = 1;", { semantic: true });
+  const second = parseSync("const b = 2;", { semantic: true });
+  assert.equal(first.semantic.parentOf(second.program.body[0]), null);
+  assert.equal(first.semantic.parentOf({ type: "Identifier", name: "x" }), null);
+  assert.equal(first.semantic.parentOf(null), null);
+
+  // TSIndexSignatureParameter passes through f_name without clobbering its binding.
+  const idx = parseSync("interface Dict { [k: string]: number }", { lang: "ts", semantic: true });
+  const sig = idx.program.body[0].body.body[0];
+  const param = sig.parameters[0];
+  assert.equal(idx.semantic.parentOf(param), sig);
+  assert.equal(idx.semantic.parentOf(param.typeAnnotation), param);
+
+  // Mutating node spans does not break parentOf, bindingOf, or referenceOf.
+  const mutated = parseSync("const a = 1; console.log(a);", { semantic: true });
+  const callArg = mutated.program.body[1].expression.arguments[0];
+  callArg.start = 0;
+  callArg.end = 0;
+  assert.equal(mutated.semantic.parentOf(callArg), mutated.program.body[1].expression);
+  assert.equal(mutated.semantic.bindingOf(callArg), mutated.semantic.rootScope.getOwnBinding("a"));
+  assert.equal(mutated.semantic.referenceOf(callArg)?.node, callArg);
+
+  // Non-semantic parses leave AST objects untouched without internal symbols.
+  const plain = parseSync("const a = 1;");
+  assert.deepEqual(Object.getOwnPropertySymbols(plain.program), []);
 });

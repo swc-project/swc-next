@@ -321,6 +321,14 @@ fn write_node_case(
     is_ts: bool,
     child_fn: &str,
 ) {
+    if ast.name == "FormalParameter" {
+        writeln!(
+            output,
+            "    case {kind}: {{\n      if (semParentIds !== undefined) semParent = prevParent;\n      return formalParameter(index);\n    }}"
+        )
+        .unwrap();
+        return;
+    }
     writeln!(output, "    case {kind}: {{").unwrap();
     write_node_body(output, ast, schema, is_ts, child_fn);
     writeln!(output, "      break;\n    }}").unwrap();
@@ -841,6 +849,13 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
         f_pattern.end = end;
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
+        if (semParentIds !== undefined) {
+          const patternId = _i32[payloadI32];
+          if (f_typeAnnotation !== null) semParentIds[_i32[extraI32 + extraId + 2]] = patternId;
+          if (pDecorators !== null) {
+            for (let i = decStart; i < decEnd; i++) semParentIds[_i32[extraI32 + i]] = patternId;
+          }
+        }
         result = f_pattern;
       } else {
         const left = f_pattern;
@@ -856,6 +871,18 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
           left, right: f_initializer,
           decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
         };
+        if (semParentIds !== undefined) {
+          semNodesById[index] = result;
+          semParentIds[index] = semParent;
+          result[NODE_ID] = index;
+          const leftId = _i32[payloadI32];
+          semParentIds[leftId] = index;
+          semParentIds[_i32[extraI32 + extraId + 3]] = index;
+          if (f_typeAnnotation !== null) semParentIds[_i32[extraI32 + extraId + 2]] = leftId;
+          if (pDecorators !== null) {
+            for (let i = decStart; i < decEnd; i++) semParentIds[_i32[extraI32 + i]] = index;
+          }
+        }
       }
 "#,
                     );
@@ -865,7 +892,16 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                         "      if (f_initializer === null) {\n        result = left;\n        result.end = end;\n",
                     );
                     output.push_str(
-                        "      } else {\n        result = { type: \"AssignmentPattern\", start: left.start, end, left, right: f_initializer };\n",
+                        r#"      } else {
+        result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
+        if (semParentIds !== undefined) {
+          semNodesById[index] = result;
+          semParentIds[index] = semParent;
+          result[NODE_ID] = index;
+          semParentIds[_i32[payloadI32]] = index;
+          semParentIds[_i32[extraI32 + extraId + 3]] = index;
+        }
+"#,
                     );
                     output.push_str("      }\n");
                 }
@@ -878,26 +914,53 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 });
             }
             "VariableDeclarator" => {
-                output.push_str(if is_ts {
-                    "      if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);\n      result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite };\n"
+                if is_ts {
+                    let id_i32 = field_raw_i32(fields, "id");
+                    let type_i32 = field_raw_i32(fields, "typeAnnotation");
+                    writeln!(
+                        output,
+                        "      if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation, {id_i32}, {type_i32});\n      result = {{ type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite }};"
+                    )
+                    .unwrap();
                 } else {
-                    "      result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init };\n"
-                });
+                    output.push_str(
+                        "      result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init };\n",
+                    );
+                }
             }
             "CatchClause" => {
-                output.push_str(if is_ts {
-                    "      if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);\n      result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
+                if is_ts {
+                    let param_i32 = field_raw_i32(fields, "param");
+                    let type_i32 = field_raw_i32(fields, "typeAnnotation");
+                    writeln!(
+                        output,
+                        "      if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation, {param_i32}, {type_i32});\n      result = {{ type: \"CatchClause\", start, end, param: f_param, body: f_body }};"
+                    )
+                    .unwrap();
                 } else {
-                    "      result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
-                });
+                    output.push_str(
+                        "      result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n",
+                    );
+                }
             }
-            "TsIndexSignatureParameter" => output.push_str(
-                r#"      f_name.start = start;
+            "TsIndexSignatureParameter" => {
+                let name_i32 = field_raw_i32(fields, "name");
+                let type_i32 = field_raw_i32(fields, "typeAnnotation");
+                writeln!(
+                    output,
+                    r#"      f_name.start = start;
       f_name.end = end;
       f_name.typeAnnotation = f_typeAnnotation;
-      result = f_name;
-"#,
-            ),
+      if (semParentIds !== undefined) {{
+        semParent = prevParent;
+        const nameId = {name_i32};
+        semParentIds[nameId] = prevParent;
+        semParentIds[{type_i32}] = nameId;
+      }}
+      return f_name;"#
+                )
+                .unwrap();
+            }
             "FormalParameters" => unreachable!("handled directly in write_node_case"),
             "Function" => {
                 let params_i32 = field_raw_i32(fields, "params");
@@ -1423,6 +1486,8 @@ export function readF64(i32, i32Index) {
   return _f64[0];
 }
 
+export const NODE_ID = Symbol("swcNodeId");
+
 export function copyLittleEndianI32(view) {
   const i32 = new Int32Array(view.byteLength >> 2);
   for (let offset = 0; offset + 4 <= view.byteLength; offset += 4) {
@@ -1438,6 +1503,7 @@ import { createDecodeResult, emptyRecords } from "./decode-result.js";
 import {
   ASCII_CHARS,
   NATIVE_LITTLE_ENDIAN,
+  NODE_ID,
   copyLittleEndianI32,
   decodePool,
   readF64,
@@ -1465,6 +1531,8 @@ let pureCalls;
 let semNodeSemantic;
 let semNodesById;
 let semNodeNames;
+let semParentIds;
+let semParent = -1;
 let sourceLength = 0;
 let kinds = 0;
 let nodeFlags = 0;
@@ -1579,9 +1647,10 @@ const formalParameters = index => {
 };
 "#;
 
-const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typeAnnotation) {
+const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId) {
   target.typeAnnotation = typeAnnotation;
   target.end = typeAnnotation.end;
+  if (semParentIds !== undefined) semParentIds[typeAnnotationId] = targetId;
 }
 "#;
 
@@ -1626,17 +1695,30 @@ const HOT_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (HOT_KIND_MAP[bytes[kinds + index]]) {
 "#;
 
 const HOT_NODE_POSTAMBLE: &str = r#"    default:
+      if (semParentIds !== undefined) semParent = prevParent;
       return nodeCold(index);
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1647,20 +1729,35 @@ const COLD_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (bytes[kinds + index]) {
 "#;
 
 const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       const kind = bytes[kinds + index];
-      if (HOT_KIND_MAP[kind] !== 0) return nodeHot(index);
+      if (HOT_KIND_MAP[kind] !== 0) {
+        if (semParentIds !== undefined) semParent = prevParent;
+        return nodeHot(index);
+      }
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1718,6 +1815,8 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
       semNodeNames = semMeta.nodeNames;
+      semParentIds = semMeta.parentIds;
+      semParent = -1;
     }
     sourceLength = srcLen;
     kinds = kOff;
@@ -1734,6 +1833,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       if (!(error instanceof RangeError) || isUnknownAst) {
         throw error;
       }
+      semParent = -1;
       node = nodeCold;
       try {
         return nodeCold(programIndex);
@@ -1752,6 +1852,8 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       semNodeSemantic = undefined;
       semNodesById = undefined;
       semNodeNames = undefined;
+      semParentIds = undefined;
+      semParent = -1;
     }
   };
 

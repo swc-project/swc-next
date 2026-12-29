@@ -4,6 +4,7 @@ import { createDecodeResult, emptyRecords } from "./decode-result.js";
 import {
   ASCII_CHARS,
   NATIVE_LITTLE_ENDIAN,
+  NODE_ID,
   copyLittleEndianI32,
   decodePool,
   readF64,
@@ -50,6 +51,8 @@ let pureCalls;
 let semNodeSemantic;
 let semNodesById;
 let semNodeNames;
+let semParentIds;
+let semParent = -1;
 let sourceLength = 0;
 let kinds = 0;
 let nodeFlags = 0;
@@ -131,9 +134,10 @@ const nodeArrayHolesRest = (start, end, restIndex) => {
   if (restIndex !== NULL) result[len] = node(restIndex);
   return result;
 };
-function attachTypeAnnotation(target, typeAnnotation) {
+function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId) {
   target.typeAnnotation = typeAnnotation;
   target.end = typeAnnotation.end;
+  if (semParentIds !== undefined) semParentIds[typeAnnotationId] = targetId;
 }
 function formalParameter(index) {
   const spanI32 = 10 + (index << 1);
@@ -152,6 +156,13 @@ function formalParameter(index) {
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
         f_pattern.end = end;
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
+        if (semParentIds !== undefined) {
+          const patternId = _i32[payloadI32];
+          if (f_typeAnnotation !== null) semParentIds[_i32[extraI32 + extraId + 2]] = patternId;
+          if (pDecorators !== null) {
+            for (let i = decStart; i < decEnd; i++) semParentIds[_i32[extraI32 + i]] = patternId;
+          }
+        }
         result = f_pattern;
       } else {
         const left = f_pattern;
@@ -167,6 +178,18 @@ function formalParameter(index) {
           left, right: f_initializer,
           decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
         };
+        if (semParentIds !== undefined) {
+          semNodesById[index] = result;
+          semParentIds[index] = semParent;
+          result[NODE_ID] = index;
+          const leftId = _i32[payloadI32];
+          semParentIds[leftId] = index;
+          semParentIds[_i32[extraI32 + extraId + 3]] = index;
+          if (f_typeAnnotation !== null) semParentIds[_i32[extraI32 + extraId + 2]] = leftId;
+          if (pDecorators !== null) {
+            for (let i = decStart; i < decEnd; i++) semParentIds[_i32[extraI32 + i]] = index;
+          }
+        }
       }
   return result;
 }
@@ -211,6 +234,11 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (HOT_KIND_MAP[bytes[kinds + index]]) {
     case 2: {
@@ -366,7 +394,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
       const f_init = optionalNode(_i32[extraI32 + extraId + 1]);
       const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
-      if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);
+      if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation, _i32[payloadI32], _i32[extraI32 + extraId]);
       result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
       break;
     }
@@ -708,12 +736,20 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       break;
     }
     default:
+      if (semParentIds !== undefined) semParent = prevParent;
       return nodeCold(index);
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -725,6 +761,11 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
   const start = _i32[spanI32];
   const end = _i32[spanI32 + 1];
   const payloadI32 = payloadsI32 + (index << 1);
+  let prevParent;
+  if (semParentIds !== undefined) {
+    prevParent = semParent;
+    semParent = index;
+  }
   let result, extraId, s, e;
   switch (bytes[kinds + index]) {
     case 0: {
@@ -896,7 +937,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
       const f_param = optionalNode(_i32[payloadI32]);
       const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
       const f_body = node(_i32[extraI32 + extraId + 1]);
-      if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);
+      if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation, _i32[payloadI32], _i32[extraI32 + extraId]);
       result = { type: "CatchClause", start, end, param: f_param, body: f_body };
       break;
     }
@@ -1091,35 +1132,8 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
       break;
     }
     case 59: {
-      extraId = _i32[payloadI32 + 1];
-      const f_pattern = node(_i32[payloadI32]);
-      const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId + 2]);
-      const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
-      const f_optional = (bytes[nodeFlags + index] & 1) !== 0;
-      const decStart = _i32[extraI32 + extraId], decEnd = _i32[extraI32 + extraId + 1];
-      const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
-      if (f_initializer === null) {
-        f_pattern.optional = f_optional;
-        if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
-        if (pDecorators !== null) f_pattern.decorators = pDecorators;
-        result = f_pattern;
-      } else {
-        const left = f_pattern;
-        left.optional = f_optional;
-        if (f_typeAnnotation !== null) {
-          left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
-        } else if (f_optional) {
-          left.end += 1;
-        }
-        result = {
-          type: "AssignmentPattern", start: left.start, end,
-          left, right: f_initializer,
-          decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
-        };
-      }
-      break;
+      if (semParentIds !== undefined) semParent = prevParent;
+      return formalParameter(index);
     }
     case 60: {
       extraId = _i32[payloadI32 + 1];
@@ -1908,7 +1922,13 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
       f_name.start = start;
       f_name.end = end;
       f_name.typeAnnotation = f_typeAnnotation;
-      result = f_name;
+      if (semParentIds !== undefined) {
+        semParent = prevParent;
+        const nameId = _i32[payloadI32];
+        semParentIds[nameId] = prevParent;
+        semParentIds[_i32[payloadI32 + 1]] = nameId;
+      }
+      return f_name;
       break;
     }
     case 164: {
@@ -1972,14 +1992,24 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
     }
     default: {
       const kind = bytes[kinds + index];
-      if (HOT_KIND_MAP[kind] !== 0) return nodeHot(index);
+      if (HOT_KIND_MAP[kind] !== 0) {
+        if (semParentIds !== undefined) semParent = prevParent;
+        return nodeHot(index);
+      }
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
   if (semNodeSemantic !== undefined) {
     const sem = semNodeSemantic[index];
-    if (sem !== 0) {
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
       semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -2041,6 +2071,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
       semNodeNames = semMeta.nodeNames;
+      semParentIds = semMeta.parentIds;
+      semParent = -1;
     }
     sourceLength = srcLen;
     kinds = kOff;
@@ -2057,6 +2089,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
       if (!(error instanceof RangeError) || isUnknownAst) {
         throw error;
       }
+      semParent = -1;
       node = nodeCold;
       try {
         return nodeCold(programIndex);
@@ -2075,6 +2108,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
       semNodeSemantic = undefined;
       semNodesById = undefined;
       semNodeNames = undefined;
+      semParentIds = undefined;
+      semParent = -1;
     }
   };
 

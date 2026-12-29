@@ -1,4 +1,5 @@
 // Internal SWC Next transport; this API and format do not follow semver.
+import { NODE_ID } from "../ast/decode-runtime.js";
 import { ReferenceSpace } from "./constants.js";
 import { SemanticBuffer, decodeSemantic } from "./decode.js";
 
@@ -245,7 +246,6 @@ class ScopeView {
 }
 
 export class SemanticView {
-  #nodeIds = null;
   #scopes = null;
   #bindings = null;
   #references = null;
@@ -256,27 +256,12 @@ export class SemanticView {
   #usedNames = null;
   #uidCounters = null;
 
-  constructor(buffer) {
+  constructor(buffer, trackParents = true) {
     this.raw = buffer instanceof SemanticBuffer ? buffer : decodeSemantic(buffer);
-    this.nodesById = new Array(this.raw.nodeCount);
-    this.nodeNames = new Array(this.raw.nodeCount);
-  }
-
-  get nodeIds() {
-    let map = this.#nodeIds;
-    if (map === null) {
-      map = new Map();
-      const nodesById = this.nodesById;
-      const nodeSemantic = this.raw.nodeSemantic;
-      for (let i = 0, len = nodeSemantic.length; i < len; i++) {
-        if (nodeSemantic[i] !== 0) {
-          const node = nodesById[i];
-          if (node !== undefined) map.set(node, i);
-        }
-      }
-      this.#nodeIds = map;
-    }
-    return map;
+    const nodeCount = this.raw.nodeCount;
+    this.nodesById = new Array(nodeCount);
+    this.parentIds = trackParents ? new Int32Array(nodeCount).fill(-1) : null;
+    this.nodeNames = new Array(nodeCount);
   }
 
   get rootScope() {
@@ -374,20 +359,35 @@ export class SemanticView {
     return list;
   }
 
+  #idOf(node) {
+    if (node === null || typeof node !== "object") return -1;
+    const id = node[NODE_ID];
+    return id !== undefined && this.nodesById[id] === node ? id : -1;
+  }
+
+  parentOf(node) {
+    const parentIds = this.parentIds;
+    if (parentIds === null) return null;
+    const nodeId = this.#idOf(node);
+    if (nodeId === -1) return null;
+    const parentId = parentIds[nodeId];
+    return parentId === -1 ? null : (this.nodesById[parentId] ?? null);
+  }
+
   scopeOf(node) {
     return this.ownScopeOf(node);
   }
 
   ownScopeOf(node) {
-    const nodeId = this.nodeIds.get(node);
-    if (nodeId === undefined) return null;
+    const nodeId = this.#idOf(node);
+    if (nodeId === -1) return null;
     const scopeId = this.raw.scopeOfNode(nodeId);
     return scopeId === -1 ? null : this.getScope(scopeId);
   }
 
   bindingOf(node) {
-    const nodeId = this.nodeIds.get(node);
-    if (nodeId === undefined) return null;
+    const nodeId = this.#idOf(node);
+    if (nodeId === -1) return null;
     const symbolId = this.raw.symbolOfNode(nodeId);
     if (symbolId !== -1) return this.getBinding(symbolId);
     const refId = this.raw.referenceOfNode(nodeId);
@@ -399,8 +399,8 @@ export class SemanticView {
   }
 
   referenceOf(node) {
-    const nodeId = this.nodeIds.get(node);
-    if (nodeId === undefined) return null;
+    const nodeId = this.#idOf(node);
+    if (nodeId === -1) return null;
     const refId = this.raw.referenceOfNode(nodeId);
     return refId === -1 ? null : this.getReference(refId);
   }
@@ -499,6 +499,6 @@ export class SemanticView {
   }
 }
 
-export function createSemantic(buffer) {
-  return new SemanticView(buffer);
+export function createSemantic(buffer, trackParents = true) {
+  return new SemanticView(buffer, trackParents);
 }
