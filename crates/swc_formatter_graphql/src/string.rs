@@ -36,8 +36,13 @@ fn quoted(raw: &str) -> String {
 
 fn block<'a>(w: &mut Writer<'a>, raw: &'a str) {
     let body = &raw[3..raw.len() - 3];
-    let mut lines = block_lines(body);
-    let first = lines.next().unwrap_or_default();
+    // Most descriptions start on the line after the delimiter.
+    let (first, lines) = if let Some(rest) = body.strip_prefix('\n') {
+        ("", block_lines(rest))
+    } else {
+        let mut lines = block_lines(body);
+        (lines.next().unwrap_or_default(), lines)
+    };
     let has_first = !first.trim_start_matches([' ', '\t']).is_empty();
 
     // Keep significant padding inside the delimiters on a single line.
@@ -53,15 +58,15 @@ fn block<'a>(w: &mut Writer<'a>, raw: &'a str) {
     // Ignore blank lines when measuring it, but retain interior blank lines.
     let mut margin = usize::MAX;
     let mut start = 0;
-    let mut end = 0;
+    let mut last = None;
     for (i, line) in lines.clone().enumerate() {
         let text = line.trim_start_matches([' ', '\t']);
         if !text.is_empty() {
             margin = margin.min(line.len() - text.len());
-            if !has_first && end == 0 {
+            if !has_first && last.is_none() {
                 start = i;
             }
-            end = i + 1;
+            last = Some((i, line));
         }
     }
 
@@ -69,16 +74,19 @@ fn block<'a>(w: &mut Writer<'a>, raw: &'a str) {
     if has_first {
         // An indented first line can move below the delimiter only if
         // another nonblank line still determines the common margin.
-        if end != 0 || !first.starts_with([' ', '\t']) {
+        if last.is_some() || !first.starts_with([' ', '\t']) {
             w.hard_line();
         }
         w.text(first);
     }
     // Trailing whitespace belongs to the value, including on blank lines
     // wider than the common margin.
-    for line in lines.take(end).skip(start) {
-        w.literal_line_with_indent();
-        w.text(&line[margin.min(line.len())..]);
+    if let Some((end, last)) = last {
+        // A single content line needs no second scan.
+        for line in lines.take(end).skip(start).chain([last]) {
+            w.literal_line_with_indent();
+            w.text(&line[margin.min(line.len())..]);
+        }
     }
     w.literal_line_with_indent();
     w.text("\"\"\"");

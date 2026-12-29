@@ -62,8 +62,12 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
     if source.starts_with('\u{feff}') {
         writer.text("\u{feff}");
     }
-    write_document(&mut writer, source, options.syntax, true)?;
-    Ok(writer.with_doc(|doc| doc.print_with_capacity(options.layout, source.len())))
+    let token_count = write_document(&mut writer, source, options.syntax, true)?;
+    // Estimate spacing and indentation from significant tokens so long
+    // comments and string contents do not inflate the extra capacity.
+    let whitespace = token_count.saturating_add(token_count / 2);
+    let capacity = source.len().saturating_add(whitespace);
+    Ok(writer.with_doc(|doc| doc.print_with_capacity(options.layout, capacity)))
 }
 
 /// Produce a GraphQL layout document without the file-leading BOM.
@@ -85,27 +89,33 @@ impl GraphqlDocumentProducer {
     }
 }
 
+// Return the number of significant tokens for sizing standalone output.
 fn write_document<'a>(
     writer: &mut Writer<'a>,
     source: &'a str,
     options: SyntaxOptions,
     final_line: bool,
-) -> Result<(), Error> {
-    let (tokens, ignore_markers) = syntax::parse(source)?;
-    if tokens.is_empty() {
-        return Ok(());
+) -> Result<usize, Error> {
+    let parsed = syntax::parse(source)?;
+    let token_count = parsed.tokens.len();
+    if token_count == 0 {
+        return Ok(0);
     }
-    writer.reserve_instructions(tokens.len().saturating_mul(2));
+    // Allow two instructions per token for text and spacing. Comments are
+    // outside the token index, and descriptions often put delimiters on
+    // separate lines.
+    let entries = token_count.saturating_add(parsed.comments_and_descriptions);
+    writer.reserve_instructions(entries.saturating_mul(2));
     Formatter {
         source,
         options,
-        ignore_markers,
+        ignore_markers: parsed.ignore_markers,
     }
-    .definitions(writer, &tokens, 0, source.len() as u32);
+    .definitions(writer, &parsed.tokens, 0, source.len() as u32);
     if final_line {
         writer.hard_line();
     }
-    Ok(())
+    Ok(token_count)
 }
 
 impl DocumentProducer for GraphqlDocumentProducer {

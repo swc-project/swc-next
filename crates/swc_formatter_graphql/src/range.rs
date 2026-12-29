@@ -69,7 +69,11 @@ impl RangeDocumentProducer for GraphqlDocumentProducer {
             crate::write_document(&mut w, source, *options, !context.is_embedded())?;
             return Ok(Some(RangeDocument::new(requested, "", "", w.finish())));
         }
-        let (tokens, ignore_markers) = syntax::parse(source)?;
+        let syntax::Parsed {
+            tokens,
+            ignore_markers,
+            ..
+        } = syntax::parse(source)?;
         let bounds = (0..source.len() as u32).into();
         let mut selected = None;
         for item in items(source, &tokens, K::Document, bounds, &ignore_markers) {

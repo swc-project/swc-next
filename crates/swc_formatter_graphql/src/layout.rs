@@ -27,6 +27,7 @@ enum Separator {
 }
 
 impl Separator {
+    #[inline]
     fn write(self, w: &mut Writer<'_>) {
         match self {
             Self::None => {}
@@ -76,7 +77,7 @@ impl<'a> Formatter<'a> {
             (start..end).into(),
             &self.ignore_markers,
         ) {
-            let gap = span_text(self.source, cursor..item.span.start);
+            let gap = self.inner_gap(cursor, item.span.start);
             let first_item = cursor == start;
             let before = if first_item { opening } else { separator };
             before_item(w, gap, before, first_item, preserve_blank);
@@ -86,6 +87,9 @@ impl<'a> Formatter<'a> {
             } else {
                 self.item(w, item.tokens, parent);
             }
+        }
+        if cursor == end {
+            return;
         }
         let trailing = span_text(self.source, cursor..end);
         if trailing.contains('#') {
@@ -98,6 +102,10 @@ impl<'a> Formatter<'a> {
     }
 
     fn item(&self, w: &mut Writer<'a>, mut item: &[Token], parent: K) {
+        if let [token] = item {
+            self.leaf(w, *token);
+            return;
+        }
         if item[0].description() {
             let raw = self.text(item[0]);
             string::write(w, raw);
@@ -118,22 +126,16 @@ impl<'a> Formatter<'a> {
     }
 
     fn parts(&self, w: &mut Writer<'a>, tokens: &[Token]) {
-        let operation = matches!(
-            tokens[0].kind,
-            K::QueryKw | K::MutationKw | K::SubscriptionKw | K::FragmentKw
-        );
         let mut i = 0;
         while i < tokens.len() {
             let t = tokens[i];
-            if t.directive() {
-                let start = i;
-                while i < tokens.len() && tokens[i].directive() {
-                    i += 2; // @ and the directive name
-                    if let Some(args) = tokens.get(i).filter(|t| t.kind == K::LParen) {
-                        i += args.width();
-                    }
-                }
-                self.directives(w, tokens[start - 1], &tokens[start..i], operation);
+            let part = Part::of(t);
+            if part == Part::Directive {
+                let operation = matches!(
+                    tokens[0].kind,
+                    K::QueryKw | K::MutationKw | K::SubscriptionKw | K::FragmentKw
+                );
+                i += self.directives(w, tokens[i - 1], &tokens[i..], operation);
                 continue;
             }
             // Field blocks have no separate AST node in GraphQL. Comments
@@ -157,22 +159,22 @@ impl<'a> Formatter<'a> {
                     self.separate(w, prev, t, spacing(prev, t));
                 }
             }
-            if plain_text(t) {
+            if part == Part::Text {
                 i += self.text_run(w, &tokens[i..]);
                 continue;
             }
             self.token(w, &tokens[i..], body_start);
             i += t.width();
-            if t.kind == K::ImplementsKw {
+            if part == Part::Interfaces {
                 let start = i;
                 while i < tokens.len() && matches!(tokens[i].kind, K::Ampersand | K::Ident) {
                     i += 1;
                 }
                 w.indent(|w| w.group(false, |w| self.interfaces(w, t, &tokens[start..i])));
-            } else if t.role == K::UnionMemberTypes && t.kind == K::Equals {
+            } else if part == Part::Union {
                 w.indent(|w| self.union(w, t, &tokens[i..]));
                 return;
-            } else if t.kind == K::OnKw && t.role == K::DirectiveDefinition {
+            } else if part == Part::Locations {
                 self.locations(w, t, &tokens[i..]);
                 return;
             }
@@ -186,7 +188,7 @@ impl<'a> Formatter<'a> {
         let mut last = first;
         let mut count = 1;
         for &next in &tokens[1..] {
-            if !plain_text(next) {
+            if Part::of(next) != Part::Text {
                 break;
             }
             let gap = &self.source.as_bytes()[last.span.end as usize..next.span.start as usize];
@@ -199,15 +201,35 @@ impl<'a> Formatter<'a> {
             last = next;
             count += 1;
         }
+        // An expanded block owns no group, so its opening brace can join
+        // the header when the source already has the required space.
+        if let Some(&open) = tokens.get(count)
+            && expanded_block(open)
+            && &self.source.as_bytes()[last.span.end as usize..open.span.start as usize] == b" "
+        {
+            let header = span_text(self.source, first.span.start..open.span.end);
+            self.delimited(w, &tokens[count..], header, open.span.end);
+            return count + open.width();
+        }
         w.text(span_text(self.source, first.span.start..last.span.end));
         count
     }
 
-    fn directives(&self, w: &mut Writer<'a>, previous: Token, tokens: &[Token], operation: bool) {
+    // Consume the run as we print it. An argument list is one indexed step,
+    // so only the directive markers, names and argument openers are visible.
+    fn directives(
+        &self,
+        w: &mut Writer<'a>,
+        previous: Token,
+        tokens: &[Token],
+        operation: bool,
+    ) -> usize {
         let write = |w: &mut Writer<'a>| {
             let mut i = 0;
-            while i < tokens.len() {
-                let t = tokens[i];
+            while let Some(&t) = tokens
+                .get(i)
+                .filter(|t| matches!(t.role, K::Directive | K::Arguments))
+            {
                 let prev = if i == 0 { previous } else { tokens[i - 1] };
                 let space = if i == 0 && !operation {
                     Separator::Soft
@@ -217,15 +239,21 @@ impl<'a> Formatter<'a> {
                     Separator::None
                 };
                 self.separate(w, prev, t, space);
+                if t.kind == K::At && t.span.end == tokens[i + 1].span.start {
+                    w.text(span_text(self.source, t.span.start..tokens[i + 1].span.end));
+                    i += 2;
+                    continue;
+                }
                 self.token(w, &tokens[i..], t.span.end);
                 i += t.width();
             }
+            i
         };
         if operation {
-            w.group(false, write);
+            w.group(false, write)
         } else {
             w.space();
-            w.group(false, |w| w.indent(write));
+            w.group(false, |w| w.indent(write))
         }
     }
 
@@ -269,8 +297,19 @@ impl<'a> Formatter<'a> {
         }
     }
 
+    // Only comments and blank lines affect the layout of interior gaps.
+    // A comment before a token needs both '#' and a line ending. A trailing
+    // '#' at EOF needs no line ending, so sequence handles its own tail.
+    fn inner_gap(&self, start: u32, end: u32) -> &'a str {
+        if end - start <= 1 {
+            ""
+        } else {
+            span_text(self.source, start..end)
+        }
+    }
+
     fn separate(&self, w: &mut Writer<'a>, prev: Token, next: Token, space: Separator) {
-        let gap = span_text(self.source, prev.span.end..next.span.start);
+        let gap = self.inner_gap(prev.span.end, next.span.start);
         if gap.contains('#') {
             comments(w, gap, false, true);
         } else {
@@ -282,32 +321,33 @@ impl<'a> Formatter<'a> {
         span_text(self.source, t.span)
     }
 
+    fn leaf(&self, w: &mut Writer<'a>, token: Token) {
+        if token.kind == K::String {
+            string::write(w, self.text(token));
+        } else {
+            w.text(self.text(token));
+        }
+    }
+
     fn token(&self, w: &mut Writer<'a>, tokens: &[Token], body_start: u32) {
         let first = tokens[0];
-        if first.kind == K::String {
-            string::write(w, self.text(first));
-            return;
-        }
         if first.width() == 1 {
-            w.text(self.text(first));
+            self.leaf(w, first);
             return;
         }
+        self.delimited(w, tokens, self.text(first), body_start);
+    }
+
+    fn delimited(&self, w: &mut Writer<'a>, tokens: &[Token], opening: &'a str, body_start: u32) {
+        let first = tokens[0];
         let close = tokens[first.width() - 1];
         let body = &tokens[1..first.width() - 1];
         let role = first.role;
-        if role == K::ListType {
-            w.text("[");
-            self.separate(w, first, body[0], Separator::None);
-            self.parts(w, body);
-            self.separate(w, *body.last().unwrap(), close, Separator::None);
-            w.text("]");
-            return;
-        }
-        let expanded = first.kind == K::LBrace && role != K::ObjectValue;
+        let expanded = expanded_block(first);
         let empty = body.is_empty()
             && !span_text(self.source, first.span.end..close.span.start).contains('#');
         let print = |w: &mut Writer<'a>| {
-            w.text(self.text(first));
+            w.text(opening);
             if !empty {
                 let edge = if expanded {
                     Separator::Hard
@@ -329,31 +369,60 @@ impl<'a> Formatter<'a> {
     }
 }
 
-// Leave strings, delimited groups and introducers of special layouts to their printers.
-fn plain_text(t: Token) -> bool {
-    t.width() == 1
-        && !matches!(
-            t.kind,
-            K::String | K::At | K::ImplementsKw | K::OnKw | K::Equals
-        )
+// Use the same roles to start parts and end text runs. For example, `on`
+// introduces a list of locations in a directive but is text in a fragment.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Text,
+    Token,
+    Directive,
+    Interfaces,
+    Union,
+    Locations,
+}
+
+impl Part {
+    fn of(t: Token) -> Self {
+        if t.width() != 1 {
+            return Self::Token;
+        }
+        match t.kind {
+            K::String => Self::Token,
+            K::ImplementsKw => Self::Interfaces,
+            K::At if t.role == K::Directive => Self::Directive,
+            K::Equals if t.role == K::UnionMemberTypes => Self::Union,
+            K::OnKw if t.role == K::DirectiveDefinition => Self::Locations,
+            _ => Self::Text,
+        }
+    }
+}
+
+fn expanded_block(t: Token) -> bool {
+    t.kind == K::LBrace && t.role != K::ObjectValue
 }
 
 fn spacing(prev: Token, t: Token) -> Separator {
     match (prev.kind, t.kind) {
-        (K::Dollar | K::At, _) | (_, K::Bang | K::Colon) | (K::Spread, K::Ident) => Separator::None,
-        (K::Ident, K::LParen) => Separator::None,
+        (K::Dollar | K::At | K::LBracket, _)
+        | (_, K::Bang | K::Colon | K::RBracket)
+        | (K::Spread, K::Ident)
+        | (K::Ident, K::LParen) => Separator::None,
         _ => Separator::Space,
     }
 }
 
 fn blank_line(gap: &str) -> bool {
-    let Some(at) = gap.find(['\r', '\n']) else {
+    let mut bytes = gap.as_bytes().iter();
+    let Some(&first) = bytes.find(|&&byte| matches!(byte, b'\r' | b'\n')) else {
         return false;
     };
-    let next = &gap[at..];
-    let rest = next.strip_prefix("\r\n").unwrap_or(&next[1..]);
-    rest.trim_start_matches([' ', '\t'])
-        .starts_with(['\r', '\n'])
+    if first == b'\r' && bytes.as_slice().first() == Some(&b'\n') {
+        bytes.next();
+    }
+    matches!(
+        bytes.find(|&&byte| !matches!(byte, b' ' | b'\t')),
+        Some(b'\r' | b'\n')
+    )
 }
 
 fn before_item<'a>(
@@ -363,6 +432,14 @@ fn before_item<'a>(
     first: bool,
     preserve_blank: bool,
 ) {
+    // An interior comment needs a line ending, and a blank line needs two.
+    // A single byte followed only by indentation cannot contain either.
+    if let [_, tail @ ..] = gap.as_bytes()
+        && tail.iter().all(|&byte| matches!(byte, b' ' | b'\t'))
+    {
+        space.write(w);
+        return;
+    }
     if gap.contains('#') {
         if first && space != Separator::None {
             w.hard_line();
