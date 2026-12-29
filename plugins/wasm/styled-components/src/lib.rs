@@ -69,7 +69,7 @@ pub fn transform(ctx: &mut AstCtx, filename: &str, config: &Config) {
     let css_prop = inputs.css_prop;
     let mut bindings = bindings::Bindings::resolve(ast, &semantic, inputs, scope);
     if css_prop {
-        css_prop::process(ast, &mut bindings, &semantic);
+        css_prop::process(ast, &mut bindings, &semantic, config.minify);
     }
     if !bindings.is_empty() {
         transform::process(ast, &bindings, filename, config);

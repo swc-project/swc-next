@@ -75,6 +75,61 @@ fn render_styled(source: &str, options: Options, config: &str) -> String {
 }
 
 #[test]
+fn css_comments() {
+    let jsx = Options {
+        lang: Lang::Jsx,
+        ..Default::default()
+    };
+    let source = r#"styled.div`input[accept="image/*"] {display: none;} /* x */ color: red;`;"#;
+    let output = render_styled(source, jsx, "{}");
+    assert!(output.contains(r#"input[accept="image/*"]{display:none;}color:red;"#));
+
+    let source = r#"styled.div`content: '/* text */'; /* remove */ color: red;`;"#;
+    let output = render_styled(source, jsx, "{}");
+    assert!(output.contains("content:'/* text */';color:red;"));
+
+    let source = r#"styled.div`content: "a \\" /* keep */"; /* remove */ color: red;`;"#;
+    let output = render_styled(source, jsx, "{}");
+    assert!(output.contains("/* keep */"));
+    assert!(!output.contains("/* remove */"));
+
+    let source = r#"styled.div`[accept=\"image/*\"] { color: red; } /* remove */`;"#;
+    let output = render_styled(source, jsx, "{}");
+    assert!(output.contains("image/*"));
+    assert!(output.contains("color:red;"));
+
+    let source = "const App = () => <div css={`/* ${skip()} */color: ${read()};`} />;";
+    let output = render(source, jsx, "{}");
+    assert!(!output.contains("skip()"));
+    assert!(output.contains("$_css={read()}"));
+
+    let output = render(source, jsx, r#"{"minify":false}"#);
+    assert!(output.contains("$_css={skip()}"));
+    assert!(output.contains("$_css2={read()}"));
+
+    let source = "const App = () => <div css={css`// ${skip()}\ncolor: red;`} />;";
+    let output = render(source, jsx, "{}");
+    assert!(!output.contains("skip()"));
+    assert!(!output.contains("$_css"));
+
+    let source = "styled.div`background: linear-gradient(\nred,\n // ${skip()},\nblue\n);`;";
+    let output = render_styled(source, jsx, "{}");
+    assert!(!output.contains("skip()"));
+    assert!(!output.contains("//"));
+    assert!(output.contains("blue"));
+
+    let source = "styled.div`background: linear-gradient(\nred, // ${skip()}\nblue\n);`;";
+    let output = render_styled(source, jsx, "{}");
+    assert!(!output.contains("skip()"));
+    assert!(!output.contains("//"));
+    assert!(output.contains("blue"));
+
+    let source = "styled.div`background: url(\n //cdn.example.com/icon.svg\n);`;";
+    let output = render_styled(source, jsx, "{}");
+    assert!(output.contains("//cdn.example.com/icon.svg"));
+}
+
+#[test]
 fn css_objects() {
     let jsx = Options {
         lang: Lang::Jsx,

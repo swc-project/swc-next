@@ -203,8 +203,9 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
             ExprData::CallExpression(c) => (c.callee(self.ast), None),
             _ => return expr.visit_mut_children_with(self),
         };
-        let styled = self.bindings.is_styled(self.ast, callee);
         let helper = self.bindings.import(self.ast, callee);
+        let css_prop = helper == Some(Import::CssProp);
+        let styled = css_prop || self.bindings.is_styled(self.ast, callee);
         let recognized = styled
             || matches!(
                 helper,
@@ -213,6 +214,7 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
         if let Some(t) = tagged
             && recognized
             && self.config.minify
+            && !css_prop
         {
             template::minify(self.ast, t.quasi(self.ast));
         }

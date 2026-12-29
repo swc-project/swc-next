@@ -7,10 +7,16 @@ use swc_next_ecma_semantic::Semantic;
 
 use crate::{
     bindings::{Bindings, Import},
+    template,
     transform::{call, member, string},
 };
 
-pub fn process<'a>(ast: &mut Ast<'a>, bindings: &mut Bindings<'a>, semantic: &Semantic<'a>) {
+pub fn process<'a>(
+    ast: &mut Ast<'a>,
+    bindings: &mut Bindings<'a>,
+    semantic: &Semantic<'a>,
+    minify: bool,
+) {
     let program = ast.root_program();
     let mut declarations = TopLevelBindingCollector {
         ast,
@@ -23,6 +29,7 @@ pub fn process<'a>(ast: &mut Ast<'a>, bindings: &mut Bindings<'a>, semantic: &Se
         ast,
         bindings,
         semantic,
+        minify,
         top_level,
         used: FxHashSet::default(),
         suffixes: FxHashMap::default(),
@@ -189,6 +196,7 @@ struct CssProp<'s, 'a> {
     ast: &'s mut Ast<'a>,
     bindings: &'s mut Bindings<'a>,
     semantic: &'s Semantic<'a>,
+    minify: bool,
     top_level: FxHashSet<SymbolId>,
     used: FxHashSet<&'a str>,
     suffixes: FxHashMap<String, u32>,
@@ -243,7 +251,6 @@ impl<'a> CssProp<'_, 'a> {
             factory
         };
         let expr = ident(self.ast, name);
-        self.bindings.record_factory(expr, kind);
         if matches!(kind, Import::Namespace | Import::Require(_)) {
             member(self.ast, expr, "default")
         } else {
@@ -373,6 +380,10 @@ impl<'a> CssProp<'_, 'a> {
             }
             _ => return None,
         };
+        // Remove commented interpolations before turning them into JSX props.
+        if self.minify {
+            template::minify(self.ast, tpl);
+        }
         let expressions = tpl.expressions(self.ast);
         for slot in expressions.iter() {
             let e = self.ast.get_node_in_sub_range(slot);
@@ -453,6 +464,7 @@ impl<'a> VisitMut<'a> for CssProp<'_, 'a> {
         }
         let factory = self.factory();
         let styled = call(self.ast, factory, target);
+        self.bindings.record_css_prop(styled);
         let mut next = Vec::new();
         next.extend(
             attrs

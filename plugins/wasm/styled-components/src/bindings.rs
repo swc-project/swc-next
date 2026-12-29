@@ -9,6 +9,7 @@ pub enum Import {
     Styled,
     Namespace,
     Require(BindingIdentifier),
+    CssProp,
     Css,
     Helper,
     InjectGlobal,
@@ -174,8 +175,8 @@ impl<'a> Bindings<'a> {
         self.references.is_empty() && self.factory.is_none()
     }
 
-    pub fn record_factory(&mut self, expr: Expr, kind: Import) {
-        self.references.insert(expr.node_id(), kind);
+    pub fn record_css_prop(&mut self, builder: Expr) {
+        self.references.insert(builder.node_id(), Import::CssProp);
     }
 
     pub fn import(&self, ast: &Ast, expr: Expr) -> Option<Import> {
