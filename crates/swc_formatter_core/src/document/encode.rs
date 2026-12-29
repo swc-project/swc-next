@@ -5,7 +5,7 @@
 //! An optional label table follows the string pool. Its byte length excludes
 //! the length word itself, followed by a nonzero count and length-prefixed
 //! opaque records in label ID order. Integers are little endian.
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::{
     Condition, ConditionTarget, Doc, DocumentBufferError, Fragment, Group, GroupId, IndentRange,
@@ -13,7 +13,7 @@ use super::{
 };
 
 pub(crate) fn encode(document: Doc<'_>) -> Vec<u8> {
-    let (mut output, _) = encode_layout(&document, &[]);
+    let (mut output, _) = encode_layout(&document, &[], Some(document.label_data.len()));
     output.extend_from_slice(document.label_data);
     output
 }
@@ -24,7 +24,7 @@ pub(super) fn encode_with_label_data<'a>(
     exports: &[Fragment<'a>],
 ) -> Result<Vec<u8>, DocumentBufferError> {
     let count = u32::try_from(records.len()).map_err(|_| DocumentBufferError::LimitExceeded)?;
-    let (mut output, max_label) = encode_layout(&document, exports);
+    let (mut output, max_label) = encode_layout(&document, exports, None);
     if count == 0 {
         return Ok(output);
     }
@@ -45,8 +45,8 @@ pub(super) fn encode_with_label_data<'a>(
         word(&mut output, bytes.len());
         output.extend_from_slice(bytes);
     }
-    let length = (output.len() - start - 4) as u32;
-    output[start..start + 4].copy_from_slice(&length.to_le_bytes());
+    let length = output.len() - start - 4;
+    patch_word(&mut output, start, length);
     Ok(output)
 }
 
@@ -63,13 +63,28 @@ fn reserve_label_data(output: &mut Vec<u8>, size: usize) -> Result<(), DocumentB
         .map_err(|_| DocumentBufferError::LimitExceeded)
 }
 
-fn encode_layout<'a>(document: &Doc<'a>, exports: &[Fragment<'a>]) -> (Vec<u8>, Option<u32>) {
+fn encode_layout<'a>(
+    document: &Doc<'a>,
+    exports: &[Fragment<'a>],
+    tail_len: Option<usize>,
+) -> (Vec<u8>, Option<u32>) {
+    let root = document.root.elements();
+    // Estimate distinct strings from the root instruction count. Bound the
+    // initial reservation for long documents with repetitive or no text.
+    let capacity = (root.len() / 16).min(1024);
     let mut encoder = Encoder {
+        pending: Vec::new(),
         normalize_groups: document.root.has_source_groups()
             || exports.iter().any(|f| f.has_source_groups()),
-        ..Encoder::default()
+        fragment_ids: FxHashMap::default(),
+        group_records: FxHashMap::default(),
+        strings: Vec::with_capacity(capacity * 16),
+        string_ids: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
+        short_string_ids: FxHashMap::with_capacity_and_hasher(capacity / 4, FxBuildHasher),
+        ascii_offsets: [u32::MAX; 128],
+        max_label: None,
     };
-    encoder.reference(document.root.elements(), false);
+    encoder.reference(root, false);
     // Reserve stable wire IDs for the caller's roots before discovering their shared children.
     for fragment in exports {
         let elements = fragment.elements();
@@ -80,41 +95,59 @@ fn encode_layout<'a>(document: &Doc<'a>, exports: &[Fragment<'a>]) -> (Vec<u8>, 
             .or_insert(id);
         encoder.pending.push((elements, false, false));
     }
-    // Fragments form a DAG. A work list avoids recursion through shared scopes.
+
+    // Allow for the header, the root length and two words per root
+    // instruction. Shared children grow the same buffer as needed.
+    let mut output = Vec::with_capacity(20 + root.len() * 8);
+    output.extend_from_slice(b"SWCD");
+    word(&mut output, crate::DOCUMENT_FORMAT_VERSION as usize);
+    output.extend([0; 8]);
+
+    // Walk the fragment DAG in wire order, filling each length once its
+    // instructions have been written. New references extend the work list.
     let mut index = 0;
-    while index < encoder.pending.len() {
-        let (elements, flat, group_root) = encoder.pending[index];
-        let instructions = encoder.instructions(elements, flat, group_root);
-        encoder.fragments.push(instructions);
+    while let Some(&(elements, flat, group_root)) = encoder.pending.get(index) {
+        let start = output.len();
+        output.extend([0; 4]);
+        encoder.instructions(&mut output, elements, flat, group_root);
+        let length = output.len() - start - 4;
+        patch_word(&mut output, start, length);
         index += 1;
     }
-    let mut output = b"SWCD".to_vec();
-    word(&mut output, crate::DOCUMENT_FORMAT_VERSION as usize);
-    word(&mut output, encoder.fragments.len());
-    word(&mut output, encoder.strings.len());
-    for fragment in encoder.fragments {
-        word(&mut output, fragment.len());
-        output.extend(fragment);
+    patch_word(&mut output, 8, index);
+    patch_word(&mut output, 12, encoder.strings.len());
+    // With a known label tail, the exact final size is available here.
+    // Dynamically supplied records can still grow the buffer as needed.
+    if let Some(len) = tail_len {
+        output.reserve_exact(encoder.strings.len() + len);
     }
-    output.extend(encoder.strings);
+    output.extend_from_slice(&encoder.strings);
     (output, encoder.max_label)
 }
 
-#[derive(Default)]
 struct Encoder<'a> {
-    fragments: Vec<Vec<u8>>,
     pending: Vec<(&'a [Instruction<'a>], bool, bool)>,
     normalize_groups: bool,
     fragment_ids: FxHashMap<(usize, usize, bool, bool), usize>,
     group_records: FxHashMap<usize, usize>,
     strings: Vec<u8>,
-    string_ids: FxHashMap<&'a str, (usize, usize)>,
+    string_ids: FxHashMap<&'a str, u32>,
+    short_string_ids: FxHashMap<u64, u32>,
+    // A nonempty string starts before the u32 limit on the pool length.
+    ascii_offsets: [u32; 128],
     max_label: Option<u32>,
 }
 
+fn checked_word(value: usize) -> u32 {
+    u32::try_from(value).expect("document transport exceeds u32 capacity")
+}
+
+fn patch_word(output: &mut [u8], offset: usize, value: usize) {
+    output[offset..offset + 4].copy_from_slice(&checked_word(value).to_le_bytes());
+}
+
 fn word(output: &mut Vec<u8>, value: usize) {
-    let value = u32::try_from(value).expect("document transport exceeds u32 capacity");
-    output.extend(value.to_le_bytes());
+    output.extend(checked_word(value).to_le_bytes());
 }
 
 fn group(output: &mut Vec<u8>, id: Option<GroupId>) {
@@ -140,31 +173,61 @@ impl<'a> Encoder<'a> {
         })
     }
 
-    fn string(&mut self, text: &'a str) -> (usize, usize) {
-        *self.string_ids.entry(text).or_insert_with(|| {
-            let start = self.strings.len();
-            self.strings.extend(text.as_bytes());
-            (start, text.len())
-        })
+    #[inline(always)]
+    fn string_offset(&mut self, text: &'a str) -> u32 {
+        // Single-byte UTF-8 strings are ASCII. Keep punctuation in the same
+        // pool and insertion order without hashing it on every reference.
+        if let [byte] = *text.as_bytes() {
+            let offset = &mut self.ascii_offsets[usize::from(byte)];
+            if *offset == u32::MAX {
+                *offset = checked_word(self.strings.len());
+                self.strings.push(byte);
+            }
+            return *offset;
+        }
+        let insert = || {
+            let start = checked_word(self.strings.len());
+            self.strings.extend_from_slice(text.as_bytes());
+            start
+        };
+        if text.len() <= 8 {
+            // UTF-8 cannot contain 0xff. Padding with it distinguishes shorter
+            // strings even when they end in zero bytes.
+            let mut bytes = [u8::MAX; 8];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            let key = u64::from_ne_bytes(bytes);
+            *self.short_string_ids.entry(key).or_insert_with(insert)
+        } else {
+            *self.string_ids.entry(text).or_insert_with(insert)
+        }
     }
 
-    fn text(&mut self, output: &mut Vec<u8>, text: &'a str) {
-        let (start, length) = self.string(text);
-        output.push(0);
-        word(output, start);
-        word(output, length);
+    #[inline(always)]
+    fn text(&mut self, output: &mut Vec<u8>, tag: u8, text: &'a str) {
+        let start = self.string_offset(text);
+        let length = checked_word(text.len());
+        let mut entry = [0; 9];
+        entry[0] = tag;
+        entry[1..5].copy_from_slice(&start.to_le_bytes());
+        entry[5..].copy_from_slice(&length.to_le_bytes());
+        output.extend_from_slice(&entry);
     }
 
     fn instructions(
         &mut self,
+        output: &mut Vec<u8>,
         elements: &'a [Instruction<'a>],
         flat: bool,
         group_root: bool,
-    ) -> Vec<u8> {
-        let mut output = Vec::new();
+    ) {
         let mut index = 0;
         while let Some(&element) = elements.get(index) {
             index += 1;
+            // Plain text needs neither group normalization nor projection.
+            if let Instruction::Text { source, .. } = element {
+                self.text(output, 0, source.as_str());
+                continue;
+            }
             if self.normalize_groups
                 && !flat
                 && !(group_root && index == 1)
@@ -173,7 +236,7 @@ impl<'a> Encoder<'a> {
                 let end = index + end_offset as usize;
                 output.push(9);
                 word(
-                    &mut output,
+                    output,
                     self.reference_kind(&elements[index - 1..end], false, true),
                 );
                 index = end;
@@ -192,35 +255,7 @@ impl<'a> Encoder<'a> {
                     next
                 });
                 output.push(9);
-                word(&mut output, reference);
-                continue;
-            }
-            // A flat projection retains the named condition but projects only
-            // this complete indent body. Its scope end is consumed here.
-            if let Instruction::StartIndentIfBreak {
-                target,
-                negate,
-                end_offset,
-            } = element
-            {
-                if flat && matches!(target, ConditionTarget::Current) {
-                    continue;
-                }
-                let end = index
-                    .checked_add(end_offset as usize)
-                    .expect("document scope offset exceeds usize");
-                output.extend([7, u8::from(negate)]);
-                group(
-                    &mut output,
-                    match target {
-                        ConditionTarget::Current => None,
-                        ConditionTarget::Group(id) => Some(id),
-                    },
-                );
-                output.push(9);
-                word(&mut output, self.reference(&elements[index..end - 1], flat));
-                output.extend([17, 4]);
-                index = end;
+                word(output, reference);
                 continue;
             }
             let element = if flat {
@@ -232,7 +267,7 @@ impl<'a> Encoder<'a> {
                 element
             };
             match element {
-                Instruction::Text { source, .. } => self.text(&mut output, source.as_str()),
+                Instruction::Text { source, .. } => self.text(output, 0, source.as_str()),
                 Instruction::NormalLine => output.extend([2, 0]),
                 Instruction::SoftLine => output.extend([2, 1]),
                 Instruction::NormalLiteralLine => output.extend([2, 7]),
@@ -247,12 +282,12 @@ impl<'a> Encoder<'a> {
                 Instruction::StartLabel(id) => {
                     self.max_label = self.max_label.max(Some(id.0));
                     output.push(29);
-                    word(&mut output, id.0 as usize);
+                    word(output, id.0 as usize);
                 }
                 Instruction::EndLabel => output.extend([17, 29]),
                 Instruction::SoftLineIfGroupBreaks(id) => {
                     output.extend([8, 1]);
-                    group(&mut output, Some(id));
+                    group(output, Some(id));
                     output.extend([2, 1, 17, 8]);
                 }
                 Instruction::TextIfBreak { source, .. }
@@ -261,8 +296,8 @@ impl<'a> Encoder<'a> {
                         8,
                         u8::from(!matches!(element, Instruction::TextIfFlat { .. })),
                     ]);
-                    group(&mut output, None);
-                    self.text(&mut output, source.as_str());
+                    group(output, None);
+                    self.text(output, 0, source.as_str());
                     output.extend([17, 8]);
                 }
                 Instruction::Conditional(conditional)
@@ -271,7 +306,7 @@ impl<'a> Encoder<'a> {
                         Condition::Break(target) => {
                             output.push(21);
                             group(
-                                &mut output,
+                                output,
                                 match target {
                                     ConditionTarget::Current => None,
                                     ConditionTarget::Group(id) => Some(id),
@@ -283,17 +318,14 @@ impl<'a> Encoder<'a> {
                         }
                     }
                     let flat = matches!(element, Instruction::FlatConditional(_));
-                    word(
-                        &mut output,
-                        self.reference(conditional.yes.elements(), flat),
-                    );
-                    word(&mut output, self.reference(conditional.no.elements(), flat));
+                    word(output, self.reference(conditional.yes.elements(), flat));
+                    word(output, self.reference(conditional.no.elements(), flat));
                 }
                 Instruction::LineSuffixBoundary => output.push(15),
                 Instruction::IndentedLineGroup(id) => {
                     // Keep the standard group(indent(line)) scopes on the wire.
                     output.extend([3, 0]);
-                    group(&mut output, Some(id));
+                    group(output, Some(id));
                     output.extend([4, 2, 0, 17, 4, 17, 3]);
                 }
                 Instruction::StartLineSuffix { .. } => output.push(14),
@@ -303,23 +335,20 @@ impl<'a> Encoder<'a> {
                         3,
                         u8::from(matches!(request, super::GroupRequest::Expanded)),
                     ]);
-                    group(&mut output, id);
+                    group(output, id);
                 }
                 Instruction::StartGroupWithFlatWidth { .. } => {
                     output.extend([3, 0]);
-                    group(&mut output, None);
+                    group(output, None);
                 }
                 Instruction::EndGroup(_) => output.extend([17, 3]),
                 Instruction::StartIndent => output.push(4),
                 Instruction::StartAbsoluteIndent { width } => {
                     output.push(19);
-                    word(&mut output, width as usize);
+                    word(output, width as usize);
                 }
                 Instruction::StartAbsoluteIndentPrefix(prefix) => {
-                    let (start, length) = self.string(prefix.as_str());
-                    output.push(32);
-                    word(&mut output, start);
-                    word(&mut output, length);
+                    self.text(output, 32, prefix.as_str());
                 }
                 Instruction::StartIndentPart(part) => {
                     let (tag, count) = match part {
@@ -327,14 +356,34 @@ impl<'a> Encoder<'a> {
                         IndentPart::Prefix(columns) => (35, columns),
                     };
                     output.push(tag);
-                    word(&mut output, count as usize);
+                    word(output, count as usize);
                 }
                 Instruction::IndentPadding(used) => {
                     output.push(34);
-                    word(&mut output, used as usize);
+                    word(output, used as usize);
                 }
-                Instruction::StartIndentIfBreak { .. } => {
-                    unreachable!("named indent scopes are encoded before projection")
+                // Projection already skipped current-mode indent conditions. Keep
+                // named conditions and project their body as its own fragment.
+                Instruction::StartIndentIfBreak {
+                    target,
+                    negate,
+                    end_offset,
+                } => {
+                    let end = index
+                        .checked_add(end_offset as usize)
+                        .expect("document scope offset exceeds usize");
+                    output.extend([7, u8::from(negate)]);
+                    group(
+                        output,
+                        match target {
+                            ConditionTarget::Current => None,
+                            ConditionTarget::Group(id) => Some(id),
+                        },
+                    );
+                    output.push(9);
+                    word(output, self.reference(&elements[index..end - 1], flat));
+                    output.extend([17, 4]);
+                    index = end;
                 }
                 Instruction::EndIndent => output.extend([17, 4]),
                 Instruction::StartSpaceIndent(width) => {
@@ -345,16 +394,13 @@ impl<'a> Encoder<'a> {
                     if tag == 23 {
                         // Very long range prefixes use the ordinary string alignment.
                         // Only export needs to materialize these spaces.
-                        word(&mut output, self.strings.len());
+                        word(output, self.strings.len());
                         self.strings.extend(std::iter::repeat_n(b' ', count));
                     }
-                    word(&mut output, count);
+                    word(output, count);
                 }
                 Instruction::StartAlignText(prefix) => {
-                    let (start, length) = self.string(prefix.source);
-                    output.push(23);
-                    word(&mut output, start);
-                    word(&mut output, length);
+                    self.text(output, 23, prefix.source);
                 }
                 Instruction::StartDedent => output.push(24),
                 Instruction::StartMarkRoot => output.push(25),
@@ -364,7 +410,7 @@ impl<'a> Encoder<'a> {
                 }
                 Instruction::StartAlign { width } => {
                     output.push(6);
-                    word(&mut output, width as usize);
+                    word(output, width as usize);
                 }
                 Instruction::EndAlign { .. } => output.extend([17, 6]),
                 Instruction::StartFill => output.push(11),
@@ -373,17 +419,17 @@ impl<'a> Encoder<'a> {
                 Instruction::EndFillPart => output.extend([17, 12]),
                 Instruction::Fragment { elements, .. } => {
                     output.push(9);
-                    word(&mut output, self.reference(elements.get(), false));
+                    word(output, self.reference(elements.get(), false));
                 }
                 Instruction::FlatFragment { elements, .. } => {
                     output.push(9);
-                    word(&mut output, self.reference(elements.get(), true));
+                    word(output, self.reference(elements.get(), true));
                 }
                 Instruction::CompactGroup(group) => {
                     output.push(10);
-                    word(&mut output, group.stored_states().len() + 1);
+                    word(output, group.stored_states().len() + 1);
                     for fragment in group.expanded_states() {
-                        word(&mut output, self.reference(fragment.elements(), false));
+                        word(output, self.reference(fragment.elements(), false));
                     }
                 }
                 Instruction::SourceGroup(data) => {
@@ -391,19 +437,15 @@ impl<'a> Encoder<'a> {
                         22,
                         2 | u8::from(matches!(data.request(), super::GroupRequest::Expanded)),
                     ]);
-                    group(&mut output, data.id());
-                    word(
-                        &mut output,
-                        self.reference(data.primary().elements(), false),
-                    );
-                    word(&mut output, data.stored_states().len());
+                    group(output, data.id());
+                    word(output, self.reference(data.primary().elements(), false));
+                    word(output, data.stored_states().len());
                     for state in data.expanded_states() {
-                        word(&mut output, self.reference(state.elements(), false));
+                        word(output, self.reference(state.elements(), false));
                     }
                 }
                 Instruction::BreakParent => output.push(16),
             }
         }
-        output
     }
 }

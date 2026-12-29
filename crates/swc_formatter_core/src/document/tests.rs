@@ -5338,6 +5338,13 @@ fn decode_document() {
         .print(PrintOptions::default());
     let expected = doc.print(PrintOptions::default());
     assert_eq!(actual, expected);
+
+    let mut writer = Writer::new(&allocator);
+    writer.text("世界");
+    writer.text("世界\0");
+    writer.text("世界\0\0");
+    writer.text("世界\0\0\0");
+    assert_decoded_prints(writer.finish(), PrintOptions::default());
 }
 
 #[test]
