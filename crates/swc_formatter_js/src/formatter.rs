@@ -44,7 +44,7 @@ mod variables;
 
 use std::cell::Cell;
 
-use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Span, StmtData};
+use swc_next_ecma_ast::{Ast, AstNode, AwaitExpression, GetSpan, NodeId, Span, StmtData};
 use swc_next_formatter_host::InputOrigin;
 
 use self::candidates::SourceObjectObservation;
@@ -272,21 +272,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn unsupported<N: swc_next_ecma_ast::AstNode + GetSpan>(
-        &self,
-        construct: &'static str,
-        node: N,
-    ) -> FormatError {
+    fn unsupported(&self, construct: &'static str, node: impl AstNode) -> FormatError {
+        self.unsupported_node(construct, node.node_id())
+    }
+
+    #[cold]
+    fn unsupported_node(&self, construct: &'static str, node: NodeId) -> FormatError {
         FormatError::unsupported(
             construct,
-            Some(self.ast.node_kind(node.node_id())),
-            node.span(self.ast),
+            Some(self.ast.node_kind(node)),
+            self.ast.span(node),
         )
     }
 
-    fn with_recursion<N: swc_next_ecma_ast::AstNode + GetSpan, R>(
+    fn with_recursion<R>(
         &mut self,
-        node: N,
+        node: impl AstNode,
         format: impl FnOnce(&mut Self) -> Result<R, FormatError>,
     ) -> Result<R, FormatError> {
         let _scope = self.shared_recursion_scope(node)?;
@@ -294,38 +295,30 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     #[inline(always)]
-    fn recursion_scope<N: swc_next_ecma_ast::AstNode + GetSpan>(
+    fn recursion_scope(
         &self,
-        node: N,
+        node: impl AstNode,
     ) -> Result<Option<RecursionScope<'ast>>, FormatError> {
-        let recursion = self.recursion;
-        recursion
-            .enter_node(node.node_id(), false)
-            .map_err(|_| self.recursion_limit_error(node))
+        let id = node.node_id();
+        self.recursion
+            .enter_node(id, false)
+            .map_err(|_| self.unsupported_node("nesting depth", id))
     }
 
     /// Record the node so another entry for it can reuse this scope.
-    fn shared_recursion_scope<N: swc_next_ecma_ast::AstNode + GetSpan>(
+    fn shared_recursion_scope(
         &self,
-        node: N,
+        node: impl AstNode,
     ) -> Result<Option<RecursionScope<'ast>>, FormatError> {
+        let id = node.node_id();
         self.recursion
-            .enter_node(node.node_id(), true)
-            .map_err(|_| self.recursion_limit_error(node))
+            .enter_node(id, true)
+            .map_err(|_| self.unsupported_node("nesting depth", id))
     }
 
-    #[cold]
-    #[inline(never)]
-    fn recursion_limit_error<N: swc_next_ecma_ast::AstNode + GetSpan>(
+    fn generated_frame_scope(
         &self,
-        node: N,
-    ) -> FormatError {
-        self.unsupported("nesting depth", node)
-    }
-
-    fn generated_frame_scope<N: swc_next_ecma_ast::AstNode + GetSpan>(
-        &self,
-        owner: N,
+        owner: impl AstNode,
     ) -> Result<RecursionScope<'ast>, FormatError> {
         self.recursion
             .enter_frame()

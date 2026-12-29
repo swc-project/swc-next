@@ -438,12 +438,19 @@ enum BindingAnnotationPrefix<'ast> {
     },
 }
 struct AnnotationGeometry<'ast> {
-    gap: Span,
     colon: Span,
-    before: &'ast [Comment],
-    after: &'ast [Comment],
-    before_mode: ContentMode,
+    comments: &'ast [Comment],
 }
+
+impl<'ast> AnnotationGeometry<'ast> {
+    fn split_comments(&self) -> (&'ast [Comment], &'ast [Comment]) {
+        let split = self
+            .comments
+            .partition_point(|comment| comment.span.end <= self.colon.start);
+        self.comments.split_at(split)
+    }
+}
+
 enum AnnotationContent {
     Source(TsTypeAnnotation),
     Formatted(PreparedType),
@@ -511,32 +518,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
         let node = annotation.type_annotation(ast);
         let gap = Span::new(preceding_end, node.span(ast).start);
-        let Some(geometry) = self.annotation_geometry(gap) else {
+        let Some(geometry) = self.annotation_geometry(annotation, gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let content = if geometry.before_mode == ContentMode::Verbatim {
+        let (before, after) = geometry.split_comments();
+        let content = if self.content_mode(before) == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
             let mut prepared = self.prepare_type(node, ContentMode::Formatted);
-            self.select_type_head_comments(&mut prepared, geometry.after, geometry.gap.end);
+            self.select_type_head_comments(&mut prepared, after, gap.end);
             AnnotationContent::Formatted(prepared)
         };
-        let prefix =
-            match self.annotation_source_prefix(&content, geometry.gap.end, geometry.gap.start) {
-                Some(span) => TypeBoundaryLayout::Source(span),
-                None => TypeBoundaryLayout::Formatted {
-                    before: self.prepare_comment_boundary(
-                        geometry.before,
-                        geometry.gap.start,
-                        geometry.colon.start,
-                    ),
-                    after: self.prepare_child_boundary(
-                        geometry.after,
-                        geometry.colon.end,
-                        geometry.gap.end,
-                    ),
-                },
-            };
+        let prefix = match self.annotation_source_prefix(&content, gap.end, gap.start) {
+            Some(span) => TypeBoundaryLayout::Source(span),
+            None => TypeBoundaryLayout::Formatted {
+                before: self.prepare_comment_boundary(before, gap.start, geometry.colon.start),
+                after: self.prepare_child_boundary(after, geometry.colon.end, gap.end),
+            },
+        };
         Ok(PreparedAnnotation { content, prefix })
     }
 
@@ -3409,12 +3408,34 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     fn format_prepared_type_completed<R>(
         &mut self,
-        mut node: PreparedType,
+        node: PreparedType,
         context: TypeContext,
         layout: TypeLayout,
         writer: &mut Writer<'ast>,
         finish: impl FnOnce(TypeOutput<'ast>) -> R,
     ) -> Result<R, FormatError> {
+        if let TsTypeData::TsTypeReference(reference) = node.data
+            && node.source_owner.is_none()
+            && matches!(context, TypeContext::Root | TypeContext::Parenthesized)
+        {
+            return self.format_type_reference_with_owner_completed(
+                reference,
+                TypeArgumentOwner::Ordinary,
+                writer,
+                || finish(TypeOutput::closed()),
+            );
+        }
+        self.format_contextual_type_body(node, context, layout, writer)
+            .map(finish)
+    }
+
+    fn format_contextual_type_body(
+        &mut self,
+        mut node: PreparedType,
+        context: TypeContext,
+        layout: TypeLayout,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         if let Some(projection) = node.suppressed_projection()
             && let Some(head) = self.projected_suppressed_type(projection)
         {
@@ -3426,9 +3447,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     context,
                     writer,
                 )?;
-                return self
-                    .format_recorded_type_head(recorded, context, layout, writer)
-                    .map(finish);
+                return self.format_recorded_type_head(recorded, context, layout, writer);
             }
             node = head.node;
         }
@@ -3442,9 +3461,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 node.source_head,
                 context,
             );
-            return self
-                .format_prepared_type_parentheses_body(parentheses, context, layout, writer)
-                .map(finish);
+            return self.format_prepared_type_parentheses_body(
+                parentheses,
+                context,
+                layout,
+                writer,
+            );
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsUnionType(union) = node.data
@@ -3452,9 +3474,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let _scope = self.recursion_scope(union)?;
             let union = self.prepare_union(node, union.types(self.ast))?;
-            return self
-                .format_prepared_union_body(union, context, layout, None, writer)
-                .map(finish);
+            return self.format_prepared_union_body(union, context, layout, None, writer);
         }
         if node.source_owner != Some(node.node)
             && let TsTypeData::TsIntersectionType(intersection) = node.data
@@ -3462,9 +3482,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             let _scope = self.recursion_scope(intersection)?;
             let intersection = self.prepare_intersection(node, intersection.types(self.ast))?;
-            return self
-                .format_prepared_intersection_body(intersection, context, layout, writer)
-                .map(finish);
+            return self.format_prepared_intersection_body(intersection, context, layout, writer);
         }
         if node.source_owner.is_none() {
             let single = match node.data {
@@ -3480,9 +3498,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             if let Some((types, kind)) = single {
                 let _scope = self.recursion_scope(node.node)?;
-                return self
-                    .format_compound_type_body(node, types, kind, context, layout, writer)
-                    .map(finish);
+                return self.format_compound_type_body(node, types, kind, context, layout, writer);
             }
         }
         if matches!(context, TypeContext::TypeExpressionRhs { .. })
@@ -3500,20 +3516,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 TypeOutput::copied(node.node)
             };
-            return Ok(finish(output));
+            return Ok(output);
         }
         let frame = context.frame(node.data, self.ast);
-        if frame == TypeFrame::None
-            && node.source_owner != Some(node.node)
-            && let TsTypeData::TsTypeReference(reference) = node.data
-        {
-            return self.format_type_reference_with_owner_completed(
-                reference,
-                TypeArgumentOwner::Ordinary,
-                writer,
-                || finish(TypeOutput::closed()),
-            );
-        }
         self.format_type_body_in_context_with_enclosure(
             node.data,
             context,
@@ -3524,7 +3529,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 formatter.format_type_data_body(node, layout, enclosure, writer)
             },
         )
-        .map(finish)
     }
 
     fn format_type_body_in_context(
@@ -3563,7 +3567,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             &mut Writer<'ast>,
         ) -> Result<TypeOutput<'ast>, FormatError>,
     ) -> Result<TypeOutput<'ast>, FormatError> {
-        if frame != TypeFrame::None {
+        let TypeFrame::Inherited(enclosure) = frame else {
             if frame == TypeFrame::Tight {
                 let body_span = match data {
                     TsTypeData::TsIntersectionType(node) => Some(node.span(self.ast)),
@@ -3638,8 +3642,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.text(")");
                 Ok(TypeOutput::closed())
             });
-        }
-        if matches!(context, TypeContext::ArrowReturn { .. }) && !self.ast.comments().is_empty() {
+        };
+        if enclosure == TypeEnclosure::ArrowReturn && !self.ast.comments().is_empty() {
             let span = match data {
                 TsTypeData::TsUnionType(node) => Some(node.span(self.ast)),
                 TsTypeData::TsIntersectionType(node) => Some(node.span(self.ast)),
@@ -3649,8 +3653,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 _ => None,
             };
             if span.is_some_and(|span| self.source_has_comment_in_range(span)) {
-                let (content, output) = writer
-                    .record_with_value(|writer| print(self, layout, context.enclosure(), writer))?;
+                let (content, output) =
+                    writer.record_with_value(|writer| print(self, layout, enclosure, writer))?;
                 if output.could_be_parameters(self) {
                     writer.text("(");
                     writer.write_fragment(content);
@@ -3661,7 +3665,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return Ok(output);
             }
         }
-        print(self, layout, context.enclosure(), writer)
+        print(self, layout, enclosure, writer)
     }
 
     /// Both explicit and lifted tails must stay inside the member's pair if
@@ -3723,6 +3727,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return print(self, writer);
         }
         let (content, output) = writer.record_with_value(|writer| print(self, writer))?;
+        self.format_recorded_type_at_continuation(continuation, content, output, writer)
+    }
+
+    fn format_recorded_type_at_continuation(
+        &mut self,
+        continuation: TypeContinuation,
+        content: Fragment<'ast>,
+        output: TypeOutput<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<TypeOutput<'ast>, FormatError> {
         let tail = output.pending.as_ref();
         let gap = self.type_tail_continuation_gap(tail, continuation == TypeContinuation::Body);
         // Raw line terminators in block comment text also need a syntax fence
@@ -4419,7 +4433,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .any(|comment| comment.kind == CommentKind::Line);
         let frame = context.frame(child.data, self.ast);
         // A required operand pair owns its tail on the inside of the closer.
-        let operand_frame = frame != TypeFrame::None
+        let operand_frame = frame.requires_parentheses()
             && (matches!(
                 context,
                 TypeContext::PostfixOperand
@@ -4577,7 +4591,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             return Ok(output);
         }
-        if !fenced_tail && !enclosed_head && frame == TypeFrame::None {
+        if !fenced_tail && !enclosed_head && !frame.requires_parentheses() {
             self.format_comment_boundary_with_layout(
                 &leading,
                 CommentRunLayout::GroupedLeading(child_span.start),
@@ -4776,22 +4790,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_recorded_type_head(recorded, context, layout, writer)
     }
 
-    fn annotation_geometry(&self, gap: Span) -> Option<AnnotationGeometry<'ast>> {
-        let comments = self.source_comments_in_range(gap);
-        let start = self.find_token(gap, comments, ":")?;
-        let colon = Span::new(start, start + 1);
-        let split = comments.partition_point(|comment| comment.span.end <= colon.start);
-        let (before, after) = comments.split_at(split);
+    fn annotation_geometry(
+        &self,
+        annotation: TsTypeAnnotation,
+        gap: Span,
+    ) -> Option<AnnotationGeometry<'ast>> {
+        // A colon annotation starts at the delimiter, even after an optional marker.
+        let start = annotation.span(self.ast).start;
+        if !(gap.start..gap.end).contains(&start)
+            || self.ast.source().as_bytes().get(start as usize) != Some(&b':')
+        {
+            return None;
+        }
         Some(AnnotationGeometry {
-            gap,
-            colon,
-            before,
-            after,
-            before_mode: if self.has_suppression {
-                self.content_mode(before)
-            } else {
-                ContentMode::Formatted
-            },
+            colon: Span::new(start, start + 1),
+            comments: self.source_comments_in_range(gap),
         })
     }
 
@@ -4820,13 +4833,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<PreparedBindingAnnotation<'ast>, FormatError> {
         let node = annotation.type_annotation(self.ast);
         let gap = Span::new(preceding_end, node.span(self.ast).start);
-        let Some(geometry) = self.annotation_geometry(gap) else {
+        let Some(geometry) = self.annotation_geometry(annotation, gap) else {
             return Err(self.unsupported("type annotation colon", annotation));
         };
-        let leading = geometry.before;
+        let (leading, after) = geometry.split_comments();
+        let before_mode = self.content_mode(leading);
         let colon = geometry.colon.start;
 
-        let leading_source_gap = if geometry.before_mode == ContentMode::Verbatim {
+        let leading_source_gap = if before_mode == ContentMode::Verbatim {
             Some(
                 self.source_line_constraint(
                     leading
@@ -4838,11 +4852,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        let content = if geometry.before_mode == ContentMode::Verbatim {
+        let content = if before_mode == ContentMode::Verbatim {
             AnnotationContent::Source(annotation)
         } else {
             let mut prepared = self.prepare_type(node, ContentMode::Formatted);
-            self.select_type_head_comments(&mut prepared, geometry.after, geometry.gap.end);
+            self.select_type_head_comments(&mut prepared, after, gap.end);
             if prepared.source_owner == Some(prepared.node) {
                 let mut selected = prepared.node;
                 let mut data = prepared.data;
@@ -4854,12 +4868,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             AnnotationContent::Formatted(prepared)
         };
-        let prefix = match self.annotation_source_prefix(&content, geometry.gap.end, colon) {
+        let prefix = match self.annotation_source_prefix(&content, gap.end, colon) {
             Some(span) => BindingAnnotationPrefix::Source(span),
             None => BindingAnnotationPrefix::Formatted {
                 colon: geometry.colon,
-                comments: geometry.after,
-                end: geometry.gap.end,
+                comments: after,
+                end: gap.end,
             },
         };
         Ok(PreparedBindingAnnotation {

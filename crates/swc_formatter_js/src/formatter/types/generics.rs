@@ -17,10 +17,7 @@ use crate::formatter::comments::{
     InputPlacement, PreparedBoundaryComments,
 };
 use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
-use crate::formatter::lists::{
-    DelimitedClose, DelimitedSequence, FollowingItem, ItemBoundary, ListLayout, PreparedItem,
-    TrailingCommaPolicy,
-};
+use crate::formatter::lists::{DelimitedSequence, FollowingItem, TrailingCommaPolicy};
 use crate::formatter::source::{is_source_horizontal_whitespace, is_source_whitespace};
 use crate::formatter::suppression::{ContentMode, DelimitedFollowing};
 use crate::{
@@ -99,13 +96,36 @@ enum PreparedGenericMember {
     Parameter(TsTypeParameter, TypeParameterContext),
 }
 
+enum PlainTypeArguments {
+    Inline(PreparedType),
+    Indented(SubRange<TsType>),
+}
+
 struct TypeReferenceFrame {
-    content: Span,
     remaining: SubRange<TsType>,
     group: GroupScope,
     indent: IndentScope,
-    boundary: Option<ItemBoundary>,
-    pending: Option<PreparedItem>,
+}
+
+impl TypeReferenceFrame {
+    fn begin(remaining: SubRange<TsType>, writer: &mut Writer<'_>) -> Self {
+        let group = writer.begin_group(GroupRequest::Auto, None);
+        writer.text("<");
+        let indent = writer.begin_indent();
+        writer.soft_line();
+        Self {
+            remaining,
+            group,
+            indent,
+        }
+    }
+
+    fn finish(self, writer: &mut Writer<'_>) {
+        writer.end_indent(self.indent);
+        writer.soft_line();
+        writer.text(">");
+        writer.end_group(self.group);
+    }
 }
 
 enum TypeListPrefixLayout<'ast> {
@@ -450,36 +470,41 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<R, FormatError> {
         let ast = self.ast;
         let name = node.type_name(ast);
-        let arguments = node.type_arguments(ast);
-        let _scope = if arguments.is_some() {
-            self.recursion_scope(node)?
-        } else {
-            None
+        let Some(arguments) = node.type_arguments(ast) else {
+            self.format_type_name(name, ContentMode::Formatted, writer)?;
+            return Ok(finish());
         };
+        let _scope = self.recursion_scope(node)?;
         if owner == TypeArgumentOwner::Ordinary
-            && let Some(arguments) = arguments
-            && self.has_nested_type_arguments(arguments)
             && self.source_comments_overlapping(node.span(ast)).is_empty()
+            && let Some(arguments) = self.plain_type_arguments(arguments)
         {
-            self.format_type_reference_tree(node, arguments, writer)?;
+            self.format_type_name(name, ContentMode::Formatted, writer)?;
+            match arguments {
+                PlainTypeArguments::Inline(argument) => {
+                    writer.text("<");
+                    let pending = self.format_prepared_type_with_layout(
+                        argument,
+                        TypeContext::Root,
+                        TypeLayout::Root,
+                        writer,
+                    )?;
+                    debug_assert!(pending.is_none());
+                    writer.text(">");
+                }
+                PlainTypeArguments::Indented(arguments) => {
+                    self.format_type_reference_tree(arguments, writer)?;
+                }
+            }
             return Ok(finish());
         }
-        let arguments = arguments.map(|node| {
-            let prefix = self.prepare_type_list_prefix(
-                Span::new(name.span(ast).end, node.span(ast).start),
-                TypeListKind::Arguments,
-            );
-            (node, prefix)
-        });
-        let mode = arguments
-            .as_ref()
-            .map_or(ContentMode::Formatted, |(_, prefix)| prefix.left_mode);
-        self.format_type_name(name, mode, writer)?;
-        if let Some((arguments, ref prefix)) = arguments {
-            let mode = prefix.right_mode;
-            self.format_type_list_prefix(prefix, writer)?;
-            self.format_type_arguments_with_owner_body(arguments, mode, owner, writer)?;
-        }
+        let prefix = self.prepare_type_list_prefix(
+            Span::new(name.span(ast).end, arguments.span(ast).start),
+            TypeListKind::Arguments,
+        );
+        self.format_type_name(name, prefix.left_mode, writer)?;
+        self.format_type_list_prefix(&prefix, writer)?;
+        self.format_type_arguments_with_owner_body(arguments, prefix.right_mode, owner, writer)?;
         Ok(finish())
     }
 
@@ -491,115 +516,71 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         })
     }
 
-    fn begin_type_reference_frame(
-        &mut self,
-        reference: TsTypeReference,
+    /// Multiple arguments and nested references cannot hug. A single complex
+    /// argument may move its head, so leave its layout to the full list rule.
+    fn plain_type_arguments(
+        &self,
         arguments: TsTypeParameterInstantiation,
-        writer: &mut Writer<'ast>,
-    ) -> Result<TypeReferenceFrame, FormatError> {
-        let ast = self.ast;
-        let name = reference.type_name(ast);
-        let prefix = self.prepare_type_list_prefix(
-            Span::new(name.span(ast).end, arguments.span(ast).start),
-            TypeListKind::Arguments,
-        );
-        self.format_type_name(name, ContentMode::Formatted, writer)?;
-        self.format_type_list_prefix(&prefix, writer)?;
-        let group = writer.begin_group(GroupRequest::Auto, None);
-        writer.text("<");
-        let indent = writer.begin_indent();
-        writer.soft_line();
-        let span = arguments.span(ast);
-        Ok(TypeReferenceFrame {
-            content: Span::new(span.start + 1, span.end - 1),
-            remaining: arguments.params(ast),
-            group,
-            indent,
-            boundary: None,
-            pending: None,
-        })
+    ) -> Option<PlainTypeArguments> {
+        let params = arguments.params(self.ast);
+        if let Some(first) = self.single_type_argument(arguments) {
+            let node = self.prepare_type(first, ContentMode::Formatted);
+            if self.simple_type_argument(node.data) {
+                return Some(PlainTypeArguments::Inline(node));
+            }
+            if !matches!(node.data, TsTypeData::TsTypeReference(_)) {
+                return None;
+            }
+        }
+        Some(PlainTypeArguments::Indented(params))
     }
 
-    /// Source-clear lists containing another generic reference cannot hug their
-    /// only member. Resume their ordinary item/comma protocol on an explicit
-    /// stack while writing group and indent scopes directly into the same Doc.
+    /// A comment-free argument list has canonical separators and no trailing
+    /// comma. Suspend only the surrounding scopes and the remaining children.
     fn format_type_reference_tree(
         &mut self,
-        reference: TsTypeReference,
-        arguments: TsTypeParameterInstantiation,
+        arguments: SubRange<TsType>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         let ast = self.ast;
-        let mut frames = vec![self.begin_type_reference_frame(reference, arguments, writer)?];
-        while let Some(frame) = frames.last_mut() {
-            if let Some(item) = frame.pending.take() {
-                frame.boundary = Some(self.finish_delimited_item_with_closing(
-                    item,
-                    None,
-                    DelimitedClose::Source,
-                    writer,
-                )?);
-            }
+        let mut parents = Vec::new();
+        let mut frame = TypeReferenceFrame::begin(arguments, writer);
+        loop {
             if frame.remaining.is_empty() {
-                let Some(frame) = frames.pop() else {
-                    unreachable!("the current reference retains its continuation frame");
+                frame.finish(writer);
+                let Some(parent) = parents.pop() else {
+                    return Ok(());
                 };
-                writer.end_indent(frame.indent);
-                writer.soft_line();
-                writer.text(">");
-                writer.end_group(frame.group);
-                continue;
-            }
-            let argument = ast.get_node_in_sub_range(frame.remaining.remove_first());
-            let member_span = argument.span(ast);
-            let (end, transition) = if let Some(boundary) = frame.boundary.take() {
-                ListLayout::Lines.separator(boundary.separator, writer);
-                (boundary.end, boundary.transition)
+                frame = parent;
             } else {
-                (frame.content.start, None)
-            };
-            let following = frame.remaining.first().map_or(FollowingItem::End, |next| {
-                let next: TsType = ast.get_node_in_sub_range(next);
-                FollowingItem::Node(next.span(ast))
-            });
-            let mut item = self.prepare_delimited_item(
-                member_span,
-                following,
-                Span::new(end, frame.content.end),
-                TrailingCommaPolicy::Forbidden,
-                transition,
-                writer,
-            )?;
-            item.set_canonical_separator_spacing();
-            item.set_leading_mode(ContentMode::Formatted);
-            let mut node = self.prepare_type(argument, ContentMode::Formatted);
-            if item.mode == ContentMode::Verbatim {
-                node.source_owner = Some(node.node);
+                let argument = ast.get_node_in_sub_range(frame.remaining.remove_first());
+                let node = self.prepare_type(argument, ContentMode::Formatted);
+                if let TsTypeData::TsTypeReference(reference) = node.data
+                    && let Some(arguments) = reference.type_arguments(ast)
+                    && self.has_nested_type_arguments(arguments)
+                {
+                    self.format_type_name(
+                        reference.type_name(ast),
+                        ContentMode::Formatted,
+                        writer,
+                    )?;
+                    parents.push(frame);
+                    frame = TypeReferenceFrame::begin(arguments.params(ast), writer);
+                    continue;
+                }
+                let pending = self.format_prepared_type_with_layout(
+                    node,
+                    TypeContext::Root,
+                    TypeLayout::CallerIndented,
+                    writer,
+                )?;
+                debug_assert!(pending.is_none());
             }
-            if node.source_owner.is_none()
-                && node.source_head.is_none()
-                && let TsTypeData::TsTypeReference(reference) = node.data
-                && let Some(arguments) = reference.type_arguments(ast)
-                && self.has_nested_type_arguments(arguments)
-            {
-                frame.pending = Some(item);
-                frames.push(self.begin_type_reference_frame(reference, arguments, writer)?);
-                continue;
+            if !frame.remaining.is_empty() {
+                writer.text(",");
+                writer.line();
             }
-            let pending = self.format_prepared_type_with_layout(
-                node,
-                TypeContext::Root,
-                TypeLayout::CallerIndented,
-                writer,
-            )?;
-            frame.boundary = Some(self.finish_delimited_item_with_closing(
-                item,
-                pending,
-                DelimitedClose::Source,
-                writer,
-            )?);
         }
-        Ok(())
     }
 
     pub(in crate::formatter) fn format_type_arguments(
@@ -1888,7 +1869,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: TsTypeParameterInstantiation,
     ) -> bool {
-        self.single_call_type_argument(node).is_some_and(|first| {
+        self.single_type_argument(node).is_some_and(|first| {
             let data = self.ast.ts_type_data(first);
             // A function type owns its parameter and return type breaks.
             // Expanding either body does not change the surrounding call frame.
@@ -1902,7 +1883,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         node: TsTypeParameterInstantiation,
     ) -> Option<CallTypeArgumentLayout> {
-        let first = self.single_call_type_argument(node)?;
+        let first = self.single_type_argument(node)?;
         let data = self.ast.ts_type_data(first);
         if call_type_is_noncompact(data) {
             return None;
@@ -1921,7 +1902,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some(layout)
     }
 
-    fn single_call_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {
+    fn single_type_argument(&self, node: TsTypeParameterInstantiation) -> Option<TsType> {
         let parameters = node.params(self.ast);
         if parameters.len() != 1 {
             return None;
