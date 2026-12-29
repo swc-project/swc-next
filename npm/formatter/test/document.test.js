@@ -112,6 +112,23 @@ test("document printing forwards document and option errors", () => {
   );
 });
 
+test("document encoding preserves shared labels in fragment order", () => {
+  const shared = {
+    type: "label",
+    label: Symbol("word"),
+    contents: ["é", "世界"],
+  };
+  const separator = {
+    type: "label",
+    label: Symbol("separator"),
+    contents: "!",
+  };
+  const nested = { type: "indent", contents: shared };
+  const { buffer, labels } = encodeDoc([nested, separator, shared]);
+  assert.deepEqual(labels, [separator.label, shared.label]);
+  assert.equal(printDocBufferSync(buffer), "é世界!é世界");
+});
+
 test("document encoding rejects cycles and isolated surrogates", () => {
   const cyclic = [];
   cyclic.push({ type: "indent", contents: cyclic });

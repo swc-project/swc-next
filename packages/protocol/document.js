@@ -1,6 +1,7 @@
 // SWCD v0. Keep the wire tags in sync with the Rust and Prettier decoders.
 
 const utf8 = new TextEncoder();
+const documentMagic = 0x44435753;
 const invalidDoc = () => new TypeError("Invalid document");
 const invalidBuffer = () => new TypeError("Invalid SWCD document buffer");
 
@@ -19,7 +20,7 @@ export function readDocument(buffer, visitFragment) {
     offset += 4;
     return value;
   };
-  if (word() !== 0x44435753 || word() !== 0) throw invalidBuffer();
+  if (word() !== documentMagic || word() !== 0) throw invalidBuffer();
   const count = word();
   const stringLength = word();
   const fragmentLimit = bytes.length - stringLength;
@@ -56,37 +57,83 @@ export function readDocument(buffer, visitFragment) {
   return { stringPool, labelData };
 }
 
-function word(output, value) {
-  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
-    throw new RangeError("SWCD field exceeds u32 capacity");
+// All fragments share a byte stream. Reserve each length field and fill
+// it in after writing the corresponding fragment.
+class InstructionBuffer {
+  data = new Uint8Array(64);
+  length = 0;
+
+  reserve(extra) {
+    const required = this.length + extra;
+    if (required <= this.data.length) return;
+    const data = new Uint8Array(Math.max(required, this.data.length * 2));
+    data.set(this.data);
+    this.data = data;
   }
-  output.push(
-    value & 255,
-    (value >>> 8) & 255,
-    (value >>> 16) & 255,
-    value >>> 24,
-  );
+
+  byte(value) {
+    this.reserve(1);
+    this.data[this.length++] = value;
+  }
+
+  setWord(offset, value) {
+    if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+      throw new RangeError("SWCD field exceeds u32 capacity");
+    }
+    this.data[offset] = value;
+    this.data[offset + 1] = value >>> 8;
+    this.data[offset + 2] = value >>> 16;
+    this.data[offset + 3] = value >>> 24;
+  }
+
+  word(value) {
+    this.reserve(4);
+    this.setWord(this.length, value);
+    this.length += 4;
+  }
+
+  bytes() {
+    return this.data.subarray(0, this.length);
+  }
 }
 
-function checkAcyclic(fragments) {
-  const states = new Uint8Array(fragments.length);
-  const pending = [{ id: 0, next: 0 }];
-  states[0] = 1;
-  while (pending.length !== 0) {
-    const frame = pending.at(-1);
-    const children = fragments[frame.id].children;
-    if (frame.next === children.length) {
-      states[frame.id] = 2;
-      pending.pop();
+// Each fragment has one contiguous range in children, bounded by successive
+// starts. Strings are leaves and cannot participate in a cycle.
+function checkAcyclic(starts, children) {
+  const states = new Uint8Array(starts.length - 1);
+  // Save each parent and its next child index together when descending.
+  const pending = [];
+  let id = 0;
+  let next = 0;
+  states[id] = 1;
+  for (;;) {
+    if (next === starts[id + 1]) {
+      states[id] = 2;
+      if (pending.length === 0) return;
+      next = pending.pop();
+      id = pending.pop();
       continue;
     }
-    const child = children[frame.next++];
+    const child = children[next++];
     if (states[child] === 1) throw new TypeError("Cyclic document");
     if (states[child] === 0) {
       states[child] = 1;
-      pending.push({ id: child, next: 0 });
+      pending.push(id, next);
+      id = child;
+      next = starts[child];
     }
   }
+}
+
+// ASCII code units fit directly in the final byte pool. For longer
+// strings the native encoder is faster than a scalar copy.
+function poolData(value) {
+  if (value.length <= 64 && !/[^\x00-\x7f]/u.test(value)) return value;
+  const valid = value.isWellFormed?.() ?? !/[\uD800-\uDFFF]/u.test(value);
+  if (!valid) {
+    throw new TypeError("Document text contains an isolated surrogate");
+  }
+  return utf8.encode(value);
 }
 
 /**
@@ -95,64 +142,68 @@ function checkAcyclic(fragments) {
  * values dedent once; -Infinity restores the marked root.
  */
 export function encodeDoc(doc) {
-  const ids = new Map();
+  const ids = new Map([[doc, 0]]);
   const groups = new Map();
+  const children = [];
+  const starts = [0];
   const labels = [];
-  const fragments = [];
   const strings = new Map();
+  const ops = new InstructionBuffer();
   let stringLength = 0;
 
-  const fragment = (value) => {
-    if (ids.has(value)) return ids.get(value);
-    const id = fragments.length;
-    ids.set(value, id);
-    fragments.push({ value, children: [], ops: [] });
-    return id;
-  };
+  ops.word(documentMagic);
+  ops.word(0); // Version.
+  ops.word(0); // Fragment count.
+  ops.word(0); // String pool length.
+
   const group = (id) => {
     if (id === undefined) return 0;
     if (typeof id !== "symbol") throw invalidDoc();
     if (!groups.has(id)) groups.set(id, groups.size + 1);
     return groups.get(id);
   };
-  const text = (ops, value) => {
-    if (/[\uD800-\uDFFF]/u.test(value)) {
-      throw new TypeError("Document text contains an isolated surrogate");
+  const text = (value) => {
+    let range = strings.get(value);
+    if (range === undefined) {
+      const data = poolData(value);
+      range = { offset: stringLength, data };
+      stringLength += data.length;
+      strings.set(value, range);
     }
-    if (!strings.has(value)) {
-      const bytes = utf8.encode(value);
-      strings.set(value, { bytes, offset: stringLength });
-      stringLength += bytes.length;
-    }
-    const { bytes, offset } = strings.get(value);
-    word(ops, offset);
-    word(ops, bytes.length);
+    ops.word(range.offset);
+    ops.word(range.data.length);
   };
 
-  fragment(doc);
-  let instructionLength = 0;
-  for (let index = 0; index < fragments.length; index++) {
-    const { value, children, ops } = fragments[index];
-    const ref = (child) => {
-      const id = fragment(child);
-      children.push(id);
-      word(ops, id);
-    };
-    const append = (child) => {
-      ops.push(9);
-      ref(child);
-    };
-    const scope = (tag, contents, parameter) => {
-      ops.push(tag);
-      parameter?.();
-      append(contents);
-      ops.push(17, tag);
-    };
+  const ref = (child) => {
+    let id = ids.get(child);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(child, id);
+    }
+    if (typeof child !== "string") children.push(id);
+    ops.word(id);
+  };
+  const append = (child) => {
+    ops.byte(9);
+    ref(child);
+  };
+  const scope = (tag, contents, parameter) => {
+    ops.byte(tag);
+    parameter?.();
+    append(contents);
+    ops.byte(17);
+    ops.byte(tag);
+  };
+
+  // Map iteration visits newly discovered children in wire ID order.
+  for (const value of ids.keys()) {
+    const start = ops.length;
+    ops.word(0);
 
     if (typeof value === "string") {
       if (value.length !== 0) {
-        ops.push(0);
-        text(ops, value);
+        ops.byte(0);
+        text(value);
       }
     } else if (Array.isArray(value)) {
       for (const child of value) append(child);
@@ -167,11 +218,12 @@ export function encodeDoc(doc) {
             throw invalidDoc();
           }
           const expanded = value.break === true || value.break === "propagated";
-          ops.push(22, Number(expanded) | (states === undefined ? 0 : 2));
-          word(ops, group(value.id));
+          ops.byte(22);
+          ops.byte(Number(expanded) | (states === undefined ? 0 : 2));
+          ops.word(group(value.id));
           ref(value.contents);
           if (states !== undefined) {
-            word(ops, states.length);
+            ops.word(states.length);
             for (const state of states) ref(state);
           }
           break;
@@ -184,7 +236,7 @@ export function encodeDoc(doc) {
           if (typeof alignment === "string") {
             // Prettier string alignments are literal. Preserve empty strings
             // too, since zero in a native space-only scope means one level.
-            scope(23, value.contents, () => text(ops, alignment));
+            scope(23, value.contents, () => text(alignment));
           } else if (alignment === -Infinity) {
             scope(26, value.contents);
           } else if (Number.isFinite(alignment) && alignment < 0) {
@@ -192,46 +244,47 @@ export function encodeDoc(doc) {
           } else if (alignment?.type === "root") {
             scope(25, value.contents);
           } else {
-            scope(6, value.contents, () => word(ops, alignment));
+            scope(6, value.contents, () => ops.word(alignment));
           }
           break;
         }
         case "indent-if-break":
           scope(7, value.contents, () => {
-            ops.push(Number(Boolean(value.negate)));
-            word(ops, group(value.groupId));
+            ops.byte(Number(Boolean(value.negate)));
+            ops.word(group(value.groupId));
           });
           break;
         case "if-break":
-          ops.push(21);
-          word(ops, group(value.groupId));
+          ops.byte(21);
+          ops.word(group(value.groupId));
           ref(value.breakContents);
           ref(value.flatContents ?? "");
           break;
         case "fill":
           if (!Array.isArray(value.parts)) throw invalidDoc();
-          ops.push(11);
+          ops.byte(11);
           for (const part of value.parts) scope(12, part);
-          ops.push(17, 11);
+          ops.byte(17);
+          ops.byte(11);
           break;
         case "line-suffix":
           scope(14, value.contents);
           break;
         case "line-suffix-boundary":
-          ops.push(15);
+          ops.byte(15);
           break;
         case "break-parent":
-          ops.push(16);
+          ops.byte(16);
           break;
         case "trim":
-          ops.push(27);
+          ops.byte(27);
           break;
         case "cursor":
-          ops.push(28);
+          ops.byte(28);
           break;
         case "label":
           scope(29, value.contents, () => {
-            word(ops, labels.length);
+            ops.word(labels.length);
             labels.push(value.label);
           });
           break;
@@ -239,7 +292,8 @@ export function encodeDoc(doc) {
           const soft = Number(Boolean(value.soft));
           const ordinary = value.literal ? 7 + soft : soft;
           const hard = value.literal ? 6 : 3;
-          ops.push(2, value.hard ? hard : ordinary);
+          ops.byte(2);
+          ops.byte(value.hard ? hard : ordinary);
           break;
         }
         default:
@@ -248,26 +302,24 @@ export function encodeDoc(doc) {
     } else {
       throw invalidDoc();
     }
-    instructionLength += ops.length + 4;
+    starts.push(children.length);
+    ops.setWord(start, ops.length - start - 4);
   }
 
-  checkAcyclic(fragments);
-  const header = [83, 87, 67, 68, 0, 0, 0, 0];
-  word(header, fragments.length);
-  word(header, stringLength);
-  const buffer = new Uint8Array(
-    header.length + instructionLength + stringLength,
-  );
-  const view = new DataView(buffer.buffer);
-  buffer.set(header);
-  let offset = header.length;
-  for (const { ops } of fragments) {
-    view.setUint32(offset, ops.length, true);
-    offset += 4;
-    buffer.set(ops, offset);
-    offset += ops.length;
+  if (children.length !== 0) checkAcyclic(starts, children);
+  ops.setWord(8, ids.size);
+  ops.setWord(12, stringLength);
+  const buffer = new Uint8Array(ops.length + stringLength);
+  buffer.set(ops.bytes());
+  for (const { data, offset } of strings.values()) {
+    const start = ops.length + offset;
+    if (typeof data === "string") {
+      for (let i = 0; i < data.length; i++) {
+        buffer[start + i] = data.charCodeAt(i);
+      }
+    } else {
+      buffer.set(data, start);
+    }
   }
-  for (const { bytes, offset: start } of strings.values())
-    buffer.set(bytes, offset + start);
   return { buffer, labels };
 }
