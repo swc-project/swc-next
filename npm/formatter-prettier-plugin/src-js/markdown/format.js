@@ -1,3 +1,5 @@
+import { utf16Cursor } from "../positions.js";
+
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
@@ -60,17 +62,11 @@ export function formatMarkdownDocBuffer(
 
 export function decodeEmbeddedBlocks(records, source) {
   // Blocks arrive in source order. Convert their UTF-8 ranges in one pass.
-  let sourceByte = 0;
-  let sourceOffset = 0;
+  const position = utf16Cursor(source);
   const sourcePosition = (byte) => {
-    while (sourceByte < byte && sourceOffset < source.length) {
-      const scalar = source.codePointAt(sourceOffset);
-      sourceByte +=
-        scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4;
-      sourceOffset += scalar > 0xffff ? 2 : 1;
-    }
-    if (sourceByte !== byte) throw invalidBlock();
-    return sourceOffset;
+    const offset = position(byte);
+    if (offset === undefined) throw invalidBlock();
+    return offset;
   };
 
   return records.map((bytes) => {

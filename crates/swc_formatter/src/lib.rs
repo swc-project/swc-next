@@ -204,34 +204,61 @@ pub mod bridge {
         if range.start > range.end {
             return Err("range start exceeds range end".into());
         }
+        // Each remaining UTF-16 unit needs at least one byte. Count that
+        // many bytes at once, completing the last scalar before continuing.
+        let mut byte = 0;
         let mut units = 0;
-        let mut start = 0;
-        // A nonempty UTF-16 selection touching either surrogate selects the scalar.
-        for (byte, width) in source
-            .char_indices()
-            .map(|(byte, ch)| (byte as u32, ch.len_utf16() as u32))
-            .chain(std::iter::once((source.len() as u32, 0)))
-        {
-            if units <= range.start {
-                start = byte;
+        let mut advance = |target: u32| -> Result<(u32, bool), String> {
+            while units < target {
+                let remaining = (target - units) as usize;
+                if remaining > source.len() - byte {
+                    return Err("range end exceeds UTF-16 source length".into());
+                }
+                let next = source.ceil_char_boundary(byte + remaining);
+                units += utf16_len(&source[byte..next]);
+                byte = next;
             }
-            if units >= range.end {
-                let end = if range.is_empty() { start } else { byte };
-                return Ok(Range { start, end });
-            }
-            units += width;
+            Ok((byte as u32, units > target))
+        };
+
+        // Only a four-byte scalar can overshoot a target, when it lies
+        // between the surrogates. Round the start down and the end up.
+        let (mut start, split_pair) = advance(range.start)?;
+        if split_pair {
+            start -= 4;
         }
-        Err("range end exceeds UTF-16 source length".into())
+        let end = if range.is_empty() {
+            start
+        } else {
+            advance(range.end)?.0
+        };
+        Ok(Range { start, end })
+    }
+
+    fn utf16_len(text: &str) -> u32 {
+        let mut units = 0;
+        for bytes in text.as_bytes().chunks(128) {
+            if bytes.is_ascii() {
+                units += bytes.len() as u32;
+                continue;
+            }
+            // Count each scalar at its leading byte. A four-byte scalar
+            // starting at the last byte adds two units, so even a split
+            // scalar keeps the chunk sum at or below 129.
+            let count: u8 = bytes
+                .iter()
+                .map(|&b| u8::from(!matches!(b, 0x80..=0xbf)) + u8::from(b >= 0xf0))
+                .sum();
+            units += u32::from(count);
+        }
+        units
     }
 
     /// Encode the actual replacement bounds for a JavaScript range document.
     pub fn utf16_range_record(source: &str, range: impl Into<Range<u32>>) -> [u8; 8] {
         let range = range.into();
-        let start = source[..range.start as usize].encode_utf16().count() as u32;
-        let end = start
-            + source[range.start as usize..range.end as usize]
-                .encode_utf16()
-                .count() as u32;
+        let start = utf16_len(&source[..range.start as usize]);
+        let end = start + utf16_len(&source[range.start as usize..range.end as usize]);
         let mut record = [0; 8];
         record[..4].copy_from_slice(&start.to_le_bytes());
         record[4..].copy_from_slice(&end.to_le_bytes());
@@ -366,13 +393,32 @@ pub mod bridge {
 
     #[cfg(test)]
     mod tests {
-        use super::{PrintConfig, print_doc};
+        use super::{PrintConfig, print_doc, utf8_range, utf16_range_record};
         use swc_next_bridge::BridgeDecodeOptional;
         use swc_next_formatter_core::{IndentStyle, LineEnding, PrintOptions};
 
         fn options(bytes: &[u8]) -> Option<PrintOptions> {
             let config = PrintConfig::decode_optional(bytes.to_vec())?.unwrap_or_default();
             config.try_into().ok()
+        }
+
+        #[test]
+        fn range_offsets() {
+            let source = "aλ😀z";
+            let first = utf8_range(source, 2..3).unwrap();
+            assert_eq!(first, (3..7).into());
+
+            let second = utf8_range(source, 3..4).unwrap();
+            assert_eq!(second, first);
+            assert_eq!(utf16_range_record(source, second), [2, 0, 0, 0, 4, 0, 0, 0]);
+
+            let caret = utf8_range(source, 3..3).unwrap();
+            assert_eq!(caret, (3..3).into());
+
+            let tail = utf8_range(source, 4..5).unwrap();
+            assert_eq!(tail, (7..8).into());
+
+            assert!(utf8_range(source, 5..6).is_err());
         }
 
         #[test]
