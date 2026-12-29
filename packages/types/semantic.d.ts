@@ -95,6 +95,8 @@ export interface Scope<TNode = Node> {
 export interface Semantic<TNode = Node> {
   /** Top-level program scope. */
   readonly rootScope: Scope<TNode>;
+  /** Parent AST node containing `node`, or `null` for the root program or unrelated nodes. */
+  parentOf(node: TNode): TNode | null;
   /** Scope created directly by `node`, or `null` if `node` does not create a scope. */
   scopeOf(node: TNode): Scope<TNode> | null;
   /** Reference record for an identifier reference node, or `null` otherwise. */

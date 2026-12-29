@@ -115,6 +115,7 @@ export function decodeWithSemantic(buffer, source, errorRecovery) {
           semantic: {
             nodeSemantic: semantic.raw.nodeSemantic,
             nodesById: semantic.nodesById,
+            parentIds: semantic.parentIds,
             nodeNames: semantic.nodeNames,
           },
         },

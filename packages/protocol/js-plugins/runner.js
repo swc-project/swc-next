@@ -135,7 +135,7 @@ class JsPluginRunner {
           if (semanticBuffer === undefined) {
             throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
           }
-          const semantic = createSemantic(semanticBuffer);
+          const semantic = createSemantic(semanticBuffer, false);
           metadata.semantic = {
             nodeSemantic: semantic.raw.nodeSemantic,
             nodesById: semantic.nodesById,
