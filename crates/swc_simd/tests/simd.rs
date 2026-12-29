@@ -113,6 +113,13 @@ fn mask_operations() {
             false_values[lane]
         })
     );
+
+    let thirds = mask8x64::from_array(std::array::from_fn(|lane| lane % 3 == 0));
+    let fifths = mask8x64::from_array(std::array::from_fn(|lane| lane % 5 == 0));
+    assert_eq!(
+        (thirds | fifths).to_bitmask(),
+        thirds.to_bitmask() | fifths.to_bitmask()
+    );
 }
 
 #[test]

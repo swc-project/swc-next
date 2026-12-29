@@ -245,10 +245,10 @@ fn scan_line_endings(bytes: &[u8], mut push_line: impl FnMut(usize) -> usize) {
     let mut offset = 0;
     loop {
         let mut previous_empty = false;
-        while let Some(chunk) = bytes[offset..].first_chunk::<WIDTH>() {
+        for chunk in bytes[offset..].as_chunks::<WIDTH>().0 {
             let block = u8x64::from_array(*chunk);
-            let mut ends = block.simd_eq(u8x64::splat(b'\r')).to_bitmask()
-                | block.simd_eq(u8x64::splat(b'\n')).to_bitmask();
+            let breaks = block.simd_eq(u8x64::splat(b'\r')) | block.simd_eq(u8x64::splat(b'\n'));
+            let mut ends = breaks.to_bitmask();
             let empty = ends == 0;
             while ends != 0 {
                 push_line(offset + ends.trailing_zeros() as usize);
@@ -351,7 +351,9 @@ impl SourceLine {
         Span::from(self.start()..self.content.end)
     }
     pub fn append(&self, source: &str, output: &mut String) {
-        output.extend(std::iter::repeat_n(' ', self.virtual_spaces as usize));
+        if self.virtual_spaces != 0 {
+            output.extend(std::iter::repeat_n(' ', self.virtual_spaces as usize));
+        }
         output.push_str(self.content_text(source));
     }
     pub(crate) fn start(self) -> u32 {

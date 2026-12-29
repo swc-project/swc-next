@@ -20,21 +20,22 @@ impl Parser<'_> {
 
         let mut cells = Vec::with_capacity(cell_capacity);
         let mut row_ends = Vec::with_capacity(end - 1);
-        let mut push_row = |spans: &[Span]| {
-            cells.extend(spans.iter().map(|&span| TableCell {
-                alignment: Alignment::None,
-                span,
-            }));
-            row_ends.push(cells.len() as u32);
-        };
-        let mut spans = header.cells;
-        push_row(&spans);
+        cells.extend(
+            header
+                .cells
+                .into_iter()
+                .zip(header.alignments)
+                .map(|(span, alignment)| TableCell { span, alignment }),
+        );
+        row_ends.push(cells.len() as u32);
         for &line in &lines[2..end] {
-            cell_spans(source, line.content, &mut spans);
-            push_row(&spans);
-        }
-        for (cell, align) in cells.iter_mut().zip(header.alignments) {
-            cell.alignment = align;
+            for_each_cell(source, line.content, |span| {
+                cells.push(TableCell {
+                    alignment: Alignment::None,
+                    span,
+                });
+            });
+            row_ends.push(cells.len() as u32);
         }
         (
             end,
@@ -52,8 +53,7 @@ pub(super) struct Header {
     alignments: SmallVec<[Alignment; 4]>,
 }
 
-fn cell_spans(source: &str, span: Span, cells: &mut CellSpans) {
-    cells.clear();
+fn for_each_cell(source: &str, span: Span, mut push: impl FnMut(Span)) {
     let span = trim(source, span);
     let bytes = span_bytes(source, span);
     if bytes.is_empty() {
@@ -69,7 +69,7 @@ fn cell_spans(source: &str, span: Span, cells: &mut CellSpans) {
                 continue;
             }
             b'|' => {
-                cells.push(trim(
+                push(trim(
                     source,
                     span.start + begin as u32..span.start + p as u32,
                 ));
@@ -79,8 +79,9 @@ fn cell_spans(source: &str, span: Span, cells: &mut CellSpans) {
         }
         p += 1;
     }
-    if begin < bytes.len() || cells.is_empty() {
-        cells.push(trim(source, span.start + begin as u32..span.end));
+    // A lone leading pipe represents one empty cell.
+    if begin < bytes.len() || bytes == b"|" {
+        push(trim(source, span.start + begin as u32..span.end));
     }
 }
 
@@ -123,14 +124,19 @@ pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) ->
     let alignments: SmallVec<[Alignment; 4]> =
         table_alignments(delimiter).collect::<Option<_>>()?;
     let mut cells = CellSpans::new();
-    cell_spans(source, header, &mut cells);
+    for_each_cell(source, header, |span| cells.push(span));
     (!cells.is_empty() && cells.len() == alignments.len()).then_some(Header { cells, alignments })
 }
 
 pub(super) fn is_body_row(source: &str, line: SourceLine) -> bool {
-    !line.lazy
-        && line.indent(source) < 4
-        && can_continue(source, line)
+    if line.lazy || line.indent(source) >= 4 {
+        return false;
+    }
+    // A leading pipe cannot open an interrupting block.
+    if line.content_bytes(source).starts_with(b"|") {
+        return true;
+    }
+    can_continue(source, line)
         && list_marker(source, line).is_none()
         && !complete_html_tag(source, line)
 }

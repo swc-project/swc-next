@@ -283,13 +283,17 @@ impl SimdPartialEq for Simd<u8, 16> {
     }
 }
 
-impl Simd<u8, 64> {
+impl<T: Copy> Simd<T, 64> {
     #[inline(always)]
-    fn compare(self, other: Self, compare: impl Fn(u8x16, u8x16) -> mask8x16) -> Mask<i8, 64> {
+    fn mask_chunks(
+        self,
+        other: Self,
+        op: impl Fn(Simd<T, 16>, Simd<T, 16>) -> mask8x16,
+    ) -> mask8x64 {
         let (left, _) = self.0.as_chunks::<16>();
         let (right, _) = other.0.as_chunks::<16>();
         let part = |a, b| {
-            compare(u8x16::from_array(a), u8x16::from_array(b))
+            op(Simd::from_array(a), Simd::from_array(b))
                 .to_simd()
                 .to_array()
         };
@@ -303,17 +307,28 @@ impl Simd<u8, 64> {
     }
 }
 
+impl BitOr for Mask<i8, 64> {
+    type Output = Self;
+
+    #[inline(always)]
+    fn bitor(self, other: Self) -> Self::Output {
+        // Chunks of a valid mask still contain only 0 or -1 lanes.
+        self.to_simd()
+            .mask_chunks(other.to_simd(), |a, b| Mask(a) | Mask(b))
+    }
+}
+
 impl SimdPartialEq for Simd<u8, 64> {
     type Mask = Mask<i8, 64>;
 
     #[inline(always)]
     fn simd_eq(self, other: Self) -> Self::Mask {
-        self.compare(other, u8x16::simd_eq)
+        self.mask_chunks(other, u8x16::simd_eq)
     }
 
     #[inline(always)]
     fn simd_ne(self, other: Self) -> Self::Mask {
-        self.compare(other, u8x16::simd_ne)
+        self.mask_chunks(other, u8x16::simd_ne)
     }
 }
 
