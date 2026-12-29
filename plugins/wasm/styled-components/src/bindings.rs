@@ -12,15 +12,15 @@ pub enum Import {
     CssProp,
     Css,
     Helper,
-    InjectGlobal,
+    Effectful,
 }
 
 fn exported(name: &str) -> Option<Import> {
     Some(match name {
         "default" | "styled" => Import::Styled,
         "css" => Import::Css,
-        "createGlobalStyle" | "keyframes" | "useTheme" | "withTheme" => Import::Helper,
-        "injectGlobal" => Import::InjectGlobal,
+        "createGlobalStyle" | "keyframes" | "withTheme" => Import::Helper,
+        "injectGlobal" | "useTheme" => Import::Effectful,
         _ => return None,
     })
 }

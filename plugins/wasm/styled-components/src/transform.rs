@@ -209,7 +209,7 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
         let recognized = styled
             || matches!(
                 helper,
-                Some(Import::Css | Import::Helper | Import::InjectGlobal)
+                Some(Import::Css | Import::Helper | Import::Effectful)
             );
         if let Some(t) = tagged
             && recognized
@@ -222,8 +222,9 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
         if !recognized {
             return None;
         }
-        let pure =
-            self.config.pure && (styled || matches!(helper, Some(Import::Css | Import::Helper)));
+        let pure = self.config.pure
+            && (matches!(helper, Some(Import::Css | Import::Helper))
+                || styled && pure_builder(self.ast, callee));
         let configure = styled && (self.config.display_name || self.hash.is_some());
         if let Some(t) = tagged {
             let tag = if configure {
@@ -249,6 +250,52 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
             }
         }
         None
+    }
+}
+
+// PURE covers the entire callee, including arguments to styled(), attrs()
+// and withConfig(). Only the final invocation's arguments survive elimination.
+fn pure_builder(ast: &Ast, mut expr: Expr) -> bool {
+    loop {
+        expr = match ast.expr_data(expr) {
+            ExprData::IdentifierReference(_) => return true,
+            ExprData::ParenthesizedExpression(p) => p.expression(ast),
+            ExprData::MemberExpression(m) if !m.computed(ast) => m.object(ast),
+            ExprData::CallExpression(call) => {
+                for slot in call.arguments(ast).iter() {
+                    let arg = ast.get_node_in_sub_range(slot);
+                    let ArgumentData::Expr(value) = ast.argument_data(arg) else {
+                        return false;
+                    };
+                    if !pure_builder_arg(ast, value) {
+                        return false;
+                    }
+                }
+                call.callee(ast)
+            }
+            _ => return false,
+        };
+    }
+}
+
+fn pure_builder_arg(ast: &Ast, expr: Expr) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::IdentifierReference(_)
+        | ExprData::StringLiteral(_)
+        | ExprData::NumericLiteral(_)
+        | ExprData::BooleanLiteral(_)
+        | ExprData::NullLiteral(_)
+        | ExprData::Function(_)
+        | ExprData::ArrowFunctionExpression(_) => true,
+        ExprData::ObjectExpression(obj) => obj.properties(ast).iter().all(|slot| {
+            let prop = ast.get_node_in_sub_range(slot);
+            prop.as_object_property(ast).is_some_and(|p| {
+                !p.computed(ast)
+                    && p.kind(ast) == PropertyKind::Init
+                    && pure_builder_arg(ast, p.value(ast))
+            })
+        }),
+        _ => false,
     }
 }
 

@@ -130,6 +130,31 @@ fn css_comments() {
 }
 
 #[test]
+fn pure_annotations() {
+    let options = Options::default();
+    let config = r#"{"pure":true}"#;
+    let source = "import { useTheme as theme } from 'styled-components'; theme();";
+    let output = render(source, options, config);
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const Box = styled(getComponent())`color: red;`;";
+    let output = render_styled(source, options, config);
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const Box = styled.div.attrs(getAttrs()).withConfig({})({});";
+    let output = render_styled(source, options, config);
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const Box = styled.div.withConfig({componentId: nextId()})``;";
+    let output = render_styled(source, options, config);
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const Box = styled.div.attrs({role: 'button'})``;";
+    let output = render_styled(source, options, config);
+    assert!(output.contains("#__PURE__"));
+}
+
+#[test]
 fn css_objects() {
     let jsx = Options {
         lang: Lang::Jsx,
