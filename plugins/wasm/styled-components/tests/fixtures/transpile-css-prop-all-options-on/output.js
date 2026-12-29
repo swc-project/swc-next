@@ -87,27 +87,15 @@ const Thing3 = styled.div.withConfig({
 var _StyledThing6 = styled(Thing3).withConfig({
     displayName: "code___StyledThing6",
     componentId: "sc-35b1796-3"
-})((p)=>({
-        [p.$_css14]: {
-            color: "red"
-        }
-    }));
+})((p)=>p.$_css14);
 var _StyledThing5 = styled(Thing3).withConfig({
     displayName: "code___StyledThing5",
     componentId: "sc-35b1796-4"
-})((p)=>({
-        [p.$_css13]: {
-            color: "red"
-        }
-    }));
+})((p)=>p.$_css13);
 var _StyledThing4 = styled(Thing3).withConfig({
     displayName: "code___StyledThing4",
     componentId: "sc-35b1796-5"
-})((p)=>({
-        [p.$_css12]: {
-            color: "red"
-        }
-    }));
+})((p)=>p.$_css12);
 var _StyledThing3 = styled(Thing3).withConfig({
     displayName: "code___StyledThing3",
     componentId: "sc-35b1796-6"
@@ -140,19 +128,19 @@ const ObjectInterpolationCustomComponent = (p)=>{
 };
 const ObjectInterpolationInKey = (p)=>{
     const theme = useTheme();
-    return <_StyledThing4 $_css12={theme.breakpoints.md}>
+    return <_StyledThing4 $_css12={{ [theme.breakpoints.md]: { color: "red" } }}>
       H
     </_StyledThing4>;
 };
 const ObjectFnInterpolationInKey = (p)=>{
     const theme = useTheme();
-    return <_StyledThing5 $_css13={theme.breakpoints.md()}>
+    return <_StyledThing5 $_css13={{ [theme.breakpoints.md()]: { color: "red" } }}>
       H
     </_StyledThing5>;
 };
 const ObjectFnSimpleInterpolationInKey = (p)=>{
     const foo = "@media screen and (max-width: 600px)";
-    return <_StyledThing6 $_css14={foo}>
+    return <_StyledThing6 $_css14={{ [foo]: { color: "red" } }}>
       H
     </_StyledThing6>;
 };

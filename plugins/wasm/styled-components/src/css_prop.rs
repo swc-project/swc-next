@@ -241,28 +241,20 @@ impl<'a> CssProp<'_, 'a> {
         member(self.ast, p, self.ast.get_utf8(name))
     }
     fn object(&mut self, obj: ObjectExpression, attrs: &mut Vec<JsxAttributeItem>) -> Expr {
-        // Spreads must enumerate properties at the JSX site. Methods and
-        // accessors also need the lexical scope in which they were defined.
+        // Enumerate spreads and coerce computed keys at the JSX site. Methods
+        // and accessors also need the scope in which they were defined.
         let properties = obj.properties(self.ast);
         for slot in properties.iter() {
             let prop = self.ast.get_node_in_sub_range(slot);
-            if prop
-                .as_object_property(self.ast)
-                .is_none_or(|p| p.method(self.ast) || p.kind(self.ast) != PropertyKind::Init)
-            {
+            if prop.as_object_property(self.ast).is_none_or(|p| {
+                p.computed(self.ast) || p.method(self.ast) || p.kind(self.ast) != PropertyKind::Init
+            }) {
                 return self.forward(Expr::ObjectExpression(obj), attrs);
             }
         }
         for slot in properties.iter() {
             let prop = self.ast.get_node_in_sub_range(slot);
             let p = prop.as_object_property(self.ast).unwrap();
-            if p.computed(self.ast)
-                && let PropertyKeyData::Expr(e) = self.ast.property_key_data(p.key(self.ast))
-                && !is_literal(self.ast, e)
-            {
-                let e = self.forward(e, attrs);
-                p.set_key(self.ast, PropertyKey::Expr(e));
-            }
             let e = p.value(self.ast);
             if let ExprData::ObjectExpression(o) = self.ast.expr_data(e) {
                 let value = self.object(o, attrs);

@@ -80,24 +80,24 @@ impl Transform<'_, '_> {
         let mut current = callee;
         while let Some((call, member)) = member_call(self.ast, current) {
             if key_name(self.ast, member.property(self.ast)) == Some("withConfig") {
-                let object =
-                    first_arg(self.ast, call).and_then(|e| e.as_object_expression(self.ast));
-                if let Some(obj) = object {
-                    for slot in obj.properties(self.ast).iter() {
-                        let prop = self.ast.get_node_in_sub_range(slot);
-                        match config_key(self.ast, prop) {
-                            Some("displayName") => display_name = false,
-                            Some("componentId") => hash = None,
-                            // A spread or computed key can supply either option.
-                            None => return callee,
-                            Some(_) => {}
-                        }
-                    }
-                    if !tagged && existing.is_none() {
-                        existing = Some(obj);
-                    }
-                } else if !tagged && current == callee {
+                // Runtime options anywhere in the chain can supply either name.
+                let Some(obj) =
+                    first_arg(self.ast, call).and_then(|e| e.as_object_expression(self.ast))
+                else {
                     return callee;
+                };
+                for slot in obj.properties(self.ast).iter() {
+                    let prop = self.ast.get_node_in_sub_range(slot);
+                    match config_key(self.ast, prop) {
+                        Some("displayName") => display_name = false,
+                        Some("componentId") => hash = None,
+                        // A spread or computed key can supply either option.
+                        None => return callee,
+                        Some(_) => {}
+                    }
+                }
+                if !tagged && existing.is_none() {
+                    existing = Some(obj);
                 }
             }
             current = member.object(self.ast);
@@ -237,7 +237,8 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
                 t.set_pure(self.ast, true);
             }
         } else if let ExprData::CallExpression(c) = self.ast.expr_data(expr) {
-            if configure {
+            // Inserting .withConfig before ?.() would read a possibly null builder.
+            if configure && !c.optional(self.ast) {
                 let callee = self.configure(c.callee(self.ast), false);
                 c.set_callee(self.ast, callee);
             }
@@ -249,7 +250,10 @@ impl<'a> VisitMut<'a> for Transform<'_, 'a> {
     }
 }
 
-fn member_call(ast: &Ast, expr: Expr) -> Option<(CallExpression, MemberExpression)> {
+fn member_call(ast: &Ast, mut expr: Expr) -> Option<(CallExpression, MemberExpression)> {
+    while let ExprData::ParenthesizedExpression(paren) = ast.expr_data(expr) {
+        expr = paren.expression(ast);
+    }
     let call = expr.as_call_expression(ast)?;
     let member = call.callee(ast).as_member_expression(ast)?;
     (!member.computed(ast)).then_some((call, member))

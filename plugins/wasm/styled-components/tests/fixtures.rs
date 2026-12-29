@@ -53,11 +53,8 @@ fn upstream() {
         let config = fs::read_to_string(dir.join("config.json")).unwrap();
         let arena = Allocator::new();
         let mut ctx = parse(&arena, &input);
-        transform(
-            &mut ctx,
-            path.to_str().unwrap(),
-            &serde_json::from_str(&config).unwrap(),
-        );
+        let config = serde_json::from_str(&config).unwrap();
+        transform(&mut ctx, path.to_str().unwrap(), &config);
         let actual = canonical(&print(&ctx));
         let expected = canonical(&fs::read_to_string(dir.join("output.js")).unwrap());
         assert_eq!(actual, expected, "{}", dir.display());
@@ -67,12 +64,14 @@ fn upstream() {
 fn render(source: &str, options: Options, config: &str) -> String {
     let arena = Allocator::new();
     let mut ctx = parse_with(&arena, source, options);
-    transform(
-        &mut ctx,
-        "ui/index.tsx",
-        &serde_json::from_str(config).unwrap(),
-    );
+    let config = serde_json::from_str(config).unwrap();
+    transform(&mut ctx, "ui/index.tsx", &config);
     print(&ctx)
+}
+
+fn render_styled(source: &str, options: Options, config: &str) -> String {
+    let source = format!("import styled from 'styled-components'; {source}");
+    render(&source, options, config)
 }
 
 #[test]
@@ -81,47 +80,46 @@ fn css_objects() {
         lang: Lang::Jsx,
         ..Default::default()
     };
-    let output = render(
-        "const p = 'red'; export function App({background}) { return <div css={{background, get color() { return p; }}} />; }",
-        jsx,
-        "{}",
-    );
+    let source = "const p='red'; const App = x => <div css={{x, get color(){return p}}} />;";
+    let output = render(source, jsx, "{}");
     assert!(output.contains("$_css={{"));
     assert!(output.find("return p;").unwrap() < output.find("var _StyledDiv").unwrap());
 
-    let output = render(
-        "export const App = () => <div css={{...shared}} title={update(shared)} />;",
-        jsx,
-        "{}",
-    );
+    let source = "export const App = () => <div css={{...shared}} title={update(shared)} />;";
+    let output = render(source, jsx, "{}");
     assert!(output.find("...shared").unwrap() < output.find("update(shared)").unwrap());
+
+    let source = "const App = () => <div css={{[propName]: 'red'}} title={after()} />;";
+    let output = render(source, jsx, "{}");
+    assert!(output.find("[propName]").unwrap() < output.find("after()").unwrap());
 }
 
 #[test]
 fn explicit_config() {
     let options = Options::default();
-    let output = render(
-        "import styled from 'styled-components'; const Box = styled.div.withConfig({'componentId': 'manual'})({});",
-        options,
-        "{}",
-    );
+    let source = "const Box = styled.div.withConfig({'componentId': 'manual'})({});";
+    let output = render_styled(source, options, "{}");
     assert_eq!(output.matches("componentId").count(), 1);
     assert!(output.contains("\"manual\""));
 
-    let output = render(
-        "import styled from 'styled-components'; const Box = styled.div.withConfig({componentId}).attrs({})({});",
-        options,
-        "{}",
-    );
+    let source = "const Box = styled.div.withConfig({componentId}).attrs({})({});";
+    let output = render_styled(source, options, "{}");
     assert_eq!(output.matches("componentId").count(), 1);
     assert!(output.contains("ui__Box"));
 
-    let output = render(
-        "import styled from 'styled-components'; const Box = styled.div.withConfig({...ids, displayName: 'Box'})({});",
-        options,
-        "{}",
-    );
+    let source = "const Box = styled.div.withConfig({...ids, displayName: 'Box'})({});";
+    let output = render_styled(source, options, "{}");
     assert!(output.contains("...ids"));
+    assert!(!output.contains("componentId"));
+
+    let source = "const Box = (styled.div.withConfig(opts)).attrs({})({});";
+    let output = render_styled(source, options, "{}");
+    assert_eq!(output.matches("withConfig").count(), 1);
+    assert!(!output.contains("componentId"));
+
+    let source = "const Box = styled.div.withConfig(opts).withConfig({})`color: red;`;";
+    let output = render_styled(source, options, "{}");
+    assert!(!output.contains("displayName"));
     assert!(!output.contains("componentId"));
 }
 
@@ -131,35 +129,33 @@ fn bindings() {
         lang: Lang::Tsx,
         ..Default::default()
     };
-    let output = render(
-        "import styled from 'styled-components'; function local(styled: Styles) { return styled.div`color: red;`; }",
-        tsx,
-        "{}",
-    );
+    let source = "function local(styled: Styles) { return styled.div`color: red;`; }";
+    let output = render_styled(source, tsx, "{}");
     assert!(!output.contains("withConfig"));
     assert!(output.contains("styled.div`color: red;`"));
 
-    let output = render(
-        "import styled from 'styled-components'; const Box = styled.div<Props>`color: red;`;",
-        tsx,
-        r#"{"pure":true,"transpileTemplateLiterals":false}"#,
-    );
+    let config = r#"{"pure":true,"transpileTemplateLiterals":false}"#;
+    let source = "const Box = styled.div<Props>`color: red;`;";
+    let output = render_styled(source, tsx, config);
     assert!(output.contains("/* #__PURE__ */ styled.div.withConfig("));
     assert!(output.contains("ui__Box"));
     assert!(output.contains("<Props>`color:red;`"));
 
-    let output = render(
-        "import * as sc from 'styled-components'; export const check = sc.isStyledComponent('div');",
-        tsx,
-        "{}",
-    );
+    let source = "const name = styled?.div({color: 'red'}).displayName;";
+    let output = render_styled(source, tsx, config);
+    assert!(output.contains("name = styled?.div.withConfig("));
+    assert!(!output.contains("#__PURE__"));
+
+    let source = "const name = styled.div?.({}).displayName;";
+    let output = render_styled(source, tsx, config);
+    assert!(output.contains("styled.div?.({}).displayName"));
+
+    let source = "import * as sc from 'styled-components'; sc.isStyledComponent('div');";
+    let output = render(source, tsx, "{}");
     assert!(output.contains("sc.isStyledComponent(\"div\")"));
 
-    let output = render(
-        "import * as sc from 'styled-components'; const Box = sc.styled.div`color: red;`;",
-        tsx,
-        "{}",
-    );
+    let source = "import * as sc from 'styled-components'; const Box = sc.styled.div`color: red;`;";
+    let output = render(source, tsx, "{}");
     assert!(output.contains("sc.styled.div.withConfig("));
 
     let cjs = Options {
@@ -167,11 +163,8 @@ fn bindings() {
         source_type: SourceType::CommonJs,
         ..Default::default()
     };
-    let output = render(
-        "module.exports = () => <div css=\"color: red;\" />;",
-        cjs,
-        "{}",
-    );
+    let source = "module.exports = () => <div css=\"color: red;\" />;";
+    let output = render(source, cjs, "{}");
     assert!(output.contains("require(\"styled-components\").default"));
     assert!(output.contains("<_StyledDiv"));
 }

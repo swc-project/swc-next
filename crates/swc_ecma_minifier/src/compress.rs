@@ -5442,14 +5442,18 @@ mod tests {
     }
 
     pub(super) fn minify_with_comments(source: &str) -> String {
-        minify_parsed_with_comments(source, script_options())
+        minify_parsed_with_comments(source, script_options(), MinifierOptions::default())
     }
 
-    fn minify_parsed_with_comments(source: &str, options: Options) -> String {
+    fn minify_parsed_with_comments(
+        source: &str,
+        options: Options,
+        minifier: MinifierOptions,
+    ) -> String {
         let allocator = Allocator::new();
         let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
-        Minifier::minify(&mut ast, MinifierOptions::default());
+        Minifier::minify(&mut ast, minifier);
         let options = GeneratorOptions {
             minify: true,
             comments: Comments::all(),
@@ -5464,8 +5468,8 @@ mod tests {
             preserve_parens: true,
             ..script_options()
         };
-        let output =
-            minify_parsed_with_comments("function f(local){return ((eval))('local')}", options);
+        let source = "function f(local){return ((eval))('local')}";
+        let output = minify_parsed_with_comments(source, options, MinifierOptions::default());
         assert!(output.contains("f(local)"));
     }
 
@@ -5539,6 +5543,30 @@ mod tests {
 
         let output = minify_preserving_parens("export const f=()=>({a:1});", default);
         assert_eq!(output, "export const f=()=>({a:1});");
+    }
+
+    #[test]
+    fn optional_chain_annotations() {
+        let parser = script_options();
+        let options = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2020,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let source = "function f(o){return o===null||o===void 0?void 0:/*#__PURE__*/o.m().n}";
+        let output = minify_parsed_with_comments(source, parser, options.clone());
+        assert_eq!(output, "function f(o){return o?.m().n}");
+
+        let source = "function f(o){if(o===null||o===void 0)return;return /*#__PURE__*/o().x.y}";
+        let output = minify_parsed_with_comments(source, parser, options.clone());
+        assert_eq!(output, "function f(o){return o?.().x.y}");
+
+        let source = "function f(o){return o===null||o===void 0?void 0:/*#__PURE__*/o.m()}";
+        let output = minify_parsed_with_comments(source, parser, options);
+        assert_eq!(output, "function f(o){return/* #__PURE__ */o?.m()}");
     }
 
     #[test]

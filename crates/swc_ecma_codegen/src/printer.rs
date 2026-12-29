@@ -3272,8 +3272,28 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         self.advance_expr_start(start);
     }
 
+    fn continues_optional_chain(&self, mut expr: Expr) -> bool {
+        loop {
+            expr = match self.ast.expr_data(expr) {
+                ExprData::CallExpression(call) if !call.optional(self.ast) => call.callee(self.ast),
+                ExprData::MemberExpression(member) if !member.optional(self.ast) => {
+                    member.object(self.ast)
+                }
+                ExprData::CallExpression(_) | ExprData::MemberExpression(_) => return true,
+                ExprData::TsNonNullExpression(e) => e.expression(self.ast),
+                ExprData::TsInstantiationExpression(e) => e.expression(self.ast),
+                _ => return false,
+            };
+        }
+    }
+
     fn print_call(&mut self, e: CallExpression, level: Precedence, in_new_callee: bool) {
-        let print_pure = self.options.comments.annotations && e.pure(self.ast);
+        // Grouping an annotated call in the middle of a chain would end
+        // short-circuiting. The final call is printed at Lowest precedence.
+        let print_pure = self.options.comments.annotations
+            && e.pure(self.ast)
+            && !(level >= Precedence::Postfix
+                && self.continues_optional_chain(Expr::CallExpression(e)));
         let wrap = level > Precedence::Call
             || in_new_callee
             || (print_pure && level >= Precedence::Postfix);
