@@ -1,11 +1,9 @@
 //! Sort whole members by decoded names. Replay the original tokens even
 //! when two different spellings denote the same JavaScript property.
 
-use swc_next_json_parser::{
-    Error, Event,
-    EventKind::{self, *},
-    ParseOptions, parse, span_text,
-};
+use swc_next_json_parser::{Error, Event, EventKind::*, ParseOptions, Sink, parse, span_text};
+
+use super::{Layout, Part};
 
 // Default field order from https://github.com/keithamus/sort-package-json.
 // Unknown keys follow in UTF-16 order, with private keys last.
@@ -147,7 +145,12 @@ fn decode(quoted: &str, units: &mut Vec<u16>) {
             _ => u16::from(escape.as_bytes()[0]),
         });
     }
-    units.extend(rest.encode_utf16());
+    // Most package keys consist entirely of this unescaped ASCII suffix.
+    if rest.is_ascii() {
+        units.extend(rest.bytes().map(u16::from));
+    } else {
+        units.extend(rest.encode_utf16());
+    }
 }
 
 fn is_name(key: &[u16], ascii: &str) -> bool {
@@ -171,14 +174,15 @@ enum Order {
 
 struct Member<'a> {
     tokens: &'a [Token],
-    name: std::range::Range<usize>,
-    rank: usize,
+    // Decoded keys together have at most one UTF-16 unit per source byte.
+    name: std::range::Range<u32>,
+    rank: u16,
     order: Order,
 }
 
 impl Member<'_> {
     fn name<'a>(&self, keys: &'a [u16]) -> &'a [u16] {
-        &keys[self.name]
+        &keys[self.name.start as usize..self.name.end as usize]
     }
 }
 
@@ -192,14 +196,15 @@ fn members(tokens: &[Token]) -> impl Iterator<Item = &[Token]> {
     })
 }
 
-fn manifest(fields: &mut [Member], keys: &[u16]) {
+fn rank_manifest(fields: &mut [Member], keys: &[u16]) {
+    const { assert!(FIELDS.len() < u16::MAX as usize) };
     for field in fields.iter_mut() {
         let name = field.name(keys);
         let Some(rank) = FIELDS.iter().position(|key| is_name(name, key)) else {
-            field.rank = FIELDS.len() + usize::from(name.starts_with(&[u16::from(b'_')]));
+            field.rank = FIELDS.len() as u16 + u16::from(name.starts_with(&[u16::from(b'_')]));
             continue;
         };
-        field.rank = rank;
+        field.rank = rank as u16;
         field.order = match FIELDS[rank] {
             "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies" => {
                 Order::Dependencies
@@ -208,63 +213,76 @@ fn manifest(fields: &mut [Member], keys: &[u16]) {
             _ => Order::Preserve,
         };
     }
-    fields.sort_by(|a, b| {
-        a.rank
-            .cmp(&b.rank)
-            .then_with(|| a.name(keys).cmp(b.name(keys)))
-    });
 }
 
-// Share a single UTF-16 buffer across all sorted objects. Once their order
-// is known only the original token slices are needed for printing.
-fn ordered<'a>(
-    source: &str,
-    tokens: &'a [Token],
-    order: Order,
-    keys: &mut Vec<u16>,
-) -> Vec<(&'a [Token], Order)> {
-    keys.clear();
-    let mut fields: Vec<_> = members(tokens)
-        .map(|tokens| {
-            let start = keys.len();
-            decode(span_text(source, tokens[0].event.span), keys);
-            Member {
-                name: (start..keys.len()).into(),
-                tokens,
-                rank: 0,
-                order: Order::Preserve,
-            }
-        })
-        .collect();
+fn sort_members(order: Order, fields: &mut [Member], keys: &[u16]) {
     match order {
-        Order::Manifest => manifest(&mut fields, keys),
-        Order::Dependencies => fields.sort_by_key(|field| field.name(keys)),
+        Order::Manifest => rank_manifest(fields, keys),
+        Order::Dependencies => return fields.sort_by_key(|field| field.name(keys)),
         Order::Exports => {
-            for field in &mut fields {
-                field.order = Order::Exports;
-            }
-            // Preserve the priority of subpaths and of non-default conditions.
-            fields.sort_by_key(|field| {
+            for field in fields.iter_mut() {
                 let name = field.name(keys);
-                if name.starts_with(&[u16::from(b'.')]) {
+                field.rank = if name.starts_with(&[u16::from(b'.')]) {
                     0
                 } else if is_name(name, "default") {
                     2
                 } else {
                     1
-                }
-            });
+                };
+                field.order = Order::Exports;
+            }
         }
         Order::Preserve => unreachable!(),
     }
-    fields
-        .into_iter()
-        .map(|field| (field.tokens, field.order))
-        .collect()
+    // Equal-ranked export conditions and subpaths retain their original priority.
+    fields.sort_by(|a, b| {
+        let rank = a.rank.cmp(&b.rank);
+        if rank.is_eq() && matches!(order, Order::Manifest) {
+            a.name(keys).cmp(b.name(keys))
+        } else {
+            rank
+        }
+    });
+}
+
+// Siblings share one buffer. The active object occupies its tail.
+struct Frame {
+    start: usize,
+    next: usize,
+}
+
+// The decoded names are only needed while sorting a single object. Each
+// parent keeps its ordered members while we visit the current child.
+fn push_members<'a>(
+    source: &str,
+    tokens: &'a [Token],
+    order: Order,
+    keys: &mut Vec<u16>,
+    fields: &mut Vec<Member<'a>>,
+) -> Frame {
+    keys.clear();
+    let first = fields.len();
+    fields.extend(members(tokens).map(|tokens| {
+        let start = keys.len() as u32;
+        decode(span_text(source, tokens[0].event.span), keys);
+        Member {
+            name: (start..keys.len() as u32).into(),
+            tokens,
+            rank: 0,
+            order: Order::Preserve,
+        }
+    }));
+    sort_members(order, &mut fields[first..], keys);
+    Frame {
+        start: first,
+        next: first,
+    }
 }
 
 fn tokenize(source: &str) -> Result<Vec<Token>, Error> {
-    let mut tokens = Vec::new();
+    // Estimate one token per twelve bytes in a manifest. Limit the initial
+    // allocation when a few long strings dominate the input.
+    let mut tokens = Vec::with_capacity((source.len() / 12).min(4096));
     let mut open = Vec::new();
     parse(source, ParseOptions::JSON, |event| {
         let index = tokens.len();
@@ -281,12 +299,11 @@ fn tokenize(source: &str) -> Result<Vec<Token>, Error> {
     Ok(tokens)
 }
 
-pub(super) fn sorted<'a>(
-    source: &'a str,
-    mut emit: impl FnMut(EventKind, &'a str),
-) -> Result<(), Error> {
+pub(super) fn sorted<'a>(layout: &mut Layout<'a, impl FnMut(Part<'a>)>) -> Result<(), Error> {
+    let source = layout.source;
     let tokens = tokenize(source)?;
     let mut keys = Vec::new();
+    let mut fields = Vec::new();
 
     // Use an explicit stack, as the parser accepts arbitrary nesting.
     let mut stack = Vec::new();
@@ -294,30 +311,31 @@ pub(super) fn sorted<'a>(
     let mut order = Order::Manifest;
     loop {
         if value[0].event.kind == ObjectStart && !matches!(order, Order::Preserve) {
-            emit(ObjectStart, "{");
-            let fields = ordered(source, value, order, &mut keys);
-            stack.push(fields.into_iter().enumerate());
+            layout.open("{");
+            stack.push(push_members(source, value, order, &mut keys, &mut fields));
         } else {
             for token in value {
-                emit(token.event.kind, span_text(source, token.event.span));
+                layout.event(token.event);
             }
         }
         loop {
-            let Some(fields) = stack.last_mut() else {
+            let Some(frame) = stack.last_mut() else {
                 return Ok(());
             };
-            if let Some((index, (field, child))) = fields.next() {
-                if index != 0 {
-                    emit(Comma, ",");
+            if let Some(field) = fields.get(frame.next) {
+                if frame.next != frame.start {
+                    layout.comma();
                 }
-                emit(Key, span_text(source, field[0].event.span));
-                emit(Colon, ":");
-                value = &field[2..];
-                order = child;
+                layout.text(span_text(source, field.tokens[0].event.span));
+                layout.colon();
+                frame.next += 1;
+                value = &field.tokens[2..];
+                order = field.order;
                 break;
             }
+            fields.truncate(frame.start);
             stack.pop();
-            emit(ObjectEnd, "}");
+            layout.close("}");
         }
     }
 }
