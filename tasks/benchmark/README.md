@@ -34,8 +34,9 @@ The `json` target measures parsing and formatting separately for three JSON and
 three JSONC [documents](fixtures/json). The parser emits events without storing
 them. The formatter consumes events directly, so its measurement includes parsing.
 
-The `markdown` target parses and formats three [documents](fixtures/markdown)
-with the Extended dialect. It also measures wrapped prose on the Nix changelog.
+The `markdown` target measures event parsing and full formatting separately on
+three [documents](fixtures/markdown) with the Extended dialect.
+It also measures wrapped prose on the Nix changelog.
 
 The `markup` target uses [18 complete files](fixtures/markup) from
 [pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark
@@ -141,6 +142,30 @@ The `parser` and `formatter` groups measure the same three YAML inputs as the
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_yaml::*'
 ```
+
+## Input growth
+
+The opt-in `growth` and `growth_ir` targets run the same workloads with 32, 128,
+and 512 repetitions. They exercise CSS, GraphQL, JSON, Markdown, HTML, and YAML
+event parsing and source formatting, Vue recovery from unclosed interpolations,
+and JavaScript and TypeScript formatting. JavaScript grows the depth of a
+single call chain, while TypeScript grows the number of interface fields. The
+Markdown range case requests five bytes near the middle and includes finding
+and printing the affected blocks. Input generation stays outside both measurements.
+
+```sh
+cargo bench --locked -p benchmark --features growth --bench growth
+cargo bench --locked -p benchmark --features growth --bench growth_ir -- --allow-aslr=yes
+```
+
+Match Gungraun's operation and `size_0`, `size_1`, or `size_2` with the Criterion
+ID `operation/size_index/bytes/architecture`. To list the actual UTF-8 byte
+counts without timing, run
+`cargo test --locked -p benchmark --features growth --bench growth -- --test`.
+This also checks the selected Markdown heading and one Vue recovery per `<div>`.
+Compare nanoseconds and Callgrind instructions (`Ir`) per input byte across sizes
+for each operation. Rising cost per byte can reflect repeated scans or changes
+in the number of events or output bytes per input byte.
 
 ## Plugin transforms
 
