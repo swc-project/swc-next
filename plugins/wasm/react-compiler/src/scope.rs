@@ -101,7 +101,8 @@ pub(super) fn scope_info(ast: &Ast, semantic: &Semantic) -> ScopeInfo {
     let mut symbols = FxHashMap::default();
     for sym_id in semantic.symbol_ids() {
         let f = semantic.symbol_flags(sym_id);
-        if !f.intersects(F::VALUE_SPACE | F::IMPORT) {
+        let in_value_scope = f.intersects(F::VALUE_SPACE | F::IMPORT);
+        if !in_value_scope && !f.contains(F::TYPE_IMPORT) {
             continue;
         }
         let decl = semantic.declaration(semantic.symbol_declaration(sym_id));
@@ -111,7 +112,9 @@ pub(super) fn scope_info(ast: &Ast, semantic: &Semantic) -> ScopeInfo {
             .to_string_lossy()
             .into_owned();
         let id = BindingId(out.bindings.len() as u32);
-        let kind = if f.contains(F::IMPORT) {
+        let kind = if !in_value_scope {
+            BindingKind::Unknown
+        } else if f.contains(F::IMPORT) {
             BindingKind::Module
         } else if f.contains(F::CATCH_VAR) {
             BindingKind::Let
@@ -128,9 +131,17 @@ pub(super) fn scope_info(ast: &Ast, semantic: &Semantic) -> ScopeInfo {
         } else {
             BindingKind::Local
         };
-        out.scopes[scope.0 as usize]
-            .bindings
-            .insert(name.clone(), id);
+        // The compiler seeds generated names from the binding list. Type-only
+        // imports reserve their names there, outside the value lookup maps.
+        let import = if in_value_scope {
+            out.scopes[scope.0 as usize]
+                .bindings
+                .insert(name.clone(), id);
+            symbols.insert(sym_id, id);
+            imports.remove(&decl.node)
+        } else {
+            None
+        };
         out.bindings.push(BindingData {
             id,
             name,
@@ -139,9 +150,8 @@ pub(super) fn scope_info(ast: &Ast, semantic: &Semantic) -> ScopeInfo {
             declaration_type: "BindingIdentifier".into(),
             declaration_start: Some(ast.span(decl.node).start),
             declaration_node_id: Some(decl.node.raw()),
-            import: imports.remove(&decl.node),
+            import,
         });
-        symbols.insert(sym_id, id);
     }
     for entry in semantic.iter_references() {
         let r = entry.reference;
