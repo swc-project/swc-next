@@ -121,6 +121,7 @@ fn markdown_options(
         dialect: if mdx { Dialect::Mdx } else { Dialect::Markdown },
         prose_wrap,
         single_quote,
+        ..Default::default()
     })
 }
 

@@ -4,7 +4,7 @@ use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    CodeSource, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
+    BlockMath, CodeSource, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
     html_interrupts_paragraph, interrupts_paragraph, span_text,
 };
 
@@ -261,7 +261,10 @@ impl<'a> Formatter<'a, '_, '_> {
             && !starts_with_front_matter
             && self.document.lines.first().is_some_and(|line| {
                 matches!(
-                    front_matter_opener(self.text(line.content), self.document.dialect()),
+                    front_matter_opener(
+                        self.text(line.content),
+                        self.document.syntax().extensions.front_matter
+                    ),
                     Some(("---", _))
                 )
             });
@@ -619,13 +622,13 @@ impl<'a> Formatter<'a, '_, '_> {
                     .iter()
                     .find(|block| !matches!(block.kind, BlockKind::Blank))
                 {
-                    let extended = self.document.dialect() == Dialect::Extended;
+                    let syntax = self.document.syntax();
                     // A leading empty quote line prevents a literal alert label from being consumed.
-                    if extended && self.starts_with_alert_label(first) {
+                    if syntax.extensions.alerts && self.starts_with_alert_label(first) {
                         writer.text(">");
                         writer.hard_line();
                     }
-                    let per_block_indent = extended
+                    let per_block_indent = syntax.extensions.block_math == BlockMath::Paired
                         && self.text(block.span()).contains('\t')
                         && self.text(block.span()).contains("$$")
                         && self.needs_variable_quote_indent(children);
@@ -683,7 +686,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 )?;
             }
             BlockKind::Extension(BlockExtension::Math { body, .. }) => {
-                self.display_math(
+                self.block_math(
                     block,
                     block.math_meta(self.document.source),
                     body,
@@ -809,7 +812,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let text = self.text(line.content).trim_matches([' ', '\t']);
         starts_with_list_marker(text)
-            || interrupts_paragraph(text)
+            || interrupts_paragraph(text, self.document.syntax())
             || self
                 .document
                 .inlines(heading.children)

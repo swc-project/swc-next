@@ -480,7 +480,7 @@ pub mod bridge {
     fn encode_template_data(request: TemplateRequest<'_, '_>, data: &mut Vec<u8>) {
         if let ("markdown", [quasi]) = (request.language, request.quasis) {
             let text = quasi.cooked.expect("validated cooked text");
-            let margin = crate::builtins::markdown_template::margin(text);
+            let margin = crate::builtins::markdown_template::margin(text, Default::default());
             data.push(u8::from(margin.fixed));
             data.extend_from_slice(margin.indent.as_bytes());
         }

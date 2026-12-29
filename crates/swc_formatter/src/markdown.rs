@@ -1,7 +1,8 @@
 //! Source and AST formatting for Markdown and MDX.
 //!
 //! Set [`SyntaxOptions::dialect`] to [`Dialect::Mdx`] for MDX source. For AST input,
-//! parse with [`SyntaxOptions::parse`] to apply the same dialect.
+//! parse with [`SyntaxOptions::parse`] to apply the same dialect and extensions.
+//! Use [`SyntaxOptions::extensions_mut`] to change individual syntax features.
 //! The native host uses [`BuiltinFormatters`] for embedded code by default.
 //! Pass an [`EmbeddedDispatcher`] to customize how embedded code is formatted.
 
@@ -11,8 +12,9 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
 use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
-    BlockKind, Dialect, Document, FormatRangeError, Limits, MarkdownDocumentProducer, ParseOptions,
-    ProseWrap, Syntax, SyntaxOptions, parse_document, parse_document_with_options,
+    BlockKind, BlockMath, Dialect, Document, Extensions, FormatRangeError, FrontMatterStyle,
+    InlineMath, Limits, MarkdownDocumentProducer, ParseOptions, ProseWrap, Strikethrough, Syntax,
+    SyntaxOptions, parse_document, parse_document_with_options,
 };
 
 pub use crate::FormatEdit;
@@ -23,7 +25,7 @@ use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit
 pub struct FormatOptions {
     /// Layout shared by the Markdown document and its fences.
     pub layout: PrintOptions,
-    /// Markdown prose and punctuation.
+    /// Input grammar, prose wrapping and punctuation.
     pub syntax: SyntaxOptions,
     /// Whether to format embedded code and how deeply it may nest.
     pub embedded: EmbeddedOptions,

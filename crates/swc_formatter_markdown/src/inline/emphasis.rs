@@ -1,8 +1,10 @@
 use std::cell::OnceCell;
 
-use crate::document::{BlockKind, Document, parse_document_with_options};
+use super::InlineSource;
+use crate::document::Document;
 use swc_next_markdown_parser::{
-    Inline, InlineKind, ParseOptions, Span, delimiter_flanking, emphasis_runs_match, span_text,
+    Inline, InlineKind, Link, SourceLine, Span, delimiter_flanking, emphasis_runs_match,
+    has_literal_autolink_prefix, html_attribute_markers, span_text,
 };
 
 mod literals;
@@ -13,7 +15,7 @@ use literals::LiteralRuns;
 enum Neighbor {
     Boundary,
     Word,
-    Symbol,
+    Ambiguous,
 }
 
 fn neighbor(ch: char) -> Neighbor {
@@ -22,9 +24,14 @@ fn neighbor(ch: char) -> Neighbor {
     if ch.is_whitespace() || ch.is_ascii_punctuation() {
         return Neighbor::Boundary;
     }
+    if ch.is_ascii() {
+        return Neighbor::Word;
+    }
     match ch.general_category_group() {
-        GeneralCategoryGroup::Punctuation => Neighbor::Boundary,
-        GeneralCategoryGroup::Symbol => Neighbor::Symbol,
+        // Renderers that inspect one UTF-16 code unit at a time cannot
+        // recognize punctuation outside the basic multilingual plane.
+        GeneralCategoryGroup::Punctuation if ch.len_utf16() == 1 => Neighbor::Boundary,
+        GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol => Neighbor::Ambiguous,
         _ => Neighbor::Word,
     }
 }
@@ -105,29 +112,44 @@ impl<'a> Emphasis<'a> {
 
 pub(super) struct EmphasisScope<'a> {
     document: &'a Document<'a>,
+    lines: &'a [SourceLine],
     nodes: &'a [Inline],
     span: Span,
     literals: OnceCell<LiteralRuns>,
+    html_stops: OnceCell<Vec<u32>>,
 }
 
 struct Pair<'a> {
     original: &'a str,
     preferred: &'a str,
+    protected: bool,
     context: Emphasis<'a>,
     left: Option<char>,
     right: Option<char>,
 }
 
 impl<'a> EmphasisScope<'a> {
-    pub(super) fn new(document: &'a Document<'a>, nodes: &'a [Inline]) -> Self {
+    pub(super) fn link_label(input: &'a InlineSource<'a>, link: &Link) -> Self {
+        // A label bounds the delimiter stack, but the brackets are still
+        // punctuation when determining whether a run can open or close.
+        let [open, close] = link.brackets;
         Self {
-            document,
+            span: (open.start..close.end).into(),
+            ..Self::new(input, input.document.inlines(link.children))
+        }
+    }
+
+    pub(super) fn new(input: &'a InlineSource<'a>, nodes: &'a [Inline]) -> Self {
+        Self {
+            document: input.document,
+            lines: input.lines,
             nodes,
             span: Span {
                 start: nodes.first().map_or(0, |n| n.span.start),
                 end: nodes.last().map_or(0, |n| n.span.end),
             },
             literals: OnceCell::new(),
+            html_stops: OnceCell::new(),
         }
     }
 
@@ -170,9 +192,8 @@ impl<'a> EmphasisScope<'a> {
             .next();
         let adjacent = [left, right].map(|ch| ch.map_or(Neighbor::Boundary, neighbor));
         let adjoins_word = adjacent.contains(&Neighbor::Word);
-        // GFM treats non-ASCII symbols as word characters, while CommonMark
-        // treats them as punctuation. A marker swap may create or lose emphasis.
-        let preferred = if adjacent.contains(&Neighbor::Symbol) {
+        // Keep the source marker where renderers disagree about punctuation.
+        let preferred = if adjacent.contains(&Neighbor::Ambiguous) {
             original
         } else if strong {
             "**"
@@ -192,17 +213,27 @@ impl<'a> EmphasisScope<'a> {
         } else {
             "_"
         };
-        let preferred = if preferred.starts_with('*')
-            && original.starts_with('_')
-            && self.exposes_trailing_autolink(children)
-        {
+        let preferred = if original.starts_with('_')
+            && preferred.starts_with('*')
+            && self.exposes_url(
+                before.filter(|_| !left.is_some_and(char::is_whitespace)),
+                children,
+            ) {
             original
         } else {
             preferred
         };
+        // A delimiter that is also punctuation in another inline construct
+        // cannot safely participate in nested marker substitutions.
+        let protected = preferred != original
+            && (left == Some('\\')
+                && super::ends_with_unescaped_backslash(&source[..node.span.start as usize])
+                || self.touches_email(children)
+                || original == "*" && self.protects_html(node.span));
         Pair {
             original,
             preferred,
+            protected,
             left,
             right,
             context: Emphasis {
@@ -243,40 +274,58 @@ impl<'a> EmphasisScope<'a> {
             .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_'))
     }
 
-    // Closing underscores can be part of a hostname. Replacing them with
-    // asterisks would turn the trailing word into a clickable link.
-    fn exposes_trailing_autolink(&self, children: &[Inline]) -> bool {
-        let Some(last) = children
-            .last()
-            .filter(|node| matches!(node.kind, InlineKind::Text))
-        else {
-            return false;
+    // Asterisks can end a hostname where underscores made it invalid.
+    // This applies on either side of the opening and closing delimiters.
+    fn exposes_url(&self, before: Option<&Inline>, children: &[Inline]) -> bool {
+        let trailing = |node: &Inline| {
+            if !matches!(node.kind, InlineKind::Text) {
+                return false;
+            }
+            let text = self.document.text(node.span);
+            memchr::memchr3(b'.', b':', b'@', text.as_bytes()).is_some()
+                && text
+                    .rsplit(char::is_whitespace)
+                    .next()
+                    .is_some_and(has_literal_autolink_prefix)
         };
-        let word = self
-            .document
-            .text(last.span)
-            .rsplit(char::is_whitespace)
-            .next()
-            .unwrap_or_default();
-        if !word.contains([':', '.']) {
+        self.document.syntax().extensions.autolink_literals
+            && (before.is_some_and(trailing) || children.last().is_some_and(trailing))
+    }
+
+    // An underscore can be part of an email name, and some readers also
+    // reject a domain followed by one. Keep the enclosing pairs intact.
+    fn touches_email(&self, children: &[Inline]) -> bool {
+        if !self.document.syntax().extensions.autolink_literals {
             return false;
         }
-        let doc = parse_document_with_options(
-            word,
-            ParseOptions {
-                syntax: self.document.syntax(),
-                ..Default::default()
-            },
-        );
-        let [block] = doc.blocks.as_slice() else {
+        let Some(first) = children.first() else {
             return false;
         };
-        let BlockKind::Paragraph(nodes) = block.kind else {
-            return false;
-        };
-        doc.inlines(nodes)
-            .iter()
-            .any(|node| matches!(node.kind, InlineKind::Autolink))
+        if matches!(first.kind, InlineKind::Text) {
+            let text = self.document.text(first.span);
+            if text.contains('@')
+                && let Some(word) = text.split_whitespace().next()
+                && word.contains('@')
+                && has_literal_autolink_prefix(word)
+            {
+                return true;
+            }
+        }
+        children.last().is_some_and(|last| {
+            if !matches!(last.kind, InlineKind::Autolink) {
+                return false;
+            }
+            let link = self.document.text(last.span);
+            link.contains('@') && !link.contains(['<', '/'])
+        })
+    }
+
+    fn protects_html(&self, span: Span) -> bool {
+        let stops = self
+            .html_stops
+            .get_or_init(|| html_attribute_markers(self.document.source, self.lines, self.span));
+        let index = stops.partition_point(|&stop| stop < span.start);
+        stops.get(index).is_some_and(|&stop| stop < span.end)
     }
 
     // Text and escape nodes keep their source spelling. Check a maximal
@@ -288,6 +337,26 @@ impl<'a> EmphasisScope<'a> {
         children: &[Inline],
         pair: &Pair<'a>,
     ) -> bool {
+        if pair.protected {
+            return false;
+        }
+        let (left, right) = (pair.left, pair.right);
+        if let [text] = children
+            && matches!(text.kind, InlineKind::Text)
+        {
+            if pair.original == pair.preferred {
+                return true;
+            }
+            // After whitespace the opening run cannot close. Either marker
+            // can close at a boundary if no literal run competes for it.
+            if left.is_none_or(char::is_whitespace)
+                && right.is_none_or(|ch| ch.is_whitespace() || ch.is_ascii_punctuation())
+                && !is_marker(right)
+                && memchr::memchr2(b'*', b'_', self.document.text(text.span).as_bytes()).is_none()
+            {
+                return true;
+            }
+        }
         let nested = children
             .iter()
             .any(|n| is_pair(n) || matches!(n.kind, InlineKind::Delete(_)));
@@ -298,7 +367,6 @@ impl<'a> EmphasisScope<'a> {
         if [before, after].into_iter().flatten().any(is_pair) {
             return false;
         }
-        let (left, right) = (pair.left, pair.right);
         let literals = || {
             self.literals
                 .get_or_init(|| LiteralRuns::in_scope(self.document, self.nodes))
@@ -344,6 +412,9 @@ impl<'a> EmphasisScope<'a> {
         pair: &Pair<'a>,
         parts: &mut Vec<Delimiter>,
     ) -> bool {
+        if pair.protected {
+            return false;
+        }
         let span = node.span;
         let opening = Delimiter {
             start: span.start,

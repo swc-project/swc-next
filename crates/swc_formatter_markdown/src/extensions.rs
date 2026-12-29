@@ -1,7 +1,7 @@
 use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{Dialect, SourceLine, Span};
+use swc_next_markdown_parser::{BlockMath, SourceLine, Span};
 
 use crate::{
     Formatter, Prefix, ProseWrap,
@@ -94,7 +94,7 @@ impl<'a> Formatter<'a, '_, '_> {
         padding
     }
 
-    pub(super) fn display_math(
+    pub(super) fn block_math(
         &self,
         block: &Block,
         meta: Option<Span>,
@@ -102,8 +102,8 @@ impl<'a> Formatter<'a, '_, '_> {
         continuation: &'a str,
         writer: &mut Writer<'a>,
     ) {
-        let extended = self.document.dialect() == Dialect::Extended;
-        let (width, padding) = if extended {
+        let paired = self.document.syntax().extensions.block_math == BlockMath::Paired;
+        let (width, padding) = if paired {
             // Keep a body line containing only "$$" indented past a closing fence.
             let required = self.math_padding(body)[self.prefix_columns % 4];
             let padding = if required == 0 {
@@ -152,7 +152,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 for line in body {
                     writer.text(&"    "[..usize::from(line.virtual_spaces)]);
                     writer.text(self.text(line.content));
-                    if extended {
+                    if paired {
                         writer.literal_line_with_indent();
                     } else {
                         self.blank_line(writer);

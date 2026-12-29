@@ -4,7 +4,7 @@ use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
 use swc_next_formatter_core::{IndentWidth, Writer};
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Dialect, Ignore, InlineNodes, Task, interrupts_paragraph, is_table_delimiter_row, span_text,
+    BlockMath, Ignore, InlineNodes, Task, interrupts_paragraph, is_table_delimiter_row, span_text,
 };
 
 mod spacing;
@@ -422,9 +422,13 @@ impl<'a> Formatter<'a, '_, '_> {
             .lines
             .get(1)
             .or_else(|| blocks.get(1)?.lines.first())?;
-        if is_table_delimiter_row(self.text(row.content))
+        if self.document.syntax().extensions.tables
+            && is_table_delimiter_row(self.text(row.content))
             && !has_blank_line(self.text(previous.span().end..block.span().start))
-            && !interrupts_paragraph(self.text(block.lines.first()?.content))
+            && !interrupts_paragraph(
+                self.text(block.lines.first()?.content),
+                self.document.syntax(),
+            )
         {
             // The delimiter follows the opening line, so its offset cannot be zero.
             NonZeroU32::new(row.raw.start)
@@ -628,7 +632,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 Some(Block {
                     kind: BlockKind::Extension(BlockExtension::Math { body, .. }),
                     ..
-                }) if self.document.dialect() == Dialect::Extended => {
+                }) if self.document.syntax().extensions.block_math == BlockMath::Paired => {
                     let padding = self.math_padding(body);
                     let widest_marker = if list.ordered {
                         marker_len.max(ordered_marker_width(number_at(index)))

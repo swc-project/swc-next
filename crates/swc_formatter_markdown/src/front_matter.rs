@@ -24,7 +24,9 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
         let line = text.split(['\r', '\n']).next().unwrap_or(text);
-        let Some((opening, language)) = front_matter_opener(line, self.document.dialect()) else {
+        let Some((opening, language)) =
+            front_matter_opener(line, self.document.syntax().extensions.front_matter)
+        else {
             return;
         };
         if line.bytes().all(|b| b == b'-') {

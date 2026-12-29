@@ -6,7 +6,7 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
     TemplateLayout, TemplateQuasi,
 };
-use swc_next_formatter_markdown::{BlockKind, SyntaxOptions, ast_to_writer, parse_document};
+use swc_next_formatter_markdown::{BlockKind, SyntaxOptions, ast_to_writer};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -24,7 +24,7 @@ pub(super) fn format<'a>(
             layout: TemplateLayout::Ordinary,
         }));
     }
-    let Margin { indent, fixed } = margin(text);
+    let Margin { indent, fixed } = margin(text, options);
     let indented = !indent.is_empty();
     // Only a shared margin on its own template lines can account for the
     // original four columns of a code block.
@@ -41,7 +41,7 @@ pub(super) fn format<'a>(
     } else {
         text
     };
-    let document = parse_document(source);
+    let document = options.parse(source);
     // A second pass could strip residual code indentation as a new margin.
     if document
         .blocks
@@ -119,20 +119,22 @@ pub(crate) struct Margin<'a> {
     pub fixed: bool,
 }
 
-pub(crate) fn margin(text: &str) -> Margin<'_> {
+pub(crate) fn margin(text: &str, options: SyntaxOptions) -> Margin<'_> {
     let indent = common_indent(text);
     // A JS tab or several levels of JS indentation can turn one to three
     // spaces before a heading into a CommonMark code block. Keep the existing
     // layout for documents that already contain top-level indented code.
-    let fixed = !indent.is_empty() && !code_indent(indent) && !has_top_level_indented_code(text);
+    let fixed =
+        !indent.is_empty() && !code_indent(indent) && !has_top_level_indented_code(text, options);
     Margin { indent, fixed }
 }
 
-fn has_top_level_indented_code(text: &str) -> bool {
+fn has_top_level_indented_code(text: &str, options: SyntaxOptions) -> bool {
     // Lines inside a fence, list or paragraph can also reach four columns.
     text.lines()
         .any(|line| code_indent(line) && !line.trim().is_empty())
-        && parse_document(text)
+        && options
+            .parse(text)
             .blocks
             .iter()
             .any(|block| matches!(block.kind, BlockKind::IndentedCode(_)))

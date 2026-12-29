@@ -60,6 +60,7 @@ impl Snapshot<'_> {
                 .get("singleQuote")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            ..Default::default()
         };
         let mut document = FormatOptions {
             layout: layout.js.into(),

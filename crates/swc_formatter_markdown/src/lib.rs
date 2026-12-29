@@ -27,7 +27,8 @@ pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, Fragment, IndentWidth, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 pub use swc_next_markdown_parser::{
-    Dialect, Inline, InlineKind, InlineNodes, Limits, Link, LinkTarget, ParseOptions, Syntax,
+    BlockMath, Dialect, Extensions, FrontMatterStyle, Inline, InlineKind, InlineMath, InlineNodes,
+    Limits, Link, LinkTarget, ParseOptions, Strikethrough, Syntax,
 };
 use swc_next_markdown_parser::{RecoveryReason, Span};
 
@@ -36,6 +37,9 @@ use swc_next_markdown_parser::{RecoveryReason, Span};
 pub struct SyntaxOptions {
     /// Input dialect when formatting source. Preparsed documents carry their own.
     pub dialect: Dialect,
+    /// Override the formatter's Prettier extensions for this dialect.
+    /// Use `Some(Extensions::default())` to disable all syntax extensions.
+    pub extensions: Option<Extensions>,
     /// How to handle soft line breaks in paragraphs. This syntax option
     /// determines which breaks and layout alternatives the Doc contains.
     ///
@@ -52,14 +56,54 @@ impl SyntaxOptions {
         parse_document_with_options(source, self.parse_options())
     }
 
+    /// Customize the current dialect's extensions. The override then applies
+    /// until [`SyntaxOptions::extensions`] is reset to `None`.
+    ///
+    /// ```
+    /// use swc_next_formatter_markdown::{InlineMath, SyntaxOptions};
+    ///
+    /// let mut options = SyntaxOptions::default();
+    /// options.extensions_mut().alerts = true;
+    /// options.extensions_mut().inline_math = InlineMath::SingleOrMore;
+    /// assert!(options.parse_options().syntax.extensions.tables);
+    /// ```
+    pub fn extensions_mut(&mut self) -> &mut Extensions {
+        self.extensions
+            .get_or_insert_with(|| prettier_extensions(self.dialect))
+    }
+
     /// Parser options used by the source and range formatters.
     pub fn parse_options(self) -> ParseOptions {
         ParseOptions {
             syntax: Syntax {
                 dialect: self.dialect,
+                extensions: self
+                    .extensions
+                    .unwrap_or_else(|| prettier_extensions(self.dialect)),
             },
             ..Default::default()
         }
+    }
+}
+
+// The two Prettier parsers differ on single-dollar inline math.
+fn prettier_extensions(dialect: Dialect) -> Extensions {
+    Extensions {
+        tables: true,
+        task_lists: true,
+        autolink_literals: true,
+        footnotes: true,
+        alerts: false,
+        description_lists: false,
+        wiki_links: true,
+        liquid: true,
+        strikethrough: Strikethrough::Double,
+        inline_math: match dialect {
+            Dialect::Markdown => InlineMath::DoubleOrMore,
+            Dialect::Mdx => InlineMath::SingleOrMore,
+        },
+        block_math: BlockMath::Fenced,
+        front_matter: FrontMatterStyle::Tagged,
     }
 }
 

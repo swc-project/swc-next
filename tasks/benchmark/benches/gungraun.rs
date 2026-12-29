@@ -236,9 +236,13 @@ mod parser_benches {
 
     #[inline(never)]
     fn parse_markdown(source: &str) {
-        markdown_parser::parse(source, markdown_parser::ParseOptions::default(), |event| {
-            black_box(event);
-        });
+        markdown_parser::parse(
+            source,
+            markdown::SyntaxOptions::default().parse_options(),
+            |event| {
+                black_box(event);
+            },
+        );
     }
 
     #[library_benchmark]

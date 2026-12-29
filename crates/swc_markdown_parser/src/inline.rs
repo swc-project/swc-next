@@ -1,4 +1,5 @@
 mod autolink;
+pub use autolink::has_literal_autolink_prefix;
 
 use std::{
     borrow::Cow,
@@ -15,8 +16,8 @@ use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCa
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
-    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ParseOptions,
-    RecoveryReason, ReferenceKind, SourceLine, Span, span_text,
+    DefinitionIndex, Inline, InlineExtension, InlineKind, InlineMath, Link, LinkTarget,
+    ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span, Strikethrough, span_text,
 };
 
 // A page contains at most this many line starts, even in a paragraph of empty lines.
@@ -340,6 +341,14 @@ pub(crate) fn parse<'s>(
     lines: &[SourceLine],
     options: Options<'_, 's>,
 ) -> &'s [Inline] {
+    let urls = options.parse.syntax.extensions.autolink_literals;
+    let first_marker = |bytes: &[u8]| {
+        if urls {
+            marker_or_url(bytes)
+        } else {
+            INLINE_MARKERS.find(bytes)
+        }
+    };
     let nodes = &mut options.scratch.nodes;
     nodes.clear();
     let mut complete = 0;
@@ -357,7 +366,7 @@ pub(crate) fn parse<'s>(
         if bytes.is_empty() {
             return &[];
         }
-        if let Some(pos) = marker_or_url(bytes) {
+        if let Some(pos) = first_marker(bytes) {
             prefix = pos;
         } else {
             nodes.push(Inline {
@@ -374,7 +383,7 @@ pub(crate) fn parse<'s>(
             if line.virtual_spaces != 0 {
                 break;
             }
-            if let Some(pos) = marker_or_url(line.content_bytes(source)) {
+            if let Some(pos) = first_marker(line.content_bytes(source)) {
                 prefix = pos;
                 break;
             }
@@ -390,8 +399,12 @@ pub(crate) fn parse<'s>(
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let (ascii, emails) = ascii_and_at(bytes);
-    let autolinks = LiteralAutolinks { urls: true, emails };
+    let (ascii, emails) = if urls {
+        ascii_and_at(bytes)
+    } else {
+        (bytes.is_ascii(), false)
+    };
+    let autolinks = LiteralAutolinks { urls, emails };
     let budget = bytes
         .len()
         .saturating_mul(24)
@@ -419,7 +432,8 @@ pub(crate) fn parse<'s>(
         input: &input,
         store: options.store,
         source,
-        ticks: TickClosers::default(),
+        ticks: RunClosers::default(),
+        dollars: RunClosers::default(),
         html_misses: HtmlMisses::default(),
         needs_text_merge: false,
         ascii,
@@ -459,13 +473,13 @@ pub(crate) fn parse<'s>(
 /// Consecutive equal-width runs pair directly. A link label often revisits
 /// exactly the pair found by lookahead. Only index older or mixed-width runs.
 #[derive(Default)]
-pub(super) struct TickClosers {
+pub(super) struct RunClosers<const MARK: u8> {
     /// Opener and closer offsets, or an empty range at the end of a failed scan.
     last: Range<usize>,
     pairs: Option<HashMap<usize, usize>>,
 }
 
-impl TickClosers {
+impl<const MARK: u8> RunClosers<MARK> {
     pub(super) fn closing(
         &mut self,
         bytes: &[u8],
@@ -475,7 +489,7 @@ impl TickClosers {
     ) -> Option<usize> {
         if self.pairs.is_none() && start >= self.last.end {
             let after = start + width;
-            let Some(offset) = memchr::memchr(b'\x60', &bytes[after..end]) else {
+            let Some(offset) = memchr::memchr(MARK, &bytes[after..end]) else {
                 self.last = (end..end).into();
                 return None;
             };
@@ -503,15 +517,15 @@ impl TickClosers {
         let mut pairs = HashMap::new();
         let mut last = HashMap::new();
         let mut pos = bytes.len();
-        while let Some(tick) = memchr::memrchr(b'\x60', &bytes[..pos]) {
-            let end = tick + 1;
-            pos = tick;
-            while pos > 0 && bytes[pos - 1] == b'\x60' {
+        while let Some(marker) = memchr::memrchr(MARK, &bytes[..pos]) {
+            let end = marker + 1;
+            pos = marker;
+            while pos > 0 && bytes[pos - 1] == MARK {
                 pos -= 1;
             }
             let width = end - pos;
-            // An escape can consume the first tick of an opener. Only complete
-            // runs can close it because code span contents are literal.
+            // An escape can consume the first byte of an opener. Only complete
+            // runs can close it because the contents are literal.
             if width > 1
                 && pos > 0
                 && bytes[pos - 1] == b'\\'
@@ -635,7 +649,8 @@ struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
     source: &'a str,
-    ticks: TickClosers,
+    ticks: RunClosers<b'\x60'>,
+    dollars: RunClosers<b'$'>,
     html_misses: HtmlMisses,
     /// Only the outer group can skip merging. Nested groups are folded as they close.
     needs_text_merge: bool,
@@ -663,7 +678,7 @@ const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EXTENSIONS.with_bytes(b"*_~");
 const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
     autolink::EMAIL_LOCAL_BYTES.with_bytes(INLINE_MARKER_BYTES);
 
-// Scan for punctuation, so ordinary words containing H, W or F don't
+// Scan for punctuation, so ordinary words containing H or W don't
 // interrupt the vectorized text scan. A URL prefix cannot cross a marker.
 #[inline]
 fn marker_or_url(bytes: &[u8]) -> Option<usize> {
@@ -752,6 +767,7 @@ impl<'a> Parser<'a> {
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
         let mut single_math = None;
+        let mut wiki_targets = true;
         let mut range = InlineRange {
             end,
             single_math: &mut single_math,
@@ -861,10 +877,20 @@ impl<'a> Parser<'a> {
                     self.link(p, range.reborrow(), depth, true, &openings, autolinks)
                 }
                 b'[' => match bytes[..end].get(p + 1) {
-                    Some(b'^') if self.options.syntax.dialect == Dialect::Extended => {
+                    Some(b'^') if self.options.syntax.extensions.footnotes => {
                         self.footnote_or_link(p, range.reborrow(), depth, &openings, autolinks)
                     }
-                    Some(b'[') if let Some(wiki) = self.wiki_link(p, end) => Some(wiki),
+                    Some(b'[')
+                        if self.options.syntax.extensions.wiki_links
+                            && let Some(wiki) = self.wiki_link(p, end) =>
+                    {
+                        let (_, next, _) = wiki;
+                        if wiki_targets && matches!(bytes[..end].get(next), Some(b'(' | b']')) {
+                            self.wiki_or_link(p, next, end, depth, autolinks, &mut wiki_targets)
+                        } else {
+                            Some(wiki)
+                        }
+                    }
                     _ => self.link(p, range.reborrow(), depth, false, &openings, autolinks),
                 },
                 b'<' => self.angle(p, end).map(|(next, kind)| {
@@ -879,7 +905,6 @@ impl<'a> Parser<'a> {
                 b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
                     &self.input.text[p..end],
                     (p > start).then(|| bytes[p - 1]),
-                    self.options.syntax.dialect,
                     autolinks,
                     || {
                         nodes.last().and_then(|node| {
@@ -991,6 +1016,66 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    fn wiki_or_link(
+        &mut self,
+        start: usize,
+        next: usize,
+        end: usize,
+        depth: usize,
+        autolinks: LiteralAutolinks,
+        wiki_targets: &mut bool,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let wiki = Some((
+            start,
+            next,
+            InlineKind::Extension(InlineExtension::WikiLink),
+        ));
+        let bytes = self.input.text.as_bytes();
+        // The final bracket of a nested label may follow the wiki closer.
+        let extra = run(bytes, next - 1, end.min(next.saturating_add(self.work))) - 1;
+        self.work -= extra;
+        let close = next + extra - 1;
+        let before = self.work;
+        let Some(link) = self.explicit_link_at(close, end) else {
+            // A failed target may have scanned the entire suffix. If it held
+            // no closing parenthesis, later wiki links cannot own a target.
+            let scanned = before - self.work;
+            if close + 2 + scanned == end && !bytes[close + 2..end].contains(&b')') {
+                *wiki_targets = false;
+            }
+            return wiki;
+        };
+        if matches!(self.inactive_links.get(&start), Some(InactiveLink::All)) {
+            return None;
+        }
+        // A complete explicit link takes precedence only if the opening
+        // bracket owns this target. An inner label can still own it instead.
+        let mut lookahead = LabelLookahead {
+            emphasis_closers: SmallVec::new(),
+            crossed_closes: SmallVec::new(),
+            range: InlineRange {
+                end: close + 1,
+                single_math: &mut None,
+            },
+        };
+        let (label_end, _) = self.scan_link_label(start + 1, &SmallVec::new(), &mut lookahead)?;
+        if label_end != close {
+            return if label_end < close { wiki } else { None };
+        }
+        self.finish_link(
+            LinkContext {
+                start,
+                end,
+                depth,
+                image: false,
+                plain_label: false,
+                autolinks,
+            },
+            link,
+            &[],
+        )
+    }
+
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
         let body = start + 2;
         if body >= end {
@@ -1024,63 +1109,80 @@ impl<'a> Parser<'a> {
     ) -> (usize, Option<InlineKind>) {
         let end = range.end;
         let bytes = self.input.text.as_bytes();
-        #[cfg(feature = "mdx")]
-        if bytes[p] == b'{' && self.options.syntax.dialect == Dialect::Mdx {
-            let (size, kind) = crate::mdx::expression(&self.input.text[p..end]);
-            self.work = self.work.saturating_sub(size);
-            return (p + size, Some(InlineKind::Extension(kind)));
-        }
-        if bytes[p] == b'$' && self.options.syntax.dialect == Dialect::Extended {
+        let syntax = &self.options.syntax;
+        if bytes[p] == b'$' {
             let width = run(bytes, p, end);
-            return match self.math(p, width, range) {
+            let next = match (syntax.extensions.inline_math, width) {
+                (InlineMath::Off, _) | (InlineMath::DoubleOrMore, 1) => None,
+                (InlineMath::SingleOrMore, 1) => self.single_math(p, range),
+                _ => self
+                    .dollars
+                    .closing(bytes, p, width, end)
+                    .map(|close| close + width),
+            };
+            return match next {
                 Some(next) => (
                     next,
                     Some(InlineKind::Extension(InlineExtension::Math {
-                        display: width == 2,
+                        width: width as u32,
                     })),
                 ),
                 None => (p + width, None),
             };
         }
-        if p + 2 > end {
+
+        let liquid = syntax.extensions.liquid;
+        #[cfg(feature = "mdx")]
+        if syntax.dialect == crate::Dialect::Mdx {
+            let text = &self.input.text[p..end];
+            if let Some((size, kind)) = crate::mdx::expression(text) {
+                self.work = self.work.saturating_sub(size);
+                return (p + size, Some(InlineKind::Extension(kind)));
+            }
+            if !liquid || !text.starts_with("{{") && !text.starts_with("{%") {
+                // Protect the rest of the group on malformed JavaScript.
+                self.work = self.work.saturating_sub(text.len());
+                return (
+                    end,
+                    Some(InlineKind::Extension(InlineExtension::MdxExpression)),
+                );
+            }
+        }
+        if !liquid || p + 2 > end {
             return (p + 1, None);
         }
-        let liquid = InlineKind::Extension(InlineExtension::Liquid);
-        let (close, kind) = match &bytes[p..p + 2] {
-            b"{{" => ("}}", liquid),
-            b"{%" => ("%}", liquid),
-            b"$$" => ("$$", InlineKind::Raw),
+        let close = match bytes[p + 1] {
+            b'{' => "}}",
+            b'%' => "%}",
             _ => return (p + 1, None),
         };
         match self.find(p + 2, end, close) {
-            Some(next) => (next + close.len(), Some(kind)),
+            Some(next) => (
+                next + close.len(),
+                Some(InlineKind::Extension(InlineExtension::Liquid)),
+            ),
             None => (p + 1, None),
         }
     }
-    fn math(&mut self, p: usize, width: usize, range: InlineRange<'_>) -> Option<usize> {
+
+    fn single_math(&mut self, p: usize, range: InlineRange<'_>) -> Option<usize> {
         let end = range.end;
         let bytes = self.input.text.as_bytes();
-        let body = p + width;
-        if width > 2 || body >= end || width == 1 && bytes[body].is_ascii_whitespace() {
+        let body = p + 1;
+        if body >= end || bytes[body].is_ascii_whitespace() {
             return None;
         }
-        let mut single = (width == 1).then(|| {
-            range.single_math.get_or_insert(SingleMathLookahead {
-                limit: end,
-                matched: Range::default(),
-                next_label_marker: None,
-            })
+        let scan = range.single_math.get_or_insert(SingleMathLookahead {
+            limit: end,
+            matched: Range::default(),
+            next_label_marker: None,
         });
-        let limit = if let Some(scan) = &single {
-            // A later single-dollar opener inside the checked interval was
-            // already consumed as a run, an escape or a rejected closer.
-            if scan.matched.contains(&body) {
-                return Some(scan.matched.end + 1);
-            }
-            scan.limit
-        } else {
-            end
-        };
+        // A later single-dollar opener inside the checked interval was
+        // already consumed as a run, an escape or a rejected closer.
+        if scan.matched.contains(&body) {
+            return Some(scan.matched.end + 1);
+        }
+        let limit = scan.limit;
         if body >= limit {
             return None;
         }
@@ -1092,16 +1194,13 @@ impl<'a> Parser<'a> {
                 b'$' => {
                     let count = run(bytes, i, end);
                     let after = i + count;
-                    if count == width
+                    if count == 1
                         && i > body
-                        && (width == 2
-                            || !bytes[i - 1].is_ascii_whitespace()
-                                && !bytes.get(after).is_some_and(u8::is_ascii_digit))
+                        && !bytes[i - 1].is_ascii_whitespace()
+                        && !bytes.get(after).is_some_and(u8::is_ascii_digit)
                     {
-                        if let Some(scan) = &mut single {
-                            scan.matched = (body..i).into();
-                            scan.next_label_marker = None;
-                        }
+                        scan.matched = (body..i).into();
+                        scan.next_label_marker = None;
                         return Some(after);
                     }
                     i = after;
@@ -1111,10 +1210,7 @@ impl<'a> Parser<'a> {
         }
         // A search from an earlier opener resumes at this body after consuming
         // the dollar as the end of a run or as an escaped byte.
-        if let Some(scan) = single
-            && i >= limit
-            && self.work != 0
-        {
+        if i >= limit && self.work != 0 {
             scan.limit = body;
         }
         None
@@ -1169,7 +1265,7 @@ impl<'a> Parser<'a> {
 
         let limit = src.len().min(self.work.saturating_add(1));
         #[cfg(feature = "mdx")]
-        if self.options.syntax.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
+        if self.options.syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(src) {
             let size = crate::mdx::tag_end(src).unwrap_or(src.len());
             self.work = self.work.saturating_sub(size);
             return Some((p + size, AngleKind::Jsx));
@@ -1265,7 +1361,12 @@ impl<'a> Parser<'a> {
     }
 
     fn can_delimit(&self, mark: u8, width: usize) -> bool {
-        mark != b'~' || width == 2 || self.options.syntax.dialect == Dialect::Extended && width == 1
+        mark != b'~'
+            || match self.options.syntax.extensions.strikethrough {
+                Strikethrough::Off => false,
+                Strikethrough::Double => width == 2,
+                Strikethrough::SingleOrDouble => width <= 2,
+            }
     }
 
     fn delimiter_flanks(&self, start: usize, width: usize, mark: u8) -> (bool, bool) {
@@ -1441,9 +1542,7 @@ impl<'a> Parser<'a> {
                 lookahead.crossed_closes.push(literal);
                 if matches!(
                     kind,
-                    Some(InlineKind::Extension(InlineExtension::Math {
-                        display: false
-                    }))
+                    Some(InlineKind::Extension(InlineExtension::Math { width: 1 }))
                 ) && let Some(scan) = lookahead.range.single_math
                 {
                     // Candidate labels can resume after the same math closer.
@@ -1910,6 +2009,41 @@ fn merged_text(nodes: &mut [Inline]) -> &[Inline] {
 
 pub(crate) fn starts_html_declaration(source: &str) -> bool {
     matches!(source.as_bytes(), [b'<', b'!', byte, ..] if byte.is_ascii_alphabetic())
+}
+
+/// Source offsets of asterisks that prevent an opening tag from parsing.
+/// Changing one to an underscore can turn it into an attribute name.
+/// Pass the lines and span containing the inline content.
+pub fn html_attribute_markers(source: &str, lines: &[SourceLine], span: Span) -> Vec<u32> {
+    let mut stops = Vec::new();
+    let text = span_text(source, span);
+    if !text.contains('<') || !text.contains('>') {
+        return stops;
+    }
+    let input = if text.contains(['\r', '\n']) {
+        let first = lines.partition_point(|line| line.raw.end < span.start);
+        let last = lines.partition_point(|line| line.raw.start < span.end);
+        Input::for_inlines(source, &lines[first..last], &mut Projection::default())
+    } else {
+        Input::direct(text, span.start)
+    };
+    let Some(end) = input.text.rfind('>') else {
+        return stops;
+    };
+    // Scan disjoint prefixes even when many tags are incomplete.
+    let bytes = input.text.as_bytes();
+    let mut openers = memchr::memchr_iter(b'<', &bytes[..end]).peekable();
+    while let Some(start) = openers.next() {
+        let limit = openers.peek().copied().unwrap_or(end);
+        let tag = &bytes[start..limit];
+        if let Err(stop) = html_tag(tag)
+            && tag.get(stop) == Some(&b'*')
+        {
+            let offset = start + stop;
+            stops.push(input.span(offset, offset + 1).start);
+        }
+    }
+    stops
 }
 
 /// Scan one ordinary HTML tag and report its byte length or the inspected prefix.

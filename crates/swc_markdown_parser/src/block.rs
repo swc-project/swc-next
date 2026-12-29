@@ -7,14 +7,14 @@ use std::{borrow::Cow, sync::Arc};
 
 use self::container::{ContainerCursor, ContainerInput, ProjectedDelimiters};
 use self::delimited::{DelimitedBlocks, math_open};
-pub use self::delimited::{liquid_block_delimiter, starts_display_math};
+pub use self::delimited::{liquid_block_delimiter, starts_block_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
 use crate::{
-    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
-    FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine, SourceLines, Span,
-    Task, inline, link, source::span_bytes,
+    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Fence,
+    FrontMatter, FrontMatterStyle, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine,
+    SourceLines, Span, Syntax, Task, inline, link, source::span_bytes,
 };
 
 pub(crate) struct Parser<'a> {
@@ -103,7 +103,7 @@ impl<'a> Parser<'a> {
         containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         #[cfg(feature = "mdx")]
-        if self.options.syntax.dialect == Dialect::Mdx {
+        if self.options.syntax.dialect == crate::Dialect::Mdx {
             return self.blocks_for::<true>(lines, depth, scope, containers);
         }
         self.blocks_for::<false>(lines, depth, scope, containers)
@@ -142,7 +142,8 @@ impl<'a> Parser<'a> {
             let opening = || {
                 if root
                     && p == 0
-                    && let Some(front) = frontmatter(source, rest, self.options.syntax.dialect)
+                    && let Some(front) =
+                        frontmatter(source, rest, self.options.syntax.extensions.front_matter)
                 {
                     return Some(front);
                 }
@@ -158,7 +159,9 @@ impl<'a> Parser<'a> {
             };
             let (n, kind) = if depth >= self.options.limits.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
-            } else if definition_paragraph && continues_paragraph(source, line) {
+            } else if definition_paragraph
+                && continues_paragraph(source, line, &self.options.syntax)
+            {
                 // Leading definitions are removed from the open paragraph. Its
                 // remaining lines still follow paragraph continuation rules.
                 self.definition(rest)
@@ -201,6 +204,7 @@ impl<'a> Parser<'a> {
                     containers.as_mut().map(|scan| scan.at(p)),
                 )
             } else if first == Some(b'[')
+                && self.options.syntax.extensions.footnotes
                 && let Some(special) = self.footnote_definition(
                     ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
                     depth,
@@ -210,7 +214,7 @@ impl<'a> Parser<'a> {
             } else if matches!(first, Some(b'{' | b'$'))
                 && let Some(block) = lookahead
                     .delimited
-                    .at(source, rest, p, self.options.syntax.dialect)
+                    .at(source, rest, p, &self.options.syntax)
                     .and_then(|block| block.finish(source, rest, p))
             {
                 block
@@ -222,7 +226,7 @@ impl<'a> Parser<'a> {
                 && let Some(special) = html_block::<MDX>(source, rest)
             {
                 special
-            } else if self.options.syntax.dialect == Dialect::Extended
+            } else if self.options.syntax.extensions.description_lists
                 && p < *last_description.get_or_insert_with(|| {
                     p + rest
                         .iter()
@@ -272,6 +276,7 @@ impl<'a> Parser<'a> {
         first_task: Option<&mut Option<Task>>,
     ) {
         if let Some(task) = first_task
+            && self.options.syntax.extensions.task_lists
             && matches!(kind, BlockEvent::Paragraph)
         {
             *task = container::strip_task(self.source, &mut lines);
@@ -285,7 +290,7 @@ impl<'a> Parser<'a> {
     }
 
     fn definition(&mut self, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
-        let (n, definition) = parse_definition(self.source, lines)?;
+        let (n, definition) = parse_definition(self.source, lines, &self.options.syntax)?;
         let definition = Arc::new(definition);
         self.definition_index
             .links
@@ -385,7 +390,8 @@ impl<'a> Parser<'a> {
         let mut cursor = rows[0].content.start as usize;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
-            let markdown = || paragraph_continuation(source, lines[n - 1], line);
+            let markdown =
+                || paragraph_continuation(source, lines[n - 1], line, &self.options.syntax);
             let next = match MDX {
                 #[cfg(feature = "mdx")]
                 true => {
@@ -409,7 +415,7 @@ impl<'a> Parser<'a> {
                 ParagraphContinuation::End(Some(b'{' | b'$'))
                     if lookahead
                         .delimited
-                        .at(source, &lines[n..], start + n, self.options.syntax.dialect)
+                        .at(source, &lines[n..], start + n, &self.options.syntax)
                         .is_none_or(|block| !block.interrupts_paragraph()) => {}
                 ParagraphContinuation::End(_) => break,
                 ParagraphContinuation::Heading(level, closing) => {
@@ -683,6 +689,7 @@ fn paragraph_continuation(
     source: &str,
     previous: SourceLine,
     line: SourceLine,
+    syntax: &Syntax,
 ) -> ParagraphContinuation {
     if line.starts_prose(source) {
         return ParagraphContinuation::Text;
@@ -692,15 +699,66 @@ fn paragraph_continuation(
         && let Some((level, marker)) = setext(source, line)
     {
         ParagraphContinuation::Heading(level, marker)
-    } else if first.is_none() || !continues_paragraph(source, line) {
+    } else if first.is_none() || !continues_paragraph(source, line, syntax) {
         ParagraphContinuation::End(first)
     } else if !line.lazy
         && table::is_delimiter_start(first)
+        && syntax.extensions.tables
         && let Some(header) = table::header(source, previous, line)
     {
         ParagraphContinuation::Table(header)
     } else {
         ParagraphContinuation::Text
+    }
+}
+
+/// Whether dedenting a continuation can open a block or turn the preceding
+/// text into a heading or table. Pass the lines of the same paragraph.
+pub fn indent_protects_paragraph(
+    source: &str,
+    lines: &[SourceLine],
+    index: usize,
+    syntax: &Syntax,
+) -> bool {
+    if index == 0 || index >= lines.len() {
+        return false;
+    }
+    let line = lines[index];
+    let indent = line.indent(source);
+    if indent < 4 {
+        return false;
+    }
+    let line = line.strip(source, indent);
+    // MDX checks tags before indentation. A tag already in a paragraph
+    // (including a multiline one) cannot become a block by dedenting.
+    #[cfg(feature = "mdx")]
+    if syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(line.content_text(source)) {
+        return false;
+    }
+    // Restoring the container prefix keeps a type 7 HTML tag inside the
+    // paragraph. Only a missing prefix would let it start a separate block.
+    if line.starts_lazy_html(source) {
+        return false;
+    }
+    let mode = syntax.extensions.block_math;
+    match paragraph_continuation(source, lines[index - 1], line, syntax) {
+        ParagraphContinuation::Text => false,
+        ParagraphContinuation::End(Some(b'$')) if mode == crate::BlockMath::Paired => {
+            // Dedenting can expose either end of a pair. Only the first
+            // candidate scans forward. All others stop at the previous one.
+            lines[..index]
+                .iter()
+                .rev()
+                .chain(&lines[index + 1..])
+                .any(|line| {
+                    math_open(
+                        line.content_text(source).trim_start_matches([' ', '\t']),
+                        mode,
+                    )
+                    .is_some()
+                })
+        }
+        _ => true,
     }
 }
 
@@ -735,18 +793,7 @@ impl SourceLine {
         self.lazy && complete_html_tag(source, self)
     }
 
-    /// Whether removing this continuation's indentation would open a Markdown
-    /// block or turn the previous paragraph line into a heading or table.
-    pub fn indent_protects_paragraph(self, source: &str, previous: SourceLine) -> bool {
-        let indent = self.indent(source);
-        indent >= 4
-            && !matches!(
-                paragraph_continuation(source, previous, self.strip(source, indent)),
-                ParagraphContinuation::Text
-            )
-    }
-
-    /// Whether the first non-space text is a description marker in Extended.
+    /// Whether the first non-space text is a description list marker.
     pub fn has_description_marker(self, source: &str) -> bool {
         let mut text = self.content_bytes(source);
         while let [b' ' | b'\t', rest @ ..] = text {
@@ -757,7 +804,12 @@ impl SourceLine {
 
     /// Whether dedenting both lines and writing explicit container prefixes would
     /// turn this paragraph continuation into a table delimiter.
-    pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
+    pub fn normalization_opens_table(
+        self,
+        source: &str,
+        previous: SourceLine,
+        syntax: &Syntax,
+    ) -> bool {
         if !table::is_delimiter_start(self.first_content_byte(source)) {
             return false;
         }
@@ -772,23 +824,23 @@ impl SourceLine {
         };
         let header = previous.strip(source, previous_indent);
         matches!(
-            paragraph_continuation(source, header, delimiter),
+            paragraph_continuation(source, header, delimiter, syntax),
             ParagraphContinuation::Table(_)
         )
     }
 }
 
-fn can_continue(source: &str, line: SourceLine) -> bool {
-    !line.blank(source) && !interrupts(source, line, Dialect::Markdown)
+fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+    !line.blank(source) && !interrupts(source, line, syntax)
 }
-fn lazy_candidate(source: &str, line: SourceLine, dialect: Dialect) -> bool {
+fn lazy_candidate(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     // Even an empty item or a list starting after one can open a sibling block.
-    !line.blank(source) && !interrupts(source, line, dialect) && list_marker(source, line).is_none()
+    can_continue(source, line, syntax) && list_marker(source, line).is_none()
 }
-fn continues_paragraph(source: &str, line: SourceLine) -> bool {
-    can_continue(source, line) && !line.starts_lazy_html(source)
+fn continues_paragraph(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
+    can_continue(source, line, syntax) && !line.starts_lazy_html(source)
 }
-fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
+fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     let Some(v) = visible(source, line) else {
         return false;
     };
@@ -797,9 +849,9 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
         return false;
     };
     match b {
-        b'{' => liquid_block_delimiter(s).is_some(),
-        b'[' => starts_footnote_definition(s),
-        b'$' => math_open(s, dialect).is_some(),
+        b'{' => syntax.extensions.liquid && liquid_block_delimiter(s).is_some(),
+        b'[' => syntax.extensions.footnotes && starts_footnote_definition(s),
+        b'$' => math_open(s, syntax.extensions.block_math).is_some(),
         b'>' => true,
         b'#' => {
             let run = s.bytes().take_while(|&b| b == b'#').count();
@@ -815,7 +867,7 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
                     .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
         }
         #[cfg(feature = "mdx")]
-        b'<' if dialect == Dialect::Mdx && crate::mdx::starts_tag(s) => true,
+        b'<' if syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(s) => true,
         b'<' => html_interrupts_paragraph(s),
         _ => false,
     }
@@ -824,21 +876,24 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
 pub use swc_next_front_matter::is_closing_line as is_front_matter_closing_line;
 
 /// The delimiter and trimmed language tag on a potential front matter opening line.
-pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)> {
+pub fn front_matter_opener(line: &str, style: FrontMatterStyle) -> Option<(&str, &str)> {
     let (delimiter, tag) = swc_next_front_matter::opener(line)?;
-    if dialect == Dialect::Extended && !line[delimiter.len()..].trim_matches([' ', '\t']).is_empty()
-    {
-        return None;
-    }
-    Some((delimiter, tag))
+    let accepted = match style {
+        FrontMatterStyle::Off => false,
+        FrontMatterStyle::Yaml => tag.is_empty() && delimiter == "---",
+        FrontMatterStyle::Toml => tag.is_empty() && delimiter == "+++",
+        FrontMatterStyle::YamlAndToml => tag.is_empty(),
+        FrontMatterStyle::Tagged => true,
+    };
+    accepted.then_some((delimiter, tag))
 }
 
 fn frontmatter(
     source: &str,
     lines: &[SourceLine],
-    dialect: Dialect,
+    style: FrontMatterStyle,
 ) -> Option<(usize, BlockEvent)> {
-    let (mark, language) = front_matter_opener(lines[0].content_text(source), dialect)?;
+    let (mark, language) = front_matter_opener(lines[0].content_text(source), style)?;
     let i = lines[1..]
         .iter()
         .position(|line| is_front_matter_closing_line(line.content_text(source), mark, language))?
@@ -856,46 +911,62 @@ fn frontmatter(
 
 // A table claims its header before the paragraph's leading definitions are
 // extracted. This applies to the opening line as well as any continuation.
-fn is_table_header(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
+fn is_table_header(
+    source: &str,
+    line: SourceLine,
+    following: Option<SourceLine>,
+    syntax: &Syntax,
+) -> bool {
     following.is_some_and(|next| {
         table::is_delimiter_start(next.first_content_byte(source))
             && matches!(
-                paragraph_continuation(source, line, next),
+                paragraph_continuation(source, line, next, syntax),
                 ParagraphContinuation::Table(_)
             )
     })
 }
 
-fn definition_continuation(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
-    continues_paragraph(source, line)
+fn definition_continuation(
+    source: &str,
+    line: SourceLine,
+    following: Option<SourceLine>,
+    syntax: &Syntax,
+) -> bool {
+    continues_paragraph(source, line, syntax)
         && setext(source, line).is_none()
-        && !is_table_header(source, line, following)
+        && !is_table_header(source, line, following, syntax)
 }
 
 /// Whether an unindented line can interrupt an open paragraph.
-pub fn interrupts_paragraph(text: &str) -> bool {
+pub fn interrupts_paragraph(text: &str, syntax: &Syntax) -> bool {
     let line = SourceLine::single(text);
-    interrupts(text, line, Dialect::Markdown)
+    interrupts(text, line, syntax)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
-pub fn can_continue_link_definition(text: &str) -> bool {
+pub fn can_continue_link_definition(text: &str, syntax: &Syntax) -> bool {
     let line = SourceLine::single(text);
-    definition_continuation(text, line, None)
+    definition_continuation(text, line, None, syntax)
 }
 
 const DEFINITION_LOOKAHEAD: usize = 32;
 
-fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Definition)> {
+fn parse_definition(
+    source: &str,
+    lines: &[SourceLine],
+    syntax: &Syntax,
+) -> Option<(usize, Definition)> {
     let first_text = lines[0]
         .content_text(source)
         .trim_start_matches([' ', '\t']);
-    if !first_text.starts_with('[') || is_table_header(source, lines[0], lines.get(1).copied()) {
+    if !first_text.starts_with('[')
+        || is_table_header(source, lines[0], lines.get(1).copied(), syntax)
+    {
         return None;
     }
     let continuation = |index| {
         let line = *lines.get(index)?;
-        definition_continuation(source, line, lines.get(index + 1).copied()).then_some(line)
+        definition_continuation(source, line, lines.get(index + 1).copied(), syntax).then_some(line)
     };
     let mut input = inline::Input::for_inlines(source, &lines[..1], &mut Default::default());
     let start = input.text.len() - input.text.trim_start_matches([' ', '\t']).len();
@@ -1026,7 +1097,7 @@ fn html_block<const MDX: bool>(source: &str, lines: &[SourceLine]) -> Option<(us
     Some((n, BlockEvent::Html))
 }
 
-/// The label at the start of a line immediately after a block quote marker in Extended Markdown.
+/// The label at the start of a line immediately after a block quote marker when alerts are enabled.
 pub fn alert_label(text: &str) -> Option<&str> {
     let (name, tail) = text.strip_prefix("[!")?.split_once(']')?;
     (matches!(name, "NOTE" | "TIP" | "CAUTION" | "WARNING" | "IMPORTANT")
@@ -1056,11 +1127,9 @@ impl Parser<'_> {
     ) -> Option<(usize, BlockEvent)> {
         let first = visible(self.source, input.lines[0])?;
         let label = footnote_label(first.content_text(self.source))?;
-        if self.options.syntax.dialect == Dialect::Extended {
-            self.definition_index
-                .footnotes
-                .insert(link::lookup_key(label));
-        }
+        self.definition_index
+            .footnotes
+            .insert(link::lookup_key(label));
         let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
         let start = first.content.start + 2;
         let label = Span::from(start..start + label.len() as u32);
@@ -1079,10 +1148,11 @@ impl Parser<'_> {
         };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.
+        let syntax = &self.options.syntax;
         let terms_end = |start: usize| -> Option<(usize, usize)> {
             let mut end = start;
             while let Some(&line) = lines.get(end) {
-                if !can_continue(source, line)
+                if !can_continue(source, line, syntax)
                     || marker(line).is_some()
                     || setext(source, line).is_some()
                 {

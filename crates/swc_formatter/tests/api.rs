@@ -1291,6 +1291,37 @@ fn graphql_templates() {
 }
 
 #[test]
+fn markdown_template_syntax() {
+    use swc_next_formatter::{BuiltinFormatters, js, markdown};
+
+    let options = FormatOptions::prettier();
+    let parser = ParserOptions::default();
+    let embedded = EmbeddedOptions::default();
+    let check = |host: &BuiltinFormatters, source: &str, expected: &str| {
+        let format =
+            |text| js::format_with_dispatcher(text, parser, options, host, embedded).unwrap();
+        assert_eq!(format(source), expected);
+        assert_eq!(format(expected), expected);
+    };
+
+    let mut host = BuiltinFormatters::from(options);
+    host.markdown.extensions_mut().inline_math = markdown::InlineMath::SingleOrMore;
+    check(&host, "md`$a *b* c$`;", "md`\n$a *b* c$\n`;\n");
+
+    // With math fences disabled the code block determines the template margin.
+    host.markdown.extensions_mut().block_math = markdown::BlockMath::Off;
+    check(
+        &host,
+        "md`\n $$\n\n     x\n\n $$\n`;",
+        "md`\n  $$\n\n      x\n\n  $$\n`;\n",
+    );
+
+    let mut mdx = BuiltinFormatters::for_markdown(mdx_options().syntax);
+    mdx.markdown.extensions_mut().alerts = true;
+    check(&mdx, "md`$a *b* c$`;", "md`\n$a _b_ c$\n`;\n");
+}
+
+#[test]
 fn markdown_template_layout() {
     let parser = ParserOptions {
         comments: CommentMode::Flat,
@@ -5594,6 +5625,30 @@ fn markdown_fence_dispatch() {
     options.embedded.enabled = false;
     let unformatted = "```ts\nconst x:number=1\n```\n";
     assert_eq!(format(unformatted, options).unwrap(), unformatted);
+}
+
+#[test]
+fn markdown_fence_syntax() {
+    use swc_next_formatter::markdown::{FormatOptions, InlineMath, format};
+
+    let mut markdown = FormatOptions::default();
+    let mut mdx = mdx_options();
+    for alerts in [false, true] {
+        markdown.syntax.extensions_mut().alerts = alerts;
+        mdx.syntax.extensions_mut().alerts = alerts;
+
+        let source = "```mdx\n$a *b* c$\n```\n";
+        assert_eq!(format(source, markdown).unwrap(), source);
+
+        let output = format("```md\n$a *b* c$\n```\n", mdx).unwrap();
+        assert_eq!(output, "```md\n$a _b_ c$\n```\n");
+        assert_eq!(format(&output, mdx).unwrap(), output);
+    }
+
+    // Re-entering the configured dialect restores its extensions.
+    markdown.syntax.extensions_mut().inline_math = InlineMath::SingleOrMore;
+    let nested = "````mdx\n```md\n$a *b* c$\n```\n````\n";
+    assert_eq!(format(nested, markdown).unwrap(), nested);
 }
 
 #[test]

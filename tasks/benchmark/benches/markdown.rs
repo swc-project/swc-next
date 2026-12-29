@@ -4,7 +4,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap, Syntax};
+use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap};
 use swc_next_markdown_parser::{Event, Sink, parse, parse_with};
 
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
@@ -28,13 +28,8 @@ impl Sink for EntityEvents {
 }
 
 fn bench_documents(c: &mut Criterion) {
-    let parse_options = ParseOptions {
-        syntax: Syntax {
-            dialect: Dialect::Extended,
-        },
-        ..ParseOptions::default()
-    };
     let default_options = FormatOptions::default();
+    let parse_options = default_options.syntax.parse_options();
     let wrap_options = FormatOptions {
         syntax: markdown::SyntaxOptions {
             prose_wrap: ProseWrap::Always,
@@ -58,15 +53,14 @@ fn bench_documents(c: &mut Criterion) {
 
         c.bench_function(&format!("{name}/markdown/format/{ARCH}"), |b| {
             b.iter_with_large_drop(|| {
-                let ast = markdown::parse_document_with_options(black_box(source), parse_options);
+                let ast = markdown::parse_document(black_box(source));
                 markdown::format_ast(&ast, default_options).unwrap()
             })
         });
         if name == "nix-changelog" {
             c.bench_function(&format!("{name}/markdown/format/prose-wrap/{ARCH}"), |b| {
                 b.iter_with_large_drop(|| {
-                    let ast =
-                        markdown::parse_document_with_options(black_box(source), parse_options);
+                    let ast = markdown::parse_document(black_box(source));
                     markdown::format_ast(&ast, wrap_options).unwrap()
                 })
             });

@@ -63,10 +63,11 @@ pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
         InlineKind::Html => K::InlineHtml,
         InlineKind::HardBreak => K::HardBreak,
         InlineKind::SoftBreak => K::SoftBreak,
-        InlineKind::Raw
-        | InlineKind::Extension(InlineExtension::WikiLink | InlineExtension::Liquid) => K::Raw,
+        InlineKind::Extension(InlineExtension::WikiLink | InlineExtension::Liquid) => K::Raw,
         InlineKind::Extension(InlineExtension::Footnote { .. }) => K::FootnoteReference,
-        InlineKind::Extension(InlineExtension::Math { display }) => K::Math { display: *display },
+        InlineKind::Extension(InlineExtension::Math { width }) => K::Math {
+            display: *width > 1,
+        },
         InlineKind::Extension(InlineExtension::MdxJsx) => K::MdxJsx,
         InlineKind::Extension(InlineExtension::MdxExpression) => K::MdxExpression,
         InlineKind::Extension(InlineExtension::MdxComment) => K::MdxComment,
@@ -202,9 +203,7 @@ pub(super) fn inline_parts(
     match &i.kind {
         InlineKind::Escape => fields.0.push(escape_marker(s)),
         InlineKind::CodeSpan(code) => fields.delimiters(s, code.width),
-        InlineKind::Extension(InlineExtension::Math { display }) => {
-            fields.delimiters(s, 1 + u32::from(*display));
-        }
+        InlineKind::Extension(InlineExtension::Math { width }) => fields.delimiters(s, *width),
         InlineKind::Emphasis(_) | InlineKind::Strong(_) | InlineKind::Delete(_) => {
             let width = match kind {
                 K::Strong => 2,
