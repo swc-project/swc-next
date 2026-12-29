@@ -217,8 +217,9 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         )
         .replace(
             "__TS_BINDING_END_HELPER__",
+            // Match both offsets so clones retain their spans and explicit range edits win.
             if is_ts {
-                "\n  function bindingEnd(node) {\n    if (bindingEndsIndex === undefined) return node.end;\n    // Respect explicit range edits made by a plugin.\n    const slot = bindingEndsIndex.get(node.start);\n    return slot !== undefined && bindingEndsData[slot] === node.end\n      ? bindingEndsData[slot + 1]\n      : node.end;\n  }\n\n"
+                "\n  function bindingEnd(node) {\n    if (bindingEndsIndex === undefined) return node.end;\n    const slot = bindingEndsIndex.get(node.start);\n    return slot !== undefined && bindingEndsData[slot] === node.end\n      ? bindingEndsData[slot + 1]\n      : node.end;\n  }\n\n"
             } else {
                 ""
             },
@@ -412,9 +413,10 @@ fn write_struct_encoder(
             .2
     };
     if name == "FormalParameter" && dispatch.is_ts {
+        // Remove `?` only if bindingEnd did not already restore the original end.
         writeln!(
             output,
-            "    if ({optional} && {annotation} === NULL && {initializer} !== NULL) {{\n      const span = {pattern} * 2;\n      // Undo the decoder's optional-marker extension when round-trip metadata\n      // did not already restore the pattern's original end.\n      if (spans[span + 1] === (_pattern.end >>> 0)) {{\n        spans[span + 1] -= spans[span + 1] > spans[span];\n      }}\n    }}",
+            "    if ({optional} && {annotation} === NULL && {initializer} !== NULL) {{\n      const span = {pattern} * 2;\n      if (spans[span + 1] === (_pattern.end >>> 0)) {{\n        spans[span + 1] -= spans[span + 1] > spans[span];\n      }}\n    }}",
             optional = value("optional"),
             annotation = value("type_annotation"),
             initializer = value("initializer"),

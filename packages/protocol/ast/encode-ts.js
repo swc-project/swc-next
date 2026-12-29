@@ -103,7 +103,6 @@ function ensureNodes() {
 
 function bindingEnd(node) {
   if (bindingEndsIndex === undefined) return node.end;
-  // Respect explicit range edits made by a plugin.
   const slot = bindingEndsIndex.get(node.start);
   return slot !== undefined && bindingEndsData[slot] === node.end
     ? bindingEndsData[slot + 1]
@@ -1087,8 +1086,6 @@ function encFormalParameter(n) {
   isTs |= (n.decorators?.length ?? 0) | v_4;
   if (v_4 && v_2 === NULL && v_3 !== NULL) {
     const span = v_1 * 2;
-    // Undo the decoder's optional-marker extension when round-trip metadata
-    // did not already restore the pattern's original end.
     if (spans[span + 1] === (_pattern.end >>> 0)) {
       spans[span + 1] -= spans[span + 1] > spans[span];
     }

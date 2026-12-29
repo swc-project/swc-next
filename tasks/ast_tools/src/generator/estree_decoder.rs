@@ -1673,10 +1673,8 @@ const formalParameters = index => {
 };
 "#;
 
+// Save the Rust pattern end before extending the ESTree range to include `?` or a type annotation.
 const TS_ATTACH_TYPE_HELPER: &str = r#"let bindingEnds;
-// ESTree widens binding ranges to cover optional markers and type annotations.
-// Record each original pattern end in a flat side table so encoding restores
-// exact spans (including across shallow node clones) without per-binding arrays.
 function setPatternEnd(pattern, end) {
   if (bindingEnds !== undefined && pattern.end < end && pattern.start < pattern.end) {
     let index = bindingEnds.index;
