@@ -790,6 +790,7 @@ test("semantic scope, bindingOf, and generateUid across JS and TypeScript", () =
                       kind: binding?.kind,
                       isValue: binding?.isValue,
                       isType: binding?.isType,
+                      isNamespace: binding?.isNamespace,
                       isReferenced: binding?.isReferenced,
                       isConstant: binding?.isConstant,
                       refs: binding?.references.map((r) => [r.isRead, r.isWrite, r.isType]),
@@ -828,14 +829,16 @@ test("semantic scope, bindingOf, and generateUid across JS and TypeScript", () =
       kind: "import",
       isValue: true,
       isType: true,
+      isNamespace: true,
       isReferenced: true,
       isConstant: true,
       refs: [[true, false, false]],
     });
     assert.deepEqual(info.Props, {
-      kind: "type",
+      kind: "import",
       isValue: false,
       isType: true,
+      isNamespace: true,
       isReferenced: true,
       isConstant: true,
       refs: [[false, false, true]],
@@ -876,7 +879,7 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
                   info.devRefs.push(ref ? [ref.binding === null, ref.isRead, ref.isWrite, ref.isType] : null);
                 } else if (node.name === "helper") {
                   const ref = ctx.referenceOf(node);
-                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead]);
+                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead, ref.space]);
                 }
               },
             },
@@ -892,10 +895,10 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
     assert.equal(info.rootKind, "global");
     // `{ __DEV__: 1 }` -> null, `obj.__DEV__` -> null, `__DEV__` -> global read ref
     assert.deepEqual(info.devRefs, [null, null, [true, true, false, false]]);
-    // `typeof helper` -> type ref, `helper()` -> value read ref
+    // `typeof helper` -> type-only value-space ref, `helper()` -> runtime value read ref
     assert.deepEqual(info.helperRefs, [
-      ["helper", true, false],
-      ["helper", false, true],
+      ["helper", true, false, "value"],
+      ["helper", false, true, "value"],
     ]);
   }
 });

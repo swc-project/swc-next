@@ -23,6 +23,9 @@ export type BindingKind =
   | "namespace"
   | "type";
 
+/** Target declaration space accessed by an identifier reference. */
+export type ReferenceSpace = "value" | "type" | "namespace" | "any";
+
 /** A single identifier reference site in the semantic model. */
 export interface Reference<TNode = Node> {
   /** Referencing `Identifier` / `JSXIdentifier` AST node. */
@@ -35,8 +38,10 @@ export interface Reference<TNode = Node> {
   readonly isRead: boolean;
   /** Whether evaluating this reference writes to the binding. */
   readonly isWrite: boolean;
-  /** Whether this reference occurs in a TypeScript type position. */
+  /** Whether this reference is type-only (erased with TypeScript types, e.g. `: T`, `typeof x`, `export type { x }`). */
   readonly isType: boolean;
+  /** Target declaration space accessed by this reference, orthogonal to `isType` and `isRead`/`isWrite`. */
+  readonly space: ReferenceSpace;
 }
 
 /** A declared binding in the semantic model. */
@@ -57,10 +62,12 @@ export interface Binding<TNode = Node> {
   readonly isReferenced: boolean;
   /** Whether this binding has no write references and at most one runtime value declaration. */
   readonly isConstant: boolean;
-  /** Whether this binding is visible in runtime value space. */
+  /** Whether this binding is visible in value space (including ambient declarations such as `declare const`). */
   readonly isValue: boolean;
   /** Whether this binding is visible in TypeScript type space. */
   readonly isType: boolean;
+  /** Whether this binding is visible in TypeScript namespace space. */
+  readonly isNamespace: boolean;
 }
 
 /** A lexical scope in the semantic model. */
