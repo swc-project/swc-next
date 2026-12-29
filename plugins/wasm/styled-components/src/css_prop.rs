@@ -58,29 +58,55 @@ pub fn process<'a>(ast: &mut Ast<'a>, bindings: &mut Bindings<'a>, semantic: &Se
             output.push(variable(ast, local, init));
         }
     }
+    // CommonJS factories, unlike imports, are initialized in statement order.
+    let mut pending_factory = match pass.bindings.factory {
+        Some((_, Import::Require(local))) => Some(local),
+        _ => None,
+    };
+    let mut deferred = Vec::new();
     // Only standalone var/let/const statements are SWC Decl::Var anchors.
     // Exported declarations and using declarations do not consume a group.
     for slot in program.body(ast).iter() {
         let stmt = ast.get_node_in_sub_range(slot);
         output.push(stmt);
-        if let StmtData::Declaration(decl) = ast.stmt_data(stmt)
-            && let Some(v) = decl.as_variable_declaration(ast)
-            && matches!(
-                v.kind(ast),
-                VariableKind::Var | VariableKind::Let | VariableKind::Const
-            )
-        {
+        let (decl, standalone) = match ast.stmt_data(stmt) {
+            StmtData::Declaration(decl) => (Some(decl), true),
+            StmtData::ExportNamedDeclaration(export) if pending_factory.is_some() => {
+                (export.declaration(ast), false)
+            }
+            _ => continue,
+        };
+        if let Some(v) = decl.and_then(|d| d.as_variable_declaration(ast)) {
+            let anchor = standalone
+                && matches!(
+                    v.kind(ast),
+                    VariableKind::Var | VariableKind::Let | VariableKind::Const
+                );
             for s in v.declarators(ast).iter() {
-                if let BindingPatternData::BindingIdentifier(i) =
+                let BindingPatternData::BindingIdentifier(i) =
                     ast.binding_pattern_data(ast.get_node_in_sub_range(s).id(ast))
+                else {
+                    continue;
+                };
+                if pending_factory == Some(i) {
+                    pending_factory = None;
+                    output.append(&mut deferred);
+                }
+                if anchor
                     && let Some(symbol) = semantic.symbol_of(i.node_id())
                     && let Some(stmts) = pass.after.remove(&(ast.get_utf8(i.name(ast)), symbol))
                 {
-                    output.extend(stmts.into_iter().rev());
+                    let dest = if pending_factory.is_some() {
+                        &mut deferred
+                    } else {
+                        &mut output
+                    };
+                    dest.extend(stmts.into_iter().rev());
                 }
             }
         }
     }
+    output.extend(deferred);
     output.extend(pass.after.into_values().flatten());
     output.extend(pass.tail);
     let body = ast.add_sub_range(output);
@@ -218,7 +244,7 @@ impl<'a> CssProp<'_, 'a> {
         };
         let expr = ident(self.ast, name);
         self.bindings.record_factory(expr, kind);
-        if matches!(kind, Import::Namespace | Import::Require) {
+        if matches!(kind, Import::Namespace | Import::Require(_)) {
             member(self.ast, expr, "default")
         } else {
             expr

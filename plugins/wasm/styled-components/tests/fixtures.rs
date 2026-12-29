@@ -167,4 +167,15 @@ fn bindings() {
     let output = render(source, cjs, "{}");
     assert!(output.contains("require(\"styled-components\").default"));
     assert!(output.contains("<_StyledDiv"));
+
+    let source = "const B = require('./B'); const sc = require('styled-components');";
+    let input = format!("{source} module.exports = () => <B css=\"color:red\" />;");
+    let output = render(&input, cjs, "{}");
+    assert!(output.find("const sc").unwrap() < output.find("sc.default(B)").unwrap());
+    assert!(output.find("sc.default(B)").unwrap() < output.find("module.exports").unwrap());
+
+    let source = "export const sc = require('styled-components'); const B = require('./B');";
+    let input = format!("{source} export const view = <B css=\"color:red\" />;");
+    let output = render(&input, tsx, "{}");
+    assert!(output.find("sc.default(B)").unwrap() < output.find("export const view").unwrap());
 }

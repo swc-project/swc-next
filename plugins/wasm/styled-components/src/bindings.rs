@@ -8,7 +8,7 @@ use crate::Config;
 pub enum Import {
     Styled,
     Namespace,
-    Require,
+    Require(BindingIdentifier),
     Css,
     Helper,
     InjectGlobal,
@@ -134,7 +134,7 @@ impl<'a> Bindings<'a> {
                 .reference_of(require.node_id())
                 .is_some_and(|r| semantic.reference(r).symbol.is_none())
             {
-                inputs.imports.push((local, Import::Require));
+                inputs.imports.push((local, Import::Require(local)));
                 required = true;
             }
         }
@@ -147,8 +147,10 @@ impl<'a> Bindings<'a> {
                     .references
                     .insert(semantic.reference(id).node, kind);
             }
-            if matches!(kind, Import::Styled | Import::Namespace | Import::Require)
-                && semantic.scope_of_symbol(symbol) == scope
+            if matches!(
+                kind,
+                Import::Styled | Import::Namespace | Import::Require(_)
+            ) && semantic.scope_of_symbol(symbol) == scope
                 && (bindings.factory.is_none() || kind == Import::Styled)
             {
                 bindings.factory = Some((ast.get_utf8(local.name(ast)), kind));
@@ -185,7 +187,7 @@ impl<'a> Bindings<'a> {
                 let kind = self.references.get(&m.object(ast).node_id())?;
                 let name = key_name(ast, m.property(ast))?;
                 match (kind, name) {
-                    (Import::Namespace | Import::Require, "default" | "styled")
+                    (Import::Namespace | Import::Require(_), "default" | "styled")
                     | (Import::Styled, "default") => Some(Import::Styled),
                     _ => None,
                 }
