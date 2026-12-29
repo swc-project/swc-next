@@ -375,10 +375,11 @@ impl<'a> Formatter<'a> {
         };
         let writer = doc.finish(result, kind, position.is_none())?;
         Ok(match position {
-            Some(position) => writer
-                .finish()
-                .print_with_line_prefix(position.prefix, position.indent, layout)
-                .expect("JSON documents contain no cursor markers"),
+            Some(position) => {
+                writer
+                    .finish()
+                    .print_with_line_prefix(position.prefix, position.indent, layout)
+            }
             None => writer.with_doc(|doc| doc.print_with_capacity(layout, source.len())),
         })
     }

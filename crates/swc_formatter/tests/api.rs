@@ -369,6 +369,20 @@ fn range_indentation() {
     let source = "\tcall(first,second);\nother( );";
     let edit = range_edit(source, text_range(source, "first"), wide).unwrap();
     assert_eq!(apply_edit(source, edit), "call(first, second);\nother( );");
+
+    let source = "\u{feff} \t{\tcall(first,second);}";
+    let exact = FormatOptions {
+        line_width: 26,
+        ..wide
+    };
+    let edit = range_edit(source, text_range(source, "first"), exact).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "\u{feff} \t{\tcall(first, second);}"
+    );
+
+    let edit = range_edit(source, text_range(source, "first"), wide).unwrap();
+    assert_eq!(edit.replacement, "call(\n\t\tfirst,\n\t\tsecond,\n\t);");
 }
 
 #[test]
@@ -3219,6 +3233,16 @@ fn json_range_layout() {
     assert_eq!(edit.original_text(source), "[1,2]");
     assert_eq!(edit.replacement, "[\r\n    1, 2,\r\n  ]");
 
+    let mut tabs = options;
+    tabs.layout.indent_style = IndentStyle::Tab;
+    let source = "{\r\n  \"longKey\":\t[1,2]\r\n}";
+    let edit = json_edit(source, "[1,2]", jsonc, tabs).unwrap();
+    assert_eq!(edit.replacement, "[\r\n  \t1, 2,\r\n  ]");
+
+    let source = "{\"data\":\t\t[1,2]}";
+    let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
+    assert_eq!(edit.replacement, "[1, 2]");
+
     let source = "[  \r\n \t[1,2],\r\n3]";
     let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
     assert_eq!(edit.original_text(source), "\r\n \t[1,2]");
@@ -5415,17 +5439,17 @@ fn markdown_range_embeds() {
 }
 
 #[test]
-fn markdown_range_dispatcher() {
-    use swc_next_formatter::markdown;
+fn range_dispatcher() {
+    use swc_next_formatter::{markdown, markup};
 
-    struct Guest;
+    struct Guest(&'static str);
     impl EmbeddedDispatcher for Guest {
         fn dispatch_text<'a>(
             &self,
             context: FormatContext<'a, '_>,
             request: TextRequest<'a, '_>,
         ) -> DispatchResult<Doc<'a>> {
-            assert_eq!(request.source, "selected\n");
+            assert_eq!(request.source, self.0);
             let mut writer = Writer::new(context.allocator());
             writer.cursor();
             writer.text("formatted");
@@ -5436,10 +5460,19 @@ fn markdown_range_dispatcher() {
     let source = "```guest\nother\n```\n\n```guest\nselected\n```";
     let start = source.find("selected").unwrap() as u32;
     let options = markdown::FormatOptions::default();
-    let edit = markdown::format_range_with_dispatcher(source, start..start + 1, options, &Guest)
+    let guest = Guest("selected\n");
+    let edit = markdown::format_range_with_dispatcher(source, start..start + 1, options, &guest)
         .unwrap()
         .unwrap();
     assert_eq!(edit.replacement, "```guest\nformatted\n```");
+
+    let source = "  <script>x</script>";
+    let selected = text_range(source, "x");
+    let options = markup::FormatOptions::default();
+    let edit = markup::format_range_with_dispatcher(source, selected, options, &Guest("x"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "<script>\n    formatted\n  </script>");
 }
 
 #[test]

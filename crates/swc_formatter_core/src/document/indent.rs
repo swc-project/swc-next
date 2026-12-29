@@ -19,6 +19,21 @@ pub(super) fn prefix_width(prefix: &str, options: PrintOptions) -> usize {
     column
 }
 
+// A source range can start after Unicode horizontal whitespace. With zero
+// indentation width its leading tabs add no columns.
+pub(super) fn tabbed_width(indent: &str, options: PrintOptions) -> Option<usize> {
+    let (first, rest) = indent.split_once('\t')?;
+    let stop = usize::from(options.indent_width.value());
+    let mut width = crate::measure_text_width(first);
+    for part in rest.split('\t') {
+        if stop != 0 {
+            width += stop - width % stop;
+        }
+        width += crate::measure_text_width(part);
+    }
+    Some(width)
+}
+
 pub(super) fn remainder(used: u32, options: PrintOptions) -> usize {
     match options.indent_style {
         IndentStyle::Space => {
@@ -33,23 +48,35 @@ pub(super) fn padding(used: u32, options: PrintOptions) -> Text<'static> {
         Ok(spaces) => spaces,
         Err(_) => unreachable!(),
     };
-    Text::new(match options.indent_style {
+    Text::ascii(match options.indent_style {
         IndentStyle::Tab => "\t",
         IndentStyle::Space => &SPACES[..remainder(used, options).max(1)],
     })
 }
 
 pub(super) fn append_whitespace(output: &mut String, style: IndentStyle, count: usize) {
+    const BLOCK: usize = 16;
+    if count == 0 {
+        return;
+    }
     let byte = match style {
         IndentStyle::Space => b' ',
         IndentStyle::Tab => b'\t',
     };
-    let end = output
+    // SAFETY: Appending ASCII whitespace and truncating within that suffix preserves UTF-8.
+    let bytes = unsafe { output.as_mut_vec() };
+    // Emit short runs with one fixed-size copy when it cannot force a reallocation.
+    if count <= BLOCK && bytes.capacity() - bytes.len() >= BLOCK {
+        let end = bytes.len() + count;
+        bytes.extend_from_slice(&[byte; BLOCK]);
+        bytes.truncate(end);
+        return;
+    }
+    let end = bytes
         .len()
         .checked_add(count)
         .expect("indentation exceeds output capacity");
-    // SAFETY: Resizing upwards with ASCII whitespace preserves UTF-8.
-    unsafe { output.as_mut_vec().resize(end, byte) };
+    bytes.resize(end, byte);
 }
 
 #[derive(Clone, Copy, Default)]

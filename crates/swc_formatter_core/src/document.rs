@@ -301,8 +301,11 @@ fn flat_summary(mut elements: &[Instruction<'_>]) -> Option<FlatSummary> {
             _ => return None,
         };
         let separator = summary.ends_with_line || starts_with_line;
-        total_width += width + u64::from(summary.has_text && separator);
-        summary.starts_with_line |= !summary.has_text && separator;
+        total_width += width;
+        if separator {
+            total_width += u64::from(summary.has_text);
+            summary.starts_with_line |= !summary.has_text;
+        }
         summary.has_text = true;
         summary.ends_with_line = ends_with_line;
     }
@@ -724,11 +727,18 @@ impl<'a> Doc<'a> {
 
     /// Prints with a best-effort initial capacity for the output string.
     pub fn print_with_capacity(self, options: PrintOptions, capacity: usize) -> String {
+        self.print_text(options, 0, capacity)
+    }
+
+    fn print_text(self, options: PrintOptions, column: usize, capacity: usize) -> String {
         printer::print(
             self,
             options,
             usize::from(options.line_width),
-            false,
+            printer::Target {
+                column,
+                ..printer::Target::TEXT
+            },
             capacity,
         )
         .expect("cursor collection is disabled")
@@ -737,48 +747,53 @@ impl<'a> Doc<'a> {
 
     /// Print a replacement at its original column, aligning continuation lines to
     /// `indent`. Returns only the replacement, including deferred line comments.
-    /// An emitted cursor in the supplied document conflicts with its range markers.
+    /// Only tabs in the leading `indent` advance to tab stops. Subsequent tabs
+    /// count as one column. Cursor markers are ignored.
     pub fn print_with_line_prefix(
         self,
         line_prefix: &'a str,
         indent: &'a str,
         options: PrintOptions,
-    ) -> Result<String, CursorError> {
-        let mut writer = Writer::new(self.allocator);
-        if line_prefix.contains('\t') {
-            let tab_width = usize::from(options.indent_width.value());
-            let width = |text: &str| {
-                let mut parts = text.split('\t');
-                let mut column = crate::measure_text_width(parts.next().unwrap());
-                for part in parts {
-                    if tab_width != 0 {
-                        column += tab_width - column % tab_width;
-                    }
-                    column += crate::measure_text_width(part);
-                }
-                column
-            };
-            // Only the measured prefix is discarded. The source before the edit
-            // keeps its tabs, and new lines use the configured indentation.
-            writer.text(" ".repeat(width(line_prefix)));
-            writer.cursor();
-            writer.absolute_indent(width(indent), |writer| writer.write_doc(&self));
-        } else {
-            writer.text(line_prefix);
-            writer.cursor();
-            writer.align_text(indent, |writer| writer.write_doc(&self));
+    ) -> String {
+        let print = |doc: Doc<'_>, column| doc.print_text(options, column, 0);
+        if indent.is_empty() {
+            return print(self, crate::measure_text_width(line_prefix));
         }
-        writer.line_suffix(|writer| writer.cursor());
-        let mut printed = writer.with_doc(|doc| doc.print_with_cursor(options))?;
-        let range = printed.cursor_range.ok_or(CursorError)?;
-        printed.text.truncate(range.end);
-        printed.text.drain(..range.start);
-        Ok(printed.text)
+
+        let mut writer = Writer::new(self.allocator);
+        let write = |writer: &mut Writer<'a>| writer.write_doc(&self);
+        let width = if indent.bytes().all(|byte| byte == b' ') {
+            writer.align_spaces(indent.len(), write);
+            indent.len()
+        } else if let Some(width) = indent::tabbed_width(indent, options) {
+            writer.absolute_indent(width, write);
+            width
+        } else {
+            // Preserve language-specific whitespace such as JS nonbreaking spaces.
+            writer.align_text(indent, write);
+            return writer.with_doc(|doc| print(doc, crate::measure_text_width(line_prefix)));
+        };
+        // Producers exclude a leading BOM from the source indentation.
+        let line = line_prefix.trim_start_matches('\u{feff}');
+        let column = match line.strip_prefix(indent) {
+            Some(text) => width + crate::measure_text_width(text),
+            None => crate::measure_text_width(line_prefix),
+        };
+        writer.with_doc(|doc| print(doc, column))
     }
 
     /// Prints the Doc and returns the UTF-8 byte range between two emitted cursors.
     /// Zero or one cursor produces no range. More than two produces an error.
     pub fn print_with_cursor(self, options: PrintOptions) -> Result<PrintResult, CursorError> {
-        printer::print(self, options, usize::from(options.line_width), true, 0)
+        printer::print(
+            self,
+            options,
+            usize::from(options.line_width),
+            printer::Target {
+                column: 0,
+                cursors: printer::CursorMode::Collect,
+            },
+            0,
+        )
     }
 }

@@ -38,7 +38,7 @@ export interface SourceRange {
 export interface RangeDocument extends SourceRange {
   /** Use CR/LF lines and space/tab indentation. Defaults to ECMAScript whitespace. */
   sourceWhitespace?: "ascii";
-  /** A version-matched native SWCD replacement using no cursor markers. */
+  /** A version-matched native SWCD replacement. Printing ignores cursor markers. */
   docBuffer: Uint8Array;
 }
 

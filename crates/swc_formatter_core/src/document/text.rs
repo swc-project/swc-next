@@ -28,6 +28,11 @@ pub(super) struct Width {
 }
 
 impl Width {
+    const ASCII: Self = Self {
+        kind: WidthKind::Ascii,
+        value: 0,
+    };
+
     #[cold]
     fn measure_slow(source: &str) -> Self {
         // Unicode line separators remain ordinary text in layout documents.
@@ -36,6 +41,10 @@ impl Width {
         } else {
             WidthKind::Unicode
         };
+        Self::measured(source, kind)
+    }
+
+    fn measured(source: &str, kind: WidthKind) -> Self {
         Self {
             kind,
             value: u16::try_from(unicode_width::UnicodeWidthStr::width(source)).unwrap_or(u16::MAX),
@@ -47,14 +56,43 @@ impl<'a> Text<'a> {
     #[inline]
     pub(super) fn new(source: &'a str) -> Self {
         let width = if single_width_ascii(source) {
-            Width {
-                kind: WidthKind::Ascii,
-                value: 0,
-            }
+            Width::ASCII
         } else {
             Width::measure_slow(source)
         };
         Self { source, width }
+    }
+
+    #[inline]
+    pub(super) fn ascii(source: &'a str) -> Self {
+        debug_assert!(single_width_ascii(source));
+        Self {
+            source,
+            width: Width::ASCII,
+        }
+    }
+
+    /// Measures up to the first CR or LF, sharing the ASCII width scan.
+    #[inline]
+    pub(super) fn first_line(source: &'a str) -> Self {
+        let source = match crate::first_special(source) {
+            None => source,
+            Some(index) if matches!(source.as_bytes()[index], b'\r' | b'\n') => &source[..index],
+            Some(index) => return Self::unicode_line(source, index),
+        };
+        Self::ascii(source)
+    }
+
+    #[cold]
+    fn unicode_line(source: &'a str, start: usize) -> Self {
+        let source = match memchr::memchr2(b'\r', b'\n', &source.as_bytes()[start..]) {
+            Some(offset) => &source[..start + offset],
+            None => source,
+        };
+        Self {
+            source,
+            width: Width::measured(source, WidthKind::Unicode),
+        }
     }
 
     pub(super) fn from_parts(source: ThinStr<'a>, width: Width) -> Self {
@@ -64,20 +102,13 @@ impl<'a> Text<'a> {
         }
     }
 
+    #[inline]
     pub(super) const fn into_parts(self) -> (ThinStr<'a>, Width) {
         (ThinStr::new(self.source), self.width)
     }
 
     pub(super) fn source(self) -> &'a str {
         self.source
-    }
-
-    pub(super) const fn from_source_parts(source: &'a str, width: Width) -> Self {
-        Self { source, width }
-    }
-
-    pub(super) const fn width(self) -> Width {
-        self.width
     }
 
     pub(super) fn is_single_line(self) -> bool {

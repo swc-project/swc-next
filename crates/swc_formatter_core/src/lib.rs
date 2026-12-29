@@ -14,7 +14,10 @@ mod document;
 mod number;
 mod options;
 
-use swc_next_simd::{cmp::SimdPartialOrd, u8x16};
+use swc_next_simd::{
+    cmp::{SimdPartialEq, SimdPartialOrd},
+    u8x16,
+};
 
 pub use document::{
     ConditionTarget, CursorError, Doc, DocumentBufferError, FillEntry, FillSeparatorPolicy,
@@ -29,8 +32,9 @@ pub use options::{
 /// Measures displayed columns using Unicode string width in a non-CJK context.
 ///
 /// Text instructions and layout probes use the complete supplied string,
-/// including control characters and Unicode sequences. Explicit document line
-/// instructions determine layout breaks independently of text width.
+/// including control characters and Unicode sequences. A literal tab occupies
+/// one column. Indentation instructions handle tab stops separately. Explicit
+/// document line instructions determine layout breaks independently of width.
 pub fn measure_text_width(source: &str) -> usize {
     if single_width_ascii(source) {
         source.len()
@@ -41,21 +45,86 @@ pub fn measure_text_width(source: &str) -> usize {
 
 #[inline]
 fn single_width_ascii(source: &str) -> bool {
-    if source.len() < u8x16::LEN {
-        source.bytes().all(|byte| (0x20..=0x7f).contains(&byte))
+    if source.len() < 8 {
+        source.bytes().all(single_width_byte)
     } else {
-        single_width_ascii_blocks(source)
+        first_mixed_block(source.as_bytes()).is_none()
     }
+}
+
+// A literal needs the first byte requiring a line split or Unicode width.
+// Search only the first failing block. Everything before the byte is
+// single-width ASCII, so the offset is a UTF-8 boundary.
+#[inline]
+fn first_special(source: &str) -> Option<usize> {
+    let start = if source.len() < 8 {
+        0
+    } else {
+        first_mixed_block(source.as_bytes())?
+    };
+    source.as_bytes()[start..]
+        .iter()
+        .position(|&byte| !single_width_byte(byte))
+        .map(|offset| start + offset)
+}
+
+// Mark bytes that need line handling or Unicode measurement. ASCII control
+// bytes other than CR and LF occupy one column in single-line text.
+const SPECIAL_BYTES: [u8; 256] = {
+    let mut table = [0; 256];
+    table[b'\r' as usize] = 0x80;
+    table[b'\n' as usize] = 0x80;
+    let mut i = 0x80;
+    while i < table.len() {
+        table[i] = 0x80;
+        i += 1;
+    }
+    table
+};
+
+#[inline]
+fn single_width_byte(byte: u8) -> bool {
+    SPECIAL_BYTES[usize::from(byte)] == 0
 }
 
 // Keep the vector loop out of callers that emit short punctuation and identifiers.
 #[inline(never)]
-fn single_width_ascii_blocks(source: &str) -> bool {
-    let (blocks, tail) = source.as_bytes().as_chunks::<16>();
-    blocks.iter().all(|block| {
+fn first_mixed_block(bytes: &[u8]) -> Option<usize> {
+    fn single_width(block: &[u8; 16]) -> bool {
         let bytes = u8x16::from_array(*block);
-        !(bytes.simd_lt(u8x16::splat(0x20)) | bytes.simd_gt(u8x16::splat(0x7f))).any()
-    }) && tail.iter().all(|byte| (0x20..=0x7f).contains(byte))
+        if cfg!(any(
+            all(
+                target_arch = "aarch64",
+                target_endian = "little",
+                target_feature = "neon"
+            ),
+            all(target_arch = "wasm32", target_feature = "simd128"),
+        )) {
+            // Only CR and LF need their high bit set. A swizzle returns zero
+            // for indices past the first 16 entries, preserving all other bytes.
+            let breaks = u8x16::from_slice(&SPECIAL_BYTES).swizzle_dyn(bytes);
+            return !(bytes | breaks).simd_gt(u8x16::splat(0x7f)).any();
+        }
+        !(bytes.simd_gt(u8x16::splat(0x7f))
+            | bytes.simd_eq(u8x16::splat(b'\r'))
+            | bytes.simd_eq(u8x16::splat(b'\n')))
+        .any()
+    }
+
+    // For 8..16 bytes, load the first and last eight into one vector.
+    // Overlap is harmless because each byte only has to pass the same check.
+    let Some(last) = bytes.last_chunk::<16>() else {
+        let mut block = [0; 16];
+        block[..8].copy_from_slice(&bytes[..8]);
+        block[8..].copy_from_slice(&bytes[bytes.len() - 8..]);
+        return (!single_width(&block)).then_some(0);
+    };
+
+    let (blocks, tail) = bytes.as_chunks::<16>();
+    if let Some(index) = blocks.iter().position(|block| !single_width(block)) {
+        return Some(index * 16);
+    }
+    (!tail.is_empty() && !single_width(last)).then_some(bytes.len() - 16)
 }
 
 /// Version of the serialized document buffer.

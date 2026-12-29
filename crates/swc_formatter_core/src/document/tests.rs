@@ -1350,15 +1350,26 @@ fn pending_whitespace() {
 
 #[test]
 fn standard_line_spaces() {
-    let adjacent = flat_width_document(3, |writer| {
+    let adjacent_lines = |writer: &mut Writer<'_>| {
         writer.group(false, |writer| {
             writer.text("a");
             writer.line();
             writer.line();
             writer.text("b");
         });
-    });
+    };
+    let adjacent = flat_width_document(3, adjacent_lines);
     assert_eq!(adjacent, "a  b");
+
+    let following = flat_width_document(6, |writer| {
+        adjacent_lines(writer);
+        writer.group(false, |writer| {
+            writer.text("c");
+            writer.line();
+            writer.text("d");
+        });
+    });
+    assert_eq!(following, "a  bc\nd");
 
     let trailing = flat_width_document(3, |writer| {
         writer.group(false, |writer| {
@@ -2720,6 +2731,45 @@ fn literal_text_continuation(text: &'static str) -> String {
             writer.text("next");
         });
     })
+}
+
+#[test]
+fn text_width_across_blocks() {
+    use super::text::Text;
+
+    for len in 0..=33 {
+        let ascii = "x".repeat(len);
+        assert_eq!(Text::new(&ascii).clean_ascii_width(), Some(len));
+
+        for offset in 0..=len {
+            let (head, tail) = ascii.split_at(offset);
+
+            let tab = format!("{head}\t{tail}");
+            assert_eq!(Text::new(&tab).clean_ascii_width(), Some(len + 1));
+
+            let control = format!("{head}\x0c{tail}");
+            assert_eq!(Text::new(&control).clean_ascii_width(), Some(len + 1));
+
+            let line = format!("{tab}\r\n{tail}");
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), tab);
+            assert_eq!(first.clean_ascii_width(), Some(len + 1));
+
+            let line = format!("{head}\n{tail}");
+            assert_eq!(Text::new(&line).clean_width(), None);
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), head);
+            assert_eq!(first.clean_ascii_width(), Some(offset));
+
+            let unicode = format!("{head}界{tail}");
+            assert_eq!(Text::new(&unicode).clean_width(), Some(len + 2));
+
+            let line = format!("{unicode}\r\n{tail}");
+            let first = Text::first_line(&line);
+            assert_eq!(first.source(), unicode);
+            assert_eq!(first.clean_width(), Some(len + 2));
+        }
+    }
 }
 
 #[test]
@@ -6802,6 +6852,37 @@ fn trim_and_cursor_output() {
     })
     .print_with_cursor(options);
     assert_eq!(result, Err(crate::CursorError));
+}
+
+#[test]
+fn range_output() {
+    let allocator = Allocator::new();
+    let options = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        indent_width: crate::IndentWidth::try_from(0).unwrap(),
+        line_width: 5,
+        ..PrintOptions::default()
+    };
+    let document = doc(&allocator, |w| {
+        w.trim();
+        w.group(false, |w| {
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+        w.line_suffix(|w| w.text(" // end"));
+    });
+    let output = Doc { ..document }.print_with_line_prefix("\tx\t", "\t", options);
+    assert_eq!(output, "a b // end");
+
+    let output = document.print_with_line_prefix("xy\t", "", options);
+    assert_eq!(output, "a\nb // end");
+
+    let document = doc(&allocator, |w| {
+        w.cursor();
+        w.text("ok");
+    });
+    assert_eq!(document.print_with_line_prefix("a", "", options), "ok");
 }
 
 #[test]

@@ -46,7 +46,9 @@ fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> 
 }
 
 fn print_source_document(source: &str, document: Doc<'_>, options: PrintOptions) -> String {
-    print_source_document_with_capacity(source, document, options, source.len())
+    // Small spacing changes can otherwise double the returned string's capacity.
+    let capacity = source.len().saturating_add(source.len() / 16 + 1);
+    print_source_document_with_capacity(source, document, options, capacity)
 }
 
 fn print_source_document_with_capacity(
@@ -282,9 +284,7 @@ pub mod bridge {
         options: Option<PrintConfig>,
     ) -> Result<String, String> {
         with_decoded_doc(bytes, options, |document, layout| {
-            document
-                .print_with_line_prefix(line_prefix, indent, layout)
-                .map_err(|error| error.to_string())
+            Ok(document.print_with_line_prefix(line_prefix, indent, layout))
         })
     }
 

@@ -105,8 +105,8 @@ pub fn format_range(
     let replacement = if let Some(position) = selected.position {
         let session = FormatSession::new(options.layout);
         let producer = JsonDocumentProducer::new(kind);
-        // Only the general printer accounts for tab stops in the original line.
-        if position.prefix.contains('\t') {
+        // Only the general printer resolves tab stops in the leading indentation.
+        if position.indent.contains('\t') {
             let doc = selected.document(session.context(), &producer, source, &options.syntax)?;
             range = doc.source_range();
             doc.print(options.layout)

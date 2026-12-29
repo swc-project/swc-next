@@ -303,6 +303,7 @@ impl<'a> Instruction<'a> {
         }
     }
 
+    #[inline]
     pub(super) fn text(text: Text<'a>) -> Self {
         let (source, width) = text.into_parts();
         Self::Text { source, width }
