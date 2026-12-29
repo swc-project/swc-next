@@ -484,7 +484,8 @@ fn rescan_after_eval<'a>(
 /// candidates, avoiding both hash-table overhead and a full-AST dense array.
 #[derive(Default)]
 pub(super) struct StableBindings {
-    entries: Vec<(NodeId, SymbolId)>,
+    /// Packed `(node.index() << 32) | symbol.index()` entries sorted by node.
+    entries: Vec<u64>,
 }
 
 impl StableBindings {
@@ -496,17 +497,18 @@ impl StableBindings {
 
     fn finish(&mut self, sorted: bool) {
         if !sorted {
-            self.entries.sort_unstable_by_key(|&(node, _)| node);
+            self.entries.sort_unstable();
         }
     }
 
     #[inline]
-    pub(super) fn get(&self, node: &NodeId) -> Option<&SymbolId> {
+    pub(super) fn get(&self, node: &NodeId) -> Option<SymbolId> {
+        let key = node.index() as u32;
         let index = self
             .entries
-            .binary_search_by_key(node, |&(id, _)| id)
+            .binary_search_by_key(&key, |&entry| (entry >> 32) as u32)
             .ok()?;
-        Some(&self.entries[index].1)
+        Some(SymbolId::from_usize((self.entries[index] as u32) as usize))
     }
 
     fn apply_aliases(
@@ -520,12 +522,14 @@ impl StableBindings {
         let mut drop_nodes = IdSet::default();
         let mut any_dropped = false;
         for &aliased in alias_reads {
+            let key = aliased.node.index() as u32;
             if let Ok(index) = self
                 .entries
-                .binary_search_by_key(&aliased.node, |&(id, _)| id)
+                .binary_search_by_key(&key, |&entry| (entry >> 32) as u32)
             {
                 if stable_symbols.contains(aliased.target) {
-                    self.entries[index].1 = aliased.target;
+                    self.entries[index] =
+                        (u64::from(key) << 32) | (aliased.target.index() as u64);
                 } else {
                     drop_nodes.insert(aliased.node);
                     any_dropped = true;
@@ -533,7 +537,8 @@ impl StableBindings {
             }
         }
         if any_dropped {
-            self.entries.retain(|&(node, _)| !drop_nodes.contains(node));
+            self.entries
+                .retain(|&entry| !drop_nodes.contains(NodeId::from_usize((entry >> 32) as usize)));
         }
     }
 }
@@ -542,32 +547,39 @@ impl StableBindings {
 /// unwritten function-local `var` bindings in scopes that can reach a `typeof`.
 #[derive(Default)]
 pub(super) struct TypeofBindings {
-    reads: Vec<(NodeId, NodeId)>,
+    /// Packed `(node.index() << 32) | binding.index()` entries sorted by node.
+    reads: Vec<u64>,
     bindings: IdSet<NodeId>,
 }
 
 impl TypeofBindings {
     fn finish(&mut self) {
         if self.reads.len() > 1 {
-            self.reads.sort_unstable_by_key(|&(node, _)| node);
+            self.reads.sort_unstable();
         }
         if self.reads.len() > 4 {
-            for &(_, binding) in &self.reads {
-                self.bindings.insert(binding);
+            for &entry in &self.reads {
+                self.bindings
+                    .insert(NodeId::from_usize((entry as u32) as usize));
             }
         }
     }
 
     #[inline]
-    pub(super) fn get(&self, node: &NodeId) -> Option<&NodeId> {
-        let index = self.reads.binary_search_by_key(node, |&(id, _)| id).ok()?;
-        Some(&self.reads[index].1)
+    pub(super) fn get(&self, node: &NodeId) -> Option<NodeId> {
+        let key = node.index() as u32;
+        let index = self
+            .reads
+            .binary_search_by_key(&key, |&entry| (entry >> 32) as u32)
+            .ok()?;
+        Some(NodeId::from_usize((self.reads[index] as u32) as usize))
     }
 
     #[inline]
     pub(super) fn tracks_binding(&self, binding: NodeId) -> bool {
         if self.reads.len() <= 4 {
-            self.reads.iter().any(|&(_, tracked)| tracked == binding)
+            let target = binding.index() as u32;
+            self.reads.iter().any(|&entry| (entry as u32) == target)
         } else {
             self.bindings.contains(binding)
         }
@@ -593,7 +605,7 @@ fn collect_typeof_symbol(
     aliases: &TypeofAliases<'_>,
     root_program: NodeId,
     symbol_id: SymbolId,
-    reads: &mut Vec<(NodeId, NodeId)>,
+    reads: &mut Vec<u64>,
 ) {
     if aliases.removed_symbols.contains(symbol_id)
         || !semantic
@@ -642,12 +654,12 @@ fn collect_typeof_symbol(
         }
         let reference = semantic.reference(id);
         if reference.symbol == Some(symbol_id) {
-            reads.push((reference.node, declaration.node));
+            reads.push((u64::from(reference.node.index() as u32) << 32) | (declaration.node.index() as u64));
         }
     }
     if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
         for &id in extra {
-            reads.push((semantic.reference(id).node, declaration.node));
+            reads.push((u64::from(semantic.reference(id).node.index() as u32) << 32) | (declaration.node.index() as u64));
         }
     }
 }
@@ -663,7 +675,7 @@ fn collect_typeof_var(
     symbol_id: SymbolId,
     binding_id: NodeId,
     in_scope: impl Fn(ScopeId) -> bool,
-    reads: &mut Vec<(NodeId, NodeId)>,
+    reads: &mut Vec<u64>,
 ) {
     if aliases.removed_symbols.contains(symbol_id) {
         return;
@@ -706,12 +718,12 @@ fn collect_typeof_var(
         }
         let reference = semantic.reference(id);
         if reference.symbol == Some(symbol_id) {
-            reads.push((reference.node, binding_id));
+            reads.push((u64::from(reference.node.index() as u32) << 32) | (binding_id.index() as u64));
         }
     }
     if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
         for &id in extra {
-            reads.push((semantic.reference(id).node, binding_id));
+            reads.push((u64::from(semantic.reference(id).node.index() as u32) << 32) | (binding_id.index() as u64));
         }
     }
 }
@@ -1658,7 +1670,7 @@ impl Candidates {
                     candidates
                         .stable_bindings
                         .entries
-                        .push((reference.node, symbol));
+                        .push((u64::from(reference.node.index() as u32) << 32) | (symbol.index() as u64));
                 }
             }
             candidates.stable_bindings.finish(stable_sorted);

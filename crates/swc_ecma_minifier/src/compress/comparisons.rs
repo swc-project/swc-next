@@ -296,7 +296,7 @@ impl Compressor {
             return true;
         };
         let argument = unary.argument(ast);
-        if let Some(&binding) = self.candidates.typeofs.get(&argument.node_id()) {
+        if let Some(binding) = self.candidates.typeofs.get(&argument.node_id()) {
             self.pending_typeofs.push(TypeofRewrite {
                 binary,
                 argument,
