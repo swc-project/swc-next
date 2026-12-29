@@ -3,8 +3,8 @@ use std::cell::OnceCell;
 use super::InlineSource;
 use crate::document::Document;
 use swc_next_markdown_parser::{
-    Inline, InlineKind, Link, SourceLine, Span, delimiter_flanking, emphasis_runs_match,
-    has_literal_autolink_prefix, html_attribute_markers, span_text,
+    Inline, InlineKind, Link, SourceLine, Span, span_text,
+    syntax::{delimiter_flanking, emphasis_runs_match, rewrite},
 };
 
 mod literals;
@@ -286,7 +286,7 @@ impl<'a> EmphasisScope<'a> {
                 && text
                     .rsplit(char::is_whitespace)
                     .next()
-                    .is_some_and(has_literal_autolink_prefix)
+                    .is_some_and(rewrite::has_literal_autolink_prefix)
         };
         self.document.syntax().extensions.autolink_literals
             && (before.is_some_and(trailing) || children.last().is_some_and(trailing))
@@ -306,7 +306,7 @@ impl<'a> EmphasisScope<'a> {
             if text.contains('@')
                 && let Some(word) = text.split_whitespace().next()
                 && word.contains('@')
-                && has_literal_autolink_prefix(word)
+                && rewrite::has_literal_autolink_prefix(word)
             {
                 return true;
             }
@@ -321,9 +321,9 @@ impl<'a> EmphasisScope<'a> {
     }
 
     fn protects_html(&self, span: Span) -> bool {
-        let stops = self
-            .html_stops
-            .get_or_init(|| html_attribute_markers(self.document.source, self.lines, self.span));
+        let stops = self.html_stops.get_or_init(|| {
+            rewrite::html_attribute_markers(self.document.source, self.lines, self.span)
+        });
         let index = stops.partition_point(|&stop| stop < span.start);
         stops.get(index).is_some_and(|&stop| stop < span.end)
     }

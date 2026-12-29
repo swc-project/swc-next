@@ -2,6 +2,8 @@
 //! Extensions are opt-in. Start with [`Extensions::GFM`] or enable individual fields.
 //! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
+//! Use [`mod@syntax`] for individual grammar queries and [`syntax::rewrite`] to
+//! check how a proposed edit affects parsing.
 
 mod block;
 mod code;
@@ -16,26 +18,14 @@ mod reference;
 mod source;
 pub mod syntax;
 
-pub use block::{
-    alert_label, bullet_forms_thematic_break, can_continue_link_definition, extent,
-    front_matter_opener, html_interrupts_paragraph, indent_protects_paragraph,
-    interrupts_paragraph, is_front_matter_closing_line, is_standalone_html_tag,
-    is_table_delimiter_row, liquid_block_delimiter, starts_block_math, starts_footnote_definition,
-    trim,
-};
+pub use block::{extent, trim};
 pub use code::{CodeSource, CodeSpan, MappedCode};
-pub use inline::{
-    delimiter_flanking, emphasis_runs_match, has_literal_autolink_prefix, html_attribute_markers,
-};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
-pub use link::{link_suffix_fields, link_title_end};
-#[cfg(feature = "mdx")]
-pub use mdx::starts_mdx_esm;
 pub use options::{
     BlockMath, Dialect, Extensions, FrontMatterStyle, InlineMath, Limits, ParseOptions,
     Strikethrough, Syntax,
 };
-pub use reference::character_reference;
+pub use source::{SourceLine, SourceLines, Span, span_text};
 pub use syntax::event::{
     BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
 };
@@ -46,8 +36,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-pub use source::{SourceLine, SourceLines, Span, span_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryReason {

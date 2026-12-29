@@ -4,8 +4,8 @@ use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
 use swc_next_formatter_core::{IndentWidth, Writer};
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    BlockMath, Dialect, Ignore, InlineNodes, Task, interrupts_paragraph, is_table_delimiter_row,
-    span_text,
+    BlockMath, Dialect, Ignore, InlineNodes, Task, span_text,
+    syntax::{interrupts_paragraph, is_table_delimiter_row},
 };
 
 mod spacing;

@@ -8,10 +8,13 @@ use crate::document::{Block, BlockKind, Document, TableCell};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
-    ReferenceKind, SourceLine, Span, bullet_forms_thematic_break, can_continue_link_definition,
-    html_interrupts_paragraph, indent_protects_paragraph, interrupts_paragraph,
-    is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields, link_title_end,
-    liquid_block_delimiter, starts_block_math, starts_footnote_definition, starts_mdx_esm,
+    ReferenceKind, SourceLine, Span,
+    syntax::{
+        bullet_forms_thematic_break, can_continue_link_definition, html_interrupts_paragraph,
+        interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+        link_title_end, liquid_block_delimiter, rewrite, starts_block_math,
+        starts_footnote_definition, starts_mdx_esm,
+    },
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -261,7 +264,7 @@ impl<'a> InlineSource<'a> {
         {
             return Some(LinePrefix::JoinOrIndent);
         }
-        if next.normalization_opens_table(source, *previous, self.document.syntax()) {
+        if rewrite::normalization_opens_table(source, *previous, *next, self.document.syntax()) {
             // Soft breaks can join the delimiter to its header. An escape
             // protects a required break even if its previous line reflows.
             return Some(if separation == Separation::SourceLine {
@@ -274,7 +277,7 @@ impl<'a> InlineSource<'a> {
     }
 
     fn indent_protects_paragraph(&self, offset: usize) -> bool {
-        indent_protects_paragraph(
+        rewrite::indent_protects_paragraph(
             self.document.source,
             self.lines,
             self.line_index.get() + offset,
@@ -341,7 +344,12 @@ impl<'a> InlineSource<'a> {
         }
         line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))
             || self.indent_protects_paragraph(offset)
-            || line.normalization_opens_table(source, self.lines[index - 1], self.document.syntax())
+            || rewrite::normalization_opens_table(
+                source,
+                self.lines[index - 1],
+                line,
+                self.document.syntax(),
+            )
             || self.exposes_description(line)
     }
 

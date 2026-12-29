@@ -1,4 +1,25 @@
-//! A source-order, read-only view for tools that consume punctuation, fields or syntax ranges.
+//! Syntax events, source fields and queries for individual Markdown grammar rules.
+//! Use [`rewrite`] to check whether edits can change the parsed structure.
+
+pub use crate::block::{
+    alert_label, bullet_forms_thematic_break, can_continue_link_definition, front_matter_opener,
+    html_interrupts_paragraph, interrupts_paragraph, is_front_matter_closing_line,
+    is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_block_math,
+    starts_footnote_definition,
+};
+pub use crate::inline::{delimiter_flanking, emphasis_runs_match};
+pub use crate::link::{link_suffix_fields, link_title_end};
+#[cfg(feature = "mdx")]
+pub use crate::mdx::starts_mdx_esm;
+pub use crate::reference::character_reference;
+
+/// Check for changes in block or inline structure when normalizing whitespace
+/// and emphasis delimiters. The caller decides how to preserve the original syntax.
+pub mod rewrite {
+    pub use crate::block::{indent_protects_paragraph, normalization_opens_table};
+    pub use crate::inline::{has_literal_autolink_prefix, html_attribute_markers};
+}
+
 use crate::{
     Block, BlockEvent, Inline, InlineExtension, InlineKind, LinkTarget, RecoveryReason,
     ReferenceKind, SourceLine, Span, source::span_bytes,

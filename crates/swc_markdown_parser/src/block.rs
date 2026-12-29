@@ -482,10 +482,12 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Span of a nonempty sequence of lines, including internal line endings.
 pub fn extent(lines: &[SourceLine]) -> Span {
     Span::from(lines[0].start()..lines[lines.len() - 1].content.end)
 }
 
+/// Trim leading and trailing spaces and tabs while retaining source offsets.
 pub fn trim(source: &str, span: impl Into<Span>) -> Span {
     let span = span.into();
     let bytes = span_bytes(source, span);
@@ -816,6 +818,35 @@ pub fn indent_protects_paragraph(
     }
 }
 
+/// Whether dedenting two adjacent paragraph lines and restoring container
+/// prefixes would turn the second line into a table delimiter.
+pub fn normalization_opens_table(
+    source: &str,
+    previous: SourceLine,
+    line: SourceLine,
+    syntax: &Syntax,
+) -> bool {
+    if !line.lazy && syntax.dialect != Dialect::Markdown
+        || !table::is_delimiter_start(line.first_content_byte(source))
+    {
+        return false;
+    }
+    let indent = line.indent(source);
+    let previous_indent = previous.indent(source);
+    if !line.lazy && indent < 4 && previous_indent < 4 {
+        return false;
+    }
+    let delimiter = SourceLine {
+        lazy: false,
+        ..line.strip(source, indent)
+    };
+    let header = previous.strip(source, previous_indent);
+    matches!(
+        paragraph_continuation(source, header, delimiter, syntax),
+        ParagraphContinuation::Table(_)
+    )
+}
+
 // A link target immediately after the first closing bracket rules out a
 // definition or task marker. Leave escaped labels to the full parser.
 #[inline(never)]
@@ -854,35 +885,6 @@ impl SourceLine {
             text = rest;
         }
         matches!(text, [b':'] | [b':', b' ' | b'\t', ..])
-    }
-
-    /// Whether dedenting both lines and writing explicit container prefixes would
-    /// turn this paragraph continuation into a table delimiter.
-    pub fn normalization_opens_table(
-        self,
-        source: &str,
-        previous: SourceLine,
-        syntax: &Syntax,
-    ) -> bool {
-        if !self.lazy && syntax.dialect != Dialect::Markdown
-            || !table::is_delimiter_start(self.first_content_byte(source))
-        {
-            return false;
-        }
-        let indent = self.indent(source);
-        let previous_indent = previous.indent(source);
-        if !self.lazy && indent < 4 && previous_indent < 4 {
-            return false;
-        }
-        let delimiter = Self {
-            lazy: false,
-            ..self.strip(source, indent)
-        };
-        let header = previous.strip(source, previous_indent);
-        matches!(
-            paragraph_continuation(source, header, delimiter, syntax),
-            ParagraphContinuation::Table(_)
-        )
     }
 }
 

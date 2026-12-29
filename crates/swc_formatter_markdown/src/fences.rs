@@ -4,7 +4,7 @@ use crate::document::{Block, CodeBlock};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    CodeSource, Fence, SourceLine, bullet_forms_thematic_break, extent,
+    CodeSource, Fence, SourceLine, extent, syntax::bullet_forms_thematic_break,
 };
 
 use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};

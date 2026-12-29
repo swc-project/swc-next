@@ -5,7 +5,8 @@ use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
     BlockMath, CodeSource, Dialect, Ignore, Inline, InlineExtension, InlineKind, SourceLine,
-    alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph, span_text,
+    span_text,
+    syntax::{alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph},
 };
 
 use self::list::{ItemLayout, ListLayout};
