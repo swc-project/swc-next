@@ -689,11 +689,13 @@ impl Reduction {
             // touching `Semantic` per identifier; any candidate depending on an
             // unpassed IIFE/moved parameter is re-collected via `recheck_extents`
             // if `apply_undefined` actually inlines one.
-            let eval_result = if dead_code {
-                self.eval::<true, false, false>(ast, context, declarations, init)
-            } else {
-                self.eval::<true, true, false>(ast, context, declarations, init)
-            };
+            let eval_result = self.eval(
+                ast,
+                context,
+                declarations,
+                init,
+                super::eval::EvalMode::new(true, !dead_code, false),
+            );
             let value = match eval_result {
                 Eval::Constant(value) => value,
                 Eval::Pending => {
