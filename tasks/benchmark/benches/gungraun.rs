@@ -219,10 +219,13 @@ mod parser_benches {
     }
 
     fn parse_json(source: &str, options: JsonParseOptions) {
-        json_parser::parse(black_box(source), options, |event| {
-            black_box(event);
-        })
-        .unwrap();
+        json_parser::parse(
+            black_box(source),
+            options,
+            json_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]

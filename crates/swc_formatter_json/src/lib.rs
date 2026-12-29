@@ -19,7 +19,7 @@ use swc_next_formatter_core::{
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
 pub use swc_next_json_parser::Error;
 use swc_next_json_parser::{
-    ErrorKind, Event, EventKind, ParseOptions, Sink, parse_with, span_text,
+    self as parser, ErrorKind, Event, EventKind, ParseOptions, Sink, events, span_text,
 };
 
 use ignore::{Action, Ignore};
@@ -105,6 +105,28 @@ pub fn format(source: &str, kind: SourceKind, options: FormatOptions) -> Result<
         output.insert(0, '\u{feff}');
     }
     Ok(output)
+}
+
+// All formatting paths require valid tokens, including the unselected
+// suffix of a range. Keep the diagnostic check in the parser's event loop.
+fn parse_tokens(source: &str, options: ParseOptions, mut sink: impl Sink) -> Result<(), Error> {
+    parser::parse(
+        source,
+        options,
+        events(
+            #[inline(always)]
+            |event| {
+                if let EventKind::Error(kind) = event.kind {
+                    return Err(Error {
+                        kind,
+                        span: event.span,
+                    });
+                }
+                sink.event(event);
+                Ok(())
+            },
+        ),
+    )
 }
 
 fn missing_value_at_eof(source: &str, error: Error) -> bool {
@@ -341,7 +363,7 @@ impl<'a> Formatter<'a> {
         final_line: bool,
     ) -> Result<Writer<'a>, Error> {
         let mut doc = DocBuilder::new(context, source, options);
-        let result = parse_with(source, ParseOptions::JSONC, &mut doc);
+        let result = parse_tokens(source, ParseOptions::JSONC, &mut doc);
         doc.finish(result, kind, final_line)
     }
 
@@ -354,7 +376,7 @@ impl<'a> Formatter<'a> {
     ) -> Result<String, Error> {
         let layout = session.print_options();
         let mut tree = layout::Builder::new(session.context(), source, syntax);
-        let result = parse_with(source, ParseOptions::JSONC, &mut tree);
+        let result = parse_tokens(source, ParseOptions::JSONC, &mut tree);
         let Some(doc) = tree.take_doc() else {
             if let Err(error) = result {
                 if tree.nodes.is_empty() && missing_value_at_eof(source, error) {

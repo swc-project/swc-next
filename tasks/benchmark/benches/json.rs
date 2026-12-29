@@ -5,7 +5,7 @@ use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use swc_next_formatter::json;
-use swc_next_json_parser::{ParseOptions, parse};
+use swc_next_json_parser::{ParseOptions, events, parse};
 
 const JSON: &[(&str, &str)] = &[
     (
@@ -48,7 +48,7 @@ fn bench_documents(c: &mut Criterion) {
     ] {
         for &(name, source) in documents {
             c.bench_function(&format!("{name}/{language}/parse/{ARCH}"), |b| {
-                b.iter(|| parse(black_box(source), parser, consume_event).unwrap())
+                b.iter(|| parse(black_box(source), parser, events(consume_event)))
             });
             c.bench_function(&format!("{name}/{language}/format/{ARCH}"), |b| {
                 b.iter_with_large_drop(|| {

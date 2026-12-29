@@ -346,7 +346,7 @@ impl Sink for Builder<'_, '_> {
                 self.previous = Some(event);
             }
             LineComment | BlockComment => self.comment(event),
-            Invalid => unreachable!(),
+            Invalid | Error(_) => unreachable!(),
         }
     }
 }

@@ -2,8 +2,9 @@
 //! original source through byte spans. Parsing needs only a stack of open
 //! containers, even when keys repeat or numbers exceed machine precision.
 //!
-//! Use [parse] for validation and formatting, or implement [Sink] to observe
-//! escapes and recover from syntax errors.
+//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
+//! A sink receives syntax errors alongside tokens. Returning `()` continues
+//! parsing after a diagnostic. A custom sink can also observe string escapes.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -12,6 +13,8 @@ mod parser;
 mod scan;
 
 use std::fmt;
+
+pub use swc_next_event_parser::Response;
 
 /// Independent extensions to JSON. Both modes tolerate one file-leading UTF-8 BOM.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -39,8 +42,8 @@ pub fn span_text(source: &str, span: Span) -> &str {
     &source[span.start as usize..span.end as usize]
 }
 
-/// One source token. Strings include their quotes, numbers include any sign,
-/// and comments include their delimiters but exclude line terminators.
+/// A token or diagnostic. Strings include their quotes, numbers include any
+/// sign, and comments exclude line terminators.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub kind: EventKind,
@@ -48,6 +51,8 @@ pub struct Event {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// Keep token dispatch on a byte even though diagnostics carry a payload.
+#[repr(u8)]
 pub enum EventKind {
     ObjectStart,
     ObjectEnd,
@@ -68,6 +73,9 @@ pub enum EventKind {
     BlockComment,
     /// Unrecognized source text encountered during recovery.
     Invalid,
+    /// A diagnostic. Its span may overlap tokens, refer to an earlier comma,
+    /// or be empty at end of input.
+    Error(ErrorKind),
 }
 
 /// A JSON syntax error. Missing input at EOF has an empty span.
@@ -127,63 +135,61 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Receives events as the parser consumes the input.
-pub trait Sink {
-    /// Tokens arrive in source order without overlap. Whitespace and the
-    /// leading BOM are skipped. Recovery never inserts synthetic tokens.
-    fn event(&mut self, event: Event);
+pub trait Sink<R: Response = ()> {
+    /// Tokens arrive in source order without overlap. Diagnostics can overlap
+    /// tokens. Whitespace and the leading BOM are skipped.
+    ///
+    /// If parsing continues after a diagnostic, the parser can emit an
+    /// incomplete token or an [`EventKind::Invalid`] token. Recovery never
+    /// inserts synthetic tokens.
+    fn event(&mut self, event: Event) -> R;
 
     /// Called for each escape, including the backslash, while scanning a key
-    /// or string and before delivering its enclosing event.
-    fn escape(&mut self, _span: Span, _valid: bool) {}
-
-    /// Return Ok(()) to continue parsing after a diagnostic. When recovering,
-    /// containers and strings may be incomplete. The default stops immediately.
-    fn error(&mut self, error: Error) -> Result<(), Error> {
-        Err(error)
+    /// or string and before delivering its enclosing event. An invalid escape
+    /// first emits [`ErrorKind::InvalidEscape`]. Stopping there skips this call.
+    fn escape(&mut self, _span: Span, _valid: bool) -> R {
+        R::CONTINUE
     }
 }
 
-impl<F: FnMut(Event)> Sink for F {
-    #[inline]
-    fn event(&mut self, event: Event) {
-        self(event);
+impl<R: Response, S: Sink<R> + ?Sized> Sink<R> for &mut S {
+    #[inline(always)]
+    fn event(&mut self, event: Event) -> R {
+        (**self).event(event)
+    }
+
+    #[inline(always)]
+    fn escape(&mut self, span: Span, valid: bool) -> R {
+        (**self).escape(span, valid)
     }
 }
 
-/// Parse one document, stopping at its first error. Earlier events may already
-/// have been delivered when parsing fails.
-///
-/// ~~~
-/// use swc_next_json_parser::{parse, span_text, EventKind, ParseOptions};
-///
-/// let source = r#"{"n": -0.50e+2}"#;
-/// let mut number = None;
-/// parse(source, ParseOptions::JSON, |event| {
-///     if matches!(event.kind, EventKind::Integer | EventKind::Number) {
-///         number = Some(span_text(source, event.span));
-///     }
-/// }).unwrap();
-/// assert_eq!(number, Some("-0.50e+2"));
-/// ~~~
-pub fn parse(
-    source: &str,
-    options: ParseOptions,
-    mut emit: impl FnMut(Event),
-) -> Result<(), Error> {
-    parse_with(source, options, &mut emit)
-}
+swc_next_event_parser::define_events!(Sink, Event);
 
-/// Parse one document with a custom sink. Returns the first error that the
-/// sink declined to recover from, or success if it accepted the entire stream.
-/// Inputs longer than [u32::MAX] bytes fail before any sink callbacks.
-pub fn parse_with(source: &str, options: ParseOptions, sink: &mut impl Sink) -> Result<(), Error> {
+/// Parse a JSON document, returning the sink's [`Response`].
+///
+/// A sink returning `()` receives diagnostics and continues. Stop at the
+/// first error to validate the document. Stopping early leaves the suffix
+/// unchecked. Inputs longer than [`u32::MAX`] bytes produce only a
+/// [`SourceTooLarge`](ErrorKind::SourceTooLarge) diagnostic at byte zero.
+///
+/// ~~~
+/// use swc_next_json_parser::{events, parse, Error, EventKind, ParseOptions};
+///
+/// let result = parse("[1,]", ParseOptions::JSON, events(|event| match event.kind {
+///     EventKind::Error(kind) => Err(Error { kind, span: event.span }),
+///     _ => Ok(()),
+/// }));
+/// assert_eq!(result.unwrap_err().span, (2..3).into());
+/// ~~~
+pub fn parse<R: Response>(source: &str, options: ParseOptions, mut sink: impl Sink<R>) -> R {
     if source.len() > u32::MAX as usize {
-        return Err(Error {
-            kind: ErrorKind::SourceTooLarge,
+        return sink.event(Event {
+            kind: EventKind::Error(ErrorKind::SourceTooLarge),
             span: Span::default(),
         });
     }
-    parser::Parser::new(source, options, sink).run()
+    R::from_result(parser::Parser::new(source, options, sink).run())
 }
 
 #[cfg(test)]

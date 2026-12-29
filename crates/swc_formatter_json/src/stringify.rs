@@ -5,9 +5,9 @@ mod package;
 
 use swc_next_formatter_core::{PrintOptions, Writer};
 use swc_next_formatter_host::FormatContext;
-use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, parse_with, span_text};
+use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, span_text};
 
-use crate::printer::Output;
+use crate::{parse_tokens, printer::Output};
 
 enum Part<'a> {
     Text(&'a str),
@@ -84,7 +84,7 @@ fn layout<'a>(source: &'a str, sort: bool, emit: impl FnMut(Part<'a>)) -> Result
     if sort {
         return package::sorted(&mut layout);
     }
-    parse_with(source, ParseOptions::JSON, &mut layout)
+    parse_tokens(source, ParseOptions::JSON, &mut layout)
 }
 
 #[inline(never)]

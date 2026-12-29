@@ -1,9 +1,10 @@
 //! Sort whole members by decoded names. Replay the original tokens even
 //! when two different spellings denote the same JavaScript property.
 
-use swc_next_json_parser::{Error, Event, EventKind::*, ParseOptions, Sink, parse, span_text};
+use swc_next_json_parser::{Error, Event, EventKind::*, ParseOptions, Sink, events, span_text};
 
 use super::{Layout, Part};
+use crate::parse_tokens;
 
 // Default field order from https://github.com/keithamus/sort-package-json.
 // Unknown keys follow in UTF-16 order, with private keys last.
@@ -284,18 +285,22 @@ fn tokenize(source: &str) -> Result<Vec<Token>, Error> {
     // allocation when a few long strings dominate the input.
     let mut tokens = Vec::with_capacity((source.len() / 12).min(4096));
     let mut open = Vec::new();
-    parse(source, ParseOptions::JSON, |event| {
-        let index = tokens.len();
-        tokens.push(Token { event, len: 1 });
-        match event.kind {
-            ObjectStart | ArrayStart => open.push(index),
-            ObjectEnd | ArrayEnd => {
-                let start = open.pop().unwrap();
-                tokens[start].len = (index + 1 - start) as u32;
+    parse_tokens(
+        source,
+        ParseOptions::JSON,
+        events(|event| {
+            let index = tokens.len();
+            tokens.push(Token { event, len: 1 });
+            match event.kind {
+                ObjectStart | ArrayStart => open.push(index),
+                ObjectEnd | ArrayEnd => {
+                    let start = open.pop().unwrap();
+                    tokens[start].len = (index + 1 - start) as u32;
+                }
+                _ => {}
             }
-            _ => {}
-        }
-    })?;
+        }),
+    )?;
     Ok(tokens)
 }
 

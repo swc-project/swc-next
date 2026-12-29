@@ -108,8 +108,11 @@ pub const GRAPHQL_FORMAT: Case = Case {
 pub const JSON_PARSE: Case = Case {
     input: json_records,
     run: |source| {
-        swc_next_json_parser::parse(source, swc_next_json_parser::ParseOptions::JSON, consume)
-            .unwrap()
+        swc_next_json_parser::parse(
+            source,
+            swc_next_json_parser::ParseOptions::JSON,
+            swc_next_json_parser::events(consume),
+        )
     },
 };
 
