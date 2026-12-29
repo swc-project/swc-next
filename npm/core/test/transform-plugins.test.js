@@ -876,7 +876,7 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
                   info.devRefs.push(ref ? [ref.binding === null, ref.isRead, ref.isWrite, ref.isType] : null);
                 } else if (node.name === "helper") {
                   const ref = ctx.referenceOf(node);
-                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead]);
+                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead, ref.space]);
                 }
               },
             },
@@ -892,10 +892,10 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
     assert.equal(info.rootKind, "global");
     // `{ __DEV__: 1 }` -> null, `obj.__DEV__` -> null, `__DEV__` -> global read ref
     assert.deepEqual(info.devRefs, [null, null, [true, true, false, false]]);
-    // `typeof helper` -> type ref, `helper()` -> value read ref
+    // `typeof helper` -> type-only value-space ref, `helper()` -> runtime value read ref
     assert.deepEqual(info.helperRefs, [
-      ["helper", true, false],
-      ["helper", false, true],
+      ["helper", true, false, "value"],
+      ["helper", false, true, "value"],
     ]);
   }
 });

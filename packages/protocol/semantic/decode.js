@@ -650,12 +650,11 @@ export class SemanticBuffer {
   }
 
   isTypeRef(refId) {
-    const space = this.refSpace(refId);
-    return (
-      space === ReferenceSpace.Type ||
-      space === ReferenceSpace.Namespace ||
-      space === ReferenceSpace.Typeof
-    );
+    const flags = this.references[refId * REFERENCE_WORDS + 3];
+    const space = (flags >>> REF_SPACE_SHIFT) & 0xff;
+    if (space === ReferenceSpace.Value) return false;
+    if (space === ReferenceSpace.Type || space === ReferenceSpace.Typeof) return true;
+    return (flags & (REF_FLAG_READ | REF_FLAG_WRITE)) === 0;
   }
 
   symbolUseStart(symbolId) {

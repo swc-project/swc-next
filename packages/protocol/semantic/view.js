@@ -37,12 +37,26 @@ const BINDING_KIND_NAMES = [
   "namespace", // Namespace (10)
 ];
 
+// Indexed by raw `ReferenceSpace` discriminant (see `constants.js`).
+// Raw `Typeof` (3) targets value space in a type-only position (`isType === true`).
+const REFERENCE_SPACE_NAMES = [
+  "value",     // Value (0)
+  "type",      // Type (1)
+  "namespace", // Namespace (2)
+  "value",     // Typeof (3)
+  "any",       // Any (4)
+];
+
 function scopeKindName(kind) {
   return SCOPE_KIND_NAMES[kind] ?? "block";
 }
 
 function bindingKindName(kind) {
   return BINDING_KIND_NAMES[kind] ?? "type";
+}
+
+function referenceSpaceName(space) {
+  return REFERENCE_SPACE_NAMES[space] ?? "value";
 }
 
 function toIdentifierBase(name) {
@@ -84,6 +98,10 @@ class ReferenceView {
 
   get isType() {
     return this.#semantic.raw.isTypeRef(this.#id);
+  }
+
+  get space() {
+    return referenceSpaceName(this.#semantic.raw.refSpace(this.#id));
   }
 }
 

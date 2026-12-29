@@ -744,3 +744,51 @@ test("parseSync semantic parentOf matches ESTree parents without mutating enumer
   const plain = parseSync("const a = 1;");
   assert.deepEqual(Object.getOwnPropertySymbols(plain.program), []);
 });
+
+test("parseSync semantic reference.space and isType are orthogonal across value, type, namespace, and any", () => {
+  const source = [
+    "const Shape = 1; type Shape = string; namespace Shape { export type Point = 1 }",
+    "f(Shape);",
+    "let a: Shape;",
+    "let b: Shape.Point;",
+    "let c: typeof Shape;",
+    "export { Shape };",
+    "export type { Shape as ShapeType };",
+    "namespace N { export const M = 1; }",
+    "import A = N.M;",
+    "import type B = N.M;",
+  ].join("\n");
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { semantic } = parse(source, { lang: "ts", sourceType: "module", semantic: true });
+    const shape = semantic.bindings.find((b) => b.name === "Shape");
+
+    assert.deepEqual(
+      shape?.references.map((r) => [r.space, r.isRead, r.isWrite, r.isType]),
+      [
+        ["value", true, false, false],
+        ["type", false, false, true],
+        ["namespace", false, false, true],
+        ["value", false, false, true],
+        ["any", true, false, false],
+        ["any", false, false, true],
+      ],
+    );
+
+    const ns = semantic.bindings.find((b) => b.name === "N");
+    assert.deepEqual(
+      ns?.references.map((r) => [r.space, r.isRead, r.isWrite, r.isType]),
+      [
+        ["namespace", true, false, false],
+        ["namespace", false, false, true],
+      ],
+    );
+
+    const del = parse("var x = 1; delete x;", { lang: "js", sourceType: "script", semantic: true });
+    const delRef = del.semantic.rootScope.getOwnBinding("x")?.references[0];
+    assert.deepEqual(
+      [delRef?.space, delRef?.isRead, delRef?.isWrite, delRef?.isType],
+      ["value", false, false, false],
+    );
+  }
+});
