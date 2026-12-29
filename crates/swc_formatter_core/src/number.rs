@@ -11,22 +11,55 @@ struct Exponent<'a> {
 /// number. This preserves the sign of zero and arbitrarily large exponents.
 #[inline]
 pub fn format_number(raw: &str) -> Cow<'_, str> {
-    if raw.len() == 1
-        || raw
-            .strip_prefix('-')
-            .unwrap_or(raw)
-            .as_bytes()
-            .iter()
-            .all(u8::is_ascii_digit)
-    {
+    if raw.len() == 1 {
         return Cow::Borrowed(raw);
     }
-    format_decimal(raw)
+    let mut rest = raw.strip_prefix('-').unwrap_or(raw).as_bytes();
+    while let [b'0'..=b'9', tail @ ..] = rest {
+        rest = tail;
+    }
+    if rest.is_empty() {
+        return Cow::Borrowed(raw);
+    }
+    let scanned = raw.len() - rest.len();
+    if let [b'.', fraction @ ..] = rest
+        && scanned != 0
+        && !fraction.is_empty()
+        && let Some(len) = fraction_len(fraction)
+    {
+        // Plain decimals only lose trailing zeros, so their normalized
+        // spelling is still a prefix of the input.
+        return Cow::Borrowed(&raw[..scanned + 1 + len]);
+    }
+    format_decimal(raw, scanned)
 }
 
-fn format_decimal(raw: &str) -> Cow<'_, str> {
-    let (mantissa, exponent) = match raw.find(['e', 'E']) {
-        Some(index) => raw.split_at(index),
+// Keep one fractional digit even for negative zero. A separator or an
+// exponent in the suffix requires the full decimal rules.
+#[inline]
+fn fraction_len(digits: &[u8]) -> Option<usize> {
+    let mut len = digits.len();
+    while len > 1 && digits[len - 1] == b'0' {
+        len -= 1;
+    }
+    // Exponents usually leave a non-digit close to the end. Check
+    // from there, folding whole blocks so the comparisons can vectorize.
+    let mut rest = &digits[..len];
+    while let Some((head, chunk)) = rest.split_last_chunk::<8>() {
+        if !chunk
+            .iter()
+            .fold(true, |valid, digit| valid & digit.is_ascii_digit())
+        {
+            return None;
+        }
+        rest = head;
+    }
+    rest.iter().rev().all(u8::is_ascii_digit).then_some(len)
+}
+
+fn format_decimal(raw: &str, scanned: usize) -> Cow<'_, str> {
+    let (mantissa, exponent) = match raw[scanned..].find(['e', 'E']) {
+        Some(index) => raw.split_at(scanned + index),
         None => (raw, ""),
     };
     let (integer, fraction) = match mantissa.split_once('.') {
@@ -34,14 +67,9 @@ fn format_decimal(raw: &str) -> Cow<'_, str> {
         None => (mantissa, None),
     };
     let normalized_integer = if integer.is_empty() { "0" } else { integer };
-    let normalized_fraction = fraction.filter(|text| !text.is_empty()).map(|text| {
-        if text.bytes().all(|byte| byte.is_ascii_digit()) {
-            let trimmed = text.trim_end_matches('0');
-            if trimmed.is_empty() { "0" } else { trimmed }
-        } else {
-            text
-        }
-    });
+    let normalized_fraction = fraction
+        .filter(|text| !text.is_empty())
+        .map(|text| fraction_len(text.as_bytes()).map_or(text, |len| &text[..len]));
     let normalized_exponent = exponent
         .strip_prefix(['e', 'E'])
         .and_then(|text| normalize_exponent(mantissa, text));
