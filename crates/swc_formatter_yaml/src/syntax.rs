@@ -65,19 +65,24 @@ impl Node {
 }
 
 // Each group of siblings occupies one contiguous range in source order.
-// Indices stay valid when the buffer grows.
+// The stream's roots form the final range.
 pub(super) struct Tree {
-    pub roots: Vec<Node>,
-    children: Vec<Node>,
+    pub nonempty_flows: usize,
+    nodes: Vec<Node>,
+    roots_start: usize,
 }
 
 impl Tree {
     pub fn len(&self) -> usize {
-        self.roots.len() + self.children.len()
+        self.nodes.len()
+    }
+
+    pub fn roots(&self) -> &[Node] {
+        &self.nodes[self.roots_start..]
     }
 
     pub fn children(&self, node: &Node) -> &[Node] {
-        &self.children[node.children.start as usize..node.children.end as usize]
+        &self.nodes[node.children.start as usize..node.children.end as usize]
     }
 
     pub fn last_content<'a>(&'a self, mut node: &'a Node) -> &'a Node {
@@ -105,30 +110,47 @@ pub(super) fn parse(source: &str) -> Result<Tree, Error> {
     let start = bom_len(source);
     let mut builder = Builder {
         source,
+        nonempty_flows: 0,
         previous: start,
         line_start: start,
         stack: Vec::with_capacity(8),
-        // Pending siblings share a small scratch buffer. Limit the initial
-        // reservations for streams dominated by long scalars or comments.
+        // Pending siblings share a small scratch buffer.
         pending: Vec::with_capacity((source.len() / 24).min(128)),
-        children: Vec::with_capacity((source.len() / 8).min(4096)),
+        children: Vec::new(),
     };
     let mut result = Ok(());
-    swc_next_yaml_parser::parse(source, |event| {
-        if result.is_ok() {
-            result = builder.event(event);
-        }
-    });
+    swc_next_yaml_parser::parse(
+        source,
+        #[inline(always)]
+        |event| {
+            if result.is_ok() {
+                result = builder.event(event);
+            }
+        },
+    );
     result?;
     builder.gap(source.len())?;
+
+    // Release the sibling scratch buffer before allocating the document.
+    // The final length is known, so a few roots needn't double the capacity.
+    let roots_start = builder.children.len();
+    let nodes = if roots_start == 0 {
+        builder.pending
+    } else {
+        builder.children.reserve_exact(builder.pending.len());
+        builder.children.extend_from_slice(&builder.pending);
+        builder.children
+    };
     Ok(Tree {
-        children: builder.children,
-        roots: builder.pending,
+        nonempty_flows: builder.nonempty_flows,
+        nodes,
+        roots_start,
     })
 }
 
 struct Builder<'s> {
     source: &'s str,
+    nonempty_flows: usize,
     previous: usize,
     line_start: usize,
     // Each open collection or block scalar marks its position in the shared
@@ -145,11 +167,24 @@ impl Builder<'_> {
             span: (self.previous as u32..start as u32).into(),
             message: "Unrecognized YAML syntax",
         };
-        let gap = self
+        let mut gap = self
             .source
             .as_bytes()
             .get(self.previous..start)
             .ok_or_else(invalid)?;
+        // Most gaps are spaces, optionally preceded by a single line break.
+        // Remove only trailing spaces so tabs retain their original offsets.
+        while let [prefix @ .., b' '] = gap {
+            gap = prefix;
+        }
+        match gap {
+            [] => return Ok(None),
+            [b'\r' | b'\n'] | [b'\r', b'\n'] => {
+                self.line_start = self.previous + gap.len();
+                return Ok(None);
+            }
+            _ => {}
+        }
         let mut tab = None;
         for (i, &byte) in gap.iter().enumerate() {
             match byte {
@@ -186,10 +221,12 @@ impl Builder<'_> {
         }
     }
 
+    #[inline(always)]
     fn event(&mut self, event: Event) -> Result<(), Error> {
         let start = event.span.start as usize;
         let end = event.span.end as usize;
-        if let Some(tab) = self.gap(start)?
+        if self.previous != start
+            && let Some(tab) = self.gap(start)?
             && self.previous <= self.line_start
             && self.tab_in_indent(event.kind, tab - self.line_start)
         {
@@ -280,6 +317,13 @@ impl Builder<'_> {
         let start = self.children.len();
         let child_end = u32::try_from(start + children.len())
             .map_err(|_| self.pending[index].error("Too many YAML nodes"))?;
+        if self.children.capacity() == 0 {
+            // On the first close, count known nodes and estimate only the
+            // unread suffix. A long scalar can occupy most of the source.
+            let remaining = self.source.len() - self.previous;
+            self.children
+                .reserve(self.pending.len() + (remaining / 8).min(4096));
+        }
         self.children.extend_from_slice(children);
         self.pending[index].children = (start as u32..child_end).into();
         // Retain any dedented comments after the completed node.
@@ -316,6 +360,7 @@ impl Builder<'_> {
             }
             self.pending[index].span.end = self.pending[split - 1].span.end;
         } else {
+            self.nonempty_flows += usize::from(split > index + 1);
             let close = match node.kind {
                 Kind::CollectionStart {
                     kind: CollectionKind::Sequence,
