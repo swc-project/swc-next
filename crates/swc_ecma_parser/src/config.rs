@@ -20,6 +20,26 @@ pub trait ParserConfig: Clone {
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         parser.parse_expression_fragment_impl(fragment_context)
     }
+
+    #[doc(hidden)]
+    fn module_needs_more_input<'a>(parser: Parser<'a, Self>) -> bool {
+        parser.module_needs_more_input_impl()
+    }
+
+    #[doc(hidden)]
+    fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
+        parser.expression_container_end_impl()
+    }
+
+    #[doc(hidden)]
+    fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_parameters_impl()
+    }
+
+    #[doc(hidden)]
+    fn parse_type_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_type_parameters_impl()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -44,6 +64,22 @@ impl ParserConfig for TokenParserConfig {
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         parser.parse_expression_fragment_impl(fragment_context)
     }
+
+    fn module_needs_more_input<'a>(parser: Parser<'a, Self>) -> bool {
+        parser.module_needs_more_input_impl()
+    }
+
+    fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
+        parser.expression_container_end_impl()
+    }
+
+    fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_parameters_impl()
+    }
+
+    fn parse_type_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_type_parameters_impl()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -67,5 +103,21 @@ impl ParserConfig for NoTokenParserConfig {
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         parser.parse_expression_fragment_impl(fragment_context)
+    }
+
+    fn module_needs_more_input<'a>(parser: Parser<'a, Self>) -> bool {
+        parser.module_needs_more_input_impl()
+    }
+
+    fn expression_container_end<'a>(parser: Parser<'a, Self>) -> Option<u32> {
+        parser.expression_container_end_impl()
+    }
+
+    fn parse_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_parameters_impl()
+    }
+
+    fn parse_type_parameters<'a>(parser: Parser<'a, Self>) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        parser.parse_type_parameters_impl()
     }
 }
