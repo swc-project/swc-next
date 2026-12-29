@@ -1,7 +1,7 @@
-use super::{Error, K, Parser, S, Sink};
+use super::{Error, K, Parser, S};
 use crate::{Event, EventKind};
 
-impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
+impl<'a, E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'a, T> {
     pub(super) fn rest(&self) -> &'a str {
         &self.source[self.pos..]
     }
@@ -10,43 +10,43 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         &self.source.as_bytes()[self.pos..]
     }
 
-    fn boundary(&mut self, kind: EventKind) {
+    fn boundary(&mut self, kind: EventKind) -> Result<(), E> {
         let at = self.pos as u32;
-        self.sink.event(Event {
+        (self.emit)(Event {
             kind,
             span: (at..at).into(),
-        });
+        })
     }
 
-    pub(super) fn start(&mut self, kind: S) {
-        self.boundary(EventKind::Start(kind));
+    pub(super) fn start(&mut self, kind: S) -> Result<(), E> {
+        self.boundary(EventKind::Start(kind))
     }
 
-    pub(super) fn end(&mut self, kind: S) {
-        self.boundary(EventKind::End(kind));
+    pub(super) fn end(&mut self, kind: S) -> Result<(), E> {
+        self.boundary(EventKind::End(kind))
     }
 
     #[cold]
-    pub(super) fn error(&mut self, error: Error) {
-        self.boundary(EventKind::Error(error));
+    pub(super) fn error(&mut self, error: Error) -> Result<(), E> {
+        self.boundary(EventKind::Error(error))
     }
 
     /// Consume a known byte prefix. Empty bodies have no token.
-    pub(super) fn take(&mut self, kind: K, len: usize) {
+    pub(super) fn take(&mut self, kind: K, len: usize) -> Result<(), E> {
         if len == 0 {
-            return;
+            return Ok(());
         }
         let start = self.pos as u32;
         self.pos += len;
         debug_assert!(self.source.is_char_boundary(self.pos));
-        self.sink.event(Event {
+        (self.emit)(Event {
             kind: EventKind::Token(kind),
             span: (start..self.pos as u32).into(),
-        });
+        })
     }
 
-    pub(super) fn whitespace(&mut self) {
-        self.take(K::Whitespace, spaces(self.rest_bytes()));
+    pub(super) fn whitespace(&mut self) -> Result<(), E> {
+        self.take(K::Whitespace, spaces(self.rest_bytes()))
     }
 }
 

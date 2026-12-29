@@ -1,4 +1,4 @@
-//! Parse Markdown with [`parse`] and a closure or [`parse_with`] and a custom [`Sink`].
+//! Parse Markdown with [`parse`], passing [`events`] or a custom [`Sink`].
 //! Extensions are opt-in. Start with [`Extensions::GFM`] or enable individual fields.
 //! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
@@ -26,8 +26,9 @@ pub use options::{
     Strikethrough, Syntax,
 };
 pub use source::{SourceLine, SourceLines, Span, span_text};
+pub use swc_next_event_parser::Response;
 pub use syntax::event::{
-    BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
+    BlockEvent, Event, EventKind, Sink, TopLevelBlocks, events, parse, parse_selected,
 };
 pub use syntax::{SyntaxKind, SyntaxPart, SyntaxRole};
 
@@ -332,39 +333,43 @@ mod tests {
         let mut stack = Vec::new();
         let mut fields = Vec::new();
         let mut previous = 0;
-        parse(source, options, |event| {
-            let span = event.span;
-            assert!(source.get(span.start as usize..span.end as usize).is_some());
-            assert!(previous <= span.start);
-            previous = span.start;
-            if let Some(&(_, end)) = stack.last() {
-                assert!(span.end <= end);
-            }
-            match event.kind {
-                EventKind::End(kind) => {
-                    assert!(span.is_empty());
-                    assert_eq!(stack.pop(), Some((kind, span.start)));
+        parse(
+            source,
+            options,
+            crate::events(|event| {
+                let span = event.span;
+                assert!(source.get(span.start as usize..span.end as usize).is_some());
+                assert!(previous <= span.start);
+                previous = span.start;
+                if let Some(&(_, end)) = stack.last() {
+                    assert!(span.end <= end);
                 }
-                EventKind::Start(kind) => stack.push((kind, span.end)),
-                EventKind::Token(_) => {}
-            }
-            for part in event.parts(&mut fields) {
-                assert!(span.start <= part.span.start && part.span.end <= span.end);
-                let _ = span_text(source, part.span);
-                for fragment in event.fragments_in(part.span) {
+                match event.kind {
+                    EventKind::End(kind) => {
+                        assert!(span.is_empty());
+                        assert_eq!(stack.pop(), Some((kind, span.start)));
+                    }
+                    EventKind::Start(kind) => stack.push((kind, span.end)),
+                    EventKind::Token(_) => {}
+                }
+                for part in event.parts(&mut fields) {
+                    assert!(span.start <= part.span.start && part.span.end <= span.end);
+                    let _ = span_text(source, part.span);
+                    for fragment in event.fragments_in(part.span) {
+                        let _ = span_text(source, fragment);
+                    }
+                }
+                if let Some(code) = event.code() {
+                    let code = code.mapped(source);
+                    for fragment in code.source_fragments(0..code.value.len()).unwrap() {
+                        let _ = span_text(source, fragment);
+                    }
+                }
+                for fragment in event.fragments_in(span) {
                     let _ = span_text(source, fragment);
                 }
-            }
-            if let Some(code) = event.code() {
-                let code = code.mapped(source);
-                for fragment in code.source_fragments(0..code.value.len()).unwrap() {
-                    let _ = span_text(source, fragment);
-                }
-            }
-            for fragment in event.fragments_in(span) {
-                let _ = span_text(source, fragment);
-            }
-        });
+            }),
+        );
         assert_eq!(previous as usize, source.len());
         assert!(stack.is_empty());
     }
@@ -386,6 +391,62 @@ mod tests {
             description_lists: true,
             ..Extensions::GFM
         })
+    }
+
+    #[test]
+    fn early_termination() {
+        use std::ops::ControlFlow::{self, Break, Continue};
+
+        #[derive(Default)]
+        struct FirstEntity {
+            last: Option<EventKind>,
+            blocks: usize,
+            finished: bool,
+        }
+
+        impl Sink<ControlFlow<Span>> for FirstEntity {
+            const ENTITY_EVENTS: bool = true;
+
+            fn event(&mut self, event: Event<'_>) -> ControlFlow<Span> {
+                self.last = Some(event.kind);
+                if event.kind == EventKind::Token(SyntaxKind::Entity) {
+                    return Break(event.span);
+                }
+                Continue(())
+            }
+
+            fn block(&mut self, _: SourceLines, _: BlockEvent) -> ControlFlow<Span> {
+                self.blocks += 1;
+                Continue(())
+            }
+
+            fn finish(
+                &mut self,
+                _: SourceLines,
+                _: Vec<DefinitionEntry>,
+                _: Definitions,
+                _: InlineStore,
+            ) -> ControlFlow<Span> {
+                self.finished = true;
+                Continue(())
+            }
+        }
+
+        let source = "[a](/x&amp;y)\n\nnext";
+        let mut sink = FirstEntity::default();
+        let result = parse_selected(source, ParseOptions::default(), &mut sink, |_| {
+            (0..1).into()
+        });
+        assert_eq!(result, Break((6..11).into()));
+        assert_eq!(sink.last, Some(EventKind::Token(SyntaxKind::Entity)));
+        assert_eq!(sink.blocks, 0);
+        assert!(!sink.finished);
+
+        let mut sink = FirstEntity::default();
+        let result = parse("text", ParseOptions::default(), &mut sink);
+        assert_eq!(result, Continue(()));
+        assert_eq!(sink.blocks, 1);
+        assert!(sink.finished);
     }
 
     #[test]
@@ -448,12 +509,16 @@ mod tests {
     fn mdx_events() {
         fn destinations(source: &str) -> Vec<&str> {
             let mut destinations = Vec::new();
-            parse(source, mdx_options(), |event| {
-                if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
-                    let entry = event.reference_definition().unwrap();
-                    destinations.push(span_text(source, entry.definition.destination));
-                }
-            });
+            parse(
+                source,
+                mdx_options(),
+                crate::events(|event| {
+                    if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+                        let entry = event.reference_definition().unwrap();
+                        destinations.push(span_text(source, entry.definition.destination));
+                    }
+                }),
+            );
             destinations
         }
 
@@ -461,17 +526,21 @@ mod tests {
         let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {/* note */ x * y * z} {/*ok*/}";
         assert_events(source, mdx);
         let mut tokens = Vec::new();
-        parse(source, mdx, |event| {
-            if let EventKind::Token(
-                kind @ (SyntaxKind::MdxEsm
-                | SyntaxKind::MdxJsx
-                | SyntaxKind::MdxExpression
-                | SyntaxKind::MdxComment),
-            ) = event.kind
-            {
-                tokens.push((kind, span_text(source, event.span)));
-            }
-        });
+        parse(
+            source,
+            mdx,
+            crate::events(|event| {
+                if let EventKind::Token(
+                    kind @ (SyntaxKind::MdxEsm
+                    | SyntaxKind::MdxJsx
+                    | SyntaxKind::MdxExpression
+                    | SyntaxKind::MdxComment),
+                ) = event.kind
+                {
+                    tokens.push((kind, span_text(source, event.span)));
+                }
+            }),
+        );
         assert_eq!(
             tokens,
             [
@@ -556,11 +625,15 @@ mod tests {
             let mdx = mdx_options();
             assert_events(source, mdx);
             let mut tags = Vec::new();
-            parse(source, mdx, |event| {
-                if event.kind == EventKind::Token(SyntaxKind::MdxJsx) {
-                    tags.push(span_text(source, event.span));
-                }
-            });
+            parse(
+                source,
+                mdx,
+                crate::events(|event| {
+                    if event.kind == EventKind::Token(SyntaxKind::MdxJsx) {
+                        tags.push(span_text(source, event.span));
+                    }
+                }),
+            );
             tags
         }
 
@@ -585,11 +658,15 @@ mod tests {
     fn mdx_modules() {
         fn modules(source: &str) -> Vec<&str> {
             let mut modules = Vec::new();
-            parse(source, mdx_options(), |event| {
-                if event.kind == EventKind::Token(SyntaxKind::MdxEsm) {
-                    modules.push(span_text(source, event.span));
-                }
-            });
+            parse(
+                source,
+                mdx_options(),
+                crate::events(|event| {
+                    if event.kind == EventKind::Token(SyntaxKind::MdxEsm) {
+                        modules.push(span_text(source, event.span));
+                    }
+                }),
+            );
             modules
         }
 
@@ -829,7 +906,7 @@ mod tests {
         options: ParseOptions,
     ) -> Recording<EVENTS, GROUPS> {
         let mut sink = Recording::default();
-        parse_with(source, options, &mut sink);
+        parse(source, options, &mut sink);
         sink
     }
 
@@ -839,11 +916,15 @@ mod tests {
 
     fn spans(source: &str, options: ParseOptions, kind: SyntaxKind) -> Vec<&str> {
         let mut matches = Vec::new();
-        parse(source, options, |event| {
-            if matches!(event.kind, EventKind::Start(k) | EventKind::Token(k) if k == kind) {
-                matches.push(span_text(source, event.span));
-            }
-        });
+        parse(
+            source,
+            options,
+            crate::events(|event| {
+                if matches!(event.kind, EventKind::Start(k) | EventKind::Token(k) if k == kind) {
+                    matches.push(span_text(source, event.span));
+                }
+            }),
+        );
         matches
     }
 
@@ -1021,13 +1102,17 @@ mod tests {
         );
 
         let mut markers = Vec::new();
-        parse("see $$$x$$$", options, |event| {
-            if event.kind == EventKind::Token(inline) {
-                for part in event.parts(&mut Vec::new()) {
-                    markers.push(part.span);
+        parse(
+            "see $$$x$$$",
+            options,
+            crate::events(|event| {
+                if event.kind == EventKind::Token(inline) {
+                    for part in event.parts(&mut Vec::new()) {
+                        markers.push(part.span);
+                    }
                 }
-            }
-        });
+            }),
+        );
         assert_eq!(markers, [Span::from(4..7), Span::from(8..11)]);
 
         let source = "$$\na\n$$";
@@ -1076,7 +1161,7 @@ mod tests {
     fn selected_blocks() {
         let source = "> - before\n\n# [see][id] ##\n\n[id]: /first\n[id]: /second";
         let mut sink = Recording::<true, true>::default();
-        parse_selected_with(source, ParseOptions::default(), &mut sink, |blocks| {
+        parse_selected(source, ParseOptions::default(), &mut sink, |blocks| {
             let mut roots = blocks.iter();
             assert!(matches!(roots.next(), Some((_, BlockEvent::Quote(_)))));
             let index = blocks
@@ -1100,7 +1185,7 @@ mod tests {
         assert_eq!(span_text(source, link.span), "[see][id]");
 
         let mut sink = Recording::<false, false>::default();
-        parse_selected_with(source, ParseOptions::default(), &mut sink, |_| {
+        parse_selected(source, ParseOptions::default(), &mut sink, |_| {
             (0..0).into()
         });
         assert!(sink.blocks.is_empty());
@@ -1111,11 +1196,15 @@ mod tests {
     fn inline_text() {
         fn tokens(source: &str, options: ParseOptions) -> Vec<(SyntaxKind, &str)> {
             let mut tokens = Vec::new();
-            parse(source, options, |event| {
-                if let EventKind::Token(kind) = event.kind {
-                    tokens.push((kind, span_text(source, event.span)));
-                }
-            });
+            parse(
+                source,
+                options,
+                crate::events(|event| {
+                    if let EventKind::Token(kind) = event.kind {
+                        tokens.push((kind, span_text(source, event.span)));
+                    }
+                }),
+            );
             tokens
         }
 
@@ -1402,11 +1491,15 @@ mod tests {
 
         fn body(source: &str) -> CodeSource {
             let mut code = None;
-            parse(source, ParseOptions::default(), |event| {
-                if let Some(body) = event.code() {
-                    code = Some(body.clone());
-                }
-            });
+            parse(
+                source,
+                ParseOptions::default(),
+                crate::events(|event| {
+                    if let Some(body) = event.code() {
+                        code = Some(body.clone());
+                    }
+                }),
+            );
             code.unwrap()
         }
 
@@ -1441,28 +1534,36 @@ mod tests {
     fn event_sources() {
         let source = "[see][ID](/fallback)\n\n> [id]: /first\n\n[ID]: /second";
         let mut links = Vec::new();
-        crate::parse(source, ParseOptions::default(), |event| {
-            if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
-                let first = event.reference_definition().unwrap();
-                links.push((
-                    span_text(source, event.span),
-                    span_text(source, first.definition.destination),
-                ));
-            }
-        });
+        crate::parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| {
+                if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+                    let first = event.reference_definition().unwrap();
+                    links.push((
+                        span_text(source, event.span),
+                        span_text(source, first.definition.destination),
+                    ));
+                }
+            }),
+        );
         assert_eq!(links, [("[see][ID]", "/first")]);
 
         let source = "> ~~~ts\r\n> α\r\n> 🦀\r\n> ~~~";
         let mut fragments = Vec::new();
-        crate::parse(source, ParseOptions::default(), |event| {
-            if let Some(code) = event.code() {
-                let code = code.mapped(source);
-                assert_eq!(code.value, "α\n🦀");
-                assert_eq!(code.source_offset(1), None);
-                let spans = code.source_fragments(0..code.value.len()).unwrap();
-                fragments.extend(spans.into_iter().map(|span| span_text(source, span)));
-            }
-        });
+        crate::parse(
+            source,
+            ParseOptions::default(),
+            crate::events(|event| {
+                if let Some(code) = event.code() {
+                    let code = code.mapped(source);
+                    assert_eq!(code.value, "α\n🦀");
+                    assert_eq!(code.source_offset(1), None);
+                    let spans = code.source_fragments(0..code.value.len()).unwrap();
+                    fragments.extend(spans.into_iter().map(|span| span_text(source, span)));
+                }
+            }),
+        );
         assert_eq!(fragments, ["α\r\n", "🦀"]);
     }
 }

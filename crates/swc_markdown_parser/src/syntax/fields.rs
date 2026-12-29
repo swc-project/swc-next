@@ -276,14 +276,14 @@ pub(super) fn row_parts(source: &str, s: Span, output: &mut Vec<SyntaxPart>) {
     }
 }
 
-fn field_leaves<'a>(
+fn field_leaves<'a, E>(
     source: &str,
     lines: &'a [SourceLine],
     span: Span,
     role: R,
     entities: bool,
-    mut visit: impl FnMut(K, Span, &'a [SourceLine]),
-) {
+    mut visit: impl FnMut(K, Span, &'a [SourceLine]) -> Result<(), E>,
+) -> Result<(), E> {
     let find = |bytes: &[u8]| {
         if entities {
             memchr::memchr2(b'\\', b'&', bytes)
@@ -294,7 +294,7 @@ fn field_leaves<'a>(
     // Only escapes and entities produce child events. Skip line lookup
     // for ordinary fields and start projection at the first candidate.
     let Some(first) = find(span_bytes(source, span)) else {
-        return;
+        return Ok(());
     };
     let (mut contents, _) = field_contents(source, span, role);
     contents.start = span.start + first as u32;
@@ -325,19 +325,20 @@ fn field_leaves<'a>(
                 kind,
                 (start..start + width as u32).into(),
                 std::slice::from_ref(line),
-            );
+            )?;
             pos += width;
         }
     }
+    Ok(())
 }
 
-pub(super) fn link_leaves<'a>(
+pub(super) fn link_leaves<'a, E>(
     source: &str,
     lines: &'a [SourceLine],
     link: &Link,
     entities: bool,
-    mut visit: impl FnMut(K, Span, &'a [SourceLine]),
-) {
+    mut visit: impl FnMut(K, Span, &'a [SourceLine]) -> Result<(), E>,
+) -> Result<(), E> {
     match &link.target {
         LinkTarget::Reference {
             label: Some(span), ..
@@ -350,22 +351,23 @@ pub(super) fn link_leaves<'a>(
                 R::Destination,
                 entities,
                 &mut visit,
-            );
+            )?;
             if let Some(span) = title {
-                field_leaves(source, lines, *span, R::Title, entities, visit);
+                field_leaves(source, lines, *span, R::Title, entities, visit)?;
             }
+            Ok(())
         }
-        _ => {}
+        _ => Ok(()),
     }
 }
-pub(super) fn definition_leaves<'a>(
+pub(super) fn definition_leaves<'a, E>(
     source: &str,
     lines: &'a [SourceLine],
     d: &Definition,
     entities: bool,
-    mut visit: impl FnMut(K, Span, &'a [SourceLine]),
-) {
-    field_leaves(source, lines, d.label, R::Label, false, &mut visit);
+    mut visit: impl FnMut(K, Span, &'a [SourceLine]) -> Result<(), E>,
+) -> Result<(), E> {
+    field_leaves(source, lines, d.label, R::Label, false, &mut visit)?;
     field_leaves(
         source,
         lines,
@@ -373,10 +375,11 @@ pub(super) fn definition_leaves<'a>(
         R::Destination,
         entities,
         &mut visit,
-    );
+    )?;
     if let Some(span) = d.title {
-        field_leaves(source, lines, span, R::Title, entities, visit);
+        field_leaves(source, lines, span, R::Title, entities, visit)?;
     }
+    Ok(())
 }
 
 pub(super) fn escape_marker(span: Span) -> SyntaxPart {

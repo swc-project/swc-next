@@ -1,20 +1,20 @@
 //! Source-ordered, lossless syntax events for markup and component templates.
 //!
-//! Use [parse] with a closure or [parse_with] with a custom [Sink]. Use
+//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`]. Use
 //! [parse_fragment] for template contents outside their file envelope.
 //! The parser reports source structure, including omitted end tags, without
 //! constructing a browser DOM, expanding entities or loading external resources.
 //!
 //! ```
-//! use swc_next_markup_parser::{EventKind, ParseOptions, TokenKind, parse, span_text};
+//! use swc_next_markup_parser::{EventKind, ParseOptions, TokenKind, events, parse, span_text};
 //!
 //! let source = "<p>Hello {{ user.name }}</p>";
 //! let mut expressions = Vec::new();
-//! parse(source, ParseOptions::ANGULAR, |event| {
+//! parse(source, ParseOptions::ANGULAR, events(|event| {
 //!     if event.kind == EventKind::Token(TokenKind::Expression) {
 //!         expressions.push(span_text(source, event.span));
 //!     }
-//! });
+//! }));
 //! assert_eq!(expressions, [" user.name "]);
 //! ```
 
@@ -24,7 +24,8 @@ mod code;
 mod parser;
 mod syntax;
 
-pub use parser::{parse_fragment_with, parse_with};
+pub use parser::{parse, parse_fragment};
+pub use swc_next_event_parser::Response;
 pub use syntax::{BlockKind, ErrorKind, Namespace, SyntaxKind, TokenKind};
 
 /// Split a template expression at the first top-level separator. Strings,
@@ -113,36 +114,7 @@ pub fn span_text(source: &str, span: impl Into<Span>) -> &str {
     &source[span.start as usize..span.end as usize]
 }
 
-/// Emit syntax events for a complete file in source order.
-///
-/// # Panics
-///
-/// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse(source: &str, options: ParseOptions, mut emit: impl FnMut(Event)) {
-    parse_with(source, options, &mut emit);
-}
-
-/// Parse a sequence of children. Vue starts in template mode and Astro
-/// treats a leading `---` as ordinary text.
-///
-/// # Panics
-///
-/// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_fragment(source: &str, options: ParseOptions, mut emit: impl FnMut(Event)) {
-    parse_fragment_with(source, options, &mut emit);
-}
-
-/// Receives events synchronously as the parser consumes the input.
-pub trait Sink {
-    fn event(&mut self, event: Event);
-}
-
-impl<F: FnMut(Event)> Sink for F {
-    #[inline]
-    fn event(&mut self, event: Event) {
-        self(event);
-    }
-}
+swc_next_event_parser::define_sink!(Event);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {

@@ -2,7 +2,7 @@
 //! children without scanning the contents of their delimited groups.
 
 use swc_next_graphql_parser::{
-    ErrorKind, Event, EventKind, Sink, Span, SyntaxKind as K, parse_with, span_text,
+    ErrorKind, Event, EventKind, Sink, Span, SyntaxKind as K, span_text,
 };
 
 use crate::Error;
@@ -56,12 +56,11 @@ pub(super) fn parse(source: &str) -> Result<Parsed, Error> {
             ..Parsed::default()
         },
         open: 0,
-        error: None,
     };
-    parse_with(source, &mut index);
-    if let Some(error) = index.error {
-        return Err(error);
-    }
+    swc_next_graphql_parser::parse(source, &mut index).map_err(|(kind, span)| Error {
+        span,
+        message: message(kind),
+    })?;
     debug_assert_eq!(index.open, 0);
     Ok(index.parsed)
 }
@@ -72,34 +71,22 @@ struct Index<'a> {
     // Until a group closes, its opener's width links to the enclosing opener.
     // The index is one-based, with zero at the root.
     open: u32,
-    error: Option<Error>,
 }
 
-impl Sink for Index<'_> {
+// Keep the result propagated through the grammar small. The message is
+// needed only once, after parsing has stopped.
+type Diagnostic = (ErrorKind, Span);
+
+impl Sink<Result<(), Diagnostic>> for Index<'_> {
     // The parser knows each event variant at the call site. Discard region
     // boundaries there and pass only the classified token to the index.
     #[inline(always)]
-    fn event(&mut self, event: Event) {
+    fn event(&mut self, event: Event) -> Result<(), Diagnostic> {
         let span = event.span;
         match event.kind {
             EventKind::Start(_) | EventKind::End(_) => {}
-            EventKind::Error(kind) => {
-                if self.error.is_none() {
-                    self.error = Some(Error {
-                        span,
-                        message: message(kind),
-                    });
-                }
-            }
+            EventKind::Error(kind) => return Err((kind, span)),
             EventKind::Token { kind, owner } => {
-                if let Some(error) = &mut self.error {
-                    // Highlight an offending token at the diagnostic offset, leaving
-                    // missing tokens at EOF empty.
-                    if span.start == error.span.start {
-                        error.span = span;
-                    }
-                    return;
-                }
                 let role = match owner.kind {
                     K::Name | K::StringValue => owner.parent.unwrap_or(owner.kind),
                     _ => owner.kind,
@@ -107,6 +94,7 @@ impl Sink for Index<'_> {
                 self.push_token(kind, role, span);
             }
         }
+        Ok(())
     }
 }
 

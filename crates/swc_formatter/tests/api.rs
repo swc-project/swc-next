@@ -3348,36 +3348,40 @@ fn stylesheet_events(
     // the choice of string delimiter. String contents still have to match.
     let mut events = Vec::new();
     let mut stack = Vec::new();
-    parse(source, ParseOptions { dialect }, |event| {
-        match event.kind {
-            E::Start(kind) => stack.push(kind),
-            E::End(kind) => assert_eq!(stack.pop(), Some(kind)),
-            E::Token(K::Whitespace) if !stack.contains(&S::CustomProperty) => return,
-            E::Token(K::Semicolon)
-                if matches!(
-                    stack.last(),
-                    Some(
-                        S::Declaration
-                            | S::CustomProperty
-                            | S::VariableDeclaration
-                            | S::MixinCall
-                            | S::AtRule(swc_next_css_parser::AtRuleKind::Scss)
-                    )
-                ) =>
-            {
-                return;
+    parse(
+        source,
+        ParseOptions { dialect },
+        swc_next_css_parser::events(|event| {
+            match event.kind {
+                E::Start(kind) => stack.push(kind),
+                E::End(kind) => assert_eq!(stack.pop(), Some(kind)),
+                E::Token(K::Whitespace) if !stack.contains(&S::CustomProperty) => return,
+                E::Token(K::Semicolon)
+                    if matches!(
+                        stack.last(),
+                        Some(
+                            S::Declaration
+                                | S::CustomProperty
+                                | S::VariableDeclaration
+                                | S::MixinCall
+                                | S::AtRule(swc_next_css_parser::AtRuleKind::Scss)
+                        )
+                    ) =>
+                {
+                    return;
+                }
+                E::Error(_) => panic!("unexpected CSS diagnostic"),
+                _ => {}
             }
-            E::Error(_) => panic!("unexpected CSS diagnostic"),
-            _ => {}
-        }
-        let text = span_text(source, event.span);
-        let text = if event.kind == E::Token(K::String) {
-            &text[1..text.len() - 1]
-        } else {
-            text
-        };
-        events.push((event.kind, text));
-    });
+            let text = span_text(source, event.span);
+            let text = if event.kind == E::Token(K::String) {
+                &text[1..text.len() - 1]
+            } else {
+                text
+            };
+            events.push((event.kind, text));
+        }),
+    );
     events
 }
 
@@ -4623,6 +4627,14 @@ fn graphql_documents() {
     let source = "query { f(x: \"😀\") ? }";
     let error = format(source, FormatOptions::default()).unwrap_err();
     assert_eq!(error.span, text_range(source, "?"));
+
+    let source = "query { f(a:3# comment\n}";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, (13..13).into());
+
+    let source = "query { f(a: 1e+) }";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "1e+"));
 }
 
 #[test]

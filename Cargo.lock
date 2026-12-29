@@ -3555,6 +3555,7 @@ version = "0.13.0"
 dependencies = [
  "memchr",
  "smallvec",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 
@@ -3706,6 +3707,10 @@ dependencies = [
  "swc_next_ecma_ast",
  "swc_next_ecma_parser",
 ]
+
+[[package]]
+name = "swc_next_event_parser"
+version = "0.13.0"
 
 [[package]]
 name = "swc_next_formatter"
@@ -3872,6 +3877,7 @@ name = "swc_next_graphql_parser"
 version = "0.13.0"
 dependencies = [
  "memchr",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 
@@ -3899,6 +3905,7 @@ version = "0.13.0"
 dependencies = [
  "memchr",
  "smallvec",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 
@@ -3911,6 +3918,7 @@ dependencies = [
  "smallvec",
  "swc_next_allocator",
  "swc_next_ecma_parser",
+ "swc_next_event_parser",
  "swc_next_front_matter",
  "swc_next_simd",
  "unicase",
@@ -3923,6 +3931,7 @@ version = "0.13.0"
 dependencies = [
  "memchr",
  "smallvec",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 
@@ -4008,6 +4017,7 @@ name = "swc_next_yaml_parser"
 version = "0.13.0"
 dependencies = [
  "memchr",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 

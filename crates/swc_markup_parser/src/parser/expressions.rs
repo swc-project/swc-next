@@ -1,4 +1,4 @@
-use super::{Error, K, Parser, S, Sink, entity, vue};
+use super::{Error, K, Parser, S, entity, vue};
 use crate::code::Mode;
 
 #[derive(Clone, Copy)]
@@ -26,10 +26,10 @@ impl Interpolation {
     }
 }
 
-impl<T: Sink + ?Sized> Parser<'_, '_, T> {
-    pub(super) fn interpolation(&mut self, delimiter: Interpolation) {
+impl<E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'_, T> {
+    pub(super) fn interpolation(&mut self, delimiter: Interpolation) -> Result<(), E> {
         let len = self.interpolation_len(delimiter, self.source.len());
-        self.emit_interpolation(delimiter, len, self.source.len());
+        self.emit_interpolation(delimiter, len, self.source.len())
     }
 
     pub(super) fn interpolation_len(
@@ -54,42 +54,43 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         delimiter: Interpolation,
         len: Option<usize>,
         limit: usize,
-    ) {
-        self.start(S::Interpolation);
-        self.take(K::Delimiter, delimiter.open().len());
-        self.emit_expression(delimiter.close(), len, limit);
-        self.end(S::Interpolation);
+    ) -> Result<(), E> {
+        self.start(S::Interpolation)?;
+        self.take(K::Delimiter, delimiter.open().len())?;
+        self.emit_expression(delimiter.close(), len, limit)?;
+        self.end(S::Interpolation)
     }
 
-    pub(super) fn expression(&mut self, close: &str) {
-        self.expression_after(close, 0);
+    pub(super) fn expression(&mut self, close: &str) -> Result<(), E> {
+        self.expression_after(close, 0)
     }
 
     /// Skip grammar-specific leading trivia but retain it in the expression token.
-    pub(super) fn expression_after(&mut self, close: &str, gap: usize) {
+    pub(super) fn expression_after(&mut self, close: &str, gap: usize) -> Result<(), E> {
         let len = self
             .boundaries
             .expression_len(self.source, self.pos + gap, close, Mode::Expression)
             .map(|n| gap + n);
-        self.emit_expression(close, len, self.source.len());
+        self.emit_expression(close, len, self.source.len())
     }
 
-    fn emit_expression(&mut self, close: &str, len: Option<usize>, limit: usize) {
+    fn emit_expression(&mut self, close: &str, len: Option<usize>, limit: usize) -> Result<(), E> {
         if let Some(n) = len {
-            self.take(K::Expression, n);
-            self.take(K::Delimiter, close.len());
+            self.take(K::Expression, n)?;
+            self.take(K::Delimiter, close.len())?;
         } else {
-            self.recover_expression(limit);
+            self.recover_expression(limit)?;
         }
+        Ok(())
     }
 
     #[cold]
-    fn recover_expression(&mut self, limit: usize) {
-        self.error(Error::UnterminatedExpression);
+    fn recover_expression(&mut self, limit: usize) -> Result<(), E> {
+        self.error(Error::UnterminatedExpression)?;
         // Look for a host boundary only after the expression scan fails.
         // A complete string or regexp can legitimately contain an end tag.
         let tail = &self.source[self.pos..limit];
-        self.take(K::Invalid, tail.find("</").unwrap_or(tail.len()));
+        self.take(K::Invalid, tail.find("</").unwrap_or(tail.len()))
     }
 
     /// Consume text and entities up to an interpolation. The host owns the
@@ -100,29 +101,33 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
         end: usize,
         delimiter: Option<Interpolation>,
         find: impl Fn(&[u8]) -> Option<usize>,
-    ) -> Option<Interpolation> {
+    ) -> Result<Option<Interpolation>, E> {
         while self.pos < end {
             let text = &self.source.as_bytes()[self.pos..end];
             let Some(next) = find(text) else {
-                self.take(kind, text.len());
+                self.take(kind, text.len())?;
                 break;
             };
-            self.take(kind, next);
+            self.take(kind, next)?;
             let tail = &text[next..];
             if let Some(n) = entity(tail) {
-                self.take(K::Entity, n);
+                self.take(K::Entity, n)?;
             } else if let Some(delimiter) = delimiter
                 && tail.starts_with(delimiter.open().as_bytes())
             {
-                return Some(delimiter);
+                return Ok(Some(delimiter));
             } else {
-                self.take(kind, 1);
+                self.take(kind, 1)?;
             }
         }
-        None
+        Ok(None)
     }
 
-    pub(super) fn rcdata(&mut self, name: &str, interpolation: Option<Interpolation>) {
+    pub(super) fn rcdata(
+        &mut self,
+        name: &str,
+        interpolation: Option<Interpolation>,
+    ) -> Result<(), E> {
         let mut end = self.rcdata_end(self.pos, name);
         let find = |bytes: &[u8]| match interpolation {
             None => memchr::memchr(b'&', bytes),
@@ -130,11 +135,12 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
             _ => memchr::memchr2(b'&', b'{', bytes),
         };
         while let Some(delimiter) =
-            self.text_before_interpolation(K::Rcdata, end, interpolation, find)
+            self.text_before_interpolation(K::Rcdata, end, interpolation, find)?
         {
             let len = self.rcdata_interpolation_len(delimiter, name, &mut end);
-            self.emit_interpolation(delimiter, len, end);
+            self.emit_interpolation(delimiter, len, end)?;
         }
+        Ok(())
     }
 
     fn rcdata_interpolation_len(

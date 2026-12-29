@@ -3,16 +3,16 @@ use swc_next_simd::{
     mask8x16, u8x16,
 };
 
-use crate::{Error, ErrorKind, Event, EventKind, Sink, Span, parser::Parser};
+use crate::{ErrorKind, Event, EventKind, Response, Sink, Span, parser::Parser};
 
-impl<S: Sink> Parser<'_, '_, S> {
+impl<R: Response, S: Sink<R>> Parser<'_, S, R> {
     pub(super) fn span_from(&self, start: usize) -> Span {
-        // parse_with checks the source length before scanning starts.
+        // parse checks the source length before scanning starts.
         (start as u32..self.pos as u32).into()
     }
 
     #[inline(always)]
-    pub fn scan(&mut self) -> Result<Option<Event>, Error> {
+    pub fn scan(&mut self) -> Result<Option<Event>, R::Break> {
         use EventKind::*;
 
         let bytes = self.source.as_bytes();
@@ -81,7 +81,7 @@ impl<S: Sink> Parser<'_, '_, S> {
     }
 
     #[inline]
-    fn string(&mut self, start: usize) -> Result<(), Error> {
+    fn string(&mut self, start: usize) -> Result<(), R::Break> {
         let bytes = self.source.as_bytes();
         loop {
             self.pos += string_run(&bytes[self.pos..]);
@@ -109,7 +109,7 @@ impl<S: Sink> Parser<'_, '_, S> {
         }
     }
 
-    fn escape(&mut self) -> Result<(), Error> {
+    fn escape(&mut self) -> Result<(), R::Break> {
         let start = self.pos;
         self.pos += 1;
         let bytes = self.source.as_bytes();
@@ -145,8 +145,7 @@ impl<S: Sink> Parser<'_, '_, S> {
         if !valid {
             self.error(ErrorKind::InvalidEscape, span)?;
         }
-        self.sink.escape(span, valid);
-        Ok(())
+        self.sink.escape(span, valid).into_result()
     }
 }
 
@@ -286,7 +285,7 @@ fn string_mask(block: &[u8; 16]) -> mask8x16 {
 }
 
 /// Scan ordinary string bytes, checking control characters in the same pass.
-#[inline]
+#[inline(always)]
 fn string_run(bytes: &[u8]) -> usize {
     let Some(first) = bytes.first_chunk::<16>() else {
         return bytes

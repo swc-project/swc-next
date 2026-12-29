@@ -1,18 +1,25 @@
-use super::{Error, K, Parser, Sink};
+use super::{Error, K, Parser};
 
-impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
-    pub(super) fn delimited(&mut self, kind: K, prefix: usize, delimiter: &str, error: Error) {
+impl<'a, E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'a, T> {
+    pub(super) fn delimited(
+        &mut self,
+        kind: K,
+        prefix: usize,
+        delimiter: &str,
+        error: Error,
+    ) -> Result<(), E> {
         let rest = self.rest();
         if let Some(n) = rest[prefix..].find(delimiter) {
-            self.take(kind, prefix + n + delimiter.len());
+            self.take(kind, prefix + n + delimiter.len())?;
         } else {
-            self.error(error);
-            self.take(kind, rest.len());
+            self.error(error)?;
+            self.take(kind, rest.len())?;
         }
+        Ok(())
     }
 
     /// Return the body of a complete doctype so a file grammar can use it.
-    pub(super) fn declaration(&mut self) -> Option<&'a str> {
+    pub(super) fn declaration(&mut self) -> Result<Option<&'a str>, E> {
         let rest = self.rest();
         let kind = if rest
             .as_bytes()
@@ -31,8 +38,8 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         while let Some(&b) = bytes.get(i) {
             match b {
                 b'>' if brackets == 0 => {
-                    self.take(kind, i + 1);
-                    return (kind == K::Doctype).then(|| rest[9..i].trim());
+                    self.take(kind, i + 1)?;
+                    return Ok((kind == K::Doctype).then(|| rest[9..i].trim()));
                 }
                 b'[' => brackets += 1,
                 b']' => brackets = brackets.saturating_sub(1),
@@ -52,8 +59,8 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             }
             i += 1;
         }
-        self.error(Error::UnterminatedDeclaration);
-        self.take(kind, rest.len());
-        None
+        self.error(Error::UnterminatedDeclaration)?;
+        self.take(kind, rest.len())?;
+        Ok(None)
     }
 }

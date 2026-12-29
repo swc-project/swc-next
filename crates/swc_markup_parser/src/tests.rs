@@ -14,7 +14,7 @@ fn inspect(source: &str, options: P, fragment: bool) -> Parsed<'_> {
     let mut result = Parsed::default();
     let mut stack = Vec::new();
     let mut cursor = 0;
-    let mut sink = |Event { kind, span }: Event| {
+    let sink = super::events(|Event { kind, span }| {
         assert_eq!(span.start, cursor);
         match kind {
             EventKind::Start(k) => stack.push((k, cursor)),
@@ -32,11 +32,11 @@ fn inspect(source: &str, options: P, fragment: bool) -> Parsed<'_> {
             EventKind::Error(e) => result.errors.push(e),
         }
         assert_eq!(cursor, span.end);
-    };
+    });
     if fragment {
-        parse_fragment(source, options, &mut sink);
+        parse_fragment(source, options, sink);
     } else {
-        parse(source, options, &mut sink);
+        parse(source, options, sink);
     }
     assert!(stack.is_empty());
     assert_eq!(cursor as usize, source.len());
@@ -59,6 +59,22 @@ fn fragment(source: &str, options: P) -> Parsed<'_> {
 
 fn errors(source: &str, options: P) -> Vec<Error> {
     inspect(source, options, false).errors
+}
+
+#[test]
+fn early_termination() {
+    let source = "<p title='a&amp;b'>text</p>";
+    let mut last = None;
+    let sink = super::events(|event| {
+        last = Some(event.kind);
+        if event.kind == EventKind::Token(K::Entity) {
+            return Err(span_text(source, event.span));
+        }
+        Ok(())
+    });
+    let result = parse_fragment(source, P::VUE, sink);
+    assert_eq!(result, Err("&amp;"));
+    assert_eq!(last, Some(EventKind::Token(K::Entity)));
 }
 
 #[test]

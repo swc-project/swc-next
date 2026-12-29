@@ -3,8 +3,8 @@
 //! the queue in order, without retokenizing or replaying sink callbacks.
 
 use crate::{
-    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, ParseOptions, Sink, Span,
-    SyntaxKind as S, TokenKind as K,
+    AtRuleKind as At, Dialect, ErrorKind as Error, Event, EventKind, ParseOptions, Response, Sink,
+    Span, SyntaxKind as S, TokenKind as K,
     lexer::{Lexer, Token, ascii_prefix, custom_name},
     recovery::closes_group,
     span_text,
@@ -12,15 +12,15 @@ use crate::{
 
 pub(super) const MAX_DEPTH: usize = 128;
 
-/// Parse a stylesheet with a custom [Sink]. At more than 128 nested blocks
+/// Parse a stylesheet in source order. At more than 128 nested blocks
 /// or component values the parser emits a diagnostic and continues emitting
 /// tokens without assigning more nested roles until the group closes.
 ///
 /// # Panics
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized)) {
-    parse_body(source, options, sink, Body::Rules);
+pub fn parse<R: Response>(source: &str, options: ParseOptions, sink: impl Sink<R>) -> R {
+    parse_body(source, options, sink, Body::Rules)
 }
 
 /// Parse the contents of a style block without its outer braces. The root
@@ -31,37 +31,42 @@ pub fn parse_with(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?
 /// # Panics
 ///
 /// Panics before the first event if the input exceeds [u32::MAX] bytes.
-pub fn parse_style_block_with(
+pub fn parse_style_block<R: Response>(
     source: &str,
     options: ParseOptions,
-    sink: &mut (impl Sink + ?Sized),
-) {
-    parse_body(source, options, sink, Body::Style);
+    sink: impl Sink<R>,
+) -> R {
+    parse_body(source, options, sink, Body::Style)
 }
 
-fn parse_body(source: &str, options: ParseOptions, sink: &mut (impl Sink + ?Sized), body: Body) {
-    match options.dialect {
-        Dialect::Css => stylesheet::<false, false>(source, sink, Dialect::Css, body),
-        Dialect::PostCss => stylesheet::<false, true>(source, sink, Dialect::PostCss, body),
-        Dialect::Scss | Dialect::Less => {
-            stylesheet::<true, false>(source, sink, options.dialect, body)
-        }
-    }
+fn parse_body<R: Response>(
+    source: &str,
+    options: ParseOptions,
+    sink: impl Sink<R>,
+    body: Body,
+) -> R {
+    let emit = crate::emitter(sink);
+    let dialect = options.dialect;
+    R::from_result(match dialect {
+        Dialect::Css => stylesheet::<false, false, _>(source, emit, dialect, body),
+        Dialect::PostCss => stylesheet::<false, true, _>(source, emit, dialect, body),
+        Dialect::Scss | Dialect::Less => stylesheet::<true, false, _>(source, emit, dialect, body),
+    })
 }
 
 // Specialize the CSS scanner and parser so a plain stylesheet never pays for
 // dialect dispatch in its token loop. SCSS and Less share the extended path.
-fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
+fn stylesheet<const EXTENDED: bool, const POSTCSS: bool, E>(
     source: &str,
-    sink: &mut (impl Sink + ?Sized),
+    emit: impl FnMut(Event) -> Result<(), E>,
     dialect: Dialect,
     body: Body,
-) {
+) -> Result<(), E> {
     u32::try_from(source.len()).expect("CSS source exceeds u32::MAX bytes");
     let mut lexer = Lexer::<EXTENDED, POSTCSS>::new(source, dialect);
     let mut parser = Parser {
         source,
-        sink,
+        emit,
         token: lexer.first(),
         token_start: 0,
         lexer,
@@ -69,7 +74,7 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
         depth: 0,
         condition_checked_until: None,
     };
-    parser.start(S::Stylesheet);
+    parser.start(S::Stylesheet)?;
     // A front matter header can otherwise be mistaken for a long selector
     // ending at the first rule block. Leave it to the embedding language.
     if EXTENDED
@@ -79,10 +84,11 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool>(
             .strip_prefix("---")
             .is_some_and(|tail| tail.starts_with(['\n', '\r']))
     {
-        parser.error(Error::Unexpected);
+        parser.eat(K::Bom)?;
+        parser.error(Error::Unexpected)?;
     }
-    parser.items(body);
-    parser.end(S::Stylesheet);
+    parser.items(body)?;
+    parser.end(S::Stylesheet)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,9 +166,9 @@ impl Lookahead {
     }
 }
 
-struct Parser<'a, 's, T: ?Sized, const EXTENDED: bool, const POSTCSS: bool> {
+struct Parser<'a, T, const EXTENDED: bool, const POSTCSS: bool> {
     source: &'a str,
-    sink: &'s mut T,
+    emit: T,
     lexer: Lexer<'a, EXTENDED, POSTCSS>,
     token: Token,
     // Tokens partition the input, including trivia and errors. Lookahead
@@ -175,74 +181,79 @@ struct Parser<'a, 's, T: ?Sized, const EXTENDED: bool, const POSTCSS: bool> {
     condition_checked_until: Option<u32>,
 }
 
-impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
-    Parser<'_, '_, T, EXTENDED, POSTCSS>
+impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: bool>
+    Parser<'_, T, EXTENDED, POSTCSS>
 {
     fn token_span(&self) -> Span {
         (self.token_start..self.token.end).into()
     }
 
-    fn boundary(&mut self, kind: EventKind) {
+    fn boundary(&mut self, kind: EventKind) -> Result<(), E> {
         let at = self.token_start;
-        self.sink.event(Event {
+        (self.emit)(Event {
             kind,
             span: (at..at).into(),
-        });
+        })
     }
 
-    fn start(&mut self, kind: S) {
-        self.boundary(EventKind::Start(kind));
+    fn start(&mut self, kind: S) -> Result<(), E> {
+        self.boundary(EventKind::Start(kind))
     }
 
-    fn end(&mut self, kind: S) {
-        self.boundary(EventKind::End(kind));
+    fn end(&mut self, kind: S) -> Result<(), E> {
+        self.boundary(EventKind::End(kind))
+    }
+
+    fn emit_at_token(&mut self, kind: EventKind) -> Result<(), E> {
+        let span = self.token_span();
+        (self.emit)(Event { kind, span })
     }
 
     #[cold]
-    fn error(&mut self, error: Error) {
-        self.boundary(EventKind::Error(error));
+    fn error(&mut self, error: Error) -> Result<(), E> {
+        self.emit_at_token(EventKind::Error(error))
     }
 
     #[inline(always)]
-    fn bump(&mut self) {
+    fn bump(&mut self) -> Result<(), E> {
         let Token { kind, end } = self.token;
         match kind {
             K::Eof => unreachable!(),
-            K::BadUrl => self.error(Error::InvalidUrl),
-            K::BadString => self.error(Error::InvalidString),
-            K::BadComment => self.error(Error::UnterminatedComment),
-            K::BadEscape => self.error(Error::InvalidEscape),
+            K::BadUrl => self.error(Error::InvalidUrl)?,
+            K::BadString => self.error(Error::InvalidString)?,
+            K::BadComment => self.error(Error::UnterminatedComment)?,
+            K::BadEscape => self.error(Error::InvalidEscape)?,
             _ => {}
         }
-        self.sink.event(Event {
-            kind: EventKind::Token(kind),
-            span: self.token_span(),
-        });
+        self.emit_at_token(EventKind::Token(kind))?;
         self.token_start = end;
         self.token = self.pending.pop().unwrap_or_else(|| self.lexer.next());
+        Ok(())
     }
 
     // Return the first non-trivia offset. Each component advances the
     // cursor, so callers can check for an empty region once at the end.
-    fn bump_trivia(&mut self) -> u32 {
+    #[inline]
+    fn bump_trivia(&mut self) -> Result<u32, E> {
         while self.token.kind.is_trivia() {
-            self.bump();
+            self.bump()?;
         }
-        self.token_start
+        Ok(self.token_start)
     }
 
-    fn eat(&mut self, kind: K) -> bool {
+    fn eat(&mut self, kind: K) -> Result<bool, E> {
         if self.token.kind != kind {
-            return false;
+            return Ok(false);
         }
-        self.bump();
-        true
+        self.bump()?;
+        Ok(true)
     }
 
-    fn expect(&mut self, kind: K) {
-        if !self.eat(kind) {
-            self.error(Error::Expected(kind));
+    fn expect(&mut self, kind: K) -> Result<(), E> {
+        if !self.eat(kind)? {
+            self.error(Error::Expected(kind))?;
         }
+        Ok(())
     }
 
     #[inline(always)]
@@ -524,47 +535,49 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         S::QualifiedRule
     }
 
-    fn items(&mut self, body: Body) {
+    fn items(&mut self, body: Body) -> Result<(), E> {
         loop {
             let token = self.token.kind;
             match token {
-                K::Eof => return,
-                K::RBrace if self.depth != 0 => return,
-                K::RBrace => self.unmatched_closer(),
-                K::Cdo | K::Cdc if self.depth == 0 => self.bump(),
-                K::Semicolon | K::Bom | K::Comment | K::LineComment | K::Whitespace => self.bump(),
-                K::AtKeyword => self.at_rule(body),
+                K::Eof => return Ok(()),
+                K::RBrace if self.depth != 0 => return Ok(()),
+                K::RBrace => self.unmatched_closer()?,
+                K::Cdo | K::Cdc if self.depth == 0 => self.bump()?,
+                K::Semicolon | K::Bom | K::Comment | K::LineComment | K::Whitespace => {
+                    self.bump()?
+                }
+                K::AtKeyword => self.at_rule(body)?,
                 K::Delim('@')
                     if EXTENDED
                         && self.lexer.dialect == Dialect::Scss
                         && self.ahead(0) == K::InterpolationStart =>
                 {
-                    self.at_rule(body)
+                    self.at_rule(body)?
                 }
                 _ => match self.item_kind(body) {
-                    S::QualifiedRule => self.qualified_rule(),
-                    S::InvalidRule => self.invalid_rule(),
-                    S::MixinCall if EXTENDED => self.mixin_call(),
-                    kind => self.declaration(kind),
+                    S::QualifiedRule => self.qualified_rule()?,
+                    S::InvalidRule => self.invalid_rule()?,
+                    S::MixinCall if EXTENDED => self.mixin_call()?,
+                    kind => self.declaration(kind)?,
                 },
             }
         }
     }
 
-    fn mixin_call(&mut self) {
-        self.start(S::MixinCall);
+    fn mixin_call(&mut self) -> Result<(), E> {
+        self.start(S::MixinCall)?;
         // A standalone Less function such as each() is complete at its
         // matching ')'. An omitted semicolon must not absorb the next rule.
         if self.token.kind == K::Function {
-            self.component();
+            self.component()?;
             if self.token.kind.is_trivia() && self.significant_from(0).1 == K::Semicolon {
-                self.bump_trivia();
+                self.bump_trivia()?;
             }
         } else {
-            self.prelude();
+            self.prelude()?;
         }
-        self.eat(K::Semicolon);
-        self.end(S::MixinCall);
+        self.eat(K::Semicolon)?;
+        self.end(S::MixinCall)
     }
 
     // Only interpret a custom value as a declaration list if one complete
@@ -627,20 +640,20 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         }
     }
 
-    fn declaration(&mut self, kind: S) {
-        self.start(kind);
+    fn declaration(&mut self, kind: S) -> Result<(), E> {
+        self.start(kind)?;
         if !EXTENDED {
-            self.bump();
+            self.bump()?;
         }
         if EXTENDED || POSTCSS && self.token.kind != K::Colon {
             while !matches!(
                 self.token.kind,
                 K::Colon | K::Eof | K::RBrace | K::Semicolon | K::LBrace
             ) {
-                self.component();
+                self.component()?;
             }
         } else {
-            self.bump_trivia();
+            self.bump_trivia()?;
         }
         // Switch before consuming ':' since bump lexes the following token.
         let raw_value =
@@ -649,9 +662,9 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
         if raw_value {
             self.lexer.raw_value = true;
         }
-        self.expect(K::Colon);
-        self.start(S::Value);
-        let start = self.bump_trivia();
+        self.expect(K::Colon)?;
+        self.start(S::Value)?;
+        let start = self.bump_trivia()?;
         while !matches!(self.token.kind, K::Eof | K::RBrace | K::Semicolon) {
             if (EXTENDED || POSTCSS) && self.token.kind == K::LBrace {
                 if kind == S::PropertyGroup {
@@ -661,64 +674,64 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 if empty && kind == S::VariableDeclaration && self.lexer.dialect == Dialect::Less {
                     // A detached ruleset is a complete value even when its
                     // optional terminator is followed by another statement.
-                    self.group(S::Block, K::RBrace, Some(Body::Style));
+                    self.group(S::Block, K::RBrace, Some(Body::Style))?;
                     break;
                 }
                 if empty && kind == S::CustomProperty && self.declaration_block() {
-                    self.group(S::Block, K::RBrace, Some(Body::Declarations));
+                    self.group(S::Block, K::RBrace, Some(Body::Declarations))?;
                     continue;
                 }
             }
-            self.component();
+            self.component()?;
         }
         if self.token_start == start
             && !(POSTCSS && self.token.kind == K::Semicolon)
             && ((kind == S::Declaration && !(EXTENDED && self.lexer.dialect == Dialect::Less))
                 || (EXTENDED && kind == S::VariableDeclaration))
         {
-            self.error(Error::ExpectedValue);
+            self.error(Error::ExpectedValue)?;
         }
         if raw_value {
             self.lexer.raw_value = previous;
         }
-        self.end(S::Value);
+        self.end(S::Value)?;
         if (EXTENDED || POSTCSS) && kind == S::PropertyGroup && self.token.kind == K::LBrace {
-            self.group(S::Block, K::RBrace, Some(Body::Style));
+            self.group(S::Block, K::RBrace, Some(Body::Style))?;
         }
-        self.eat(K::Semicolon);
-        self.end(kind);
+        self.eat(K::Semicolon)?;
+        self.end(kind)
     }
 
     // In a rule list the dashed-name/colon prefix is invalid. Discard only
     // through its own block, unlike a custom value which runs to a semicolon.
-    fn invalid_rule(&mut self) {
-        self.start(S::InvalidRule);
-        self.error(Error::Unexpected);
-        self.prelude();
+    fn invalid_rule(&mut self) -> Result<(), E> {
+        self.start(S::InvalidRule)?;
+        self.error(Error::Unexpected)?;
+        self.prelude()?;
         if self.token.kind == K::LBrace {
-            self.component();
+            self.component()?;
         } else {
-            self.eat(K::Semicolon);
+            self.eat(K::Semicolon)?;
         }
-        self.end(S::InvalidRule);
+        self.end(S::InvalidRule)
     }
 
-    fn qualified_rule(&mut self) {
-        self.start(S::QualifiedRule);
-        self.start(S::SelectorList);
+    fn qualified_rule(&mut self) -> Result<(), E> {
+        self.start(S::QualifiedRule)?;
+        self.start(S::SelectorList)?;
         loop {
-            self.start(S::Selector);
-            let start = self.bump_trivia();
+            self.start(S::Selector)?;
+            let start = self.bump_trivia()?;
             while !matches!(
                 self.token.kind,
                 K::Eof | K::Comma | K::Semicolon | K::LBrace | K::RBrace
             ) {
-                self.component();
+                self.component()?;
             }
             if self.token_start == start {
-                self.error(Error::ExpectedSelector);
+                self.error(Error::ExpectedSelector)?;
             }
-            self.end(S::Selector);
+            self.end(S::Selector)?;
             if self.token.kind != K::Comma {
                 break;
             }
@@ -727,32 +740,34 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 && self.significant_from(0).1 == K::LBrace
             {
                 // A trailing comma does not introduce an empty selector.
-                self.bump();
-                self.bump_trivia();
+                self.bump()?;
+                self.bump_trivia()?;
                 break;
             }
-            self.bump();
+            self.bump()?;
         }
-        self.end(S::SelectorList);
+        self.end(S::SelectorList)?;
         if self.token.kind == K::LBrace {
-            self.group(S::Block, K::RBrace, Some(Body::Style));
+            self.group(S::Block, K::RBrace, Some(Body::Style))?;
         } else {
-            self.error(Error::Expected(K::LBrace));
-            self.eat(K::Semicolon);
+            self.error(Error::Expected(K::LBrace))?;
+            self.eat(K::Semicolon)?;
         }
-        self.end(S::QualifiedRule);
+        self.end(S::QualifiedRule)
     }
 
-    fn prelude(&mut self) {
+    #[inline]
+    fn prelude(&mut self) -> Result<(), E> {
         while !matches!(
             self.token.kind,
             K::Eof | K::Semicolon | K::LBrace | K::RBrace
         ) {
-            self.component();
+            self.component()?;
         }
+        Ok(())
     }
 
-    fn at_rule(&mut self, parent: Body) {
+    fn at_rule(&mut self, parent: Body) -> Result<(), E> {
         let name = &span_text(self.source, self.token_span())[1..];
         let mut at = if EXTENDED && self.lexer.dialect == Dialect::Scss && directive(name) {
             At::Scss
@@ -826,118 +841,118 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 _ => At::Unknown,
             };
         }
-        self.start(S::AtRule(at));
-        self.bump();
-        self.start(S::Prelude);
+        self.start(S::AtRule(at))?;
+        self.bump()?;
+        self.start(S::Prelude)?;
         if EXTENDED && at == At::Scss && !matches!(name, "else" | "content" | "at-root") {
-            self.bump_trivia();
+            self.bump_trivia()?;
             if matches!(
                 self.token.kind,
                 K::LBrace | K::RBrace | K::Eof | K::Semicolon
             ) {
-                self.error(Error::ExpectedValue);
+                self.error(Error::ExpectedValue)?;
             }
         }
         self.condition_checked_until =
             matches!(at, At::Media | At::Supports | At::Container | At::Scope).then_some(0);
-        self.prelude();
+        self.prelude()?;
         self.condition_checked_until = None;
-        self.end(S::Prelude);
+        self.end(S::Prelude)?;
         if self.token.kind == K::LBrace {
             match at {
-                At::Import if POSTCSS => self.group(S::Block, K::RBrace, Some(Body::Style)),
-                At::Unknown | At::Import | At::Namespace => self.component(),
+                At::Import if POSTCSS => self.group(S::Block, K::RBrace, Some(Body::Style))?,
+                At::Unknown | At::Import | At::Namespace => self.component()?,
                 // An @scope block accepts declarations even at the stylesheet root.
                 At::Descriptors | At::Scope | At::Scss => {
-                    self.group(S::Block, K::RBrace, Some(Body::Style))
+                    self.group(S::Block, K::RBrace, Some(Body::Style))?
                 }
-                At::Keyframes => self.group(S::Block, K::RBrace, Some(Body::Rules)),
-                _ => self.group(S::Block, K::RBrace, Some(parent)),
+                At::Keyframes => self.group(S::Block, K::RBrace, Some(Body::Rules))?,
+                _ => self.group(S::Block, K::RBrace, Some(parent))?,
             }
         } else if EXTENDED && at == At::Scss {
             if matches!(
                 name,
                 "mixin" | "function" | "if" | "else" | "for" | "each" | "while" | "at-root"
             ) {
-                self.error(Error::Expected(K::LBrace));
+                self.error(Error::Expected(K::LBrace))?;
             }
-            self.eat(K::Semicolon);
+            self.eat(K::Semicolon)?;
         } else if !(POSTCSS && at == At::Unknown && self.token.kind == K::RBrace) {
-            self.expect(K::Semicolon);
+            self.expect(K::Semicolon)?;
         }
-        self.end(S::AtRule(at));
+        self.end(S::AtRule(at))
     }
 
     #[inline(always)]
-    fn component(&mut self) {
+    fn component(&mut self) -> Result<(), E> {
         debug_assert!(!matches!(self.token.kind, K::Eof | K::RBrace));
-        self.consume_component(None);
+        self.consume_component(None)?;
+        Ok(())
     }
 
     // Leave a block closer for the enclosing rule when a function or
     // bracket is incomplete. Only an opening brace can require lookahead.
     #[inline(always)]
-    fn consume_component(&mut self, close: Option<K>) -> bool {
+    fn consume_component(&mut self, close: Option<K>) -> Result<bool, E> {
         match self.token.kind {
-            K::Eof | K::RBrace if close.is_some() => return false,
-            K::RParen | K::RBracket if close == Some(self.token.kind) => return false,
-            K::Function => self.group(S::Function, K::RParen, None),
-            K::LParen => self.group(S::Parentheses, K::RParen, None),
-            K::LBracket => self.group(S::Brackets, K::RBracket, None),
+            K::Eof | K::RBrace if close.is_some() => return Ok(false),
+            K::RParen | K::RBracket if close == Some(self.token.kind) => return Ok(false),
+            K::Function => self.group(S::Function, K::RParen, None)?,
+            K::LParen => self.group(S::Parentheses, K::RParen, None)?,
+            K::LBracket => self.group(S::Brackets, K::RBracket, None)?,
             K::LBrace => {
                 if close == Some(K::RParen) && self.starts_rule_block() {
-                    return false;
+                    return Ok(false);
                 }
-                self.group(S::Braces, K::RBrace, None);
+                self.group(S::Braces, K::RBrace, None)?;
             }
-            K::InterpolationStart if EXTENDED => self.group(S::Interpolation, K::RBrace, None),
-            K::RParen | K::RBracket => self.unmatched_closer(),
-            _ => self.bump(),
+            K::InterpolationStart if EXTENDED => self.group(S::Interpolation, K::RBrace, None)?,
+            K::RParen | K::RBracket => self.unmatched_closer()?,
+            _ => self.bump()?,
         }
-        true
+        Ok(true)
     }
 
     #[cold]
-    fn unmatched_closer(&mut self) {
-        self.error(Error::Unexpected);
-        self.bump();
+    fn unmatched_closer(&mut self) -> Result<(), E> {
+        self.error(Error::Unexpected)?;
+        self.bump()
     }
 
-    fn group(&mut self, kind: S, close: K, body: Option<Body>) {
+    fn group(&mut self, kind: S, close: K, body: Option<Body>) -> Result<(), E> {
         if self.depth == MAX_DEPTH {
-            self.skip_group();
-            return;
+            return self.skip_group();
         }
-        self.start(kind);
+        self.start(kind)?;
         let interpolation = EXTENDED && kind == S::Interpolation && self.lexer.raw_value;
         if interpolation {
             self.lexer.raw_value = false;
         }
-        self.bump();
+        self.bump()?;
         self.depth += 1;
         if let Some(body) = body {
-            self.items(body);
+            self.items(body)?;
         } else {
             if EXTENDED && kind == S::Interpolation {
-                self.bump_trivia();
+                self.bump_trivia()?;
                 if self.token.kind == close {
-                    self.error(Error::ExpectedValue);
+                    self.error(Error::ExpectedValue)?;
                 }
             }
-            while self.consume_component(Some(close)) {}
+            while self.consume_component(Some(close))? {}
         }
         if interpolation {
             self.lexer.raw_value = true;
         }
-        self.expect(close);
+        self.expect(close)?;
         self.depth -= 1;
-        self.end(kind);
+        self.end(kind)
     }
 
-    fn skip_group(&mut self) {
-        self.error(Error::NestingLimit);
+    fn skip_group(&mut self) -> Result<(), E> {
+        self.error(Error::NestingLimit)?;
         let mut depth = 1;
-        self.bump();
+        self.bump()?;
         while depth != 0 && self.token.kind != K::Eof {
             match self.token.kind {
                 K::Function | K::LBrace | K::LBracket | K::LParen | K::InterpolationStart => {
@@ -946,8 +961,9 @@ impl<T: Sink + ?Sized, const EXTENDED: bool, const POSTCSS: bool>
                 K::RBrace | K::RBracket | K::RParen => depth -= 1,
                 _ => {}
             }
-            self.bump();
+            self.bump()?;
         }
+        Ok(())
     }
 }
 

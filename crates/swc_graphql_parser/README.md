@@ -6,21 +6,21 @@ roles, so callers can read the original spelling of names, literals, comments
 and punctuation.
 
 ```rust
-use swc_next_graphql_parser::{EventKind, SyntaxKind, parse, span_text};
+use swc_next_graphql_parser::{EventKind, SyntaxKind, events, parse, span_text};
 
 let source = "{ title: name price }";
 let mut fields = Vec::new();
-parse(source, |event| {
+parse(source, events(|event| {
     if let EventKind::Token { owner, .. } = event.kind
         && owner.parent == Some(SyntaxKind::Field)
     {
         fields.push(span_text(source, event.span));
     }
-});
+}));
 assert_eq!(fields, ["name", "price"]);
 ```
 
-Use `parse_with` to send events to a custom `Sink`. Both entry points accept
+Pass `&mut sink` to `parse` to use a custom `Sink`. The parser accepts
 experimental fragment arguments, including variable definitions on fragments
 and arguments on fragment spreads.
 

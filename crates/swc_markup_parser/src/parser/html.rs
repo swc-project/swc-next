@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::{
     AttributeSyntax, ChildNamespace, Content, Context, Element, Grammar, Namespace, Open, Parser,
-    S, Sink, TagSyntax, TrailingSlash, space,
+    S, TagSyntax, TrailingSlash, space,
 };
 
 pub(super) struct Html {
@@ -68,8 +68,8 @@ pub(super) fn element(name: &str, parent: ChildNamespace, syntax: TagSyntax) -> 
     }
 }
 
-impl<T: Sink + ?Sized> Parser<'_, '_, T> {
-    pub(super) fn close_optional(&mut self, next: &str, grammar: &impl Grammar) {
+impl<E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'_, T> {
+    pub(super) fn close_optional(&mut self, next: &str, grammar: &impl Grammar) -> Result<(), E> {
         let html = grammar.tag_syntax() == TagSyntax::Html;
         while let Some((top, parents)) = self.stack.split_last() {
             let Some(name) = optional_name(top) else {
@@ -89,8 +89,9 @@ impl<T: Sink + ?Sized> Parser<'_, '_, T> {
                 break;
             }
             self.pop();
-            self.end(S::Element(Namespace::Html));
+            self.end(S::Element(Namespace::Html))?;
         }
+        Ok(())
     }
 }
 

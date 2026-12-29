@@ -12,7 +12,7 @@ pub fn parse_document(source: &str) -> Document<'_> {
 /// Build a formatter document from the parser's finalized events.
 pub fn parse_document_with_options(source: &str, options: ParseOptions) -> Document<'_> {
     let mut builder = Builder::default();
-    md::parse_with(source, options, &mut builder);
+    md::parse(source, options, &mut builder);
     builder.into_document(source, options.syntax)
 }
 

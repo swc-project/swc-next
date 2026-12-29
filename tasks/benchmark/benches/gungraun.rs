@@ -177,9 +177,13 @@ mod parser_benches {
     // Keep parser calls outside the function where Callgrind toggles collection.
     #[inline(never)]
     fn parse_css(source: &str, dialect: CssDialect) {
-        css_parser::parse(source, css_parser::ParseOptions { dialect }, |event| {
-            black_box(event);
-        });
+        css_parser::parse(
+            source,
+            css_parser::ParseOptions { dialect },
+            css_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]
@@ -198,9 +202,12 @@ mod parser_benches {
 
     #[inline(never)]
     fn parse_graphql(source: &str) {
-        swc_next_graphql_parser::parse(source, |event| {
-            black_box(event);
-        });
+        swc_next_graphql_parser::parse(
+            source,
+            swc_next_graphql_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]
@@ -212,10 +219,13 @@ mod parser_benches {
     }
 
     fn parse_json(source: &str, options: JsonParseOptions) {
-        json_parser::parse(black_box(source), options, |event| {
-            black_box(event);
-        })
-        .unwrap();
+        json_parser::parse(
+            black_box(source),
+            options,
+            json_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]
@@ -239,9 +249,9 @@ mod parser_benches {
         markdown_parser::parse(
             source,
             markdown::SyntaxOptions::default().parse_options(),
-            |event| {
+            markdown_parser::events(|event| {
                 black_box(event);
-            },
+            }),
         );
     }
 
@@ -255,9 +265,13 @@ mod parser_benches {
 
     #[inline(never)]
     fn parse_markup(source: &str, dialect: MarkupDialect) {
-        markup_parser::parse(source, markup_parser::ParseOptions { dialect }, |event| {
-            black_box(event);
-        });
+        markup_parser::parse(
+            source,
+            markup_parser::ParseOptions { dialect },
+            markup_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     markup_benchmark! {
@@ -270,9 +284,12 @@ mod parser_benches {
     // that function so its internal calls cannot toggle collection again.
     #[inline(never)]
     fn parse_yaml(source: &str) {
-        swc_next_yaml_parser::parse(source, |event| {
-            black_box(event);
-        });
+        swc_next_yaml_parser::parse(
+            source,
+            swc_next_yaml_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]

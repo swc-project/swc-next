@@ -118,17 +118,7 @@ pub(super) fn parse(source: &str) -> Result<Tree, Error> {
         pending: Vec::with_capacity((source.len() / 24).min(128)),
         children: Vec::new(),
     };
-    let mut result = Ok(());
-    swc_next_yaml_parser::parse(
-        source,
-        #[inline(always)]
-        |event| {
-            if result.is_ok() {
-                result = builder.event(event);
-            }
-        },
-    );
-    result?;
+    swc_next_yaml_parser::parse(source, &mut builder)?;
     builder.gap(source.len())?;
 
     // Release the sibling scratch buffer before allocating the document.
@@ -220,7 +210,9 @@ impl Builder<'_> {
             }),
         }
     }
+}
 
+impl swc_next_yaml_parser::Sink<Result<(), Error>> for Builder<'_> {
     #[inline(always)]
     fn event(&mut self, event: Event) -> Result<(), Error> {
         let start = event.span.start as usize;
@@ -277,7 +269,9 @@ impl Builder<'_> {
         self.pending.push(node);
         Ok(())
     }
+}
 
+impl Builder<'_> {
     fn advance_lines(&mut self, start: usize, text: &str) {
         let offset = last_line_start(text);
         if offset != 0 {

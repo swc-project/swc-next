@@ -5,7 +5,7 @@ use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap};
-use swc_next_markdown_parser::{Event, Sink, parse, parse_with};
+use swc_next_markdown_parser::{Event, Sink, events, parse};
 
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
@@ -40,14 +40,18 @@ fn bench_documents(c: &mut Criterion) {
     for (name, source) in DOCUMENTS {
         c.bench_function(&format!("{name}/markdown/parse/{ARCH}"), |b| {
             b.iter(|| {
-                parse(black_box(source), parse_options, |event| {
-                    black_box(event);
-                })
+                parse(
+                    black_box(source),
+                    parse_options,
+                    events(|event| {
+                        black_box(event);
+                    }),
+                )
             })
         });
         if name == "prettier-options" {
             c.bench_function(&format!("{name}/markdown/parse/entities/{ARCH}"), |b| {
-                b.iter(|| parse_with(black_box(source), parse_options, &mut EntityEvents))
+                b.iter(|| parse(black_box(source), parse_options, &mut EntityEvents))
             });
         }
 

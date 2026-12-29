@@ -1,7 +1,9 @@
 //! Block recognition settles container boundaries, line projections, and all definitions.
 //! Drive the sink from that plan, committing inlines one paragraph or cell at a time.
 
-use std::{borrow::Borrow, range::Range};
+use std::{borrow::Borrow, marker::PhantomData, range::Range};
+
+use swc_next_event_parser::Response;
 
 use super::{
     SyntaxKind as K, SyntaxPart, container_lines, covering_lines,
@@ -107,9 +109,9 @@ pub enum BlockEvent {
     MdxExpression,
 }
 
-/// Completed blocks and definitions are always available. Disable both
-/// outputs to skip inline parsing and consume only block data.
-pub trait Sink {
+/// Select syntax events and retained inline groups independently. Disable both
+/// to skip inline parsing and consume only block data.
+pub trait Sink<R: Response = ()> {
     /// Send block and inline syntax to [`Sink::event`] in source order.
     const SYNTAX_EVENTS: bool = true;
 
@@ -123,63 +125,103 @@ pub trait Sink {
     const INLINE_GROUPS: bool = false;
 
     /// A source-ordered syntax event.
-    fn event(&mut self, _event: Event<'_>) {}
+    fn event(&mut self, _event: Event<'_>) -> R {
+        R::CONTINUE
+    }
 
     /// Called once with the emitted top-level block count before the first event.
-    fn start(&mut self, _blocks: usize) {}
+    fn start(&mut self, _blocks: usize) -> R {
+        R::CONTINUE
+    }
 
     /// Number of cells in the following table, including the header.
-    fn start_table(&mut self, _cells: usize) {}
+    fn start_table(&mut self, _cells: usize) -> R {
+        R::CONTINUE
+    }
 
     /// Final siblings for one paragraph, heading, term or table cell.
     /// Table cells arrive in row order before the table closes. Resolve
     /// the handle with [`InlineStore::nodes`] in [`Sink::finish`].
-    fn inlines(&mut self, _nodes: InlineNodes, _cell: Option<&TableCell>) {}
+    fn inlines(&mut self, _nodes: InlineNodes, _cell: Option<&TableCell>) -> R {
+        R::CONTINUE
+    }
 
     /// Completed block, after all of its child blocks and inline groups.
     /// Items and descriptions use their own spans within the enclosing list.
     /// They and the grouping [`BlockEvent::Entry`] have no separate line table.
-    fn block(&mut self, _lines: SourceLines, _event: BlockEvent) {}
+    fn block(&mut self, _lines: SourceLines, _event: BlockEvent) -> R {
+        R::CONTINUE
+    }
 
     /// Transfer the source mapping, definitions and any retained inline storage.
+    /// Only called after all preceding callbacks have completed.
     fn finish(
         &mut self,
         _lines: SourceLines,
         _definitions: Vec<DefinitionEntry>,
         _index: Definitions,
         _store: InlineStore,
-    ) {
+    ) -> R {
+        R::CONTINUE
     }
 }
 
-impl<F: FnMut(Event<'_>)> Sink for F {
-    #[inline]
-    fn event(&mut self, event: Event<'_>) {
-        self(event);
+impl<R: Response, S: Sink<R> + ?Sized> Sink<R> for &mut S {
+    const SYNTAX_EVENTS: bool = S::SYNTAX_EVENTS;
+    const ENTITY_EVENTS: bool = S::ENTITY_EVENTS;
+    const INLINE_GROUPS: bool = S::INLINE_GROUPS;
+
+    #[inline(always)]
+    fn event(&mut self, event: Event<'_>) -> R {
+        (**self).event(event)
+    }
+
+    #[inline(always)]
+    fn start(&mut self, blocks: usize) -> R {
+        (**self).start(blocks)
+    }
+
+    #[inline(always)]
+    fn start_table(&mut self, cells: usize) -> R {
+        (**self).start_table(cells)
+    }
+
+    #[inline(always)]
+    fn inlines(&mut self, nodes: InlineNodes, cell: Option<&TableCell>) -> R {
+        (**self).inlines(nodes, cell)
+    }
+
+    #[inline(always)]
+    fn block(&mut self, lines: SourceLines, event: BlockEvent) -> R {
+        (**self).block(lines, event)
+    }
+
+    #[inline(always)]
+    fn finish(
+        &mut self,
+        lines: SourceLines,
+        definitions: Vec<DefinitionEntry>,
+        index: Definitions,
+        store: InlineStore,
+    ) -> R {
+        (**self).finish(lines, definitions, index, store)
     }
 }
 
-/// Parse Markdown, calling `emit` for each event. Retain kinds and spans across callbacks.
-///
-/// The closure receives no entity tokens. To receive them, use [`parse_with`]
-/// and a custom sink with [`Sink::ENTITY_EVENTS`] enabled.
+swc_next_event_parser::define_events!(Sink, Event<'_>);
+
+/// Parse Markdown with [`events`] or a custom [`Sink`]. Block metadata and
+/// definitions are buffered for forward references before the first callback.
+/// Stopping skips the remaining callbacks and further inline parsing.
+/// Unless [`Sink::INLINE_GROUPS`] is set, the parser reuses inline storage
+/// after each paragraph, heading, term or cell. Only a custom sink with
+/// [`Sink::ENTITY_EVENTS`] enabled receives entity tokens.
 ///
 /// # Panics
 ///
 /// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse(source: &str, options: ParseOptions, mut emit: impl FnMut(Event<'_>)) {
-    parse_with(source, options, &mut emit);
-}
-
-/// Parse with a custom [`Sink`]. Block metadata and definitions are buffered for
-/// forward references. Unless [`Sink::INLINE_GROUPS`] is set, the parser reuses
-/// inline storage after each paragraph, heading, term or cell.
-///
-/// # Panics
-///
-/// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse_with<S: Sink>(source: &str, options: ParseOptions, sink: &mut S) {
-    parse_blocks(source, options, sink, |_| None);
+pub fn parse<R: Response>(source: &str, options: ParseOptions, sink: impl Sink<R>) -> R {
+    R::from_result(parse_blocks(source, options, sink, |_| None))
 }
 
 /// Top-level blocks in source order, before inline parsing.
@@ -251,21 +293,23 @@ impl BlockEvent {
 /// # Panics
 ///
 /// Panics for an invalid block range or an input larger than [`u32::MAX`].
-pub fn parse_selected_with<S: Sink>(
+pub fn parse_selected<R: Response>(
     source: &str,
     options: ParseOptions,
-    sink: &mut S,
+    sink: impl Sink<R>,
     select: impl FnOnce(TopLevelBlocks<'_>) -> Range<usize>,
-) {
-    parse_blocks(source, options, sink, |blocks| Some(select(blocks)));
+) -> R {
+    R::from_result(parse_blocks(source, options, sink, |blocks| {
+        Some(select(blocks))
+    }))
 }
 
-fn parse_blocks<S: Sink>(
+fn parse_blocks<R: Response, S: Sink<R>>(
     source: &str,
     mut options: ParseOptions,
-    sink: &mut S,
+    sink: S,
     select: impl FnOnce(TopLevelBlocks<'_>) -> Option<Range<usize>>,
-) {
+) -> Result<(), R::Break> {
     let span = source::full_span(source);
     options.limits.max_nesting = options.limits.max_nesting.min(crate::MAX_DEPTH);
     let lines = source::lines(source);
@@ -298,9 +342,10 @@ fn parse_blocks<S: Sink>(
         },
         scratch: inline::Scratch::default(),
         sink,
+        response: PhantomData,
     };
-    emitter.sink.start(count);
-    emitter.start(K::Document, span, &lines, Origin::Document);
+    emitter.sink.start(count).into_result()?;
+    emitter.start(K::Document, span, &lines, Origin::Document)?;
     let mut index = 0;
     'chunks: for chunk in parser
         .chunks
@@ -319,14 +364,15 @@ fn parse_blocks<S: Sink>(
                     continue;
                 }
             }
-            emitter.block(block, &mut records, &lines);
+            emitter.block(block, &mut records, &lines)?;
         }
     }
-    emitter.end(K::Document, span);
+    emitter.end(K::Document, span)?;
     let cx = emitter.cx;
     emitter
         .sink
-        .finish(lines, cx.definitions, cx.index.links, cx.store);
+        .finish(lines, cx.definitions, cx.index.links, cx.store)
+        .into_result()
 }
 
 /// Regions include their markers and descendants. Tokens have no children.
@@ -467,52 +513,67 @@ impl Context<'_> {
     }
 }
 
-struct Emitter<'a, 's, S> {
+struct Emitter<'a, S, R> {
     cx: Context<'a>,
     scratch: inline::Scratch,
-    sink: &'s mut S,
+    sink: S,
+    response: PhantomData<fn() -> R>,
 }
 
-impl<S: Sink> Emitter<'_, '_, S> {
+impl<R: Response, S: Sink<R>> Emitter<'_, S, R> {
     const PARSE_INLINES: bool = S::SYNTAX_EVENTS || S::INLINE_GROUPS;
 
     #[inline]
-    fn start(&mut self, kind: K, span: Span, lines: &[SourceLine], origin: Origin<'_>) {
+    fn start(
+        &mut self,
+        kind: K,
+        span: Span,
+        lines: &[SourceLine],
+        origin: Origin<'_>,
+    ) -> Result<(), R::Break> {
         if S::SYNTAX_EVENTS {
-            self.sink.event(Event {
-                kind: EventKind::Start(kind),
-                span,
-                lines,
-                origin,
-                context: &self.cx,
-            });
+            self.sink
+                .event(Event {
+                    kind: EventKind::Start(kind),
+                    span,
+                    lines,
+                    origin,
+                    context: &self.cx,
+                })
+                .into_result()?;
         }
+        Ok(())
     }
 
     #[inline]
-    fn end(&mut self, kind: K, span: Span) {
+    fn end(&mut self, kind: K, span: Span) -> Result<(), R::Break> {
         if S::SYNTAX_EVENTS {
-            self.sink.event(end(&self.cx, kind, span));
+            self.sink.event(end(&self.cx, kind, span)).into_result()?;
         }
+        Ok(())
     }
 
-    fn open(&mut self, block: &Block, lines: &[SourceLine]) -> Option<(K, Span)> {
+    fn open(&mut self, block: &Block, lines: &[SourceLine]) -> Result<Option<(K, Span)>, R::Break> {
         if !S::SYNTAX_EVENTS {
-            return None;
+            return Ok(None);
         }
-        let kind = block_kind(block)?;
+        let Some(kind) = block_kind(block) else {
+            return Ok(None);
+        };
         let span = match block.kind {
             BlockEvent::Item { span, .. } | BlockEvent::Description { span, .. } => span,
             BlockEvent::Recovery(RecoveryReason::InputSize) => source::full_span(self.cx.source),
             _ => block::extent(lines),
         };
-        self.sink.event(Event {
-            kind,
-            span,
-            lines,
-            origin: Origin::Block(block),
-            context: &self.cx,
-        });
+        self.sink
+            .event(Event {
+                kind,
+                span,
+                lines,
+                origin: Origin::Block(block),
+                context: &self.cx,
+            })
+            .into_result()?;
         if let BlockEvent::Definition(d) = &block.kind {
             definition_leaves(
                 self.cx.source,
@@ -520,14 +581,16 @@ impl<S: Sink> Emitter<'_, '_, S> {
                 d,
                 S::ENTITY_EVENTS,
                 |kind, span, row| {
-                    self.sink.event(field(&self.cx, kind, span, row));
+                    self.sink
+                        .event(field(&self.cx, kind, span, row))
+                        .into_result()
                 },
-            );
+            )?;
         }
-        match kind {
+        Ok(match kind {
             EventKind::Start(kind) => Some((kind, span)),
             _ => None,
-        }
+        })
     }
 
     fn blocks(
@@ -535,14 +598,15 @@ impl<S: Sink> Emitter<'_, '_, S> {
         records: &mut std::vec::IntoIter<Block>,
         count: usize,
         parent: &[SourceLine],
-    ) {
+    ) -> Result<(), R::Break> {
         for _ in 0..count {
             self.block(
                 records.next().expect("container child count"),
                 records,
                 parent,
-            );
+            )?;
         }
+        Ok(())
     }
 
     fn block(
@@ -550,7 +614,7 @@ impl<S: Sink> Emitter<'_, '_, S> {
         mut block: Block,
         records: &mut std::vec::IntoIter<Block>,
         parent: &[SourceLine],
-    ) {
+    ) -> Result<(), R::Break> {
         use BlockEvent as B;
         let source = self.cx.source;
         let lines = match block.lines.as_slice() {
@@ -561,12 +625,12 @@ impl<S: Sink> Emitter<'_, '_, S> {
             B::Heading(h) if h.opening().is_some() => Some(atx_body(source, lines[0], h)),
             _ => None,
         };
-        let close = self.open(&block, lines);
+        let close = self.open(&block, lines)?;
         match &block.kind {
             B::Paragraph | B::Term if Self::PARSE_INLINES => {
                 let group =
                     block::paragraph_inline(source, lines, self.cx.options(&mut self.scratch));
-                send_group(self.sink, &mut self.cx, lines, group, None);
+                send_group(&mut self.sink, &mut self.cx, lines, group, None)?;
             }
             B::Heading(_) if Self::PARSE_INLINES => {
                 let options = self.cx.options(&mut self.scratch);
@@ -574,26 +638,26 @@ impl<S: Sink> Emitter<'_, '_, S> {
                     Some(line) => inline::parse(source, &[line], options),
                     None => block::paragraph_inline(source, &lines[..lines.len() - 1], options),
                 };
-                send_group(self.sink, &mut self.cx, lines, group, None);
+                send_group(&mut self.sink, &mut self.cx, lines, group, None)?;
             }
-            B::Table(table) => self.table(lines, table),
+            B::Table(table) => self.table(lines, table)?,
             _ => {
                 let count = block.kind.child_count();
                 if count != 0 {
-                    self.blocks(records, count, lines);
+                    self.blocks(records, count, lines)?;
                 }
             }
         }
         if let Some((kind, span)) = close {
-            self.end(kind, span);
+            self.end(kind, span)?;
         }
-        self.sink.block(block.lines, block.kind);
+        self.sink.block(block.lines, block.kind).into_result()
     }
 
-    fn table(&mut self, lines: &[SourceLine], table: &Table) {
-        self.sink.start_table(table.cells.len());
+    fn table(&mut self, lines: &[SourceLine], table: &Table) -> Result<(), R::Break> {
+        self.sink.start_table(table.cells.len()).into_result()?;
         if !Self::PARSE_INLINES {
-            return;
+            return Ok(());
         }
         for (i, (line, cells)) in lines[..1]
             .iter()
@@ -603,17 +667,18 @@ impl<S: Sink> Emitter<'_, '_, S> {
         {
             let row = K::Row { header: i == 0 };
             let lines = std::slice::from_ref(line);
-            self.start(row, line.content, lines, Origin::Row);
+            self.start(row, line.content, lines, Origin::Row)?;
             for cell in cells {
-                self.start(K::Cell, cell.span, lines, Origin::Cell);
-                self.cell(line, cell);
-                self.end(K::Cell, cell.span);
+                self.start(K::Cell, cell.span, lines, Origin::Cell)?;
+                self.cell(line, cell)?;
+                self.end(K::Cell, cell.span)?;
             }
-            self.end(row, line.content);
+            self.end(row, line.content)?;
         }
+        Ok(())
     }
 
-    fn cell(&mut self, line: &SourceLine, cell: &TableCell) {
+    fn cell(&mut self, line: &SourceLine, cell: &TableCell) -> Result<(), R::Break> {
         let input = SourceLine {
             content: cell.span,
             virtual_spaces: 0,
@@ -624,25 +689,25 @@ impl<S: Sink> Emitter<'_, '_, S> {
         options.table_cell = true;
         let group = inline::parse(source, &[input], options);
         send_group(
-            self.sink,
+            &mut self.sink,
             &mut self.cx,
             std::slice::from_ref(line),
             group,
             Some(cell),
-        );
+        )
     }
 }
 
 #[inline]
-fn send_group<S: Sink>(
+fn send_group<R: Response, S: Sink<R>>(
     sink: &mut S,
     cx: &mut Context<'_>,
     lines: &[SourceLine],
     group: &[Inline],
     cell: Option<&TableCell>,
-) {
+) -> Result<(), R::Break> {
     if S::SYNTAX_EVENTS {
-        emit_inlines(sink, cx, lines, group);
+        emit_inlines(sink, cx, lines, group)?;
     }
     if S::INLINE_GROUPS {
         let nodes = if group.is_empty() {
@@ -650,10 +715,11 @@ fn send_group<S: Sink>(
         } else {
             cx.store.append(group)
         };
-        sink.inlines(nodes, cell);
+        sink.inlines(nodes, cell).into_result()?;
     } else {
         cx.store.clear();
     }
+    Ok(())
 }
 
 fn atx_body(source: &str, mut line: SourceLine, heading: &mut Heading) -> SourceLine {
@@ -690,7 +756,11 @@ fn field<'a>(cx: &'a Context<'_>, kind: K, span: Span, lines: &'a [SourceLine]) 
 }
 
 #[cold]
-fn emit_entities(sink: &mut impl Sink, mut event: Event<'_>, first: usize) {
+fn emit_entities<R: Response>(
+    sink: &mut impl Sink<R>,
+    mut event: Event<'_>,
+    first: usize,
+) -> Result<(), R::Break> {
     let text = crate::span_text(event.context.source, event.span);
     let base = event.span.start;
     let rest = memchr::memchr_iter(b'&', &text.as_bytes()[first + 1..]);
@@ -703,22 +773,30 @@ fn emit_entities(sink: &mut impl Sink, mut event: Event<'_>, first: usize) {
             sink.event(Event {
                 span: (event.span.start..start).into(),
                 ..event
-            });
+            })
+            .into_result()?;
         }
         let end = start + width as u32;
         sink.event(Event {
             kind: EventKind::Token(K::Entity),
             span: (start..end).into(),
             ..event
-        });
+        })
+        .into_result()?;
         event.span.start = end;
     }
     if !event.span.is_empty() {
-        sink.event(event);
+        sink.event(event).into_result()?;
     }
+    Ok(())
 }
 
-fn emit_inlines<S: Sink>(sink: &mut S, cx: &Context<'_>, lines: &[SourceLine], group: &[Inline]) {
+fn emit_inlines<R: Response, S: Sink<R>>(
+    sink: &mut S,
+    cx: &Context<'_>,
+    lines: &[SourceLine],
+    group: &[Inline],
+) -> Result<(), R::Break> {
     let store = &cx.store;
     for node in group {
         let kind = inline_kind(store, node);
@@ -743,24 +821,23 @@ fn emit_inlines<S: Sink>(sink: &mut S, cx: &Context<'_>, lines: &[SourceLine], g
             && kind == K::Text
             && let Some(first) = memchr::memchr(b'&', source::span_bytes(cx.source, node.span))
         {
-            emit_entities(sink, event, first);
+            emit_entities(sink, event, first)?;
         } else {
-            sink.event(event);
+            sink.event(event).into_result()?;
         }
         if let Some(children) = children {
-            emit_inlines(sink, cx, lines, store.nodes(children));
+            emit_inlines(sink, cx, lines, store.nodes(children))?;
             if let InlineKind::Link(id) | InlineKind::Image(id) = node.kind {
                 link_leaves(
                     cx.source,
                     lines,
                     store.link(id),
                     S::ENTITY_EVENTS,
-                    |kind, span, row| {
-                        sink.event(field(cx, kind, span, row));
-                    },
-                );
+                    |kind, span, row| sink.event(field(cx, kind, span, row)).into_result(),
+                )?;
             }
-            sink.event(end(cx, kind, node.span));
+            sink.event(end(cx, kind, node.span)).into_result()?;
         }
     }
+    Ok(())
 }

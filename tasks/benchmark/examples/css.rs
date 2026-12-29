@@ -11,7 +11,7 @@ use std::{
 };
 
 use mimalloc::MiMalloc;
-use swc_next_css_parser::{Dialect, ParseOptions, parse};
+use swc_next_css_parser::{Dialect, ParseOptions, events, parse};
 use swc_next_formatter::css;
 
 #[global_allocator]
@@ -93,9 +93,13 @@ fn main() {
         let output = css::format(&source, options).unwrap();
         assert!(css::format(&output, options).unwrap() == output);
         measure("parse", source.len(), || {
-            parse(black_box(&source), ParseOptions { dialect }, |event| {
-                black_box(event);
-            });
+            parse(
+                black_box(&source),
+                ParseOptions { dialect },
+                events(|event| {
+                    black_box(event);
+                }),
+            );
         });
         measure("format", source.len(), || {
             black_box(css::format(black_box(&source), options).unwrap());

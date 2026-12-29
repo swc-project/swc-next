@@ -1,4 +1,4 @@
-use super::{Error, Grammar, Interpolation, K, Parser, S, Sink, entity, space, spaces};
+use super::{Error, Grammar, Interpolation, K, Parser, S, entity, space, spaces};
 
 /// How to read a slash immediately before '>' in an unquoted value.
 #[derive(Clone, Copy)]
@@ -68,33 +68,33 @@ pub(super) struct Attributes {
     pub(super) checked_pre: bool,
 }
 
-impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
+impl<'a, E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'a, T> {
     pub(super) fn attributes<G: Grammar>(
         &mut self,
         syntax: AttributeSyntax,
         literal: bool,
-    ) -> Attributes {
+    ) -> Result<Attributes, E> {
         let mut attrs = Attributes::default();
         let mut separated = false;
         loop {
             let before = self.pos;
-            self.whitespace();
+            self.whitespace()?;
             let rest = self.rest();
             if matches!(rest.as_bytes(), [] | [b'<' | b'>', ..] | [b'/', b'>', ..]) {
-                return attrs;
+                return Ok(attrs);
             }
             if !separated && before == self.pos {
-                self.error(Error::InvalidAttribute);
+                self.error(Error::InvalidAttribute)?;
             }
             separated = false;
 
             if syntax.comments && rest.starts_with('/') {
                 if rest.starts_with("//") {
-                    self.take(K::Comment, rest.find(['\r', '\n']).unwrap_or(rest.len()));
+                    self.take(K::Comment, rest.find(['\r', '\n']).unwrap_or(rest.len()))?;
                     continue;
                 }
                 if rest.starts_with("/*") {
-                    self.delimited(K::Comment, 2, "*/", Error::UnterminatedComment);
+                    self.delimited(K::Comment, 2, "*/", Error::UnterminatedComment)?;
                     separated = true;
                     continue;
                 }
@@ -102,15 +102,15 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
 
             // Spread and shorthand attributes have no separate name or '='.
             if rest.starts_with('{') && syntax.braced {
-                self.start(S::Attribute);
-                self.interpolation(Interpolation::Braces);
-                self.end(S::Attribute);
+                self.start(S::Attribute)?;
+                self.interpolation(Interpolation::Braces)?;
+                self.end(S::Attribute)?;
                 continue;
             }
             let name = G::attribute_name(rest);
             if name.is_empty() {
-                self.error(Error::InvalidAttribute);
-                self.take(K::Invalid, 1);
+                self.error(Error::InvalidAttribute)?;
+                self.take(K::Invalid, 1)?;
                 continue;
             }
             let tail = &rest[name.len()..];
@@ -120,22 +120,22 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
             } else {
                 S::Attribute
             };
-            self.start(kind);
-            self.take(K::AttributeName, name.len());
+            self.start(kind)?;
+            self.take(K::AttributeName, name.len())?;
             let tail = tail.as_bytes();
             let gap = spaces(tail);
             let value = if let Some(rest) = tail[gap..].strip_prefix(b"=") {
-                self.take(K::Whitespace, gap);
-                self.take(K::Equals, 1);
+                self.take(K::Whitespace, gap)?;
+                self.take(K::Equals, 1)?;
                 separated = syntax.adjacent_after_value;
-                Some(self.attribute_value(syntax, rest))
+                Some(self.attribute_value(syntax, rest)?)
             } else {
                 if syntax.require_quoted {
-                    self.error(Error::MissingAttributeValue);
+                    self.error(Error::MissingAttributeValue)?;
                 }
                 None
             };
-            self.end(kind);
+            self.end(kind)?;
             if name == "encoding" {
                 attrs.html_annotation = value.is_some_and(super::foreign::html_encoding);
             }
@@ -146,44 +146,44 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
     // Keep each grammar's value syntax visible when dispatching to the
     // quoted scanner. Most values begin with a quote immediately after '='.
     #[inline(always)]
-    fn attribute_value(&mut self, syntax: AttributeSyntax, rest: &[u8]) -> &'a [u8] {
+    fn attribute_value(&mut self, syntax: AttributeSyntax, rest: &[u8]) -> Result<&'a [u8], E> {
         let first = match rest {
             &[quote @ (b'"' | b'\''), ..] => quote,
             _ => {
                 let gap = spaces(rest);
-                self.take(K::Whitespace, gap);
+                self.take(K::Whitespace, gap)?;
                 let bytes = &rest[gap..];
                 if bytes.is_empty() || syntax.ends_unquoted(bytes, false) {
-                    self.error(Error::MissingAttributeValue);
-                    return b"";
+                    self.error(Error::MissingAttributeValue)?;
+                    return Ok(b"");
                 }
                 bytes[0]
             }
         };
-        self.start(S::AttributeValue);
+        self.start(S::AttributeValue)?;
         let value = match first {
             _ if matches!(syntax.interpolation, Some(Interpolation::Angular)) => {
-                self.angular_attribute_value(first)
+                self.angular_attribute_value(first)?
             }
-            b'"' | b'\'' => self.quoted_value(first, syntax.interpolation),
-            b'`' if syntax.backticks => self.quoted_value(first, Some(Interpolation::Template)),
+            b'"' | b'\'' => self.quoted_value(first, syntax.interpolation)?,
+            b'`' if syntax.backticks => self.quoted_value(first, Some(Interpolation::Template))?,
             b'{' if syntax.braced && syntax.interpolation.is_none() => {
                 let start = self.pos;
-                self.interpolation(Interpolation::Braces);
+                self.interpolation(Interpolation::Braces)?;
                 &self.source.as_bytes()[start..self.pos]
             }
             _ => {
                 if syntax.require_quoted {
-                    self.error(Error::UnquotedAttribute);
+                    self.error(Error::UnquotedAttribute)?;
                 }
-                self.unquoted_value(syntax)
+                self.unquoted_value(syntax)?
             }
         };
-        self.end(S::AttributeValue);
-        value
+        self.end(S::AttributeValue)?;
+        Ok(value)
     }
 
-    fn unquoted_value(&mut self, syntax: AttributeSyntax) -> &'a [u8] {
+    fn unquoted_value(&mut self, syntax: AttributeSyntax) -> Result<&'a [u8], E> {
         let start = self.pos;
         let bytes = self.source.as_bytes();
         let mut i = start;
@@ -192,19 +192,23 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                 && let Some(delimiter) = syntax.interpolation
                 && bytes[i..].starts_with(delimiter.open().as_bytes())
             {
-                self.take(K::AttributeText, i - self.pos);
-                self.interpolation(delimiter);
+                self.take(K::AttributeText, i - self.pos)?;
+                self.interpolation(delimiter)?;
                 i = self.pos;
             } else {
                 i += 1;
             }
         }
-        self.take(K::AttributeText, i - self.pos);
-        &bytes[start..i]
+        self.take(K::AttributeText, i - self.pos)?;
+        Ok(&bytes[start..i])
     }
 
-    fn quoted_value(&mut self, quote: u8, interpolation: Option<Interpolation>) -> &'a [u8] {
-        self.take(K::Quote, 1);
+    fn quoted_value(
+        &mut self,
+        quote: u8,
+        interpolation: Option<Interpolation>,
+    ) -> Result<&'a [u8], E> {
+        self.take(K::Quote, 1)?;
         let start = self.pos;
         let source = self.source.as_bytes();
         loop {
@@ -217,26 +221,26 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                 memchr::memchr2(quote, b'&', bytes)
             }
             .unwrap_or(bytes.len());
-            self.take(K::AttributeText, n);
+            self.take(K::AttributeText, n)?;
             let Some(&c) = bytes.get(n) else {
-                self.error(Error::UnterminatedAttribute);
-                return &source[start..self.pos];
+                self.error(Error::UnterminatedAttribute)?;
+                return Ok(&source[start..self.pos]);
             };
             if c == quote {
                 let value = &source[start..self.pos];
-                self.take(K::Quote, 1);
-                return value;
+                self.take(K::Quote, 1)?;
+                return Ok(value);
             }
             if let Some(n) = entity(&bytes[n..]) {
-                self.take(K::Entity, n);
+                self.take(K::Entity, n)?;
             } else if let Some(delimiter) = interpolation
                 && bytes[n..].starts_with(delimiter.open().as_bytes())
             {
-                self.interpolation(delimiter);
+                self.interpolation(delimiter)?;
             } else if c == b'\\' && bytes.get(n + 1).is_some_and(u8::is_ascii) {
-                self.take(K::AttributeText, 2);
+                self.take(K::AttributeText, 2)?;
             } else {
-                self.take(K::AttributeText, 1);
+                self.take(K::AttributeText, 1)?;
             }
         }
     }

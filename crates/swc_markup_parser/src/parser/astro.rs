@@ -1,8 +1,8 @@
 //! Astro front matter, component attributes and markup inside expressions.
 
 use super::{
-    AttributeSyntax, Attributes, Error, Grammar, Interpolation, K, Open, Parser, S, Sink,
-    TagSyntax, TrailingSlash, spaces,
+    AttributeSyntax, Attributes, Error, Grammar, Interpolation, K, Open, Parser, S, TagSyntax,
+    TrailingSlash, spaces,
 };
 use crate::code::{Boundary, Code};
 
@@ -27,17 +27,20 @@ impl Grammar for Astro {
         false
     }
 
-    fn template<T: Sink + ?Sized>(&mut self, p: &mut Parser<'_, '_, T>) -> bool {
+    fn template<E, T: FnMut(crate::Event) -> Result<(), E>>(
+        &mut self,
+        p: &mut Parser<'_, T>,
+    ) -> Result<bool, E> {
         if matches!(p.stack.last(), Some(Open::Expression(_))) {
-            p.astro_code(self);
+            p.astro_code(self)?;
         } else if p.rest().starts_with('{') {
-            p.start(S::Interpolation);
-            p.take(K::Delimiter, 1);
+            p.start(S::Interpolation)?;
+            p.take(K::Delimiter, 1)?;
             p.stack.push(Open::Expression(Code::default()));
         } else {
-            return false;
+            return Ok(false);
         }
-        true
+        Ok(true)
     }
 
     fn directive(_attrs: &mut Attributes, name: &str, _tail: &str) -> bool {
@@ -61,60 +64,60 @@ impl Grammar for Astro {
     }
 }
 
-impl<T: Sink + ?Sized> Parser<'_, '_, T> {
-    pub(super) fn astro(&mut self, root: S) {
+impl<E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'_, T> {
+    pub(super) fn astro(&mut self, root: S) -> Result<(), E> {
         if root == S::Document {
-            self.front_matter();
+            self.front_matter()?;
         }
-        self.children(Astro);
+        self.children(Astro)
     }
 
     /// An Astro expression can alternate between code and element children.
     /// Keep its group stack while parsing each child, including fragments.
-    fn astro_code(&mut self, grammar: &mut Astro) {
+    fn astro_code(&mut self, grammar: &mut Astro) -> Result<(), E> {
         let rest = self.rest();
         let Open::Expression(code) = self.stack.last_mut().unwrap() else {
             unreachable!()
         };
         match code.astro(rest) {
             Boundary::Markup(n) => {
-                self.take(K::Expression, n);
-                self.start_tag(grammar);
+                self.take(K::Expression, n)?;
+                self.start_tag(grammar)?;
             }
             Boundary::End(n) => {
-                self.take(K::Expression, n);
-                self.take(K::Delimiter, 1);
+                self.take(K::Expression, n)?;
+                self.take(K::Delimiter, 1)?;
                 self.pop();
-                self.end(S::Interpolation);
+                self.end(S::Interpolation)?;
             }
             Boundary::Missing => {
-                self.take(K::Invalid, rest.len());
+                self.take(K::Invalid, rest.len())?;
                 // Unwinding at EOF reports the missing closing brace.
             }
         }
+        Ok(())
     }
 
-    fn front_matter(&mut self) {
+    fn front_matter(&mut self) -> Result<(), E> {
         let rest = self.rest();
         let leading = spaces(rest);
         let Some(first) = fence(&rest[leading..]) else {
-            return;
+            return Ok(());
         };
-        self.take(K::Whitespace, leading);
-        self.start(S::FrontMatter);
-        self.take(K::FrontMatterFence, first);
+        self.take(K::Whitespace, leading)?;
+        self.start(S::FrontMatter)?;
+        self.take(K::FrontMatterFence, first)?;
         let body = self.rest();
         for i in memchr::memchr2_iter(b'\r', b'\n', body.as_bytes()) {
             if let Some(len) = fence(&body[i + 1..]) {
-                self.take(K::RawText, i + 1);
-                self.take(K::FrontMatterFence, len);
-                self.end(S::FrontMatter);
-                return;
+                self.take(K::RawText, i + 1)?;
+                self.take(K::FrontMatterFence, len)?;
+                return self.end(S::FrontMatter);
             }
         }
-        self.error(Error::UnterminatedFrontMatter);
-        self.take(K::RawText, body.len());
-        self.end(S::FrontMatter);
+        self.error(Error::UnterminatedFrontMatter)?;
+        self.take(K::RawText, body.len())?;
+        self.end(S::FrontMatter)
     }
 }
 

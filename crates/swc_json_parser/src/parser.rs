@@ -1,6 +1,6 @@
 use smallvec::SmallVec;
 
-use crate::{Error, ErrorKind, Event, EventKind, ParseOptions, Sink, Span};
+use crate::{ErrorKind, Event, EventKind, ParseOptions, Response, Sink, Span};
 
 /// The parent only needs to remember where to resume after a nested value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,24 +31,26 @@ impl State {
     }
 }
 
-pub(super) struct Parser<'src, 'sink, S> {
+pub(super) struct Parser<'src, S, R> {
     pub source: &'src str,
     pub pos: usize,
     pub options: ParseOptions,
-    pub sink: &'sink mut S,
+    pub sink: S,
+    response: std::marker::PhantomData<fn() -> R>,
 }
 
-impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
-    pub fn new(source: &'src str, options: ParseOptions, sink: &'sink mut S) -> Self {
+impl<'src, R: Response, S: Sink<R>> Parser<'src, S, R> {
+    pub fn new(source: &'src str, options: ParseOptions, sink: S) -> Self {
         Self {
             source,
             pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
             options,
             sink,
+            response: std::marker::PhantomData,
         }
     }
 
-    pub fn run(mut self) -> Result<(), Error> {
+    pub fn run(mut self) -> Result<(), R::Break> {
         use EventKind::*;
         use State as St;
 
@@ -136,19 +138,19 @@ impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
                     }
                 }
             }
-            self.sink.event(event);
+            self.sink.event(event).into_result()?;
 
             // The state determines which separator can follow immediately. Leave
             // whitespace, comments and unexpected punctuation to the scanner.
             match state {
                 St::Colon if self.source.as_bytes().get(self.pos) == Some(&b':') => {
-                    self.emit_separator(Colon);
+                    self.emit_separator(Colon)?;
                     state = St::ObjectValue;
                 }
                 St::ArrayNext | St::ObjectNext
                     if self.source.as_bytes().get(self.pos) == Some(&b',') =>
                 {
-                    comma = self.emit_separator(Comma);
+                    comma = self.emit_separator(Comma)?;
                     state = if state == St::ArrayNext {
                         St::ArrayValue
                     } else {
@@ -166,15 +168,20 @@ impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
     }
 
     // The caller has already recognized a one-byte separator.
-    fn emit_separator(&mut self, kind: EventKind) -> Span {
+    fn emit_separator(&mut self, kind: EventKind) -> Result<Span, R::Break> {
         self.pos += 1;
         let span = self.span_from(self.pos - 1);
-        self.sink.event(Event { kind, span });
-        span
+        self.sink.event(Event { kind, span }).into_result()?;
+        Ok(span)
     }
 
     #[cold]
-    pub fn error(&mut self, kind: ErrorKind, span: Span) -> Result<(), Error> {
-        self.sink.error(Error { kind, span })
+    pub fn error(&mut self, kind: ErrorKind, span: Span) -> Result<(), R::Break> {
+        self.sink
+            .event(Event {
+                kind: EventKind::Error(kind),
+                span,
+            })
+            .into_result()
     }
 }

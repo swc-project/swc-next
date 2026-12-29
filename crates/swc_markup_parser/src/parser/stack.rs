@@ -1,4 +1,4 @@
-use super::{ChildNamespace, Error, Namespace, Parser, S, Sink};
+use super::{ChildNamespace, Error, Namespace, Parser, S};
 use crate::{BlockKind, code::Code};
 
 /// Elements change the content model. Non-element frames (including
@@ -29,7 +29,7 @@ impl Context {
     };
 }
 
-impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
+impl<'a, E, T: FnMut(crate::Event) -> Result<(), E>> Parser<'a, T> {
     /// All exits, including implicit end tags and recovery, restore the
     /// parent context before parsing the next child.
     pub(super) fn pop(&mut self) -> Open<'a> {
@@ -40,7 +40,7 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
         frame
     }
 
-    pub(super) fn unwind(&mut self, depth: usize) {
+    pub(super) fn unwind(&mut self, depth: usize) -> Result<(), E> {
         while self.stack.len() > depth {
             let frame = self.pop();
             let kind = match frame {
@@ -50,20 +50,20 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                     ..
                 } => {
                     if !optional {
-                        self.error(Error::UnclosedElement);
+                        self.error(Error::UnclosedElement)?;
                     }
                     S::Element(namespace)
                 }
                 Open::Expression(_) => {
-                    self.error(Error::UnterminatedExpression);
+                    self.error(Error::UnterminatedExpression)?;
                     S::Interpolation
                 }
                 Open::Block(kind) => {
-                    self.error(Error::UnclosedBlock);
+                    self.error(Error::UnclosedBlock)?;
                     S::Block(kind)
                 }
                 Open::Expansion | Open::Case => {
-                    self.error(Error::UnclosedBlock);
+                    self.error(Error::UnclosedBlock)?;
                     if matches!(frame, Open::Case) {
                         S::ExpansionCase
                     } else {
@@ -71,7 +71,8 @@ impl<'a, T: Sink + ?Sized> Parser<'a, '_, T> {
                     }
                 }
             };
-            self.end(kind);
+            self.end(kind)?;
         }
+        Ok(())
     }
 }

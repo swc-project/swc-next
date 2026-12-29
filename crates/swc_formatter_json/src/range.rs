@@ -4,12 +4,12 @@ use swc_next_formatter_host::{
     DocumentProducer, FormatContext, FormatEdit, FormatSession, RangeDocument,
     RangeDocumentProducer, selected_text,
 };
-use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, parse_with, span_text};
+use swc_next_json_parser::{Error, Event, EventKind, ParseOptions, Sink, span_text};
 
 use crate::{
     FormatOptions, Formatter, JsonDocumentProducer, SourceKind, SyntaxOptions, format,
     ignore::{Action, Ignore},
-    missing_value_at_eof,
+    missing_value_at_eof, parse_tokens,
 };
 
 /// An invalid source selection or a failure to parse the JSON document.
@@ -216,7 +216,7 @@ impl Sink for Selector<'_> {
             }
             ObjectEnd | ArrayEnd => self.starts.pop().expect("matched closing delimiter"),
             Key | String | Integer | Number | True | False | Null => event.span.start,
-            Comma | Colon | LineComment | BlockComment | Invalid => return,
+            Comma | Colon | LineComment | BlockComment | Invalid | Error(_) => return,
         };
         let end = event.span.end;
         if self.requested.end <= end && start <= self.requested.start {
@@ -233,7 +233,7 @@ fn select_value(source: &str, requested: Range<u32>) -> Result<Option<Selection<
         outcome: Outcome::Searching,
         ignore: Ignore::default(),
     };
-    if let Err(error) = parse_with(source, ParseOptions::JSONC, &mut selector) {
+    if let Err(error) = parse_tokens(source, ParseOptions::JSONC, &mut selector) {
         if selector.starts.is_empty()
             && !selector.ignore.in_value()
             && missing_value_at_eof(source, error)

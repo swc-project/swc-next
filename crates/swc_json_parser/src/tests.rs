@@ -1,9 +1,14 @@
-use super::{
-    Error, ErrorKind, Event, EventKind, ParseOptions, Sink, Span, parse, parse_with, span_text,
-};
+use super::{Error, ErrorKind, Event, EventKind, ParseOptions, Sink, Span, parse, span_text};
 
 fn validate(source: &str, options: ParseOptions) -> Result<(), ErrorKind> {
-    parse(source, options, |_| {}).map_err(|error| error.kind)
+    parse(
+        source,
+        options,
+        super::events(|event| match event.kind {
+            EventKind::Error(kind) => Err(kind),
+            _ => Ok(()),
+        }),
+    )
 }
 
 #[derive(Default)]
@@ -15,22 +20,24 @@ struct Recording {
 
 impl Sink for Recording {
     fn event(&mut self, event: Event) {
-        self.tokens.push(event);
+        if let EventKind::Error(kind) = event.kind {
+            self.errors.push(Error {
+                kind,
+                span: event.span,
+            });
+        } else {
+            self.tokens.push(event);
+        }
     }
 
     fn escape(&mut self, span: Span, valid: bool) {
         self.escapes.push((span, valid));
     }
-
-    fn error(&mut self, error: Error) -> Result<(), Error> {
-        self.errors.push(error);
-        Ok(())
-    }
 }
 
 fn record(source: &str, options: ParseOptions) -> Recording {
     let mut recording = Recording::default();
-    parse_with(source, options, &mut recording).unwrap();
+    parse(source, options, &mut recording);
     recording
 }
 
@@ -48,6 +55,63 @@ impl Recording {
             .map(|&(span, valid)| (span_text(source, span), valid))
             .collect()
     }
+}
+
+#[test]
+fn early_termination() {
+    use std::ops::ControlFlow::{self, Break, Continue};
+
+    struct FirstEscape(Vec<EventKind>);
+
+    impl Sink<ControlFlow<Span>> for FirstEscape {
+        fn event(&mut self, event: Event) -> ControlFlow<Span> {
+            self.0.push(event.kind);
+            Continue(())
+        }
+
+        fn escape(&mut self, span: Span, _: bool) -> ControlFlow<Span> {
+            Break(span)
+        }
+    }
+
+    let mut sink = FirstEscape(Vec::new());
+    let result = parse(r#"["a\nb"]"#, ParseOptions::JSON, &mut sink);
+    assert_eq!(result, Break((3..5).into()));
+    assert_eq!(sink.0, [EventKind::ArrayStart]);
+
+    let mut sink = FirstEscape(Vec::new());
+    let result = parse(r#"["\q"]"#, ParseOptions::JSON, &mut sink);
+    assert_eq!(result, Break((2..4).into()));
+    assert_eq!(
+        sink.0,
+        [
+            EventKind::ArrayStart,
+            EventKind::Error(ErrorKind::InvalidEscape)
+        ]
+    );
+
+    let source = "[1,";
+    let stop = super::events(|event| match event.kind {
+        EventKind::Comma => Err(event.span),
+        _ => Ok(()),
+    });
+    let result = parse(source, ParseOptions::JSON, stop);
+    assert_eq!(result, Err((2..3).into()));
+
+    let mut seen = Vec::new();
+    let stop = super::events(|event| {
+        if let EventKind::Error(kind) = event.kind {
+            return Err(kind);
+        }
+        seen.push(event.kind);
+        Ok(())
+    });
+    let result = parse("[1,,2]", ParseOptions::JSON, stop);
+    assert_eq!(result, Err(ErrorKind::ExpectedValue));
+    assert_eq!(
+        seen,
+        [EventKind::ArrayStart, EventKind::Integer, EventKind::Comma]
+    );
 }
 
 #[test]
@@ -309,7 +373,17 @@ fn recovery() {
     assert_eq!(result.escapes(source), [("\\u12", false), ("\\n", true)]);
 
     let mut seen = Vec::new();
-    let result = parse("[1,,2]", ParseOptions::JSON, |event| seen.push(event.kind));
-    assert!(result.is_err());
-    assert_eq!(seen, [ArrayStart, Integer, Comma]);
+    let emit = super::events(|event| seen.push(event.kind));
+    parse("[bad,2]", ParseOptions::JSON, emit);
+    assert_eq!(
+        seen,
+        [
+            ArrayStart,
+            Error(ErrorKind::UnexpectedToken),
+            Invalid,
+            Comma,
+            Integer,
+            ArrayEnd
+        ]
+    );
 }

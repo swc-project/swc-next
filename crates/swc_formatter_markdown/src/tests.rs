@@ -1220,7 +1220,7 @@ fn preserve(source: &str) -> String {
         swc_next_markdown_parser::parse(
             source,
             SyntaxOptions::default().parse_options(),
-            |event| match event.kind {
+            swc_next_markdown_parser::events(|event| match event.kind {
                 EventKind::Token(SyntaxKind::Text) => {
                     words.extend(span_text(source, event.span).split_ascii_whitespace())
                 }
@@ -1229,7 +1229,7 @@ fn preserve(source: &str) -> String {
                 }
                 EventKind::Token(SyntaxKind::SoftBreak | SyntaxKind::Blank) => {}
                 kind => events.push(kind),
-            },
+            }),
         );
         (events, words)
     }
