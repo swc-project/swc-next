@@ -156,6 +156,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let name = closing.name(ast);
+        if let Some(source) = self.plain_jsx_tag(name, closing.span(ast), "</", ">") {
+            writer.text(source);
+            return Ok(());
+        }
         let name_span = name.span(ast);
         let span = closing.span(ast);
         let prefix = Span::new(span.start + 1, name_span.start);
@@ -373,6 +377,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(opening)
     }
 
+    /// Borrow a complete tag only if the name still matches the editable AST.
+    fn plain_jsx_tag(
+        &self,
+        name: JsxElementName,
+        span: Span,
+        prefix: &str,
+        suffix: &str,
+    ) -> Option<&'ast str> {
+        let ast = self.ast;
+        let identifier = name.as_jsx_identifier(ast)?;
+        let source = self.source(span);
+        let spelling = source.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        (spelling == ast.get_utf8(identifier.name(ast))).then_some(source)
+    }
+
     fn format_jsx_opening_content(
         &mut self,
         node: JsxOpeningElement,
@@ -380,6 +399,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let ast = self.ast;
         let name = node.name(ast);
+        if node.attributes(ast).is_empty()
+            && node.type_arguments(ast).is_none()
+            && let Some(source) = self.plain_jsx_tag(
+                name,
+                node.span(ast),
+                "<",
+                if node.self_closing(ast) { " />" } else { ">" },
+            )
+        {
+            writer.text(source);
+            return Ok(());
+        }
         let name_span = name.span(ast);
         let arguments = node.type_arguments(ast).map(|arguments| {
             let prefix = self.prepare_type_list_prefix(
@@ -778,6 +809,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let Some(value) = attribute.value(ast) else {
             return self.format_jsx_attribute_name(name, writer);
         };
+        let data = ast.jsx_attribute_value_data(value);
+        if let JsxAttributeValueData::StringLiteral(literal) = data
+            && let Some(source) = self.plain_jsx_attribute(attribute, literal)
+        {
+            writer.text(source);
+            return Ok(());
+        }
         let gap = Span::new(name.span(ast).end, value.span(ast).start);
         let (equals, comments) = self
             .source_delimiter(gap, b'=')
@@ -792,7 +830,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if mode == ContentMode::Verbatim {
             return self.format_remaining_verbatim(value.span(ast), writer);
         }
-        match ast.jsx_attribute_value_data(value) {
+        match data {
             JsxAttributeValueData::StringLiteral(literal) => {
                 self.format_jsx_string(literal, writer)?
             }
@@ -807,6 +845,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
         }
         Ok(())
+    }
+
+    fn plain_jsx_attribute(
+        &self,
+        attribute: JsxAttribute,
+        literal: StringLiteral,
+    ) -> Option<&'ast str> {
+        let ast = self.ast;
+        let raw = ast.get_utf8(literal.raw(ast));
+        // A raw JSX value cannot contain its own delimiter. With the preferred
+        // quotes, only entities and physical newlines can change its spelling.
+        let preferred = matches!(
+            (self.options.jsx_quote_style, raw.as_bytes()),
+            (QuoteStyle::Double, [b'"', .., b'"']) | (QuoteStyle::Single, [b'\'', .., b'\''])
+        );
+        if !preferred || memchr::memchr3(b'&', b'\r', b'\n', raw.as_bytes()).is_some() {
+            return None;
+        }
+
+        // Check both spellings against the AST, which may have been edited.
+        let name = attribute.name(ast).as_jsx_identifier(ast)?;
+        let source = self.source(attribute.span(ast));
+        let value = source
+            .strip_prefix(ast.get_utf8(name.name(ast)))?
+            .strip_prefix('=')?;
+        (value == raw).then_some(source)
     }
 
     fn format_jsx_string(
@@ -1190,7 +1254,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 /// entity must keep the same opening layout on the next formatting pass.
 fn jsx_attribute_has_lf(raw: &str) -> bool {
     raw.contains('\n')
-        || raw.split("&#").skip(1).any(|entity| {
+        || raw.split('&').skip(1).any(|entity| {
+            let Some(entity) = entity.strip_prefix('#') else {
+                return false;
+            };
             let Some((digits, _)) = entity.split_once(';') else {
                 return false;
             };

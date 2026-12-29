@@ -610,7 +610,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let key = head.key;
         let access = head.access;
         let comments = self.member_gap_comments(gap);
-        let mut punctuation = match key {
+        let punctuation = match key {
             MemberKey::Computed(expression) => {
                 let optional = if access == AccessKind::Optional {
                     let start = self
@@ -643,29 +643,58 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 MemberPunctuation::Static {
                     key: identifier,
                     operator: Span::new(start, start + token.len() as u32),
-                    key_gap: (self.has_suppression
-                        && self.content_mode(
-                            &comments[comments.partition_point(|comment| {
-                                comment.span.end <= start + token.len() as u32
-                            })..],
-                        ) == ContentMode::Verbatim)
-                        .then_some(Span::new(start + token.len() as u32, property_span.start)),
+                    key_gap: None,
                 }
             }
         };
+        let source = SourceMember {
+            object,
+            property_span,
+            punctuation,
+            access,
+            receiver_mode: ContentMode::Formatted,
+            key_mode: ContentMode::Formatted,
+        };
+        if self.has_suppression {
+            Ok(self.apply_member_suppression(head, comments, source))
+        } else {
+            Ok(PreparedMember::Formatted(source))
+        }
+    }
+
+    #[cold]
+    fn apply_member_suppression(
+        &self,
+        head: &MemberHead,
+        comments: &'ast [Comment],
+        mut source: SourceMember,
+    ) -> PreparedMember<'ast> {
+        let object = source.object;
+        let property_span = source.property_span;
+        let punctuation = &mut source.punctuation;
         let key_boundary = match punctuation {
             MemberPunctuation::Computed { brackets, .. } => brackets.start,
-            MemberPunctuation::Static { operator, .. } => operator.start,
+            MemberPunctuation::Static {
+                operator, key_gap, ..
+            } => {
+                let tail = &comments
+                    [comments.partition_point(|comment| comment.span.end <= operator.end)..];
+                if self.content_mode(tail) == ContentMode::Verbatim {
+                    *key_gap = Some(Span::new(operator.end, property_span.start));
+                }
+                operator.start
+            }
         };
-        let content_comments = if self.has_suppression {
-            self.member_receiver_comments(object, property_span.start, comments)
-        } else {
-            comments
-        };
-        let content = self.member_content(key, key_boundary, property_span.start, content_comments);
+        let content_comments = self.member_receiver_comments(object, property_span.start, comments);
+        let content = self.member_content(
+            head.key,
+            key_boundary,
+            property_span.start,
+            content_comments,
+        );
         let MemberContent::Formatted { receiver, mut key } = content else {
-            return Ok(PreparedMember::Verbatim(VerbatimMember {
-                node: member,
+            return PreparedMember::Verbatim(VerbatimMember {
+                node: head.node,
                 frame: if self.line_breaks(object.span(self.ast).end, punctuation.operator().start)
                     != 0
                 {
@@ -675,12 +704,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 } else {
                     MemberCalleeFrame::Inline
                 },
-            }));
+            });
         };
-        if self.has_suppression
-            && let MemberPunctuation::Computed {
-                brackets, opening, ..
-            } = &mut punctuation
+        if let MemberPunctuation::Computed {
+            brackets, opening, ..
+        } = punctuation
         {
             let after_opening = &comments
                 [comments.partition_point(|comment| comment.span.end <= brackets.start + 1)..];
@@ -695,14 +723,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .trailing_content_mode(Span::new(property_span.end, brackets.end - 1), true);
             }
         }
-        Ok(PreparedMember::Formatted(SourceMember {
-            object,
-            property_span,
-            punctuation,
-            access,
-            receiver_mode: receiver,
-            key_mode: key,
-        }))
+        source.receiver_mode = receiver;
+        source.key_mode = key;
+        PreparedMember::Formatted(source)
     }
 
     fn verbatim_member_prefix(&self, operator: u32) -> &'ast str {
@@ -751,11 +774,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         tail: Option<ExpressionTail<'ast>>,
     ) -> MemberBoundary<'ast> {
         let operator = member.operator_span();
-        let computed = member.is_computed();
         let object_end = member.object.span(self.ast).end;
         let source_end = tail.as_ref().map_or(object_end, |tail| tail.source_end);
         let gap = Span::new(source_end, member.property_span.start);
         let comments = self.member_gap_comments(gap);
+        if comments.is_empty() {
+            return MemberBoundary {
+                before: self.prepare_comment_boundary(comments, source_end, operator.start),
+                after: comments,
+                owns_lookup_comments: false,
+                next_start: operator.start,
+                has_boundary_comments: false,
+            };
+        }
+        let computed = member.is_computed();
         let before = self.member_lookup_comments(comments, operator.start, computed);
         let owns_lookup_comments = !computed && self.member_lookup_starts_line(source_end, before);
         let after = &comments[before.len()..];
@@ -763,7 +795,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             MemberPunctuation::Computed { brackets, .. } => comments
                 .first()
                 .is_some_and(|comment| comment.span.end <= brackets.start),
-            MemberPunctuation::Static { .. } => !comments.is_empty(),
+            MemberPunctuation::Static { .. } => true,
         };
         let move_lines = before
             .iter()
@@ -788,6 +820,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: &MemberBoundary<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
+        if boundary.before.is_empty() {
+            return Ok(());
+        }
         let before = boundary.before.pending(&self.comments);
         self.format_comment_boundary(&before, writer)
     }
@@ -853,7 +888,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     let source =
                         self.format_delimited_source_gap(*gap, DelimitedFollowing::Node, writer)?;
                     source.following.write(writer, FlatSeparator::Empty, |_| {});
-                } else {
+                } else if !boundary.after.is_empty() {
                     let after = self.comments.claim_pending(boundary.after)?;
                     if let Some(first) = after.first() {
                         self.comment_gap(operator.end, first.span.start, writer);
@@ -909,21 +944,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> MemberContent {
         let mut receiver = ContentMode::Formatted;
         let mut key_mode = ContentMode::Formatted;
-        if !self.has_suppression {
-            return MemberContent::Formatted {
-                receiver,
-                key: key_mode,
-            };
-        }
         if let MemberKey::Static(StaticMemberKey::Private(private)) = key {
-            let mut receiver = ContentMode::Formatted;
-            let mut key = ContentMode::Formatted;
             let split = comments.partition_point(|comment| comment.span.end <= key_boundary);
             for position in self.suppression_positions(&comments[..split], key_boundary) {
                 match position {
-                    crate::formatter::comments::InputPlacement::Leading => {
-                        key = ContentMode::Verbatim
-                    }
+                    InputPlacement::Leading => key_mode = ContentMode::Verbatim,
                     _ => receiver = ContentMode::Verbatim,
                 }
             }
@@ -931,13 +956,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 self.suppression_positions(&comments[split..], private.span(self.ast).start)
             {
                 match position {
-                    crate::formatter::comments::InputPlacement::Trailing => {
-                        receiver = ContentMode::Verbatim
-                    }
-                    _ => key = ContentMode::Verbatim,
+                    InputPlacement::Trailing => receiver = ContentMode::Verbatim,
+                    _ => key_mode = ContentMode::Verbatim,
                 }
             }
-            return MemberContent::Formatted { receiver, key };
+            return MemberContent::Formatted {
+                receiver,
+                key: key_mode,
+            };
         }
         for (run, position) in self.suppressed_comment_runs(comments, key_start) {
             match position {

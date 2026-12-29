@@ -595,6 +595,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    #[cold]
     pub(super) fn decorator_expression_is_unparenthesized(&self, mut data: ExprData) -> bool {
         if let ExprData::ChainExpression(chain) = data {
             data = self.ast.expr_data(chain.expression(self.ast));

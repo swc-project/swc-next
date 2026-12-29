@@ -36,7 +36,7 @@ pub(in crate::formatter) use self::for_initializer::ForInitializerGrammar;
 pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
 
 use self::assignment::AssignmentParent;
-use self::binary::{BinaryLayout, BinaryLike, BinaryOperatorKind, OperandSide};
+use self::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
 use self::conditional::{ConditionalChain, ConditionalEnvelope};
 use self::parentheses::{
     ExpressionContent, ExpressionEntry, Grouping, OrdinaryExpressionEntry, PlannedExpressionEntry,
@@ -839,17 +839,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        self.format_expression_with_leading_comments_and_raw_end(
-            expression,
-            NodeHead {
-                comments: &[],
-                content_start: expression.span(self.ast).start,
-                layout: CommentRunLayout::Leading(expression.span(self.ast).start),
-                gap_end: None,
-            },
-            context,
-            writer,
-        )
+        self.format_expression_prepared_output(expression, None, context, writer)
     }
 
     fn format_expression_prepared_output(
@@ -1391,6 +1381,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    #[cold]
     fn expression_has_declaration_head(&self, mut data: ExprData, mode: ContentMode) -> bool {
         if mode == ContentMode::Verbatim {
             return self.copied_expression_has_declaration_head(data);
@@ -1493,6 +1484,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.resolve_expression_parentheses(data, position, mode, None)
     }
 
+    #[inline(always)]
     fn resolve_expression_parentheses(
         &self,
         data: ExprData,
@@ -1500,82 +1492,88 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         mode: ContentMode,
         protected_head: Option<u32>,
     ) -> Option<bool> {
-        if mode == ContentMode::Formatted
-            && matches!(
-                position,
-                ExpressionPosition::ForInitializer {
-                    parentheses: true,
-                    ..
-                } | ExpressionPosition::ForInInitializer
-            )
-        {
-            // An opaque source pair already supplies this header's grammar boundary.
-            return Some(match data {
-                ExprData::ParenthesizedExpression(_) => false,
-                ExprData::IdentifierReference(_) => {
-                    !matches!(position, ExpressionPosition::ForInInitializer)
+        // Resolve context-specific grammar before classifying plain primaries.
+        // Lexical head protection is handled by the caller.
+        match position {
+            ExpressionPosition::ForInitializer {
+                parentheses: true, ..
+            }
+            | ExpressionPosition::ForInInitializer
+                if mode == ContentMode::Formatted =>
+            {
+                // An opaque source pair already supplies the header's boundary.
+                return Some(match data {
+                    ExprData::ParenthesizedExpression(_) => false,
+                    ExprData::IdentifierReference(_) => {
+                        !matches!(position, ExpressionPosition::ForInInitializer)
+                    }
+                    _ => true,
+                });
+            }
+            ExpressionPosition::Decorator => {
+                // An ignored source pair already satisfies decorator grammar.
+                return Some(
+                    !(mode == ContentMode::Verbatim
+                        && matches!(data, ExprData::ParenthesizedExpression(_)))
+                        && !self.decorator_expression_is_unparenthesized(data),
+                );
+            }
+            ExpressionPosition::MemberObject(_) | ExpressionPosition::MemberAssignmentObject => {
+                if let ExprData::NumericLiteral(number) = data {
+                    return Some(
+                        Grouping::Preferred(number.span(self.ast).start)
+                            .resolve(self, protected_head),
+                    );
                 }
-                _ => true,
-            });
+            }
+            ExpressionPosition::Statement(StringStatement::Parenthesized)
+                if mode == ContentMode::Formatted && matches!(data, ExprData::StringLiteral(_)) =>
+            {
+                return Some(true);
+            }
+            _ => {}
         }
-        if matches!(position, ExpressionPosition::Decorator) {
-            // An ignored source pair already satisfies decorator grammar.
-            return Some(
-                !(mode == ContentMode::Verbatim
-                    && matches!(data, ExprData::ParenthesizedExpression(_)))
-                    && !self.decorator_expression_is_unparenthesized(data),
-            );
-        }
-        // Resolve primary expressions before inspecting child operators or
-        // right edges. Lexical head protection is handled by the caller.
-        match data {
+        if matches!(
+            data,
             ExprData::IdentifierReference(_)
-            | ExprData::ThisExpression(_)
-            | ExprData::Super(_)
-            | ExprData::MetaProperty(_)
-            | ExprData::PrivateIdentifier(_)
-            | ExprData::BooleanLiteral(_)
-            | ExprData::NullLiteral(_)
-            | ExprData::BigIntLiteral(_)
-            | ExprData::ArrayExpression(_)
-            | ExprData::TemplateLiteral(_)
-            | ExprData::RegExpLiteral(_) => Some(false),
-            ExprData::ObjectExpression(object)
-                if self.fragment_boundary.requires_parentheses(object) =>
-            {
-                Some(true)
-            }
-            // Only these two positions need to inspect the head of a call or lookup.
-            ExprData::MemberExpression(_)
-            | ExprData::CallExpression(_)
-            | ExprData::ImportExpression(_)
-                if !matches!(
-                    position,
-                    ExpressionPosition::NewCallee | ExpressionPosition::ExportDefault
-                ) =>
-            {
-                Some(false)
-            }
-            ExprData::NumericLiteral(number) => Some(match position {
-                ExpressionPosition::MemberObject(_)
-                | ExpressionPosition::MemberAssignmentObject => {
-                    Grouping::Preferred(number.span(self.ast).start).resolve(self, protected_head)
-                }
-                _ => false,
-            }),
-            ExprData::StringLiteral(_) => Some(
-                mode == ContentMode::Formatted
-                    && matches!(
-                        position,
-                        ExpressionPosition::Statement(StringStatement::Parenthesized)
-                    ),
-            ),
-            _ => self
-                .compound_expression_grouping(data, position, mode)
-                .map(|rule| rule.resolve(self, protected_head)),
+                | ExprData::ThisExpression(_)
+                | ExprData::Super(_)
+                | ExprData::MetaProperty(_)
+                | ExprData::PrivateIdentifier(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::ArrayExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::RegExpLiteral(_)
+        ) {
+            return Some(false);
         }
+        if let ExprData::ObjectExpression(object) = data
+            && self.fragment_boundary.requires_parentheses(object)
+        {
+            return Some(true);
+        }
+        // Only these two positions need to inspect the head of a call or lookup.
+        if !matches!(
+            position,
+            ExpressionPosition::NewCallee | ExpressionPosition::ExportDefault
+        ) && matches!(
+            data,
+            ExprData::MemberExpression(_)
+                | ExprData::CallExpression(_)
+                | ExprData::ImportExpression(_)
+        ) {
+            return Some(false);
+        }
+        self.compound_expression_grouping(data, position, mode)
+            .map(|rule| rule.resolve(self, protected_head))
     }
 
+    // Keep the larger operator and operand checks off the primary expression path.
+    #[inline(never)]
     fn compound_expression_grouping(
         &self,
         data: ExprData,
@@ -2267,30 +2265,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 return self
                     .format_call(call, context, writer)
                     .map(ExpressionOutput::closed);
-            }
-            ExprData::BinaryExpression(node) => {
-                return self.format_binary_output(
-                    BinaryLike {
-                        left: node.left(self.ast),
-                        right: node.right(self.ast),
-                        operator: BinaryOperatorKind::Binary(node.operator(self.ast)),
-                    },
-                    context,
-                    BinaryLayout::Grouped,
-                    writer,
-                );
-            }
-            ExprData::LogicalExpression(node) => {
-                return self.format_binary_output(
-                    BinaryLike {
-                        left: node.left(self.ast),
-                        right: node.right(self.ast),
-                        operator: BinaryOperatorKind::Logical(node.operator(self.ast)),
-                    },
-                    context,
-                    BinaryLayout::Grouped,
-                    writer,
-                );
             }
             ExprData::AssignmentExpression(assignment) => {
                 return self.format_assignment_with_raw_end(assignment, context, writer);

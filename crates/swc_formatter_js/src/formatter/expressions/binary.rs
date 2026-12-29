@@ -1049,19 +1049,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         context: ExpressionContext<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if context.content_mode == ContentMode::Verbatim {
-            // Formatted source preparation does not replace the actual ignored owner.
-            return self.format_expression_output(owner.expression, context, writer);
-        }
-        match owner.prepared.take() {
-            Some(content) => self.format_expression_prepared_output(
-                owner.expression,
-                Some(content),
-                context,
-                writer,
-            ),
-            None => self.format_expression_output(owner.expression, context, writer),
-        }
+        // A prepared operand cannot replace an ignored source expression.
+        let prepared = if context.is_verbatim() {
+            None
+        } else {
+            owner.prepared.take()
+        };
+        self.format_expression_prepared_output(owner.expression, prepared, context, writer)
     }
 
     fn format_binary_continuation(
