@@ -110,37 +110,42 @@ pub(super) enum Eval<'a> {
     Never,
 }
 
-/// Zero-cost abstraction for optional `decide_branches` subexpression memoization
-/// inside `Reduction::eval_cached`.
-trait EvalCache: Copy {
-    fn contains_never(self, node: NodeId) -> bool;
-    fn contains_pending(self, node: NodeId) -> bool;
-}
-
+/// Runtime flags for `Reduction::eval` so all evaluation modes share
+/// one monomorphized implementation.
 #[derive(Clone, Copy)]
-struct NoCache;
+pub(super) struct EvalMode(u8);
 
-impl EvalCache for NoCache {
-    #[inline(always)]
-    fn contains_never(self, _node: NodeId) -> bool {
-        false
+impl EvalMode {
+    const CALL_MAY_BECOME_CONSTANT: u8 = 1 << 0;
+    const ALLOW_IIFE_PARAMS: u8 = 1 << 1;
+    const INCLUDE_DORMANT: u8 = 1 << 2;
+
+    #[inline]
+    pub(super) const fn new(
+        call_may_become_constant: bool,
+        allow_iife_params: bool,
+        include_dormant: bool,
+    ) -> Self {
+        Self(
+            (call_may_become_constant as u8)
+                | ((allow_iife_params as u8) << 1)
+                | ((include_dormant as u8) << 2),
+        )
     }
 
-    #[inline(always)]
-    fn contains_pending(self, _node: NodeId) -> bool {
-        false
-    }
-}
-
-impl EvalCache for &super::dead_code::BranchCache {
-    #[inline(always)]
-    fn contains_never(self, node: NodeId) -> bool {
-        super::dead_code::BranchCache::contains_never(self, node)
+    #[inline]
+    const fn call_may_become_constant(self) -> bool {
+        self.0 & Self::CALL_MAY_BECOME_CONSTANT != 0
     }
 
-    #[inline(always)]
-    fn contains_pending(self, node: NodeId) -> bool {
-        super::dead_code::BranchCache::contains_pending(self, node)
+    #[inline]
+    const fn allow_iife_params(self) -> bool {
+        self.0 & Self::ALLOW_IIFE_PARAMS != 0
+    }
+
+    #[inline]
+    const fn include_dormant(self) -> bool {
+        self.0 & Self::INCLUDE_DORMANT != 0
     }
 }
 
@@ -1021,7 +1026,13 @@ impl Reduction {
             && let Some((_, value)) = self.inlinable_function(ast, context, declarations, symbol)
         {
             value.map_or(Eval::Constant(Value::Undefined), |value| {
-                self.eval::<false, false, false>(ast, context, declarations, value)
+                self.eval(
+                    ast,
+                    context,
+                    declarations,
+                    value,
+                    EvalMode::new(false, false, false),
+                )
             })
         } else {
             Eval::Never
@@ -1204,51 +1215,31 @@ impl Reduction {
         .flatten()
     }
 
+    /// Single-pass evaluation of a `CallExpression` classified by
+    /// `classify_potential_constant_call` during `eval`.
     #[cold]
     #[inline(never)]
-    fn eval_call_reduced<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
+    fn eval_call<'a>(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
         target: PotentialConstantCall,
-    ) -> Eval<'a> {
-        self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-            ast,
-            context,
-            declarations,
-            call,
-            target,
-        )
-    }
-
-    /// Single-pass evaluation of a `CallExpression` classified by
-    /// `classify_potential_constant_call` during `eval::<true, ...>`.
-    fn eval_call<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
-        &self,
-        ast: &Ast<'a>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-        call: CallExpression,
-        target: PotentialConstantCall,
+        mode: EvalMode,
     ) -> Eval<'a> {
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
         let mut small_args = [Value::Undefined; 4];
         let mut large_args = Vec::new();
         let mut saw_pending = false;
+        let arg_mode = EvalMode::new(true, mode.allow_iife_params(), mode.include_dormant());
         for (index, id) in arguments.iter().enumerate() {
             let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id))
             else {
                 return Eval::Never;
             };
-            match self.eval::<true, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                ast,
-                context,
-                declarations,
-                argument,
-            ) {
+            match self.eval_cached(ast, context, declarations, argument, arg_mode, None) {
                 Eval::Constant(val) => {
                     if !saw_pending {
                         if arg_len <= 4 {
@@ -1483,18 +1474,16 @@ impl Reduction {
             && self.record_candidate_reads.contains(object.node_id())
     }
 
-    #[inline]
-    pub(super) fn may_inline_identifier<
-        const ALLOW_IIFE_PARAMS: bool,
-        const INCLUDE_DORMANT: bool,
-    >(
+    pub(super) fn may_inline_identifier(
         &self,
         context: &Context<'_, '_>,
         node: NodeId,
+        allow_iife_params: bool,
+        include_dormant: bool,
     ) -> bool {
-        let allow_params = ALLOW_IIFE_PARAMS && context.options.iife_params;
+        let allow_params = allow_iife_params && context.options.iife_params;
         let has_candidates =
-            self.has_inline_candidates || (INCLUDE_DORMANT && self.dormant_written.is_some());
+            self.has_inline_candidates || (include_dormant && self.dormant_written.is_some());
         if !has_candidates && !allow_params {
             return false;
         }
@@ -1502,7 +1491,7 @@ impl Reduction {
             if self.inline_candidate_reads.contains(node) {
                 return true;
             }
-            if !allow_params && !(INCLUDE_DORMANT && self.dormant_written.is_some()) {
+            if !allow_params && !(include_dormant && self.dormant_written.is_some()) {
                 return false;
             }
         }
@@ -1514,7 +1503,7 @@ impl Reduction {
             return false;
         };
         (!context.options.dead_code && self.inline_candidate_symbols.contains(symbol))
-            || (INCLUDE_DORMANT
+            || (include_dormant
                 && self
                     .dormant_written
                     .as_ref()
@@ -1528,25 +1517,16 @@ impl Reduction {
     /// Evaluates `expr` in a single pass, reporting whether it is currently a
     /// constant, may become constant once more bindings are inlined, or can
     /// never become constant.
-    pub(super) fn eval<
-        'a,
-        const CALL_MAY_BECOME_CONSTANT: bool,
-        const ALLOW_IIFE_PARAMS: bool,
-        const INCLUDE_DORMANT: bool,
-    >(
+    #[inline]
+    pub(super) fn eval<'a>(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         expr: Expr,
+        mode: EvalMode,
     ) -> Eval<'a> {
-        self.eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, _>(
-            ast,
-            context,
-            declarations,
-            expr,
-            NoCache,
-        )
+        self.eval_cached(ast, context, declarations, expr, mode, None)
     }
 
     /// Evaluates `expr` during `decide_branches`, consulting `cache` for
@@ -1562,33 +1542,35 @@ impl Reduction {
         expr: Expr,
         cache: &super::dead_code::BranchCache,
     ) -> Eval<'a> {
-        self.eval_cached::<false, false, false, _>(ast, context, declarations, expr, cache)
+        self.eval_cached(
+            ast,
+            context,
+            declarations,
+            expr,
+            EvalMode::new(false, false, false),
+            Some(cache),
+        )
     }
 
-    fn eval_cached<
-        'a,
-        const CALL_MAY_BECOME_CONSTANT: bool,
-        const ALLOW_IIFE_PARAMS: bool,
-        const INCLUDE_DORMANT: bool,
-        C: EvalCache,
-    >(
+    fn eval_cached<'a>(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         expr: Expr,
-        cache: C,
+        mode: EvalMode,
+        cache: Option<&super::dead_code::BranchCache>,
     ) -> Eval<'a> {
         let options = context.options;
         match ast.expr_data(expr) {
-            ExprData::ParenthesizedExpression(parenthesized) => self
-                .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
-                    ast,
-                    context,
-                    declarations,
-                    parenthesized.expression(ast),
-                    cache,
-                ),
+            ExprData::ParenthesizedExpression(parenthesized) => self.eval_cached(
+                ast,
+                context,
+                declarations,
+                parenthesized.expression(ast),
+                mode,
+                cache,
+            ),
             ExprData::StringLiteral(literal) => {
                 Eval::Constant(Value::String(ast.get_wtf8(literal.value(ast))))
             }
@@ -1608,17 +1590,15 @@ impl Reduction {
                 {
                     return Eval::Constant(constant.value(ast));
                 }
-                let may_inline = if CALL_MAY_BECOME_CONSTANT {
-                    if ALLOW_IIFE_PARAMS
-                        && declarations.iife_calls.is_empty()
-                        && !self.moved.has_may_move()
-                    {
-                        self.may_inline_identifier::<false, INCLUDE_DORMANT>(context, node)
-                    } else {
-                        self.may_inline_identifier::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                            context, node,
-                        )
-                    }
+                let may_inline = if mode.call_may_become_constant() {
+                    let allow_iife_params = mode.allow_iife_params()
+                        && (!declarations.iife_calls.is_empty() || self.moved.has_may_move());
+                    self.may_inline_identifier(
+                        context,
+                        node,
+                        allow_iife_params,
+                        mode.include_dormant(),
+                    )
                 } else {
                     self.has_inline_candidates && self.inline_candidate_reads.contains(node)
                 };
@@ -1655,16 +1635,12 @@ impl Reduction {
                 if operator == UnaryOperator::Delete {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval_cached::<
-                        CALL_MAY_BECOME_CONSTANT,
-                        ALLOW_IIFE_PARAMS,
-                        INCLUDE_DORMANT,
-                        C,
-                    >(
+                    match self.eval_cached(
                         ast,
                         context,
                         declarations,
                         unary.argument(ast),
+                        mode,
                         cache,
                     ) {
                         Eval::Constant(argument) => {
@@ -1681,26 +1657,23 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval_cached::<
-                        CALL_MAY_BECOME_CONSTANT,
-                        ALLOW_IIFE_PARAMS,
-                        INCLUDE_DORMANT,
-                        C,
-                    >(ast, context, declarations, binary.left(ast), cache)
-                    {
+                    match self.eval_cached(
+                        ast,
+                        context,
+                        declarations,
+                        binary.left(ast),
+                        mode,
+                        cache,
+                    ) {
                         Eval::Never => Eval::Never,
                         Eval::Pending => {
                             if matches!(
-                                self.eval_cached::<
-                                    CALL_MAY_BECOME_CONSTANT,
-                                    ALLOW_IIFE_PARAMS,
-                                    INCLUDE_DORMANT,
-                                    C,
-                                >(
+                                self.eval_cached(
                                     ast,
                                     context,
                                     declarations,
                                     binary.right(ast),
+                                    mode,
                                     cache,
                                 ),
                                 Eval::Never
@@ -1711,16 +1684,12 @@ impl Reduction {
                             }
                         }
                         Eval::Constant(left) => {
-                            match self.eval_cached::<
-                                CALL_MAY_BECOME_CONSTANT,
-                                ALLOW_IIFE_PARAMS,
-                                INCLUDE_DORMANT,
-                                C,
-                            >(
+                            match self.eval_cached(
                                 ast,
                                 context,
                                 declarations,
                                 binary.right(ast),
+                                mode,
                                 cache,
                             ) {
                                 Eval::Constant(right) => Value::binary(ast, operator, left, right)
@@ -1734,33 +1703,24 @@ impl Reduction {
                 }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                let id = expr.node_id();
-                if cache.contains_never(id) {
-                    return Eval::Never;
+                if let Some(cache) = cache {
+                    let id = expr.node_id();
+                    if cache.contains_never(id) {
+                        return Eval::Never;
+                    }
+                    if cache.contains_pending(id) {
+                        return Eval::Pending;
+                    }
                 }
-                if cache.contains_pending(id) {
-                    return Eval::Pending;
-                }
-                match self
-                    .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
-                        ast,
-                        context,
-                        declarations,
-                        logical.left(ast),
-                        cache,
-                    ) {
+                match self.eval_cached(ast, context, declarations, logical.left(ast), mode, cache) {
                     Eval::Constant(left) => match keeps_left(logical.operator(ast), left) {
                         Some(true) => Eval::Constant(left),
-                        Some(false) => self.eval_cached::<
-                            CALL_MAY_BECOME_CONSTANT,
-                            ALLOW_IIFE_PARAMS,
-                            INCLUDE_DORMANT,
-                            C,
-                        >(
+                        Some(false) => self.eval_cached(
                             ast,
                             context,
                             declarations,
                             logical.right(ast),
+                            mode,
                             cache,
                         ),
                         None => Eval::Never,
@@ -1769,44 +1729,38 @@ impl Reduction {
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                let id = expr.node_id();
-                if cache.contains_never(id) {
-                    return Eval::Never;
+                if let Some(cache) = cache {
+                    let id = expr.node_id();
+                    if cache.contains_never(id) {
+                        return Eval::Never;
+                    }
+                    if cache.contains_pending(id) {
+                        return Eval::Pending;
+                    }
                 }
-                if cache.contains_pending(id) {
-                    return Eval::Pending;
-                }
-                match self
-                    .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
-                        ast,
-                        context,
-                        declarations,
-                        conditional.test(ast),
-                        cache,
-                    ) {
+                match self.eval_cached(
+                    ast,
+                    context,
+                    declarations,
+                    conditional.test(ast),
+                    mode,
+                    cache,
+                ) {
                     Eval::Constant(test) => match test.to_boolean() {
-                        Some(true) => self.eval_cached::<
-                            CALL_MAY_BECOME_CONSTANT,
-                            ALLOW_IIFE_PARAMS,
-                            INCLUDE_DORMANT,
-                            C,
-                        >(
+                        Some(true) => self.eval_cached(
                             ast,
                             context,
                             declarations,
                             conditional.consequent(ast),
+                            mode,
                             cache,
                         ),
-                        Some(false) => self.eval_cached::<
-                            CALL_MAY_BECOME_CONSTANT,
-                            ALLOW_IIFE_PARAMS,
-                            INCLUDE_DORMANT,
-                            C,
-                        >(
+                        Some(false) => self.eval_cached(
                             ast,
                             context,
                             declarations,
                             conditional.alternate(ast),
+                            mode,
                             cache,
                         ),
                         None => Eval::Never,
@@ -1821,23 +1775,7 @@ impl Reduction {
                     && let Some(target) =
                         self.classify_potential_constant_call(ast, context, declarations, call)
                 {
-                    if CALL_MAY_BECOME_CONSTANT {
-                        self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                            ast,
-                            context,
-                            declarations,
-                            call,
-                            target,
-                        )
-                    } else {
-                        self.eval_call_reduced::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                            ast,
-                            context,
-                            declarations,
-                            call,
-                            target,
-                        )
-                    }
+                    self.eval_call(ast, context, declarations, call, target, mode)
                 } else {
                     Eval::Never
                 }
@@ -1859,13 +1797,7 @@ impl Reduction {
                 let mut evaluated = 0usize;
                 let value = |expr| {
                     evaluated += 1;
-                    match self.eval_cached::<
-                        CALL_MAY_BECOME_CONSTANT,
-                        ALLOW_IIFE_PARAMS,
-                        INCLUDE_DORMANT,
-                        C,
-                    >(ast, context, declarations, expr, cache)
-                    {
+                    match self.eval_cached(ast, context, declarations, expr, mode, cache) {
                         Eval::Constant(value) => Some(value),
                         Eval::Pending => {
                             saw_pending = true;
@@ -1882,16 +1814,12 @@ impl Reduction {
                     None if saw_pending
                         && template.expressions(ast).iter().skip(evaluated).all(|id| {
                             !matches!(
-                                self.eval_cached::<
-                                    CALL_MAY_BECOME_CONSTANT,
-                                    ALLOW_IIFE_PARAMS,
-                                    INCLUDE_DORMANT,
-                                    C,
-                                >(
+                                self.eval_cached(
                                     ast,
                                     context,
                                     declarations,
                                     ast.get_node_in_sub_range(id),
+                                    mode,
                                     cache,
                                 ),
                                 Eval::Never
@@ -1911,11 +1839,12 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return Eval::Never;
                 }
-                self.eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
+                self.eval_cached(
                     ast,
                     context,
                     declarations,
                     ast.get_node_in_sub_range(last),
+                    mode,
                     cache,
                 )
             }

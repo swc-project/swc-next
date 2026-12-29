@@ -1507,9 +1507,7 @@ impl Compressor {
                 }
             } else {
                 if buffers.pure_unsorted {
-                    buffers
-                        .pure
-                        .sort_unstable_by_key(|&(start, index, _)| (start, index));
+                    super::sort_by_u32_key(&mut buffers.pure, |&(start, _, _)| start);
                     buffers.pure_unsorted = false;
                 }
                 // A sequence that ends with a value that moved from earlier code has

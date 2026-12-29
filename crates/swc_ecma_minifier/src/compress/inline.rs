@@ -1062,8 +1062,12 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
         .iter()
         .map(|candidate| candidate.private)
         .collect();
-    let mut by_use: Vec<usize> = (0..candidates.len()).collect();
-    by_use.sort_unstable_by_key(|&index| candidates[index].use_extent.start);
+    let mut by_use: Vec<u64> = candidates
+        .iter()
+        .enumerate()
+        .map(|(index, candidate)| (u64::from(candidate.use_extent.start) << 32) | (index as u64))
+        .collect();
+    by_use.sort_unstable();
     // Each round finds the candidates one more level out.
     loop {
         let mut changed = false;
@@ -1071,13 +1075,13 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
             if private[index] {
                 continue;
             }
-            let first = by_use.partition_point(|&nested| {
-                candidates[nested].use_extent.start < candidate.extent.start
-            });
+            let start_key = u64::from(candidate.extent.start) << 32;
+            let end_key = u64::from(candidate.extent.end) << 32;
+            let first = by_use.partition_point(|&entry| entry < start_key);
             if by_use[first..]
                 .iter()
-                .take_while(|&&nested| candidates[nested].use_extent.start < candidate.extent.end)
-                .any(|&nested| private[nested])
+                .take_while(|&&entry| entry < end_key)
+                .any(|&entry| private[(entry as u32) as usize])
             {
                 private[index] = true;
                 changed = true;
@@ -2675,7 +2679,7 @@ impl<'a> ScopeEntry<'a> {
 
     fn find_live_slot(
         &mut self,
-        slots: &mut [(u32, SymbolId)],
+        slots: &mut [u64],
         slot: u32,
         removed: &impl Fn(SymbolId) -> bool,
     ) -> Option<SymbolId> {
@@ -2686,19 +2690,25 @@ impl<'a> ScopeEntry<'a> {
         let len = self.slot_len as usize;
         let slice = &mut slots[start..start + len];
         if len <= SMALL_SCOPE_LIMIT {
-            slice
-                .iter()
-                .find_map(|&(s, symbol)| (s == slot && !removed(symbol)).then_some(symbol))
+            slice.iter().find_map(|&entry| {
+                let s = (entry >> 32) as u32;
+                let symbol = SymbolId::from_usize((entry as u32) as usize);
+                (s == slot && !removed(symbol)).then_some(symbol)
+            })
         } else {
             if !self.sorted {
-                slice.sort_unstable_by_key(|&(s, _)| s);
+                slice.sort_unstable();
                 self.sorted = true;
             }
-            let pos = slice.partition_point(|&(s, _)| s < slot);
+            let key = u64::from(slot) << 32;
+            let pos = slice.partition_point(|&entry| entry < key);
             slice[pos..]
                 .iter()
-                .take_while(|&&(s, _)| s == slot)
-                .find_map(|&(_, symbol)| (!removed(symbol)).then_some(symbol))
+                .take_while(|&&entry| (entry >> 32) as u32 == slot)
+                .find_map(|&entry| {
+                    let symbol = SymbolId::from_usize((entry as u32) as usize);
+                    (!removed(symbol)).then_some(symbol)
+                })
         }
     }
 
@@ -2725,8 +2735,8 @@ struct ScopeCache<'a> {
     /// index into `entries`.
     index: Vec<u32>,
     entries: Vec<ScopeEntry<'a>>,
-    /// Flat arena of `(slot, symbol)` pairs for slotted bindings.
-    slots: Vec<(u32, SymbolId)>,
+    /// Flat arena of packed `(slot << 32) | symbol.index()` pairs for slotted bindings.
+    slots: Vec<u64>,
     /// Lazily built reverse lookup from mangled name bytes to slot index,
     /// populated only when an unrenamed binding or candidate unrenamed
     /// reference can collide with a mangled name.
@@ -2783,7 +2793,8 @@ impl<'a> ScopeCache<'a> {
                     *has_high_slot = true;
                 }
                 *len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                self.slots.push((slot, symbol));
+                self.slots
+                    .push((u64::from(slot) << 32) | (symbol.index() as u64));
                 return;
             }
         }
@@ -2843,7 +2854,8 @@ impl<'a> ScopeCache<'a> {
                     has_high_slot = true;
                 }
                 len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                self.slots.push((slot, symbol));
+                self.slots
+                    .push((u64::from(slot) << 32) | (symbol.index() as u64));
             } else {
                 self.record_unslotted(
                     ast,
@@ -2890,7 +2902,8 @@ impl<'a> ScopeCache<'a> {
                             has_high_slot = true;
                         }
                         len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                        self.slots.push((slot, symbol));
+                        self.slots
+                            .push((u64::from(slot) << 32) | (symbol.index() as u64));
                     } else {
                         self.record_unslotted(
                             ast,
@@ -2947,10 +2960,8 @@ enum SortedReferences {
     /// keeps the outer binary search in L1 cache.
     InOrder { starts: Vec<u32>, blocks: Vec<u32> },
     /// Fallback when references are out of tree order or sparse.
-    Sorted {
-        refs: Vec<(u32, ReferenceId)>,
-        blocks: Vec<u32>,
-    },
+    /// Each entry packs `(start << 32) | reference_id.index()`.
+    Sorted { refs: Vec<u64>, blocks: Vec<u32> },
 }
 
 impl SortedReferences {
@@ -2972,15 +2983,16 @@ impl SortedReferences {
             let blocks = starts.iter().step_by(REF_BLOCK_SIZE).copied().collect();
             return Self::InOrder { starts, blocks };
         }
-        let mut refs = Vec::with_capacity(count);
+        let mut refs: Vec<u64> = Vec::with_capacity(count);
         for entry in semantic.iter_references() {
-            refs.push((order.start(entry.reference.node), entry.id));
+            let start = order.start(entry.reference.node);
+            refs.push((u64::from(start) << 32) | (entry.id.index() as u64));
         }
-        refs.sort_unstable_by_key(|entry| entry.0);
+        refs.sort_unstable();
         let blocks = refs
             .iter()
             .step_by(REF_BLOCK_SIZE)
-            .map(|&(start, _)| start)
+            .map(|&entry| (entry >> 32) as u32)
             .collect();
         Self::Sorted { refs, blocks }
     }
@@ -2989,7 +3001,7 @@ impl SortedReferences {
     fn reference_id(&self, index: usize) -> ReferenceId {
         match self {
             Self::InOrder { .. } => ReferenceId::from_usize(index),
-            Self::Sorted { refs, .. } => refs[index].1,
+            Self::Sorted { refs, .. } => ReferenceId::from_usize((refs[index] as u32) as usize),
         }
     }
 
@@ -3012,7 +3024,8 @@ impl SortedReferences {
                 }
                 let lo = (block - 1) << REF_BLOCK_SHIFT;
                 let hi = (block << REF_BLOCK_SHIFT).min(refs.len());
-                lo + refs[lo..hi].partition_point(|&(s, _)| s < start)
+                let key = u64::from(start) << 32;
+                lo + refs[lo..hi].partition_point(|&entry| entry < key)
             }
         }
     }
@@ -3038,10 +3051,12 @@ impl SortedReferences {
                 None
             }
             Self::Sorted { refs, .. } => {
-                for (offset, &(start, id)) in refs[first..].iter().enumerate() {
+                for (offset, &entry) in refs[first..].iter().enumerate() {
+                    let start = (entry >> 32) as u32;
                     if start >= end {
                         break;
                     }
+                    let id = ReferenceId::from_usize((entry as u32) as usize);
                     if let Some(found) = f(first + offset, id) {
                         return Some(found);
                     }
@@ -3057,8 +3072,8 @@ impl SortedReferences {
 struct ShadowContext<'a> {
     /// All references, by tree position.
     references: SortedReferences,
-    /// `(use_extent.start, candidate_index)` sorted by `use_extent.start`.
-    by_use: Vec<(u32, usize)>,
+    /// Packed `(use_extent.start << 32) | candidate_index`, sorted by `use_extent.start`.
+    by_use: Vec<u64>,
     /// The `visit_stamp` that last visited each candidate.
     visited: Vec<u32>,
     visit_stamp: u32,
@@ -3075,12 +3090,14 @@ impl<'a> ShadowContext<'a> {
         candidates: &[Candidate],
     ) -> Self {
         let references = SortedReferences::new(order, semantic);
-        let mut by_use: Vec<(u32, usize)> = candidates
+        let mut by_use: Vec<u64> = candidates
             .iter()
             .enumerate()
-            .map(|(index, candidate)| (candidate.use_extent.start, index))
+            .map(|(index, candidate)| {
+                (u64::from(candidate.use_extent.start) << 32) | (index as u64)
+            })
             .collect();
-        by_use.sort_unstable_by_key(|&(start, _)| start);
+        by_use.sort_unstable();
         let scope_count = if candidates.len() > 64 {
             semantic.scope_count()
         } else {
@@ -3100,13 +3117,11 @@ impl<'a> ShadowContext<'a> {
 
     fn set_candidates(&mut self, candidates: &[Candidate]) {
         self.by_use.clear();
-        self.by_use.extend(
-            candidates
-                .iter()
-                .enumerate()
-                .map(|(index, candidate)| (candidate.use_extent.start, index)),
-        );
-        self.by_use.sort_unstable_by_key(|&(start, _)| start);
+        self.by_use
+            .extend(candidates.iter().enumerate().map(|(index, candidate)| {
+                (u64::from(candidate.use_extent.start) << 32) | (index as u64)
+            }));
+        self.by_use.sort_unstable();
         self.visited.resize(candidates.len(), 0);
     }
 
@@ -3131,13 +3146,14 @@ impl<'a> ShadowContext<'a> {
         // moving code only when it moves.
         while let Some((extent, own_scope, moving)) = self.stack.pop() {
             self.extents.push((extent, own_scope, moving));
-            let first = self
-                .by_use
-                .partition_point(|&(start, _)| start < extent.start);
-            for &(start, nested) in &self.by_use[first..] {
+            let start_key = u64::from(extent.start) << 32;
+            let first = self.by_use.partition_point(|&entry| entry < start_key);
+            for &entry in &self.by_use[first..] {
+                let start = (entry >> 32) as u32;
                 if start >= extent.end {
                     break;
                 }
+                let nested = (entry as u32) as usize;
                 if self.visited[nested] != stamp {
                     let nested_candidate = &candidates[nested];
                     let nested_extent = nested_candidate.extent;

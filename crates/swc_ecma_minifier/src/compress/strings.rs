@@ -108,7 +108,7 @@ fn slice_index(n: f64, len: usize) -> usize {
     }
 }
 
-fn slice_index_of<T: PartialEq>(haystack: &[T], needle: &[T], start: usize) -> isize {
+fn slice_index_of(haystack: &[u16], needle: &[u16], start: usize) -> isize {
     let start = start.min(haystack.len());
     if needle.is_empty() {
         return start as isize;
@@ -122,7 +122,7 @@ fn slice_index_of<T: PartialEq>(haystack: &[T], needle: &[T], start: usize) -> i
         .map_or(-1, |pos| (start + pos) as isize)
 }
 
-fn slice_last_index_of<T: PartialEq>(haystack: &[T], needle: &[T], start: usize) -> isize {
+fn slice_last_index_of(haystack: &[u16], needle: &[u16], start: usize) -> isize {
     let len = haystack.len();
     let start = start.min(len);
     if needle.is_empty() {
@@ -239,25 +239,24 @@ fn push_substitution(
 }
 
 /// Evaluates one of the supported exact `String.prototype` methods on `s`.
+#[cold]
+#[inline(never)]
 fn eval_string_method(
     s: &Wtf8,
     method: &str,
     args: &[Value<'_>],
     orig_cost: usize,
 ) -> Option<FoldedString> {
-    let ascii = s.as_bytes().is_ascii();
+    let to_utf16 = |text: &Wtf8| -> Vec<u16> { text.to_ill_formed_utf16().collect() };
+    let clone_wtf8 = |text: &Wtf8| -> Wtf8Buf {
+        let mut out = Wtf8Buf::new();
+        out.push_wtf8(text);
+        out
+    };
     match method {
         "charAt" => {
             let pos = arg_to_int(args.first().copied())?;
-            if ascii {
-                let bytes = s.as_bytes();
-                let mut out = Wtf8Buf::new();
-                if pos >= 0.0 && pos < bytes.len() as f64 {
-                    out.push_str(std::str::from_utf8(&bytes[pos as usize..=pos as usize]).ok()?);
-                }
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let out = if pos >= 0.0 && pos < units.len() as f64 {
                 Wtf8Buf::from_ill_formed_utf16(&[units[pos as usize]])
             } else {
@@ -267,16 +266,7 @@ fn eval_string_method(
         }
         "charCodeAt" => {
             let pos = arg_to_int(args.first().copied())?;
-            if ascii {
-                let bytes = s.as_bytes();
-                let code = if pos >= 0.0 && pos < bytes.len() as f64 {
-                    f64::from(bytes[pos as usize])
-                } else {
-                    f64::NAN
-                };
-                return Some(FoldedString::Number(code));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let code = if pos >= 0.0 && pos < units.len() as f64 {
                 f64::from(units[pos as usize])
             } else {
@@ -285,17 +275,11 @@ fn eval_string_method(
             Some(FoldedString::Number(code))
         }
         "indexOf" | "includes" => {
-            let needle = arg_to_string(args.first().copied())?;
+            let needle = to_utf16(&arg_to_string(args.first().copied())?);
             let pos = arg_to_int(args.get(1).copied())?;
-            let index = if ascii && needle.as_bytes().is_ascii() {
-                let start = clamp_index(pos, s.as_bytes().len());
-                slice_index_of(s.as_bytes(), needle.as_bytes(), start)
-            } else {
-                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
-                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
-                let start = clamp_index(pos, haystack.len());
-                slice_index_of(&haystack, &needle, start)
-            };
+            let haystack = to_utf16(s);
+            let start = clamp_index(pos, haystack.len());
+            let index = slice_index_of(&haystack, &needle, start);
             if method == "includes" {
                 Some(FoldedString::Boolean(index >= 0))
             } else {
@@ -303,7 +287,7 @@ fn eval_string_method(
             }
         }
         "lastIndexOf" => {
-            let needle = arg_to_string(args.first().copied())?;
+            let needle = to_utf16(&arg_to_string(args.first().copied())?);
             let num_pos = match args.get(1).copied() {
                 Some(v) => v.to_number()?,
                 None => f64::NAN,
@@ -313,38 +297,22 @@ fn eval_string_method(
             } else {
                 to_integer_or_infinity(num_pos)
             };
-            let index = if ascii && needle.as_bytes().is_ascii() {
-                let start = clamp_index(pos, s.as_bytes().len());
-                slice_last_index_of(s.as_bytes(), needle.as_bytes(), start)
-            } else {
-                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
-                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
-                let start = clamp_index(pos, haystack.len());
-                slice_last_index_of(&haystack, &needle, start)
-            };
-            Some(FoldedString::Number(index as f64))
+            let haystack = to_utf16(s);
+            let start = clamp_index(pos, haystack.len());
+            Some(FoldedString::Number(
+                slice_last_index_of(&haystack, &needle, start) as f64,
+            ))
         }
         "slice" => {
             let start_num = match args.first().copied() {
                 Some(v) => v.to_number()?,
                 None => 0.0,
             };
-            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
-            let end_num = match end_arg {
+            let end_num = match args.get(1).copied().filter(|&v| v != Value::Undefined) {
                 Some(v) => Some(v.to_number()?),
                 None => None,
             };
-            if ascii {
-                let bytes = s.as_bytes();
-                let from = slice_index(start_num, bytes.len());
-                let to = end_num.map_or(bytes.len(), |n| slice_index(n, bytes.len()));
-                let mut out = Wtf8Buf::new();
-                if from < to {
-                    out.push_str(std::str::from_utf8(&bytes[from..to]).ok()?);
-                }
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let from = slice_index(start_num, units.len());
             let to = end_num.map_or(units.len(), |n| slice_index(n, units.len()));
             let out = if from < to {
@@ -356,21 +324,11 @@ fn eval_string_method(
         }
         "substring" => {
             let start_int = arg_to_int(args.first().copied())?;
-            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
-            let end_int = match end_arg {
+            let end_int = match args.get(1).copied().filter(|&v| v != Value::Undefined) {
                 Some(v) => Some(to_integer_or_infinity(v.to_number()?)),
                 None => None,
             };
-            if ascii {
-                let bytes = s.as_bytes();
-                let a = clamp_index(start_int, bytes.len());
-                let b = end_int.map_or(bytes.len(), |n| clamp_index(n, bytes.len()));
-                let (from, to) = if a <= b { (a, b) } else { (b, a) };
-                let mut out = Wtf8Buf::new();
-                out.push_str(std::str::from_utf8(&bytes[from..to]).ok()?);
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let a = clamp_index(start_int, units.len());
             let b = end_int.map_or(units.len(), |n| clamp_index(n, units.len()));
             let (from, to) = if a <= b { (a, b) } else { (b, a) };
@@ -379,89 +337,51 @@ fn eval_string_method(
             )))
         }
         "concat" => {
-            let mut out = Wtf8Buf::new();
-            out.push_wtf8(s);
+            let mut out = clone_wtf8(s);
             for &arg in args {
                 arg.push_string(&mut out)?;
             }
             Some(FoldedString::String(out))
         }
         "startsWith" => {
-            let needle = arg_to_string(args.first().copied())?;
+            let needle = to_utf16(&arg_to_string(args.first().copied())?);
             let pos = arg_to_int(args.get(1).copied())?;
-            let matched = if ascii && needle.as_bytes().is_ascii() {
-                let start = clamp_index(pos, s.as_bytes().len());
-                s.as_bytes()[start..].starts_with(needle.as_bytes())
-            } else {
-                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
-                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
-                let start = clamp_index(pos, haystack.len());
-                haystack[start..].starts_with(&needle)
-            };
-            Some(FoldedString::Boolean(matched))
+            let haystack = to_utf16(s);
+            let start = clamp_index(pos, haystack.len());
+            Some(FoldedString::Boolean(
+                haystack[start..].starts_with(&needle),
+            ))
         }
         "endsWith" => {
-            let needle = arg_to_string(args.first().copied())?;
-            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
-            let end_int = match end_arg {
+            let needle = to_utf16(&arg_to_string(args.first().copied())?);
+            let end_int = match args.get(1).copied().filter(|&v| v != Value::Undefined) {
                 Some(v) => Some(to_integer_or_infinity(v.to_number()?)),
                 None => None,
             };
-            let matched = if ascii && needle.as_bytes().is_ascii() {
-                let end =
-                    end_int.map_or(s.as_bytes().len(), |n| clamp_index(n, s.as_bytes().len()));
-                s.as_bytes()[..end].ends_with(needle.as_bytes())
-            } else {
-                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
-                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
-                let end = end_int.map_or(haystack.len(), |n| clamp_index(n, haystack.len()));
-                haystack[..end].ends_with(&needle)
-            };
-            Some(FoldedString::Boolean(matched))
+            let haystack = to_utf16(s);
+            let end = end_int.map_or(haystack.len(), |n| clamp_index(n, haystack.len()));
+            Some(FoldedString::Boolean(haystack[..end].ends_with(&needle)))
         }
-        "trim" => {
-            if let Some(text) = s.as_str() {
-                let trimmed = text.trim_matches(is_white_space);
-                let mut out = Wtf8Buf::new();
-                out.push_str(trimmed);
-                return Some(FoldedString::String(out));
-            }
+        "trim" | "trimStart" | "trimLeft" | "trimEnd" | "trimRight" => {
             // All ECMAScript `StrWhiteSpaceChar` values are BMP code points.
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
-            let start = units.iter().position(|u| !is_ws(u)).unwrap_or(units.len());
-            let end = units
-                .iter()
-                .rposition(|u| !is_ws(u))
-                .map_or(start, |i| i + 1);
+            let start = if matches!(method, "trim" | "trimStart" | "trimLeft") {
+                units.iter().position(|u| !is_ws(u)).unwrap_or(units.len())
+            } else {
+                0
+            };
+            let end = if matches!(method, "trim" | "trimEnd" | "trimRight") {
+                units
+                    .iter()
+                    .rposition(|u| !is_ws(u))
+                    .map_or(start, |i| i + 1)
+                    .max(start)
+            } else {
+                units.len()
+            };
             Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
                 &units[start..end],
-            )))
-        }
-        "trimStart" | "trimLeft" => {
-            if let Some(text) = s.as_str() {
-                let mut out = Wtf8Buf::new();
-                out.push_str(text.trim_start_matches(is_white_space));
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
-            let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
-            let start = units.iter().position(|u| !is_ws(u)).unwrap_or(units.len());
-            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
-                &units[start..],
-            )))
-        }
-        "trimEnd" | "trimRight" => {
-            if let Some(text) = s.as_str() {
-                let mut out = Wtf8Buf::new();
-                out.push_str(text.trim_end_matches(is_white_space));
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
-            let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
-            let end = units.iter().rposition(|u| !is_ws(u)).map_or(0, |i| i + 1);
-            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
-                &units[..end],
             )))
         }
         "repeat" => {
@@ -490,9 +410,7 @@ fn eval_string_method(
             let max_len = arg_to_int(args.first().copied())?;
             let s_len = utf16_len(s);
             if max_len <= s_len as f64 {
-                let mut out = Wtf8Buf::new();
-                out.push_wtf8(s);
-                return Some(FoldedString::String(out));
+                return Some(FoldedString::String(clone_wtf8(s)));
             }
             if !max_len.is_finite() || max_len > (orig_cost + 16) as f64 {
                 return None;
@@ -502,30 +420,16 @@ fn eval_string_method(
                 None => Wtf8Buf::from_str(" "),
             };
             if filler.is_empty() {
-                let mut out = Wtf8Buf::new();
-                out.push_wtf8(s);
-                return Some(FoldedString::String(out));
+                return Some(FoldedString::String(clone_wtf8(s)));
             }
             let pad_len = max_len as usize - s_len;
-            let pad = if filler.as_bytes().is_ascii() {
-                let fb = filler.as_bytes();
-                let mut bytes = Vec::with_capacity(pad_len);
-                while bytes.len() < pad_len {
-                    let take = (pad_len - bytes.len()).min(fb.len());
-                    bytes.extend_from_slice(&fb[..take]);
-                }
-                let mut buf = Wtf8Buf::new();
-                buf.push_str(std::str::from_utf8(&bytes).ok()?);
-                buf
-            } else {
-                let fu: Vec<u16> = filler.to_ill_formed_utf16().collect();
-                let mut units = Vec::with_capacity(pad_len);
-                while units.len() < pad_len {
-                    let take = (pad_len - units.len()).min(fu.len());
-                    units.extend_from_slice(&fu[..take]);
-                }
-                Wtf8Buf::from_ill_formed_utf16(&units)
-            };
+            let fu = to_utf16(&filler);
+            let mut units = Vec::with_capacity(pad_len);
+            while units.len() < pad_len {
+                let take = (pad_len - units.len()).min(fu.len());
+                units.extend_from_slice(&fu[..take]);
+            }
+            let pad = Wtf8Buf::from_ill_formed_utf16(&units);
             let mut out = Wtf8Buf::with_capacity(pad.len() + s.len());
             if method == "padStart" {
                 out.push_wtf8(&pad);
@@ -541,15 +445,7 @@ fn eval_string_method(
             if pos < 0.0 {
                 return Some(FoldedString::Undefined);
             }
-            if ascii {
-                let bytes = s.as_bytes();
-                return if pos < bytes.len() as f64 {
-                    Some(FoldedString::Number(f64::from(bytes[pos as usize])))
-                } else {
-                    Some(FoldedString::Undefined)
-                };
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             if pos >= units.len() as f64 {
                 return Some(FoldedString::Undefined);
             }
@@ -567,18 +463,7 @@ fn eval_string_method(
         }
         "at" => {
             let k = arg_to_int(args.first().copied())?;
-            if ascii {
-                let bytes = s.as_bytes();
-                let len = bytes.len() as f64;
-                let idx = if k < 0.0 { len + k } else { k };
-                if idx < 0.0 || idx >= len {
-                    return Some(FoldedString::Undefined);
-                }
-                let mut out = Wtf8Buf::new();
-                out.push_str(std::str::from_utf8(&bytes[idx as usize..=idx as usize]).ok()?);
-                return Some(FoldedString::String(out));
-            }
-            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let units = to_utf16(s);
             let len = units.len() as f64;
             let idx = if k < 0.0 { len + k } else { k };
             if idx < 0.0 || idx >= len {
@@ -591,16 +476,14 @@ fn eval_string_method(
         "replace" | "replaceAll" => {
             let search = arg_to_string(args.first().copied())?;
             let repl = arg_to_string(args.get(1).copied())?;
-            let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
-            let needle: Vec<u16> = search.to_ill_formed_utf16().collect();
-            let repl_units: Vec<u16> = repl.to_ill_formed_utf16().collect();
+            let haystack = to_utf16(s);
+            let needle = to_utf16(&search);
+            let repl_units = to_utf16(&repl);
             let max_units = orig_cost + 16;
             if method == "replace" {
                 let pos = slice_index_of(&haystack, &needle, 0);
                 if pos < 0 {
-                    let mut out = Wtf8Buf::new();
-                    out.push_wtf8(s);
-                    return Some(FoldedString::String(out));
+                    return Some(FoldedString::String(clone_wtf8(s)));
                 }
                 let pos = pos as usize;
                 let mut out = Vec::with_capacity(haystack.len());
@@ -671,9 +554,7 @@ fn eval_string_method(
                 return Some(FoldedString::StringArray(Vec::new()));
             }
             let Some(sep_val) = args.first().copied().filter(|&v| v != Value::Undefined) else {
-                let mut out = Wtf8Buf::new();
-                out.push_wtf8(s);
-                return Some(FoldedString::StringArray(vec![out]));
+                return Some(FoldedString::StringArray(vec![clone_wtf8(s)]));
             };
             let sep = arg_to_string(Some(sep_val))?;
             if s.is_empty() {
@@ -697,76 +578,40 @@ fn eval_string_method(
                 true
             };
             let limit = limit as usize;
-            if ascii && sep.as_bytes().is_ascii() {
-                let hay = s.as_bytes();
-                let ndl = sep.as_bytes();
-                if ndl.is_empty() {
-                    for &b in hay.iter().take(limit) {
-                        let mut buf = Wtf8Buf::new();
-                        buf.push_str(std::str::from_utf8(&[b]).ok()?);
-                        if !push_part(&mut parts, buf) {
-                            return None;
-                        }
-                    }
-                } else {
-                    let mut start = 0;
-                    while parts.len() < limit {
-                        let pos = slice_index_of(hay, ndl, start);
-                        if pos < 0 {
-                            let mut buf = Wtf8Buf::new();
-                            buf.push_str(std::str::from_utf8(&hay[start..]).ok()?);
-                            if !push_part(&mut parts, buf) {
-                                return None;
-                            }
-                            break;
-                        }
-                        let pos = pos as usize;
-                        let mut buf = Wtf8Buf::new();
-                        buf.push_str(std::str::from_utf8(&hay[start..pos]).ok()?);
-                        if !push_part(&mut parts, buf) {
-                            return None;
-                        }
-                        start = pos + ndl.len();
+            let hay = to_utf16(s);
+            let ndl = to_utf16(&sep);
+            if ndl.is_empty() {
+                for &u in hay.iter().take(limit) {
+                    if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&[u])) {
+                        return None;
                     }
                 }
             } else {
-                let hay: Vec<u16> = s.to_ill_formed_utf16().collect();
-                let ndl: Vec<u16> = sep.to_ill_formed_utf16().collect();
-                if ndl.is_empty() {
-                    for &u in hay.iter().take(limit) {
-                        if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&[u])) {
+                let mut start = 0;
+                while parts.len() < limit {
+                    let pos = slice_index_of(&hay, &ndl, start);
+                    if pos < 0 {
+                        if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..])) {
                             return None;
                         }
+                        break;
                     }
-                } else {
-                    let mut start = 0;
-                    while parts.len() < limit {
-                        let pos = slice_index_of(&hay, &ndl, start);
-                        if pos < 0 {
-                            if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..]))
-                            {
-                                return None;
-                            }
-                            break;
-                        }
-                        let pos = pos as usize;
-                        if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..pos]))
-                        {
-                            return None;
-                        }
-                        start = pos + ndl.len();
+                    let pos = pos as usize;
+                    if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..pos])) {
+                        return None;
                     }
+                    start = pos + ndl.len();
                 }
             }
             Some(FoldedString::StringArray(parts))
         }
-        "toLowerCase" if ascii => {
+        "toLowerCase" if s.as_bytes().is_ascii() => {
             let lowered = s.as_bytes().to_ascii_lowercase();
             let mut out = Wtf8Buf::new();
             out.push_str(std::str::from_utf8(&lowered).ok()?);
             Some(FoldedString::String(out))
         }
-        "toUpperCase" if ascii => {
+        "toUpperCase" if s.as_bytes().is_ascii() => {
             let uppered = s.as_bytes().to_ascii_uppercase();
             let mut out = Wtf8Buf::new();
             out.push_str(std::str::from_utf8(&uppered).ok()?);

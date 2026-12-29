@@ -223,7 +223,7 @@ impl Reduction {
             .iter()
             .map(|&member| search.members[member as usize])
             .collect();
-        queued.sort_unstable_by_key(|&(_, extent)| extent.start);
+        crate::compress::sort_by_u32_key(&mut queued, |&(_, extent)| extent.start);
         // A member inside another member goes away with it, and the removal
         // of the other member drops the references in it, unless it is in a
         // computed key of a class, which the traversal keeps.

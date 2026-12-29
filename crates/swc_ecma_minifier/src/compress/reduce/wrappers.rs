@@ -318,7 +318,13 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
-                        match self.eval::<true, false, true>(ast, context, declarations, expr) {
+                        match self.eval(
+                            ast,
+                            context,
+                            declarations,
+                            expr,
+                            super::eval::EvalMode::new(true, false, true),
+                        ) {
                             Eval::Constant(value) => {
                                 let constant = match value {
                                     Value::Undefined => Constant::Undefined,
@@ -603,7 +609,7 @@ impl Reduction {
                 let node = expr.node_id();
                 self.inlined_set.contains(node)
                     || context.globals_filter.contains(node)
-                    || self.may_inline_identifier::<false, true>(context, node)
+                    || self.may_inline_identifier(context, node, false, true)
                     || (IN_CALL
                         && context.semantic.reference_of(node).is_some_and(|id| {
                             context.semantic.reference(id).symbol.is_some_and(|symbol| {

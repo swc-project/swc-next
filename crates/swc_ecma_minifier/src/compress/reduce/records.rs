@@ -338,8 +338,9 @@ impl Reduction {
                 break;
             }
         }
-        self.record_candidates
-            .sort_unstable_by_key(|candidate| candidate.extent.start);
+        crate::compress::sort_by_u32_key(&mut self.record_candidates, |candidate| {
+            candidate.extent.start
+        });
     }
 
     #[inline]
@@ -531,11 +532,12 @@ impl Reduction {
                         break;
                     }
                 };
-                match self.eval::<true, true, false>(
+                match self.eval(
                     ast,
                     context,
                     declarations,
                     property.value(ast),
+                    super::eval::EvalMode::new(true, true, false),
                 ) {
                     Eval::Constant(value) => {
                         let Some(val_cost) = cost(value, context.options.booleans) else {
@@ -831,7 +833,13 @@ impl Reduction {
                 },
             }
         } else if let PropertyKeyData::Expr(expr) = ast.property_key_data(key) {
-            match self.eval::<true, true, false>(ast, context, declarations, expr) {
+            match self.eval(
+                ast,
+                context,
+                declarations,
+                expr,
+                super::eval::EvalMode::new(true, true, false),
+            ) {
                 Eval::Constant(value) => match value_to_property_key(value) {
                     Some(static_key) => KeyEval::Static(Cow::Owned(static_key.as_bytes().to_vec())),
                     None => KeyEval::Never,
@@ -856,7 +864,13 @@ impl Reduction {
                 KeyEval::Static(Cow::Borrowed(ast.get_utf8(name.name(ast)).as_bytes()))
             }
             PropertyKeyData::Expr(expr) if member.computed(ast) => {
-                match self.eval::<true, true, false>(ast, context, declarations, expr) {
+                match self.eval(
+                    ast,
+                    context,
+                    declarations,
+                    expr,
+                    super::eval::EvalMode::new(true, true, false),
+                ) {
                     Eval::Constant(value) => match value_to_property_key(value) {
                         Some(static_key) => {
                             KeyEval::Static(Cow::Owned(static_key.as_bytes().to_vec()))

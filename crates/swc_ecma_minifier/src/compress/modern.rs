@@ -102,7 +102,7 @@ impl NullishRewrite {
         // A transpiler temporary with only this write and the two reads
         // below can disappear. Keep assignments that name their RHS.
         let value = if let Some(assign) = base.as_assignment_expression(ast)
-            && removable_temp(*symbol)
+            && removable_temp(symbol)
             && !crate::mangle::takes_name(ast, assign.right(ast), true, true)
         {
             assign.right(ast)
@@ -404,7 +404,7 @@ impl Compressor {
                         let bindings = &self.candidates.stable_bindings;
                         let symbol = bindings.get(&right_obj.node_id())?;
                         if bindings.get(&left_obj.node_id()) != Some(symbol)
-                            || !self.candidates.immutable_bindings.contains(*symbol)
+                            || !self.candidates.immutable_bindings.contains(symbol)
                         {
                             return None;
                         }

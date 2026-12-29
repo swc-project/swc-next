@@ -19,8 +19,6 @@
 //! }
 //! ```
 
-use std::cmp::Reverse;
-
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, AstNode, AstUtf8, AstWtf8, BindingIdentifier, ClassType,
@@ -105,24 +103,19 @@ impl Alphabet {
     /// Orders the characters by `scores` (aligned with `REST`), most frequent
     /// first. Ties keep the default order.
     fn from_rest_scores(scores: &[i64; 64]) -> Self {
-        const SCORE_LIMIT: u64 = 1u64 << 56;
-        let mut order = [0u8; 64];
-        if scores.iter().all(|&s| s.unsigned_abs() < SCORE_LIMIT) {
-            // Pack `(descending score, ascending index)` into a single `u64`
-            // for a zero-allocation unstable sort with single-word comparisons.
-            let mut keys: [u64; 64] = std::array::from_fn(|index| {
-                let biased = ((SCORE_LIMIT as i64) - scores[index]) as u64;
-                (biased << 6) | (index as u64)
-            });
-            keys.sort_unstable();
-            for (dst, key) in order.iter_mut().zip(keys) {
-                *dst = (key & 63) as u8;
+        let mut order: [u8; 64] = std::array::from_fn(|index| index as u8);
+        // Insertion sort is stable, so equal scores preserve the initial
+        // ascending default order across all `i64` values without extra sort
+        // instantiations.
+        for i in 1..64 {
+            let idx = order[i];
+            let score = scores[usize::from(idx)];
+            let mut j = i;
+            while j > 0 && scores[usize::from(order[j - 1])] < score {
+                order[j] = order[j - 1];
+                j -= 1;
             }
-        } else {
-            for (index, dst) in order.iter_mut().enumerate() {
-                *dst = index as u8;
-            }
-            order.sort_unstable_by_key(|&index| (Reverse(scores[usize::from(index)]), index));
+            order[j] = idx;
         }
         let mut rest = [0u8; 64];
         let mut first = [0u8; 54];
@@ -954,8 +947,13 @@ impl Renames {
             }
             names
         } else {
-            let mut order: Vec<u32> = (0..slot_count as u32).collect();
-            order.sort_by_key(|&slot| Reverse(frequencies[slot as usize]));
+            let mut keys: Vec<u64> = frequencies
+                .iter()
+                .enumerate()
+                .map(|(slot, &freq)| (u64::from(!freq) << 32) | (slot as u64))
+                .collect();
+            keys.sort_unstable();
+            let mut order: Vec<u32> = keys.into_iter().map(|key| key as u32).collect();
             let mut names = vec![generated[0]; slot_count];
             let mut start = 0;
             while start < generated.len() {
@@ -3110,9 +3108,18 @@ fn assign_slots<I: ScopeIdx>(
                         {
                             own[first_last..].rotate_left(1);
                         } else {
-                            own.sort_unstable_by_key(|&(tagged_id, _)| {
-                                tagged_id & (LAST_FLAG | ID_MASK)
+                            // `own` is already in ascending `ID_MASK` order;
+                            // stable-partition `LAST_FLAG` entries to the end.
+                            let mut last = Vec::new();
+                            own.retain(|&item| {
+                                if (item.0 & LAST_FLAG) != 0 {
+                                    last.push(item);
+                                    false
+                                } else {
+                                    true
+                                }
                             });
+                            own.extend(last);
                         }
                     }
                 }

@@ -456,22 +456,26 @@ impl Reduction {
             return;
         }
         let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
-        let mut reads = Vec::with_capacity(MAX_GROUP_READS);
+        let mut reads: Vec<u64> = Vec::with_capacity(MAX_GROUP_READS);
         for id in self.live_uses(semantic, symbol) {
             let reference = semantic.reference(id);
             let nested = reference.scope != declaration.scope
                 && context.scopes.enclosing_boundary(reference.scope) != decl_boundary;
+            let start = context.order.start(reference.node);
             if nested
                 || reference.symbol != Some(symbol)
                 || !reference.flags.is_read_only()
-                || context.order.start(reference.node) < declarator.extent.end
+                || start < declarator.extent.end
             {
                 return;
             }
-            reads.push(reference.node);
+            reads.push((u64::from(start) << 32) | (reference.node.index() as u64));
         }
-        reads.sort_unstable_by_key(|&node| context.order.start(node));
-        self.collapse_groups
-            .insert(declaration.node, reads.into_boxed_slice());
+        reads.sort_unstable();
+        let reads: Box<[NodeId]> = reads
+            .into_iter()
+            .map(|entry| NodeId::from_usize((entry as u32) as usize))
+            .collect();
+        self.collapse_groups.insert(declaration.node, reads);
     }
 }

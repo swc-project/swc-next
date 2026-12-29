@@ -1568,7 +1568,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// `fragment_context` controls `return`, `await`, and `yield`.
     /// Declarations and `new.target` follow the program's top-level rules.
-    pub fn parse_program_fragment(mut self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+    pub fn parse_program_fragment(self, fragment_context: FragmentContext) -> ParseReturn<'a> {
+        C::parse_program_fragment(self, fragment_context)
+    }
+
+    pub(crate) fn parse_program_fragment_impl(
+        mut self,
+        fragment_context: FragmentContext,
+    ) -> ParseReturn<'a> {
         self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
@@ -1705,7 +1712,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Host grammars can use this to distinguish a separator inside a
     /// declaration from the end of a complete (or invalid) module.
     #[doc(hidden)]
-    pub fn module_needs_more_input(mut self) -> bool {
+    pub fn module_needs_more_input(self) -> bool {
+        C::module_needs_more_input(self)
+    }
+
+    pub(crate) fn module_needs_more_input_impl(mut self) -> bool {
         self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         let complete = self.advance().is_some() && self.parse_program_body().is_some();
         !complete && self.lexer.cursor as usize == self.source.len()
@@ -1715,7 +1726,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// The closing brace belongs to the host. Never lex the text after it as JS.
     /// Accept empty, comment-only and JSX spread containers.
     #[doc(hidden)]
-    pub fn expression_container_end(mut self) -> Option<u32> {
+    pub fn expression_container_end(self) -> Option<u32> {
+        C::expression_container_end(self)
+    }
+
+    pub(crate) fn expression_container_end_impl(mut self) -> Option<u32> {
         self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         self.advance()?;
         if self.current_token.tag() != TokenTag::LeftBrace {
@@ -1733,6 +1748,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Parses arrow function parameters without the outer `()`.
     /// Read the list with [`Ast::root_parameters`] inside [`AstCtx::with`].
     pub fn parse_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        C::parse_parameters(self)
+    }
+
+    pub(crate) fn parse_parameters_impl(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
             let kind = FormalParameterKind::ArrowFormalParameters;
             let checkpoint = parser.scratch_a.begin();
@@ -1747,6 +1766,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// Parses TypeScript type parameters without the outer `<>`.
     /// Read the list with [`Ast::root_type_parameters`] inside [`AstCtx::with`].
     pub fn parse_type_parameters(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        C::parse_type_parameters(self)
+    }
+
+    pub(crate) fn parse_type_parameters_impl(self) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
         let (mut parser, root) = self.parse_bare_parameter_list(|parser, span| {
             if !parser.lang.is_typescript() {
                 parser.report(
@@ -1858,6 +1881,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Parses the source as exactly one expression in `fragment_context`.
     pub fn parse_expression_fragment(
+        self,
+        fragment_context: FragmentContext,
+    ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
+        C::parse_expression_fragment(self, fragment_context)
+    }
+
+    pub(crate) fn parse_expression_fragment_impl(
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
