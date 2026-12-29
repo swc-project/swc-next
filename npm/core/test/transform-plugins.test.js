@@ -533,6 +533,30 @@ test("sourceMap preserves original names when a plugin renames typed bindings", 
   }
 });
 
+test("sourceMap preserves typed binding names through beforeCodegen when types are retained", () => {
+  const source = "const value: number = 1;";
+  const options = { filename: "typed.ts", sourceMap: true, transformer: { typescript: false } };
+  const rename = {
+    name: "rename",
+    visitor: {
+      VariableDeclarator(node) {
+        node.id.name = "v";
+      },
+    },
+  };
+  const noop = { name: "noop", stage: "beforeCodegen", visitor: {} };
+
+  for (const [, transformSync] of transforms) {
+    const late = transformSync(source, { ...options, plugins: [{ ...rename, stage: "beforeCodegen" }] });
+    assert.equal(late.code, "const v: number = 1;\n");
+    assert.deepEqual(late.map.names, ["value"]);
+
+    const both = transformSync(source, { ...options, plugins: [rename, noop] });
+    assert.equal(both.code, late.code);
+    assert.deepEqual(both.map.names, ["value"]);
+  }
+});
+
 test("JSX text entities, literals in beforeCodegen, nested calls, and error propagation", () => {
   for (const [, transformSync] of transforms) {
     // JSX text entity edit in afterParse.

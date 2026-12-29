@@ -127,7 +127,8 @@ class JsPluginRunner {
         const transformed = pass.transformed;
         const metadata = createRoundtripMetadata({
           parameterSpans: recordParameterSpans,
-          bindingEnds: pass.stage === AFTER_PARSE,
+          // Type annotations can reach beforeCodegen when TypeScript lowering is off.
+          bindingEnds: true,
           pureCalls: transformed,
         });
 
@@ -295,7 +296,6 @@ function compileStagePasses(plugins, stage) {
     }
     if (plugin.semantic === true) {
       current = {
-        stage,
         transformed,
         semantic: true,
         semanticWalker: createContextWalker(plugin.visitor),
@@ -305,7 +305,6 @@ function compileStagePasses(plugins, stage) {
     } else {
       if (current === null) {
         current = {
-          stage,
           transformed,
           semantic: false,
           semanticWalker: null,
