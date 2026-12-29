@@ -4012,6 +4012,7 @@ name = "swc_next_yaml_parser"
 version = "0.13.0"
 dependencies = [
  "memchr",
+ "swc_next_event_parser",
  "swc_next_simd",
 ]
 

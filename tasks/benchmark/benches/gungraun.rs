@@ -270,9 +270,12 @@ mod parser_benches {
     // that function so its internal calls cannot toggle collection again.
     #[inline(never)]
     fn parse_yaml(source: &str) {
-        swc_next_yaml_parser::parse(source, |event| {
-            black_box(event);
-        });
+        swc_next_yaml_parser::parse(
+            source,
+            swc_next_yaml_parser::events(|event| {
+                black_box(event);
+            }),
+        );
     }
 
     #[library_benchmark]

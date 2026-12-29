@@ -5,7 +5,7 @@ use std::{env::consts::ARCH, hint::black_box};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use swc_next_formatter::yaml;
-use swc_next_yaml_parser::parse;
+use swc_next_yaml_parser::{events, parse};
 
 const DOCUMENTS: &[(&str, &str)] = &[
     (
@@ -27,7 +27,7 @@ fn bench_documents(c: &mut Criterion) {
 
     for &(name, source) in DOCUMENTS {
         c.bench_function(&format!("{name}/yaml/parse/{ARCH}"), |b| {
-            b.iter(|| parse(black_box(source), consume_event))
+            b.iter(|| parse(black_box(source), events(consume_event)))
         });
         c.bench_function(&format!("{name}/yaml/format/{ARCH}"), |b| {
             b.iter_with_large_drop(|| yaml::format(black_box(source), format_options).unwrap())

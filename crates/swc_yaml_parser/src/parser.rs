@@ -7,21 +7,39 @@ use swc_next_simd::{
 };
 
 use crate::{
-    BlockBody, BlockIndent, CollectionKind, CollectionStyle, Event, EventKind, Scalar, ScalarStyle,
-    Sink, Span, bom_len,
+    BlockBody, BlockIndent, CollectionKind, CollectionStyle, Event, EventKind, Response, Scalar,
+    ScalarStyle, Sink, Span, bom_len,
 };
 
-/// Parse a YAML stream with a custom [`Sink`].
-/// This call finishes pending scalars and closes open collections at EOF.
+/// Parse a YAML stream. On completion the parser finishes pending scalars
+/// and closes open collections. An early stop skips both steps.
+///
+/// ```
+/// use std::ops::ControlFlow::{Break, Continue};
+/// use swc_next_yaml_parser::{EventKind, events, parse, span_text};
+///
+/// let source = "items: [tea, coffee]\n";
+/// let first = parse(source, events(|event| {
+///     if matches!(event.kind, EventKind::Scalar(_)) && !event.is_key {
+///         return Break(span_text(source, event.span));
+///     }
+///     Continue(())
+/// }));
+/// assert_eq!(first, Break("tea"));
+/// ```
 ///
 /// # Panics
 ///
 /// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
-pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
+pub fn parse<R: Response>(source: &str, sink: impl Sink<R>) -> R {
+    R::from_result(stream(source, crate::emitter(sink)))
+}
+
+fn stream<E>(source: &str, emit: impl FnMut(Event) -> Result<(), E>) -> Result<(), E> {
     let eof = u32::try_from(source.len()).expect("YAML source exceeds u32::MAX bytes");
     let bytes = source.as_bytes();
     let mut parser = Parser {
-        sink,
+        emit,
         flow: CollectionStack::new(),
         after_json_node: false,
         block_collections: CollectionStack::new(),
@@ -39,10 +57,10 @@ pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
             [_, rest @ ..] => rest,
             [] => tail,
         };
-        parser.line(line, offset, eof - next.len() as u32);
+        parser.line(line, offset, eof - next.len() as u32)?;
         parser.remaining = next;
     }
-    parser.close_document(eof);
+    parser.close_document(eof)
 }
 
 // For short scalars, lookahead starts at the same byte but extends past
@@ -71,7 +89,7 @@ fn find_either(bytes: &[u8], a: u8, b: u8, lookahead: Option<&[u8]>) -> Option<u
 }
 
 // Line indices are relative to a byte slice. The source length check in
-// parse_with ensures both absolute offsets fit in a Span.
+// stream ensures both absolute offsets fit in a Span.
 fn source_span(offset: u32, start: usize, end: usize) -> Span {
     Span::from(offset + start as u32..offset + end as u32)
 }
@@ -283,8 +301,8 @@ impl<T> CollectionStack<T> {
     }
 }
 
-struct Parser<'a, S: ?Sized> {
-    sink: &'a mut S,
+struct Parser<'a, S> {
+    emit: S,
     flow: CollectionStack<Flow>,
     after_json_node: bool,
     block_collections: CollectionStack<(u32, CollectionKind)>,
@@ -293,37 +311,51 @@ struct Parser<'a, S: ?Sized> {
     remaining: &'a [u8],
 }
 
-impl<S: Sink + ?Sized> Parser<'_, S> {
-    fn event(&mut self, kind: EventKind, span: Span, is_key: bool) {
-        self.sink.event(Event { kind, span, is_key });
+impl<E, S: FnMut(Event) -> Result<(), E>> Parser<'_, S> {
+    // Keep the event kind visible at each call site so a consumer can
+    // discard the branches for other kinds.
+    #[inline(always)]
+    fn event(&mut self, kind: EventKind, span: Span, is_key: bool) -> Result<(), E> {
+        (self.emit)(Event { kind, span, is_key })
     }
 
-    fn close_document(&mut self, at: u32) {
-        self.finish_scalar(at);
+    fn close_document(&mut self, at: u32) -> Result<(), E> {
+        self.finish_scalar(at)?;
         while self.flow.pop().is_some() {
-            self.event(EventKind::CollectionEnd, (at..at).into(), false);
+            self.event(EventKind::CollectionEnd, (at..at).into(), false)?;
         }
-        self.close_block_collections(at, |_, _| true);
+        self.close_block_collections(at, |_, _| true)
     }
 
-    fn close_block_collections(&mut self, at: u32, close: impl Fn(u32, CollectionKind) -> bool) {
+    fn close_block_collections(
+        &mut self,
+        at: u32,
+        close: impl Fn(u32, CollectionKind) -> bool,
+    ) -> Result<(), E> {
         while self
             .block_collections
             .last()
             .is_some_and(|&(column, kind)| close(column, kind))
         {
             self.block_collections.pop();
-            self.event(EventKind::CollectionEnd, (at..at).into(), false);
+            self.event(EventKind::CollectionEnd, (at..at).into(), false)?;
         }
+        Ok(())
     }
 
     #[inline]
-    fn block_collection(&mut self, offset: u32, column: usize, kind: CollectionKind, key: bool) {
+    fn block_collection(
+        &mut self,
+        offset: u32,
+        column: usize,
+        kind: CollectionKind,
+        key: bool,
+    ) -> Result<(), E> {
         let column = column as u32;
         if self.block_collections.last() == Some(&(column, kind)) {
-            return;
+            return Ok(());
         }
-        self.start_block_collection(offset, column, kind, key);
+        self.start_block_collection(offset, column, kind, key)
     }
 
     fn start_block_collection(
@@ -332,7 +364,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         column: u32,
         kind: CollectionKind,
         key: bool,
-    ) {
+    ) -> Result<(), E> {
         let at = offset + column;
         // A sequence can share the column of the mapping that owns it.
         // On the next key, close the sequence before checking for that map.
@@ -341,9 +373,9 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 || (current == column
                     && previous == CollectionKind::Sequence
                     && kind == CollectionKind::Mapping)
-        });
+        })?;
         if self.block_collections.last() == Some(&(column, kind)) {
-            return;
+            return Ok(());
         }
         self.block_collections.push((column, kind));
         self.event(
@@ -353,19 +385,19 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
             },
             (at..at).into(),
             key,
-        );
+        )
     }
 
-    fn mapping_value(&mut self, offset: u32, column: usize) {
-        self.item(EventKind::MappingValue, offset, column, column + 1);
+    fn mapping_value(&mut self, offset: u32, column: usize) -> Result<(), E> {
+        self.item(EventKind::MappingValue, offset, column, column + 1)
     }
 
     #[inline]
-    fn finish_scalar(&mut self, boundary: u32) {
+    fn finish_scalar(&mut self, boundary: u32) -> Result<(), E> {
         match mem::take(&mut self.pending_scalar) {
-            PendingScalar::None => {}
+            PendingScalar::None => Ok(()),
             PendingScalar::Block(block) => {
-                self.event(EventKind::BlockBody(block.body), block.span, false);
+                self.event(EventKind::BlockBody(block.body), block.span, false)
             }
             PendingScalar::Plain(plain) => self.event(
                 EventKind::Scalar(Scalar {
@@ -431,39 +463,39 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         next_line: u32,
         indent: u32,
         at: usize,
-    ) -> LineProgress {
+    ) -> Result<LineProgress, E> {
         let plain = match &mut self.pending_scalar {
-            PendingScalar::None => return LineProgress::Resume(None),
+            PendingScalar::None => return Ok(LineProgress::Resume(None)),
             PendingScalar::Block(block) => {
                 // A tab following the indentation is already scalar content.
                 if block.advance(indent, indent as usize == line.len(), next_line) {
-                    return LineProgress::Consumed;
+                    return Ok(LineProgress::Consumed);
                 }
-                self.finish_scalar(offset);
-                return LineProgress::Resume(None);
+                self.finish_scalar(offset)?;
+                return Ok(LineProgress::Resume(None));
             }
             PendingScalar::Quoted(quote) => {
                 let Some(end) = quoted_end(line, 0, quote.mark, &mut quote.has_escapes) else {
-                    return LineProgress::Consumed;
+                    return Ok(LineProgress::Consumed);
                 };
                 let next = skip_space(line, end);
                 if let Some(flow) = self.flow.last() {
                     quote.key = flow.is_key(line.get(next) == Some(&b':'));
                 }
-                self.finish_scalar(offset + end as u32);
+                self.finish_scalar(offset + end as u32)?;
                 if self.flow.is_empty() {
-                    self.comment(line, offset, next);
+                    self.comment(line, offset, next)?;
                 } else {
                     self.after_json_node = true;
-                    self.flow_entries(line, offset, next, false);
+                    self.flow_entries(line, offset, next, false)?;
                 }
-                return LineProgress::Consumed;
+                return Ok(LineProgress::Consumed);
             }
             PendingScalar::Plain(plain) => plain,
         };
 
         if at == line.len() {
-            return LineProgress::Consumed;
+            return Ok(LineProgress::Consumed);
         }
         let min_indent = match plain.continuation {
             Continuation::Block(min_indent) => min_indent,
@@ -475,39 +507,39 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                     plain.span.end = offset + scalar.end as u32;
                 }
                 if scalar.stop == line.len() {
-                    return LineProgress::Consumed;
+                    return Ok(LineProgress::Consumed);
                 }
-                self.finish_scalar(offset);
-                self.flow_entries(line, offset, scalar.stop, false);
-                return LineProgress::Consumed;
+                self.finish_scalar(offset)?;
+                self.flow_entries(line, offset, scalar.stop, false)?;
+                return Ok(LineProgress::Consumed);
             }
         };
         // Once the scalar has started, an indented '-' or '?' is text.
         // A sibling indicator at the owner's column ends the scalar.
         if indent < min_indent || line[at] == b'#' {
-            self.finish_scalar(offset);
-            return LineProgress::Resume(None);
+            self.finish_scalar(offset)?;
+            return Ok(LineProgress::Resume(None));
         }
         // An indented mapping entry cannot be folded into the scalar.
         // Continuation text does not open a fresh quote, tag or anchor.
         let scalar = plain_end(line, at, PlainContext::Block(self.remaining));
         if scalar.end == at || scalar.colon(line).is_some() {
-            self.finish_scalar(offset);
-            return LineProgress::Resume(Some(PlainProbe {
+            self.finish_scalar(offset)?;
+            return Ok(LineProgress::Resume(Some(PlainProbe {
                 start: at,
                 line: scalar,
-            }));
+            })));
         }
         plain.multiline = true;
         plain.span.end = offset + scalar.end as u32;
         if scalar.stop < line.len() {
-            self.finish_scalar(offset);
-            self.comment(line, offset, scalar.stop);
+            self.finish_scalar(offset)?;
+            self.comment(line, offset, scalar.stop)?;
         }
-        LineProgress::Consumed
+        Ok(LineProgress::Consumed)
     }
 
-    fn line(&mut self, line: &[u8], offset: u32, next_line: u32) {
+    fn line(&mut self, line: &[u8], offset: u32, next_line: u32) -> Result<(), E> {
         let indent = indentation(line);
         // Indentation consumed every leading space. Only a tab can start more trivia.
         let mut at = if line.get(indent) == Some(&b'\t') {
@@ -519,7 +551,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         let document_end = at == 0 && line.starts_with(b"...") && separated(line, 3, false);
         // A top-level marker is also a recovery boundary for an unclosed flow.
         if document_end || (at == 0 && line.starts_with(b"---") && separated(line, 3, false)) {
-            self.close_document(offset);
+            self.close_document(offset)?;
             self.after_json_node = false;
             self.pending_context = BlockContext::default();
             let marker = if document_end {
@@ -527,43 +559,42 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
             } else {
                 EventKind::DocumentStart
             };
-            self.item(marker, offset, at, at + 3);
+            self.item(marker, offset, at, at + 3)?;
             at = skip_space(line, at + 3);
             if document_end {
-                self.comment(line, offset, at);
-                return;
+                return self.comment(line, offset, at);
             }
         }
 
-        let LineProgress::Resume(probe) = self.continue_scalar(line, offset, next_line, indent, at)
+        let LineProgress::Resume(probe) =
+            self.continue_scalar(line, offset, next_line, indent, at)?
         else {
-            return;
+            return Ok(());
         };
 
         if !self.flow.is_empty() {
-            self.flow_entries(line, offset, at, false);
-            return;
+            return self.flow_entries(line, offset, at, false);
         }
         match line.get(at) {
-            None => {}
+            None => Ok(()),
             Some(b'#') => self.comment(line, offset, at),
             Some(b'%') if at == 0 => self.directive(line, offset),
             _ => {
-                self.close_block_collections(offset, |column, _| column > at as u32);
-                self.block_entry(line, offset, next_line, indent, at, probe);
+                self.close_block_collections(offset, |column, _| column > at as u32)?;
+                self.block_entry(line, offset, next_line, indent, at, probe)
             }
         }
     }
 
-    fn directive(&mut self, line: &[u8], offset: u32) {
+    fn directive(&mut self, line: &[u8], offset: u32) -> Result<(), E> {
         let end = line
             .iter()
             .enumerate()
             .skip(1)
             .find(|&(idx, &b)| b == b'#' && line[idx - 1].is_ascii_whitespace())
             .map_or(line.len(), |(idx, _)| idx);
-        self.item(EventKind::Directive, offset, 0, trimmed_end(line, 0, end));
-        self.comment(line, offset, end);
+        self.item(EventKind::Directive, offset, 0, trimmed_end(line, 0, end))?;
+        self.comment(line, offset, end)
     }
 
     fn block_entry(
@@ -574,7 +605,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         indent: u32,
         mut at: usize,
         probe: Option<PlainProbe>,
-    ) {
+    ) -> Result<(), E> {
         let mut context = mem::take(&mut self.pending_context);
         // A block sequence may align with the '?' that owns the key.
         if context.key && line[at] == b'-' && separated(line, at + 1, false) {
@@ -593,8 +624,8 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 b'?' => (CollectionKind::Mapping, EventKind::MappingKey),
                 _ => (CollectionKind::Mapping, EventKind::MappingValue),
             };
-            self.block_collection(offset, at, kind, context.key);
-            self.item(event, offset, at, at + 1);
+            self.block_collection(offset, at, kind, context.key)?;
+            self.item(event, offset, at, at + 1)?;
             context = BlockContext::child(at, indicator == b'?');
             at = skip_space(line, at + 1);
         }
@@ -613,42 +644,41 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         if separator.is_some() {
             // A compact key after an explicit indicator starts a nested
             // mapping at the node, not at the outer indicator's column.
-            self.block_collection(offset, properties, CollectionKind::Mapping, context.key);
+            self.block_collection(offset, properties, CollectionKind::Mapping, context.key)?;
         }
         if properties != at {
             // An alias or a property-only key has no scalar event of its own.
             let key = separator == Some(at) || (context.key && line[properties] == b'*');
-            self.properties(line, offset, properties, key);
+            self.properties(line, offset, properties, key)?;
         }
 
         if let Some(separator) = separator {
             if let Some(scalar) = scalar {
-                self.scalar(offset, at, scalar, true);
+                self.scalar(offset, at, scalar, true)?;
             } else {
-                self.flow_entries(line, offset, at, true);
+                self.flow_entries(line, offset, at, true)?;
             }
-            self.mapping_value(offset, separator);
+            self.mapping_value(offset, separator)?;
             context = BlockContext::child(properties, false);
             at = skip_space(line, separator + 1);
             if property_kind(line, at).is_some() {
-                at = self.properties(line, offset, at, false);
+                at = self.properties(line, offset, at, false)?;
             }
             scalar = self.block_scalar_line(line, offset, at, context, None);
         }
 
         if let Some(scalar) = scalar {
-            self.block_plain(line, offset, at, scalar, context);
-            return;
+            return self.block_plain(line, offset, at, scalar, context);
         }
         match line.get(at).copied() {
             Some(b'[' | b'{') => self.flow_entries(line, offset, at, context.key),
             Some(b'|' | b'>') => self.block_header(line, offset, next_line, context, at),
             Some(b'#') | None => {
                 self.pending_context = context;
-                self.comment(line, offset, at);
+                self.comment(line, offset, at)
             }
             // A quoted scalar is waiting for its closing quote.
-            _ => {}
+            _ => Ok(()),
         }
     }
 
@@ -689,7 +719,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         at: usize,
         scalar: ScannedScalar,
         context: BlockContext,
-    ) {
+    ) -> Result<(), E> {
         let ScalarLine {
             end,
             stop: trailing,
@@ -702,9 +732,10 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 key: context.key,
             });
         } else {
-            self.scalar(offset, at, scalar, context.key);
-            self.comment(line, offset, trailing);
+            self.scalar(offset, at, scalar, context.key)?;
+            self.comment(line, offset, trailing)?;
         }
+        Ok(())
     }
 
     fn block_header(
@@ -714,7 +745,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         next_line: u32,
         context: BlockContext,
         at: usize,
-    ) {
+    ) -> Result<(), E> {
         let mut end = at + 1;
         while matches!(line.get(end), Some(b'1'..=b'9' | b'+' | b'-')) {
             end += 1;
@@ -723,13 +754,19 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
             EventKind::BlockHeader,
             source_span(offset, at, end),
             context.key,
-        );
+        )?;
         self.pending_scalar =
             PendingScalar::Block(BlockScalar::new(&line[at + 1..end], context, next_line));
-        self.comment(line, offset, skip_space(line, end));
+        self.comment(line, offset, skip_space(line, end))
     }
 
-    fn flow_entries(&mut self, line: &[u8], offset: u32, mut at: usize, key: bool) {
+    fn flow_entries(
+        &mut self,
+        line: &[u8],
+        offset: u32,
+        mut at: usize,
+        key: bool,
+    ) -> Result<(), E> {
         // Only a quoted scalar or closing delimiter can precede an adjacent
         // colon. Comments and whitespace preserve that role across lines.
         let mut after_json = std::mem::take(&mut self.after_json_node);
@@ -740,7 +777,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                     continue;
                 }
                 b'#' => {
-                    self.comment(line, offset, at);
+                    self.comment(line, offset, at)?;
                     break;
                 }
                 b'[' | b'{' => {
@@ -755,7 +792,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                         },
                         source_span(offset, at, at + 1),
                         self.flow.last().map_or(key, |flow| flow.is_key(false)),
-                    );
+                    )?;
                     self.flow.push(if b == b'[' {
                         Flow::Sequence
                     } else {
@@ -770,12 +807,11 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                         EventKind::CollectionEnd,
                         source_span(offset, at, at + 1),
                         false,
-                    );
+                    )?;
                     self.flow.pop();
                     at += 1;
                     if self.flow.is_empty() {
-                        self.comment(line, offset, skip_space(line, at));
-                        return;
+                        return self.comment(line, offset, skip_space(line, at));
                     }
                     true
                 }
@@ -785,7 +821,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                         b':' => EventKind::MappingValue,
                         _ => EventKind::MappingKey,
                     };
-                    self.item(event, offset, at, at + 1);
+                    self.item(event, offset, at, at + 1)?;
                     if let Some(context) = self.flow.last_mut() {
                         context.indicator(b);
                     }
@@ -793,14 +829,14 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                     false
                 }
                 b'!' | b'&' | b'*' => {
-                    at = self.flow_properties(line, offset, at);
+                    at = self.flow_properties(line, offset, at)?;
                     false
                 }
                 _ => {
                     let key = self.flow.last().is_some_and(|flow| flow.is_key(false));
                     let Some(scalar) = self.scalar_line(line, offset, at, PlainContext::Flow, key)
                     else {
-                        return;
+                        return Ok(());
                     };
                     let ScalarLine { end, stop } = scalar.line;
                     if end == at {
@@ -820,18 +856,19 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                             span: source_span(offset, at, end),
                             key,
                         });
-                        return;
+                        return Ok(());
                     }
-                    self.scalar(offset, at, scalar, key);
+                    self.scalar(offset, at, scalar, key)?;
                     at = stop;
                     quoted
                 }
             };
         }
         self.after_json_node = after_json;
+        Ok(())
     }
 
-    fn flow_properties(&mut self, line: &[u8], offset: u32, at: usize) -> usize {
+    fn flow_properties(&mut self, line: &[u8], offset: u32, at: usize) -> Result<usize, E> {
         let (kind, end) = property(line, at).unwrap();
         let rest = skip_space(line, end);
         // Only an alias or an empty node needs a property to carry the key
@@ -848,26 +885,39 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                         || matches!(tail.first(), Some(b',' | b'}' | b']')))
             }
         };
-        self.event(kind, source_span(offset, at, end), key);
+        self.event(kind, source_span(offset, at, end), key)?;
         self.properties(line, offset, rest, false)
     }
 
-    fn properties(&mut self, line: &[u8], offset: u32, mut at: usize, mut key: bool) -> usize {
+    fn properties(
+        &mut self,
+        line: &[u8],
+        offset: u32,
+        mut at: usize,
+        mut key: bool,
+    ) -> Result<usize, E> {
         while let Some((kind, end)) = property(line, at) {
-            self.event(kind, source_span(offset, at, end), key);
+            self.event(kind, source_span(offset, at, end), key)?;
             key = false;
             at = skip_space(line, end);
         }
-        at
+        Ok(at)
     }
 
-    fn comment(&mut self, line: &[u8], offset: u32, at: usize) {
+    fn comment(&mut self, line: &[u8], offset: u32, at: usize) -> Result<(), E> {
         if line.get(at) == Some(&b'#') {
-            self.item(EventKind::Comment, offset, at, line.len());
+            self.item(EventKind::Comment, offset, at, line.len())?;
         }
+        Ok(())
     }
 
-    fn scalar(&mut self, offset: u32, start: usize, scalar: ScannedScalar, key: bool) {
+    fn scalar(
+        &mut self,
+        offset: u32,
+        start: usize,
+        scalar: ScannedScalar,
+        key: bool,
+    ) -> Result<(), E> {
         let end = scalar.line.end;
         if start < end {
             self.event(
@@ -878,12 +928,13 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 }),
                 source_span(offset, start, end),
                 key,
-            );
+            )?;
         }
+        Ok(())
     }
 
-    fn item(&mut self, kind: EventKind, offset: u32, start: usize, end: usize) {
-        self.event(kind, source_span(offset, start, end), false);
+    fn item(&mut self, kind: EventKind, offset: u32, start: usize, end: usize) -> Result<(), E> {
+        self.event(kind, source_span(offset, start, end), false)
     }
 }
 

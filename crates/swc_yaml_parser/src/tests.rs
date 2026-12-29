@@ -10,20 +10,23 @@ fn record(source: &str) -> Vec<Event> {
     let mut out = Vec::new();
     let mut cursor = 0;
     let mut depth = 0usize;
-    parse(source, |event| {
-        assert!(event.span.start >= cursor);
-        cursor = event.span.end;
-        let text = span_text(source, event.span);
-        match event.kind {
-            EventKind::CollectionStart { .. } => depth += 1,
-            EventKind::CollectionEnd => depth = depth.checked_sub(1).unwrap(),
-            EventKind::Scalar(scalar) => {
-                assert_eq!(scalar.multiline, text.contains(['\r', '\n']));
+    parse(
+        source,
+        super::events(|event| {
+            assert!(event.span.start >= cursor);
+            cursor = event.span.end;
+            let text = span_text(source, event.span);
+            match event.kind {
+                EventKind::CollectionStart { .. } => depth += 1,
+                EventKind::CollectionEnd => depth = depth.checked_sub(1).unwrap(),
+                EventKind::Scalar(scalar) => {
+                    assert_eq!(scalar.multiline, text.contains(['\r', '\n']));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        out.push(event);
-    });
+            out.push(event);
+        }),
+    );
     assert_eq!(depth, 0);
     out
 }
@@ -62,6 +65,32 @@ fn scalar(style: ScalarStyle) -> EventKind {
         multiline: false,
         has_escapes: false,
     })
+}
+
+fn assert_stops_at_each_event(source: &str) {
+    let events = record(source);
+    for (index, event) in events.iter().enumerate() {
+        let mut seen = Vec::new();
+        let result = parse(
+            source,
+            super::events(|next| {
+                seen.push(next);
+                if seen.len() == index + 1 {
+                    return Err(next.span);
+                }
+                Ok(())
+            }),
+        );
+        assert_eq!(result, Err(event.span));
+        assert_eq!(seen, &events[..=index]);
+    }
+}
+
+#[test]
+fn fallible_events() {
+    assert_stops_at_each_event("a: [x, y]\nb: z");
+    assert_stops_at_each_event("a: |\n  body\n---");
+    assert_stops_at_each_event("a: 'unfinished");
 }
 
 #[test]

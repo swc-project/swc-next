@@ -185,7 +185,7 @@ pub const MARKUP_RECOVERY: Case = Case {
 
 pub const YAML_PARSE: Case = Case {
     input: yaml_sequence,
-    run: |source| swc_next_yaml_parser::parse(source, consume),
+    run: |source| swc_next_yaml_parser::parse(source, swc_next_yaml_parser::events(consume)),
 };
 
 pub const YAML_FORMAT: Case = Case {
