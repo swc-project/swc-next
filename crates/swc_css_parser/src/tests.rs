@@ -350,6 +350,13 @@ fn tokens() {
 
 #[test]
 fn nesting() {
+    let parsed = valid(r#".a{a:hover[href^="data:text/html;"]{color:red}}"#);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Selector, r#"a:hover[href^="data:text/html;"]"#))
+    );
+
     let parsed = valid(".a{a:hover,b:is(.x,.y){color:red}left:calc(2px + var(--n))}");
     assert!(parsed.regions.contains(&(S::Selector, "a:hover")));
     assert!(parsed.regions.contains(&(S::Selector, "b:is(.x,.y)")));
@@ -543,6 +550,17 @@ fn recovery() {
     assert_eq!(parsed.errors[0].1, (6..6).into());
     assert!(parsed.regions.contains(&(S::Declaration, "top:0")));
 
+    let parsed = inspect("a, /*x*/ {}");
+    assert_eq!(
+        parsed.errors,
+        [(ErrorKind::ExpectedSelector, (9..9).into())]
+    );
+    assert!(parsed.regions.contains(&(S::Selector, " /*x*/ ")));
+
+    let parsed = inspect("a{x: /*x*/ ;y:0}");
+    assert_eq!(parsed.errors, [(ErrorKind::ExpectedValue, (11..11).into())]);
+    assert!(parsed.regions.contains(&(S::Value, " /*x*/ ")));
+
     let parsed = inspect("a{color:rgb(1}b{width:0}");
     assert_eq!(parsed.errors[0].0, ErrorKind::Expected(K::RParen));
     assert!(parsed.regions.contains(&(S::QualifiedRule, "b{width:0}")));
@@ -578,7 +596,8 @@ fn editing() {
     edits("@mixin x($图:1){.#{$图}{font:{size:1em}}}", Dialect::Scss);
     edits("@rules:{.@{图}{.m(1;2)}};//😀\na{@rules()}", Dialect::Less);
 
-    let layers = "url(a),".repeat(64);
+    // Keep the semicolon inside the URL so these values exercise lookahead.
+    let layers = "url(a;b),".repeat(64);
     let source = format!("a{{background:{layers}blue;mask:{layers}none;color:red}}");
     let parsed = valid(&source);
     assert!(parsed.regions.contains(&(S::Declaration, "color:red")));
