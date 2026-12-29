@@ -32,7 +32,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
 | [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
 | [`generator`](#generator) | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting (`asciiOnly`, `inlineScript`, `minify`). |
-| [`plugins`](#plugins) | `readonly JsPlugin[]` | `undefined` | Run synchronous JavaScript AST plugins. |
+| [`plugins`](#plugins) | `readonly JsPlugin[]` | `undefined` | Run JavaScript visitors and loaded Wasm plugins. |
 
 ### filename
 
@@ -85,7 +85,7 @@ Type: `ParserConfig`
 
 Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery` and `semantic`: `lang`, `sourceType`, `preserveParens`, `comments`, and `semanticErrors`.
 
-Explicit `parser.lang` and `parser.sourceType` values take precedence over values inferred from `filename`. When `parser.semanticErrors` is `true`, semantic early errors are appended to `output.diagnostics`; if any error diagnostics are reported during parsing or semantic checks, transformation and code generation are skipped.
+Explicit `parser.lang` and `parser.sourceType` values take precedence over values inferred from `filename`. When `parser.semanticErrors` is `true`, semantic early errors are checked as well as parse errors. Either kind of error stops transformation before code generation and throws a `DiagnosticError`.
 
 ### transformer
 
@@ -103,18 +103,31 @@ Accepts `asciiOnly`, `inlineScript`, and `minify`.
 
 Type: `readonly JsPlugin[]`
 
-Runs synchronous JavaScript AST plugins before or after built-in transforms.
+Runs JavaScript visitors and loaded Wasm plugins synchronously before or after built-in transforms.
 
 ```ts
-interface JsPlugin {
+type JsPlugin = PlainJsPlugin | SemanticJsPlugin | LoadedWasmPlugin;
+
+interface WasmPlugin {
   name: string;
   stage?: "afterParse" | "beforeCodegen";
-  semantic?: boolean;
-  visitor: WalkHooks<unknown, Node> | WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
+  trusted: boolean;
+  semantic?: false;
+  source: Uint8Array | ArrayBuffer;
+  options?: unknown;
 }
 
+declare function loadWasmPlugins(plugins: readonly WasmPlugin[]): Promise<LoadedWasmPlugin[]>;
 declare function mergePlugins(plugins: readonly PlainJsPlugin[]): PlainJsPlugin;
 ```
+
+Set `trusted: true` on each Wasm descriptor to accept its output AST without validating it as untrusted input. Untrusted plugins are not supported. `semantic` defaults to `false`; Wasm plugins do not support `semantic: true`. Pass Wasm plugin bytes (a Node Buffer is also accepted) and JSON-serializable options, which default to an empty object. The loader returns handles in input order; raw descriptors are not accepted by transformSync. See [Loading Wasm plugins](/guide/plugins/using-plugins#loading-wasm-plugins).
+
+Wasm plugin loading requires a little-endian target. Loading a plugin on a big-endian target such as `s390x-unknown-linux-gnu` throws an error.
+
+If a Wasm plugin traps, `transformSync` throws an `Error` and disables the shared Wasm instance. Discard every handle returned by that `loadWasmPlugins` call. Plugins loaded in other batches can still run. After addressing the cause of the trap, call `loadWasmPlugins` again and retry with the new handles.
+
+JavaScript visitor descriptors have the following fields:
 
 | Field | Type | Default | Behavior |
 | --- | --- | --- | --- |
@@ -183,7 +196,7 @@ transformSync("const x = a ?? b;", { transformer: { target: { node: "12" } } });
 transformSync("const x = a?.b;", { transformer: { target: ["chrome 70", "chrome 120"] } });
 ```
 
-`target` currently lowers ES2016–ES2022 and supported RegExp syntax. ES2015 and older syntax is not lowered, and `"es3"` / `"es5"` or invalid Browserslist queries return an error diagnostic in `output.diagnostics`.
+`target` currently lowers ES2016–ES2022 and supported RegExp syntax. ES2015 and older syntax is not lowered, and `"es3"` / `"es5"` or invalid Browserslist queries throw a `DiagnosticError`.
 
 ### typescript
 
@@ -468,6 +481,7 @@ interface SourceMap {
 interface JsOutput {
   code: string;
   map?: SourceMap;
+  diagnostics?: Diagnostic[];
 }
 ```
 
@@ -475,3 +489,4 @@ interface JsOutput {
 | --- | --- |
 | `code` | Transformed JavaScript (or TypeScript/JSX when preserved). |
 | `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
+| `diagnostics` | Warnings, hints, and informational diagnostics in emission order, including those from Wasm plugins. Absent when there are none. If an error occurs, the full list is attached to the thrown `DiagnosticError` instead. |

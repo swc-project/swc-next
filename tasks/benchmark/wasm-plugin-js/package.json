@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "wasm": {
+    "bindings": {
+      "benchmark": "./binding.mjs"
+    },
     "binaryName": "benchmark-wasm-plugin-js"
   }
 }

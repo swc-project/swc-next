@@ -67,7 +67,7 @@ macro_rules! identity_wire {
     };
 }
 
-identity_wire!((), u32, i32, f64, bool, String, Vec<u8>);
+identity_wire!((), u32, i32, f64, bool, String, Vec<u8>, Vec<u32>);
 
 /// Map a logical bridge wire value to the type exposed through N-API.
 #[cfg(not(target_family = "wasm"))]

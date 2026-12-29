@@ -8,29 +8,32 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Lang, Severity};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-use swc_next_plugin_backend_js::{JsRuntime, WasmPluginRuntime, js_runtime_now_ms};
+use swc_next_plugin_backend_js::{JsInstance, encode_linked_module, js_runtime_now_ms};
+use swc_next_plugin_runtime::{TrustedInstance, compose::Prepared, instantiation};
 
 #[swc_next_bridge::bridge]
-pub fn benchmark(
-    plugin_wasm: &[u8],
+pub fn relink_plugin(plugin_wasm: &[u8]) -> Result<Vec<u8>> {
+    let provider = Prepared::new()?;
+    // SAFETY: The benchmark runner passes its locally built Rust fixture.
+    let plugin = unsafe { provider.compile(plugin_wasm) }?;
+    Ok(encode_linked_module(provider.relink(&[plugin])?))
+}
+
+#[swc_next_bridge::bridge]
+/// # Safety
+/// The runner supplies a fresh instance of the trusted benchmark fixture with its options import.
+pub unsafe fn benchmark(
+    base: JsInstance,
+    load_ms: f64,
     fixtures_json: String,
     warmup: u32,
     samples: u32,
 ) -> Result<String> {
-    run(
-        plugin_wasm,
-        &fixtures_json,
-        warmup as usize,
-        samples as usize,
-    )
-}
-
-fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -> Result<String> {
     ensure!(warmup > 0, "warmup must be positive");
     ensure!(samples > 0, "samples must be positive");
-    let inputs: Vec<FixtureInput> = serde_json::from_str(fixtures_json)?;
+    let inputs: Vec<FixtureInput> = serde_json::from_str(&fixtures_json)?;
     ensure!(!inputs.is_empty(), "expected at least one fixture");
     let files = inputs
         .into_iter()
@@ -44,17 +47,13 @@ fn run(plugin_wasm: &[u8], fixtures_json: &str, warmup: usize, samples: usize) -
         })
         .collect::<Vec<_>>();
 
-    let runtime = WasmPluginRuntime::new(JsRuntime::new())?;
     let start = now_ns();
-    // SAFETY: The benchmark runner passes its locally built Rust fixture.
-    let plugin = unsafe { runtime.compile(plugin_wasm) }?;
-    let (instance, plugins) =
-        runtime.instantiation(std::slice::from_ref(&plugin), vec![String::new()])?;
-    let load_ns = now_ns().saturating_sub(start);
+    let instance = instantiation(unsafe { TrustedInstance::new(base) })?;
+    let load_ns = (load_ms * 1_000_000.0) as u128 + now_ns().saturating_sub(start);
 
-    let wasm = benchmark_loop(&files, warmup, samples, |ast| {
-        let handle = instance.import_ast(ast, "")?;
-        instance.transform(&plugins[0], &handle)?;
+    let wasm = benchmark_loop(&files, warmup as usize, samples as usize, |ast| {
+        let mut handle = instance.import_ast(ast, "")?;
+        instance.transform(0, &mut handle)?;
         instance.export_ast(ast, &handle)
     })?;
     Ok(serde_json::to_string(&json!({
@@ -118,7 +117,7 @@ fn benchmark_loop(
             let code = generate(
                 &ast,
                 GeneratorOptions {
-                    comments: false,
+                    comments: Comments::none(),
                     ..GeneratorOptions::default()
                 },
             )

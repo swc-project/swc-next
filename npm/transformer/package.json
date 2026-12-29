@@ -63,11 +63,18 @@
     ]
   },
   "wasm": {
+    "bindings": {
+      "relinkWasmPlugins": "./src-js/wasm-bindings.mjs",
+      "bindWasmPlugins": "./src-js/wasm-bindings.mjs",
+      "transformSync": "./src-js/wasm-bindings.mjs"
+    },
     "binaryName": "swc-next-transformer",
     "packageName": "@swc-next/transformer-wasm",
     "exports": [
       "transformSync",
-      "mergePlugins"
+      "mergePlugins",
+      "loadWasmPlugins",
+      "LoadedWasmPlugin"
     ]
   },
   "devDependencies": {

@@ -574,5 +574,6 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { transformSync } = nativeBinding
+const { transformSync, relinkWasmPlugins, bindWasmPlugins } = nativeBinding
 export { transformSync }
+export { relinkWasmPlugins, bindWasmPlugins }

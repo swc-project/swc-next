@@ -86,6 +86,8 @@ fn describe_function(function: &ItemFn, arguments: &[Meta]) -> syn::Result<Bridg
             };
             let semantic_type = if is_byte_slice(&argument.ty) {
                 "Vec<u8>".to_owned()
+            } else if is_u32_slice(&argument.ty) {
+                "Vec<u32>".to_owned()
             } else {
                 type_key(&argument.ty)
             };
@@ -509,6 +511,7 @@ fn infer_ts_type(ty: &Type, position: TypePosition) -> syn::Result<String> {
         Type::Paren(paren) => infer_ts_type(&paren.elem, position),
         Type::Reference(reference) => infer_ts_type(&reference.elem, position),
         Type::Slice(slice) if is_ident_type(&slice.elem, "u8") => Ok("Uint8Array".into()),
+        Type::Slice(slice) if is_ident_type(&slice.elem, "u32") => Ok("Uint32Array".into()),
         Type::Tuple(tuple) if tuple.elems.is_empty() => match position {
             TypePosition::Argument => Err(syn::Error::new_spanned(
                 ty,
@@ -650,6 +653,19 @@ pub(crate) fn is_byte_slice(ty: &Type) -> bool {
         return false;
     };
     is_ident_type(&slice.elem, "u8")
+}
+
+pub(crate) fn is_u32_slice(ty: &Type) -> bool {
+    let Type::Reference(reference) = ty else {
+        return false;
+    };
+    if reference.mutability.is_some() {
+        return false;
+    }
+    let Type::Slice(slice) = reference.elem.as_ref() else {
+        return false;
+    };
+    is_ident_type(&slice.elem, "u32")
 }
 
 pub(crate) fn is_byte_vec(ty: &Type) -> bool {

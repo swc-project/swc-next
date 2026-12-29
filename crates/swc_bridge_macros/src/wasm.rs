@@ -2,7 +2,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{FnArg, ItemFn, LitStr, Pat, Safety, Type, parse_quote};
 
-use crate::{is_byte_slice, result_value_type, return_type};
+use crate::{is_byte_slice, is_u32_slice, result_value_type, return_type};
 
 pub(super) fn expand_function(function: &ItemFn) -> syn::Result<TokenStream> {
     let mut raw_arguments = Vec::new();
@@ -26,6 +26,8 @@ pub(super) fn expand_function(function: &ItemFn) -> syn::Result<TokenStream> {
         let semantic_type = &argument.ty;
         let decode_type: Type = if is_byte_slice(semantic_type) {
             parse_quote!(::std::vec::Vec<u8>)
+        } else if is_u32_slice(semantic_type) {
+            parse_quote!(::std::vec::Vec<u32>)
         } else {
             (**semantic_type).clone()
         };
@@ -46,7 +48,7 @@ pub(super) fn expand_function(function: &ItemFn) -> syn::Result<TokenStream> {
                 ::swc_next_bridge::wasm::invalid_abi();
             };
         });
-        if is_byte_slice(semantic_type) {
+        if is_byte_slice(semantic_type) || is_u32_slice(semantic_type) {
             call_arguments.push(quote!(&#ident));
         } else {
             call_arguments.push(quote!(#ident));

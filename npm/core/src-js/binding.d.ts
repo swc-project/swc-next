@@ -370,6 +370,12 @@ export interface UmdModuleConfig {
 }
 
 /**
+ * # Safety
+ * The host must supply the instance and transform names of the matching relink.
+ */
+export declare function bindWasmPlugins(instance: { readonly exports: object }, pluginExports: string[]): object
+
+/**
  * Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper.
  *
  * # Safety
@@ -392,6 +398,12 @@ export declare function langFromPath(path: string): Lang
  */
 export declare function parseSync(source: Uint8Array, sourceUtf16Len: number, options: number): Uint8Array
 
+/**
+ * # Safety
+ * Every source must be a trusted Wasm plugin built against the matching SDK.
+ */
+export declare function relinkWasmPlugins(sources: Uint8Array): [Uint8Array, string[]]
+
 export declare function sourceTypeFromPath(path: string): SourceType
 
 /**
@@ -399,7 +411,6 @@ export declare function sourceTypeFromPath(path: string): SourceType
  *
  * # Safety
  * `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
- * When `plugin_plan` is non-empty, `plugin_callback` must return a matching AST transfer
- * encoded with that same original source.
+ * For JS passes, the callback must return a matching AST transfer encoded with the same source.
  */
-export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, pluginPlan?: Uint8Array, pluginCallback?: (passIndex: number, ast: Uint8Array, semantic?: Uint8Array) => Uint8Array): string | [string, string, Array<string>] | Uint8Array
+export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, pluginPlan?: Uint8Array, pluginCallback?: (passIndex: number, ast: Uint8Array, semantic?: Uint8Array) => Uint8Array, wasmInstances?: object[]): string | [string, string, Array<string>] | Uint8Array

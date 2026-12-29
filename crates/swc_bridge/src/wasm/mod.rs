@@ -108,6 +108,35 @@ impl IntoWasmAbi for Vec<u8> {
     }
 }
 
+unsafe impl FromWasmAbi for Vec<u32> {
+    type Abi = u32;
+
+    unsafe fn from_wasm_abi(pointer: Self::Abi) -> Option<Self> {
+        let bytes = unsafe { runtime::borrow_payload(pointer)? };
+        let (words, tail) = bytes.as_chunks::<4>();
+        if !tail.is_empty() {
+            return None;
+        }
+        Some(words.iter().map(|word| u32::from_le_bytes(*word)).collect())
+    }
+}
+
+impl IntoWasmAbi for Vec<u32> {
+    type Abi = u32;
+
+    fn into_wasm_abi(self) -> Self::Abi {
+        runtime::allocate_payload(&words_to_bytes(self))
+    }
+}
+
+fn words_to_bytes(words: Vec<u32>) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(words.len().saturating_mul(4));
+    for word in words {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes
+}
+
 macro_rules! scalar_wasm_result {
     ($($ty:ty),* $(,)?) => {
         $(
@@ -143,6 +172,12 @@ impl IntoWasmResult for String {
 impl IntoWasmResult for Vec<u8> {
     fn into_wasm_result(self) -> u32 {
         runtime::allocate_tagged(0, &self)
+    }
+}
+
+impl IntoWasmResult for Vec<u32> {
+    fn into_wasm_result(self) -> u32 {
+        runtime::allocate_tagged(0, &words_to_bytes(self))
     }
 }
 

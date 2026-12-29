@@ -1,8 +1,0 @@
-{
-  "name": "@swc-next/test-wasm-plugin-backend-js",
-  "version": "0.0.0",
-  "private": true,
-  "wasm": {
-    "binaryName": "wasm-plugin-backend-js"
-  }
-}

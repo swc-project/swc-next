@@ -1,4 +1,4 @@
-//! Wasm plugin ABI for loading PIC modules and transferring AST tables through shared memory.
+//! Wasm plugin ABI for loading plugins and transferring AST tables through shared memory.
 //!
 //! The host-visible [`InputHeader`] is the first field of the provider's input
 //! object. It stores the root and metadata flags followed by an address, byte

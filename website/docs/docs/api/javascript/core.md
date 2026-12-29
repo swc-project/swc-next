@@ -21,6 +21,7 @@ The core packages provide synchronous parsing, code generation, and source trans
 | `parseSync(source, options?)` | Parse source text into a program, comments, and diagnostics | [Parser](/api/javascript/parser) |
 | `generateSync(program, options?)` | Generate a `{ code }` result from a program | [Generator](/api/javascript/generator) |
 | `transformSync(source, options?)` | Parse, transform, and print JavaScript or TypeScript source | [Transformer](/api/javascript/transformer) |
+| `loadWasmPlugins(plugins)` | Asynchronously instantiate trusted Wasm plugins for reuse in synchronous transforms | [Using plugins](/guide/plugins/using-plugins#loading-wasm-plugins) |
 | `mergePlugins(plugins)` | Combine non-semantic plugins in the same stage into one walk to reduce traversal overhead | [Using plugins](/guide/plugins/using-plugins#reducing-traversal-overhead-with-mergeplugins) |
 | `walk(root, hooks, state?)` | Traverse and edit an AST synchronously | [Walk](/api/javascript/walk) |
 | `langFromPath(path)` | Infer the parser language from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |

@@ -1,4 +1,4 @@
-//! Layout of LLVM PIC plugins before relinking. The [WebAssembly dynamic linking ABI]
+//! Layout of position-independent Wasm plugins before relinking. The [WebAssembly dynamic linking ABI]
 //! defines the `dylink.0` section and the `env.__stack_pointer`, `env.__memory_base`,
 //! and `env.__table_base` imports.
 //!
@@ -31,23 +31,23 @@ pub(super) fn offset(
     base: Binding,
 ) -> Result<u32> {
     let mut ops = expr.get_operators_reader();
+    let (global_index, offset) = match (ops.read()?, ops.read()?) {
+        (Operator::GlobalGet { global_index }, Operator::End) => (global_index, 0),
+        (Operator::GlobalGet { global_index }, Operator::I32Const { value })
+        | (Operator::I32Const { value }, Operator::GlobalGet { global_index }) => {
+            ensure!(
+                matches!(ops.read()?, Operator::I32Add) && matches!(ops.read()?, Operator::End),
+                "invalid plugin segment offset"
+            );
+            (global_index, value as u32)
+        }
+        _ => bail!("expected a base-relative plugin segment"),
+    };
     ensure!(
-        matches!(ops.read()?, Operator::GlobalGet { global_index } if bindings.get(global_index as usize) == Some(&base)),
+        bindings.get(global_index as usize) == Some(&base),
         "expected a base-relative plugin segment"
     );
-    let offset = if ops.is_end_then_eof() {
-        0
-    } else {
-        let Operator::I32Const { value } = ops.read()? else {
-            bail!("expected a constant segment offset")
-        };
-        ensure!(
-            matches!(ops.read()?, Operator::I32Add),
-            "expected a base-relative plugin segment"
-        );
-        value as u32
-    };
-    ensure!(ops.is_end_then_eof(), "invalid plugin segment offset");
+    ensure!(ops.eof(), "invalid plugin segment offset");
     Ok(offset)
 }
 
@@ -117,7 +117,7 @@ impl SideModule {
     pub fn import(&mut self, import: Import<'_>) -> Result<()> {
         ensure!(
             import.module != "GOT.func",
-            "PIC plugins that take the address of imported functions are not supported (GOT.func {})",
+            "Wasm plugins that take the address of imported functions are not supported (GOT.func {})",
             import.name
         );
         ensure!(

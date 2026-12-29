@@ -1,7 +1,7 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
-import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
+import { createJsPluginRunner, createWasmPluginLoader, mergePlugins } from "@swc-next/protocol/js-plugins";
 import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
 import {
   decodeWithSemantic,
@@ -11,6 +11,7 @@ import { encode } from "@swc-next/protocol/ast/encode";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
 
 export function createApi(binding) {
+  const { loadWasmPlugins, LoadedWasmPlugin, readWasmPlugin } = createWasmPluginLoader(binding);
   const {
     parseSync: __parseSync,
     generateSync: __generateSync,
@@ -42,7 +43,7 @@ export function createApi(binding) {
     const config = encodeTransformApiOptions(options, true);
     let output;
     if (options?.plugins !== undefined) {
-      const runner = createJsPluginRunner(options.plugins);
+      const runner = createJsPluginRunner(options.plugins, readWasmPlugin);
       if (runner !== null) {
         output = runner.run(
           __transformSync,
@@ -58,5 +59,5 @@ export function createApi(binding) {
     return decodeJsOutput(output, source, options?.filename);
   }
 
-  return { parseSync, generateSync, transformSync, mergePlugins };
+  return { parseSync, generateSync, transformSync, mergePlugins, loadWasmPlugins, LoadedWasmPlugin };
 }
