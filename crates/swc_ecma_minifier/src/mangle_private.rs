@@ -75,14 +75,15 @@ pub(crate) fn rename(
     let mut ends = Vec::with_capacity(classes.len());
     for class in &classes {
         let base = class.parent.map_or(0, |parent: usize| ends[parent]);
-        let mut order: Vec<usize> = (0..class.names.len())
+        let mut order: Vec<u64> = (0..class.names.len())
             .filter(|&name| !reserved(&class.names[name].0))
+            .map(|name| (u64::from(!(class.names[name].1 as u32)) << 32) | (name as u64))
             .collect();
-        order.sort_by_key(|&name| std::cmp::Reverse(class.names[name].1));
+        order.sort_unstable();
         ends.push(base + order.len());
         let mut index = vec![None; class.names.len()];
-        for (rank, name) in order.into_iter().enumerate() {
-            index[name] = Some(base + rank);
+        for (rank, key) in order.into_iter().enumerate() {
+            index[(key as u32) as usize] = Some(base + rank);
         }
         indices.push(index);
     }
