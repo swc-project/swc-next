@@ -34,7 +34,7 @@ pub(super) fn block_kind(block: &Block) -> Option<crate::EventKind> {
         BlockEvent::Alert { .. } => Start(K::Alert),
         BlockEvent::Footnote { .. } => Start(K::FootnoteDefinition),
         BlockEvent::DescriptionList(_) => Start(K::DescriptionList),
-        BlockEvent::Math { .. } => Token(K::Math { display: true }),
+        BlockEvent::Math { .. } => Token(K::Math { block: true }),
         BlockEvent::Liquid { .. } => Token(K::Raw),
         BlockEvent::Term => Start(K::Term),
         BlockEvent::Description { .. } => Start(K::Description),
@@ -65,9 +65,7 @@ pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
         InlineKind::SoftBreak => K::SoftBreak,
         InlineKind::Extension(InlineExtension::WikiLink | InlineExtension::Liquid) => K::Raw,
         InlineKind::Extension(InlineExtension::Footnote { .. }) => K::FootnoteReference,
-        InlineKind::Extension(InlineExtension::Math { width }) => K::Math {
-            display: *width > 1,
-        },
+        InlineKind::Extension(InlineExtension::Math { .. }) => K::Math { block: false },
         InlineKind::Extension(InlineExtension::MdxJsx) => K::MdxJsx,
         InlineKind::Extension(InlineExtension::MdxExpression) => K::MdxExpression,
         InlineKind::Extension(InlineExtension::MdxComment) => K::MdxComment,
@@ -114,7 +112,13 @@ impl Fields<'_> {
     }
 }
 
-pub(super) fn block_parts(source: &str, b: &Block, span: Span, output: &mut Vec<SyntaxPart>) {
+pub(super) fn block_parts(
+    source: &str,
+    b: &Block,
+    span: Span,
+    dialect: crate::Dialect,
+    output: &mut Vec<SyntaxPart>,
+) {
     let mut fields = Fields(output);
     match &b.kind {
         BlockEvent::Heading(h) => {
@@ -123,7 +127,7 @@ pub(super) fn block_parts(source: &str, b: &Block, span: Span, output: &mut Vec<
         }
         BlockEvent::Quote(_) | BlockEvent::Alert { .. } => {
             for &line in &b.lines {
-                if let Some(marker) = crate::block::quote_marker(source, line) {
+                if let Some(marker) = crate::block::quote_marker(source, line, dialect) {
                     let start = marker.content.start;
                     fields.push(R::Marker, start..start + 1);
                 }

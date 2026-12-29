@@ -28,7 +28,7 @@ use swc_next_formatter_core::{Doc, Fragment, IndentWidth, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 pub use swc_next_markdown_parser::{
     BlockMath, Dialect, Extensions, FrontMatterStyle, Inline, InlineKind, InlineMath, InlineNodes,
-    Limits, Link, LinkTarget, ParseOptions, Strikethrough, Syntax,
+    Limits, Link, LinkTarget, MdxJsxContent, ParseOptions, Strikethrough, Syntax,
 };
 use swc_next_markdown_parser::{RecoveryReason, Span};
 

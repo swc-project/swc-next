@@ -4,13 +4,16 @@ use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    BlockMath, CodeSource, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
-    html_interrupts_paragraph, interrupts_paragraph, span_text,
+    BlockMath, CodeSource, Dialect, Ignore, Inline, InlineExtension, InlineKind, SourceLine,
+    span_text,
+    syntax::{alert_label, front_matter_opener, html_interrupts_paragraph, interrupts_paragraph},
 };
 
 use self::list::{ItemLayout, ListLayout};
 use crate::inline::starts_with_list_marker;
-use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, Prefix, ProseWrap};
+use crate::{
+    BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, MdxJsxContent, Prefix, ProseWrap,
+};
 
 mod list;
 
@@ -23,7 +26,10 @@ pub(super) enum Container<'a> {
         per_block_indent: bool,
         quote_end: QuoteEnd,
     },
-    Footnote(&'a [SourceLine]),
+    Footnote {
+        lines: &'a [SourceLine],
+        preserve_gaps: bool,
+    },
     Item(ItemLayout),
 }
 
@@ -34,6 +40,17 @@ impl Container<'_> {
             _ => "",
         }
     }
+
+    fn prose_placement(self, first: bool, indent: &str) -> InlinePlacement<'_> {
+        match self {
+            Self::Document { .. } if first => InlinePlacement::DocumentStart,
+            Self::Item(item) if first && indent.is_empty() => {
+                InlinePlacement::ListItem(item.opening_bullet())
+            }
+            _ if indent.is_empty() => InlinePlacement::Body,
+            _ => InlinePlacement::Hanging(indent),
+        }
+    }
 }
 
 /// The block's position when its inline content begins.
@@ -41,6 +58,9 @@ impl Container<'_> {
 pub(super) enum InlinePlacement<'a> {
     DocumentStart,
     Body,
+    // The first paragraph without a task marker. Only a bullet on the
+    // opening line can combine with the text to form a thematic break.
+    ListItem(Option<u8>),
     Hanging(&'a str),
     AfterDefinition { indent: &'a str, blank: bool },
 }
@@ -48,18 +68,15 @@ pub(super) enum InlinePlacement<'a> {
 impl<'a> InlinePlacement<'a> {
     pub(super) fn hanging_indent(self) -> &'a str {
         match self {
-            Self::DocumentStart | Self::Body => "",
+            Self::DocumentStart | Self::Body | Self::ListItem(_) => "",
             Self::Hanging(indent) | Self::AfterDefinition { indent, .. } => indent,
         }
     }
 
-    fn for_prose(at_document_start: bool, indent: &'a str) -> Self {
-        if at_document_start {
-            Self::DocumentStart
-        } else if indent.is_empty() {
-            Self::Body
-        } else {
-            Self::Hanging(indent)
+    pub(super) fn bullet(self) -> Option<u8> {
+        match self {
+            Self::ListItem(bullet) => bullet,
+            _ => None,
         }
     }
 }
@@ -406,7 +423,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     // A quote marker alone and a full footnote indent can put
                     // the next block on different sides of the definition.
-                    if let Container::Footnote(lines) = &mut container
+                    if let Container::Footnote { lines, .. } = &mut container
                         && matches!(self.blank_prefix, BlankPrefix::QuotedFootnote)
                         && footnote_separator_is_empty(lines, before, block)
                     {
@@ -494,9 +511,20 @@ impl<'a> Formatter<'a, '_, '_> {
                     },
                 )
             }
-            Container::Footnote(_) if previous.is_none() => {
-                // Indented code needs its own line to retain its code-block indentation.
-                let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
+            Container::Footnote {
+                lines,
+                preserve_gaps: false,
+            } if previous.is_none() => {
+                // The marker consumes leading spaces. Keep an indented code
+                // block or a raw MDX opening on its own line.
+                let must_break = matches!(block.kind, BlockKind::IndentedCode(_))
+                    || self.document.dialect() == Dialect::Mdx
+                        && block.lines[0].raw.start != lines[0].raw.start
+                        && (list::prints_verbatim(&block.kind)
+                            || matches!(
+                                block.kind,
+                                BlockKind::Extension(BlockExtension::MdxJsx { .. })
+                            ));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
                     self.block(block, container, previous, layout, "", writer)
@@ -536,9 +564,13 @@ impl<'a> Formatter<'a, '_, '_> {
         let shared = self.tab_widths != ALL_WIDTHS
             && match &block.kind {
                 BlockKind::Fence(_)
-                | BlockKind::Extension(BlockExtension::MdxEsm | BlockExtension::MdxJsx { .. }) => {
-                    true
-                }
+                | BlockKind::Extension(
+                    BlockExtension::MdxEsm
+                    | BlockExtension::MdxJsx {
+                        content: MdxJsxContent::Flow | MdxJsxContent::InlineText,
+                        ..
+                    },
+                ) => true,
                 BlockKind::Paragraph(_) | BlockKind::Heading(_) => {
                     alignment.is_empty() && !self.text(block.span()).contains('\t')
                 }
@@ -565,6 +597,42 @@ impl<'a> Formatter<'a, '_, '_> {
         self.shared_blocks.insert(start, fragment);
         writer.write_fragment(fragment);
         Ok(())
+    }
+
+    fn paragraph_wrap(
+        &self,
+        block: &Block,
+        previous: Option<&Block>,
+        nodes: &[Inline],
+    ) -> ProseWrap {
+        let wrap = self.prose_wrap;
+        if wrap == ProseWrap::Preserve || block.lines.len() == 1 {
+            return wrap;
+        }
+        // A simple text element or prose around a self-closing tag can
+        // join the preceding JSX block once the paragraph fits on a line.
+        if let Some(before) = previous
+            && let BlockKind::Extension(BlockExtension::MdxJsx {
+                has_open_parent, ..
+            }) = before.kind
+            && !has_blank_line(self.text(before.span().end..block.span().start))
+        {
+            let jsx =
+                |node: &Inline| matches!(node.kind, InlineKind::Extension(InlineExtension::MdxJsx));
+            let leading_jsx = nodes.first().is_some_and(jsx);
+            if (has_open_parent || leading_jsx)
+                && nodes.iter().filter(|node| jsx(node)).any(|node| {
+                    let tag = self.text(node.span);
+                    has_open_parent && tag.ends_with("/>")
+                        || leading_jsx
+                            && node.span.start >= block.lines[0].content.end
+                            && tag.starts_with("</")
+                })
+            {
+                return ProseWrap::Preserve;
+            }
+        }
+        wrap
     }
 
     fn block_contents(
@@ -599,19 +667,16 @@ impl<'a> Formatter<'a, '_, '_> {
                         blank: !html && !tight,
                     }
                 } else {
-                    InlinePlacement::for_prose(
-                        first && matches!(container, Container::Document { .. }),
-                        alignment,
-                    )
+                    container.prose_placement(first, alignment)
                 };
-                self.inlines(block, nodes, self.prose_wrap, placement, writer);
+                let wrap = self.paragraph_wrap(block, previous, nodes);
+                self.inlines(block, nodes, wrap, placement, writer);
             }
             BlockKind::Heading(heading) => self.heading(
                 block,
                 heading,
-                first && matches!(container, Container::Document { .. }),
+                container.prose_placement(first && heading.opening().is_none(), alignment),
                 previous,
-                alignment,
                 writer,
             ),
             BlockKind::ThematicBreak => {
@@ -669,7 +734,8 @@ impl<'a> Formatter<'a, '_, '_> {
                     .preserved_indented_code(self.document.source)
                     .is_some()
                 {
-                    self.indented_code(code, writer);
+                    let bullet = container.prose_placement(first, alignment).bullet();
+                    self.indented_code(code, bullet, writer);
                 } else {
                     self.unlabelled_fence(code, writer);
                 }
@@ -695,6 +761,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     blocks,
                     &block.lines,
                     container.continuation_indent(first),
+                    matches!(container, Container::Item(_)),
                     writer,
                 )?;
             }
@@ -708,16 +775,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 );
             }
             BlockKind::Extension(BlockExtension::MdxEsm) => {
-                self.mdx(block, container, "mdx-esm", writer)?;
+                self.mdx(block, container, previous, "mdx-esm", writer)?;
             }
-            BlockKind::Extension(BlockExtension::MdxJsx { has_text }) => {
-                self.mdx(
-                    block,
-                    container,
-                    if *has_text { "mdx-jsx-text" } else { "mdx-jsx" },
-                    writer,
-                )?;
-            }
+            BlockKind::Extension(BlockExtension::MdxJsx { content, .. }) => match content {
+                MdxJsxContent::Flow => self.mdx(block, container, previous, "mdx-jsx", writer)?,
+                MdxJsxContent::InlineText => {
+                    self.mdx(block, container, previous, "mdx-jsx-text", writer)?
+                }
+                MdxJsxContent::SignificantWhitespace => self.raw_block(block, container, writer),
+            },
             BlockKind::FrontMatter(matter) => self.front_matter(block, matter, writer)?,
             BlockKind::Html
             | BlockKind::Ignore(_)
@@ -734,15 +800,14 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         heading: &Heading,
-        at_document_start: bool,
+        placement: InlinePlacement<'_>,
         previous: Option<&Block>,
-        alignment: &str,
         writer: &mut Writer<'a>,
     ) {
+        let alignment = placement.hanging_indent();
         let children = self.document.inlines(heading.children);
         if heading.opening().is_none() {
-            let placement = if self.prose_wrap == ProseWrap::Preserve
-                && let Some(before) = previous
+            let placement = if let Some(before) = previous
                 && matches!(before.kind, BlockKind::Definition(_))
                 && !has_blank_line(self.text(before.span().end..block.span().start))
             {
@@ -751,7 +816,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     blank: false,
                 }
             } else {
-                InlinePlacement::for_prose(at_document_start, alignment)
+                placement
             };
             self.inlines(block, children, self.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
@@ -772,13 +837,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         };
         writer.space();
-        self.inlines(
-            block,
-            children,
-            ProseWrap::Never,
-            InlinePlacement::for_prose(false, alignment),
-            writer,
-        );
+        self.inlines(block, children, ProseWrap::Never, placement, writer);
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing
@@ -842,6 +901,15 @@ impl<'a> Formatter<'a, '_, '_> {
         ignored: bool,
     ) -> bool {
         let source_blank = || has_blank_line(self.text(previous.span().end..next.span().start));
+        if matches!(
+            container,
+            Container::Footnote {
+                preserve_gaps: true,
+                ..
+            }
+        ) {
+            return source_blank();
+        }
         if ignored {
             // An ignored target keeps its source gap inside a list item.
             return matches!(container, Container::Item(_)) && source_blank();
@@ -854,19 +922,17 @@ impl<'a> Formatter<'a, '_, '_> {
                     return source_blank();
                 }
                 BlockKind::Heading(heading) if heading.opening().is_none() => {
-                    if self.prose_wrap == ProseWrap::Preserve
-                        && self.setext_needs_definition(next, heading)
-                    {
+                    if self.setext_needs_definition(next, heading) {
                         return source_blank();
                     }
                     // Adjacent definitions at the start of a Setext paragraph share
-                    // its original source range. Keep a single-line definition separate.
+                    // its original source range. A single definition can itself reflow.
                     let previous_definition = siblings
                         .iter()
                         .rev()
                         .nth(1)
                         .is_some_and(|block| matches!(block.kind, BlockKind::Definition(_)));
-                    return source_blank() || (previous.lines.len() == 1 && !previous_definition);
+                    return source_blank() || !previous_definition;
                 }
                 _ => {}
             }
@@ -912,6 +978,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         container: Container<'_>,
+        previous: Option<&Block>,
         language: &'static str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
@@ -931,6 +998,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 // The item supplies the opening column. Retain subsequent
                 // lines relative to its margin even when the guest declines.
                 writer.literal_text(body);
+            } else if previous.is_some_and(|block| matches!(block.kind, BlockKind::List(_))) {
+                // A shorter list prefix can capture an indented sibling,
+                // including a closing tag, as part of the last item.
+                write_borrowed_lines(writer, body);
             } else {
                 write_borrowed_lines(writer, source);
             }

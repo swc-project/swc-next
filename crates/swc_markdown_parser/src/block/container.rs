@@ -36,7 +36,13 @@ impl Parser<'_> {
             None => (first, parent),
         };
         self.reserve_container();
-        let body = self.container_body(input, depth, ContainerPrefix::Quote, first, parent);
+        let body = self.container_body(
+            input,
+            depth,
+            ContainerPrefix::Quote(self.options.syntax.dialect),
+            first,
+            parent,
+        );
         let kind = match label {
             Some(label) => BlockEvent::Alert {
                 label,
@@ -114,7 +120,7 @@ impl Parser<'_> {
         let mut empty_item = matches!(prefix, ContainerPrefix::ListItem(_)) && first.blank(source);
         for (i, &line) in lines.iter().enumerate().skip(1) {
             if empty_item && i > 1 && !line.blank(source) {
-                next_item = list_marker(source, line);
+                next_item = list_marker(source, line, self.options.syntax.dialect);
                 break;
             }
             let child = if let Some(child) = prefix.strip(source, line) {
@@ -126,7 +132,7 @@ impl Parser<'_> {
                     break;
                 };
                 if matches!(byte, b'-' | b'+' | b'*' | b'0'..=b'9')
-                    && let Some(marker) = list_marker(source, line)
+                    && let Some(marker) = list_marker(source, line, self.options.syntax.dialect)
                 {
                     next_item = Some(marker);
                     break;
@@ -168,7 +174,7 @@ impl Parser<'_> {
         // Blank rows can separate items. Keep them available to an open
         // fence, but exclude them from ordinary block lookahead.
         let end = match prefix {
-            ContainerPrefix::Quote => scanned,
+            ContainerPrefix::Quote(_) => scanned,
             ContainerPrefix::ListItem(_) | ContainerPrefix::Footnote => body
                 .iter()
                 .rposition(|line| !line.blank(source))
@@ -204,19 +210,20 @@ impl Parser<'_> {
             .filter(|cursor| !cursor.scan.records.is_empty() && !cursor.scan.reached_limit);
         let body = SourceLines::from(body.as_slice());
         let mut task = None;
-        let (consumed, children) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
-            (scanned, self.quoted_body(body, depth + 1))
-        } else {
-            let scope = match prefix {
-                ContainerPrefix::Quote => BlockScope::Nested,
-                ContainerPrefix::ListItem(_) => BlockScope::ListItem {
-                    end,
-                    task: &mut task,
-                },
-                ContainerPrefix::Footnote => BlockScope::Footnote { end },
+        let (consumed, children) =
+            if matches!(prefix, ContainerPrefix::Quote(_)) && shared.is_none() {
+                (scanned, self.quoted_body(body, depth + 1))
+            } else {
+                let scope = match prefix {
+                    ContainerPrefix::Quote(_) => BlockScope::Nested,
+                    ContainerPrefix::ListItem(_) => BlockScope::ListItem {
+                        end,
+                        task: &mut task,
+                    },
+                    ContainerPrefix::Footnote => BlockScope::Footnote { end },
+                };
+                self.blocks_in(body, depth + 1, scope, shared)
             };
-            self.blocks_in(body, depth + 1, scope, shared)
-        };
         ContainerBody {
             scanned,
             next_item,
@@ -268,7 +275,7 @@ impl Parser<'_> {
         let spelling = first.content_bytes(source);
         let mut line = first;
         while depth + ends.len() < self.options.limits.max_nesting {
-            let Some(inner) = quote(source, line) else {
+            let Some(inner) = quote(source, line, self.options.syntax.dialect) else {
                 break;
             };
             // A tab's width depends on the original column. An alert consumes its label.
@@ -375,7 +382,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ContainerPrefix {
-    Quote,
+    Quote(Dialect),
     ListItem(usize),
     Footnote,
 }
@@ -387,7 +394,7 @@ impl ContainerPrefix {
             return None;
         }
         let width = match self {
-            Self::Quote => return quote(source, line),
+            Self::Quote(dialect) => return quote(source, line, dialect),
             Self::Footnote => 4,
             Self::ListItem(width) => width,
         };
@@ -608,7 +615,7 @@ impl ContainerScan {
         {
             return None;
         }
-        let text = visible(source, line)?.content_text(source);
+        let text = visible(source, line, self.syntax.dialect)?.content_text(source);
         if !text.starts_with('{') && !crate::mdx::starts_tag(text) {
             return None;
         }
@@ -633,7 +640,7 @@ impl ContainerScan {
 
     #[cold]
     fn lazy_liquid(&self, source: &str, line: SourceLine, input: &mut ContainerInput<'_>) -> bool {
-        let Some(line) = visible(source, line) else {
+        let Some(line) = visible(source, line, self.syntax.dialect) else {
             return false;
         };
         let Some(delimiter) = liquid_block_delimiter(line.content_text(source)) else {
@@ -678,7 +685,7 @@ impl ContainerScan {
                 return ContainerLine::None;
             }
             OpenLeaf::Fence(mark) => {
-                if fence_close(source, line, mark).is_some() {
+                if fence_close(source, line, mark, self.syntax.dialect).is_some() {
                     self.leaf = OpenLeaf::None;
                 }
                 return ContainerLine::None;
@@ -728,9 +735,9 @@ impl ContainerScan {
         }
         let matched = self.stack.len();
         while self.stack.len() < MAX_DEPTH {
-            let (prefix, child) = if let Some(child) = quote(source, line) {
-                (ContainerPrefix::Quote, child)
-            } else if let Some(mark) = list_marker(source, line)
+            let (prefix, child) = if let Some(child) = quote(source, line, self.syntax.dialect) {
+                (ContainerPrefix::Quote(self.syntax.dialect), child)
+            } else if let Some(mark) = list_marker(source, line, self.syntax.dialect)
                 && !mark.is_thematic(source)
             {
                 (ContainerPrefix::ListItem(mark.width), mark.body)
@@ -755,10 +762,10 @@ impl ContainerScan {
         line: SourceLine,
         input: &mut ContainerInput<'_>,
     ) -> OpenLeaf {
-        if let Some(mark) = fence_open(source, line) {
+        if let Some(mark) = fence_open(source, line, self.syntax.dialect) {
             return OpenLeaf::Fence(mark);
         }
-        let Some(visible) = visible(source, line) else {
+        let Some(visible) = visible(source, line, self.syntax.dialect) else {
             return OpenLeaf::None;
         };
         let text = visible.content_text(source);
@@ -816,13 +823,7 @@ impl ContainerScan {
         let text = first.content_text(source);
         let following = self.delimited_lines(source, &input.lines[1..]);
         if text.starts_with('$') {
-            return DelimitedBlock::math(
-                source,
-                first,
-                input.start,
-                following,
-                self.syntax.extensions.block_math,
-            );
+            return DelimitedBlock::math(source, first, input.start, following, &self.syntax);
         }
         if !self.syntax.extensions.liquid {
             return None;

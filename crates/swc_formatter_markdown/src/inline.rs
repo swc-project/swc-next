@@ -8,10 +8,13 @@ use crate::document::{Block, BlockKind, Document, TableCell};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
     BlockMath, Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget,
-    ReferenceKind, SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    indent_protects_paragraph, interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-    starts_block_math, starts_footnote_definition, starts_mdx_esm,
+    ReferenceKind, SourceLine, Span,
+    syntax::{
+        bullet_forms_thematic_break, can_continue_link_definition, html_interrupts_paragraph,
+        interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+        link_title_end, liquid_block_delimiter, rewrite, starts_block_math,
+        starts_footnote_definition, starts_mdx_esm,
+    },
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -71,11 +74,6 @@ enum LinePrefix {
     Indent,
     // Prefer joining a soft break when dedenting would open another block.
     JoinOrIndent,
-}
-
-enum LineJoin {
-    BlockOpener,
-    ListMarker,
 }
 
 impl Word {
@@ -143,6 +141,7 @@ pub(super) struct ProseBuffers {
 
 struct Prose<'a> {
     wrap: ProseWrap,
+    split_words: bool,
     alignment: &'a str,
     words: Vec<Word>,
     buffer: String,
@@ -247,7 +246,11 @@ impl<'a> InlineSource<'a> {
         }
         let source = self.document.source;
         if self.exposes_description(*next) {
-            return Some(LinePrefix::Indent);
+            // In MDX no amount of indentation hides an explicit marker.
+            return Some(match self.document.dialect() {
+                Dialect::Markdown => LinePrefix::Indent,
+                Dialect::Mdx => LinePrefix::Escape,
+            });
         }
         // Prose after a Liquid closer keeps the node inline when dedented.
         if self.indent_protects_paragraph(1)
@@ -261,7 +264,7 @@ impl<'a> InlineSource<'a> {
         {
             return Some(LinePrefix::JoinOrIndent);
         }
-        if next.normalization_opens_table(source, *previous, self.document.syntax()) {
+        if rewrite::normalization_opens_table(source, *previous, *next, self.document.syntax()) {
             // Soft breaks can join the delimiter to its header. An escape
             // protects a required break even if its previous line reflows.
             return Some(if separation == Separation::SourceLine {
@@ -274,7 +277,7 @@ impl<'a> InlineSource<'a> {
     }
 
     fn indent_protects_paragraph(&self, offset: usize) -> bool {
-        indent_protects_paragraph(
+        rewrite::indent_protects_paragraph(
             self.document.source,
             self.lines,
             self.line_index.get() + offset,
@@ -291,10 +294,40 @@ impl<'a> InlineSource<'a> {
             || is_table_delimiter_start(first)
     }
 
+    // Only a single line of JSX-led prose may reflow in Preserve mode.
+    // A required break or an ordinary continuation rules that out before
+    // splitting any words. Leave multiline inline nodes to their own layout.
+    fn may_join_lines(&self) -> bool {
+        let mut nodes = self.nodes.iter();
+        for [line, next] in self.lines.array_windows() {
+            let Some(node) = nodes.find(|node| node.span.end > line.raw.end) else {
+                return true;
+            };
+            if node.span.end != line.ending().end {
+                return true;
+            }
+            match node.kind {
+                InlineKind::HardBreak => return false,
+                InlineKind::SoftBreak => {
+                    let text = self.document.text(next.content);
+                    if !self.may_need_continuation_prefix(*next)
+                        && !text.starts_with('>')
+                        && !starts_with_list_marker(text)
+                    {
+                        return false;
+                    }
+                }
+                _ => return true,
+            }
+        }
+        true
+    }
+
     fn exposes_description(&self, line: SourceLine) -> bool {
         let source = self.document.source;
-        self.document.syntax().extensions.description_lists
-            && (line.lazy || line.indent(source) >= 4)
+        let syntax = self.document.syntax();
+        syntax.extensions.description_lists
+            && (line.lazy || syntax.dialect == Dialect::Markdown && line.indent(source) >= 4)
             && line.has_description_marker(source)
     }
 
@@ -304,12 +337,19 @@ impl<'a> InlineSource<'a> {
         let source = self.document.source;
         let index = self.line_index.get() + offset;
         let line = self.lines[index];
-        if line.with_column(column).indent(source) >= 4 {
+        if self.document.dialect() == Dialect::Markdown
+            && line.with_column(column).indent(source) >= 4
+        {
             return false;
         }
         line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))
             || self.indent_protects_paragraph(offset)
-            || line.normalization_opens_table(source, self.lines[index - 1], self.document.syntax())
+            || rewrite::normalization_opens_table(
+                source,
+                self.lines[index - 1],
+                line,
+                self.document.syntax(),
+            )
             || self.exposes_description(line)
     }
 
@@ -410,6 +450,7 @@ impl<'a> Prose<'a> {
         buffers.text.clear();
         Self {
             wrap,
+            split_words: wrap != ProseWrap::Preserve,
             alignment,
             words: buffers.words,
             buffer: buffers.text,
@@ -510,7 +551,7 @@ impl<'a> Prose<'a> {
         if text.is_empty() {
             return;
         }
-        if self.wrap != ProseWrap::Preserve {
+        if self.split_words {
             let first = self.current.is_empty();
             if first {
                 self.current.starts_with_text = fragment == Fragment::Text;
@@ -527,7 +568,7 @@ impl<'a> Prose<'a> {
 
     fn groups_spaces(&self, first: Option<&u8>, html_only: bool) -> bool {
         match self.wrap {
-            ProseWrap::Preserve => true,
+            ProseWrap::Preserve => !self.split_words,
             // Punctuation-led words and HTML can affect the following source
             // line. A plain text run can keep its interior spaces together.
             ProseWrap::Never => !html_only && !first.is_some_and(u8::is_ascii_punctuation),
@@ -544,6 +585,48 @@ impl<'a> Prose<'a> {
         if !self.extend_span(span) {
             self.atom(self.source.document.text(span));
         }
+    }
+
+    // An unchecked task needs a single space. Keep the spelling of an
+    // unrecognized prefix together while allowing the body to reflow.
+    fn literal_task_prefix<'n>(&mut self, nodes: &'n [Inline]) -> &'n [Inline] {
+        let [
+            Inline {
+                kind: InlineKind::Text,
+                span,
+            },
+            rest @ ..,
+        ] = nodes
+        else {
+            return nodes;
+        };
+        let text = self.source.document.text(*span);
+        let Some(inner) = text.strip_prefix('[') else {
+            return nodes;
+        };
+        let tail = inner.trim_start_matches([' ', '\t']);
+        if tail.len() < inner.len() && tail.starts_with(']') {
+            let end = span.end - tail.len() as u32 + 1;
+            self.source_atom((span.start..end).into());
+            self.source_text((end..span.end).into());
+            return rest;
+        }
+        if tail.is_empty()
+            && let [
+                Inline {
+                    kind: InlineKind::SoftBreak,
+                    ..
+                },
+                right,
+                ..,
+            ] = rest
+            && self.source.document.text(right.span).starts_with(']')
+        {
+            self.source_text(*span);
+            self.separate(Separation::HardLine);
+            return &rest[1..];
+        }
+        nodes
     }
 
     fn reference_suffix_can_reflow(&self, block: &Block, node: &Inline, link: &Link) -> bool {
@@ -574,7 +657,7 @@ impl<'a> Prose<'a> {
 
     #[inline(always)]
     fn source_text(&mut self, span: Span) {
-        if self.wrap != ProseWrap::Preserve {
+        if self.split_words {
             return self.reflow_text(self.source.document.text(span));
         }
         let source = self.source.document.source.as_bytes();
@@ -847,7 +930,7 @@ impl<'a> Prose<'a> {
         let words = if self.words.is_empty() && !self.current.is_empty() {
             std::slice::from_ref(&self.current)
         } else {
-            self.finish(InlinePlacement::Body, false);
+            self.finish(InlinePlacement::Body, false, false);
             self.words.as_slice()
         };
         if let [word] = words
@@ -874,22 +957,124 @@ impl<'a> Prose<'a> {
     }
 
     #[inline]
-    fn line_join(&self, word: Word, text: &str, join_markers: bool) -> Option<LineJoin> {
+    fn joins_line(&self, previous: Word, word: Word, join_markers: bool) -> bool {
         if word.before != Separation::SourceLine {
-            return None;
+            return false;
         }
+        let text = word.text(&self.buffer);
         // Preserve groups a whole line, including the text after its first word.
         if join_markers && starts_with_list_marker(text) {
-            return Some(LineJoin::ListMarker);
+            return !ends_in_cjk(previous.text(&self.buffer));
         }
-        (word.prefix == LinePrefix::JoinOrIndent
+        word.prefix == LinePrefix::JoinOrIndent
             || self.wrap != ProseWrap::Preserve && word.prefix == LinePrefix::Indent
-            || text.starts_with('>'))
-        .then_some(LineJoin::BlockOpener)
+            || text.starts_with('>')
     }
 
-    fn finish(&mut self, placement: InlinePlacement<'_>, join_markers: bool) {
+    // A JSX-led paragraph uses fill only when normalization leaves a single
+    // line. At this point we still have every word and every source boundary.
+    fn resolve_wrap(&mut self, flat: bool, join_markers: bool) {
+        let single_line = flat
+            && self.words.array_windows().all(|&[left, right]| {
+                right.before == Separation::Space
+                    || self.joins_line(left, right, join_markers)
+                        && !setext_marker(right.text(&self.buffer))
+            });
+        if single_line {
+            self.wrap = ProseWrap::Always;
+        } else {
+            // Restore the line groups normally collected in Preserve mode.
+            self.words.dedup_by(|word, previous| {
+                if word.before != Separation::Space {
+                    return false;
+                }
+                previous.join(*word);
+                true
+            });
+        }
+    }
+
+    // Only source breaks can change a line prefix. Return the last word
+    // that must stay with a newly protected opener, if there is one.
+    fn resolve_source_break(
+        &mut self,
+        index: usize,
+        previous: Word,
+        word: &mut Word,
+        join_markers: bool,
+    ) -> Option<usize> {
         let wrap = self.wrap;
+        let syntax = self.source.document.syntax();
+        let value = word.text(&self.buffer);
+        let left = previous.text(&self.buffer);
+        let setext = setext_marker(value)
+            && self
+                .words
+                .get(index + 1)
+                .is_none_or(|next| next.before >= Separation::SourceLine);
+        if !setext
+            && self.joins_line(previous, *word, join_markers)
+            && (wrap != ProseWrap::Preserve
+                || can_reflow_before_next_line(
+                    left,
+                    value,
+                    &mut self.words[index + 1..],
+                    &self.buffer,
+                    syntax.extensions.tables,
+                ))
+        {
+            word.before = Separation::Space;
+            word.prefix = LinePrefix::None;
+            return None;
+        }
+        if word.before == Separation::SourceLine {
+            if wrap != ProseWrap::Preserve
+                && !(previous.html_only && word.html_only)
+                && !has_ambiguous_cjk_boundary(left, value)
+            {
+                word.before = Separation::Space;
+                return None;
+            }
+            word.before = Separation::HardLine;
+        }
+        if setext {
+            word.prefix = LinePrefix::Escape;
+            return None;
+        }
+        match word.prefix {
+            LinePrefix::Escape => None,
+            LinePrefix::Indent | LinePrefix::JoinOrIndent => {
+                // The indentation protects an opener such as "1. item".
+                // Breaking after the marker can make it redundant on reparse.
+                if wrap == ProseWrap::Preserve {
+                    // Appending text can also make a protected line ordinary prose.
+                    keep_source_break(&mut self.words[index + 1..]);
+                }
+                Some(index + 1)
+            }
+            LinePrefix::None
+                if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) =>
+            {
+                let (end, prefix) = self.anchor_table_delimiter(index);
+                word.prefix = prefix;
+                Some(end)
+            }
+            LinePrefix::None => Some(
+                index
+                    + protect_line_start(
+                        value,
+                        &mut self.words[index + 1..],
+                        &self.buffer,
+                        wrap,
+                        syntax.extensions.block_math,
+                        false,
+                        None,
+                    ),
+            ),
+        }
+    }
+
+    fn finish(&mut self, placement: InlinePlacement<'_>, join_markers: bool, flat: bool) {
         if !self.current.is_empty() {
             self.words.push(self.current);
         }
@@ -897,12 +1082,19 @@ impl<'a> Prose<'a> {
         if self.words.len() < 2 {
             return;
         }
-        if wrap == ProseWrap::Preserve && self.finish_preserved_lines(join_markers) {
+        if self.wrap == ProseWrap::Preserve
+            && !self.split_words
+            && self.finish_preserved_lines(join_markers)
+        {
             return;
         }
         for suffix in &self.reference_suffixes {
             suffix.protect(&self.buffer, &mut self.words);
         }
+        if self.wrap == ProseWrap::Preserve && self.split_words {
+            self.resolve_wrap(flat, join_markers);
+        }
+        let wrap = self.wrap;
         // Check the paragraph once before trimming or scanning individual
         // words for standalone Liquid tags or math blocks.
         let syntax = self.source.document.syntax();
@@ -923,6 +1115,7 @@ impl<'a> Prose<'a> {
             wrap,
             block_math,
             true,
+            placement.bullet(),
         );
         // A title can span lines, but must end the line. Keep the next
         // word on the same line as its closer, even in a tight list item.
@@ -944,69 +1137,15 @@ impl<'a> Prose<'a> {
         }
         for index in 1..self.words.len() {
             let mut word = self.words[index];
-            let value = word.text(&self.buffer);
-            let setext = word.before >= Separation::SourceLine
-                && setext_marker(value)
-                && self
-                    .words
-                    .get(index + 1)
-                    .is_none_or(|next| next.before >= Separation::SourceLine);
             let previous_group = self.words[count - 1];
+            if word.before >= Separation::SourceLine
+                && let Some(end) =
+                    self.resolve_source_break(index, previous_group, &mut word, join_markers)
+            {
+                join_through = end;
+            }
             let left = previous_group.text(&self.buffer);
-            let cjk = || has_ambiguous_cjk_boundary(left, value);
-            let join = !setext
-                && match self.line_join(word, value, join_markers) {
-                    None => false,
-                    Some(LineJoin::BlockOpener) => true,
-                    Some(LineJoin::ListMarker) => !ends_in_cjk(left),
-                }
-                && (wrap != ProseWrap::Preserve
-                    || can_reflow_before_next_line(
-                        left,
-                        value,
-                        &mut self.words[index + 1..],
-                        &self.buffer,
-                        syntax.extensions.tables,
-                    ));
-            if join {
-                word.before = Separation::Space;
-                word.prefix = LinePrefix::None;
-            }
-            let adjacent_html = previous_group.html_only && word.html_only;
-            word.before = match word.before {
-                Separation::SourceLine if wrap == ProseWrap::Preserve || adjacent_html || cjk() => {
-                    Separation::HardLine
-                }
-                Separation::SourceLine => Separation::Space,
-                other => other,
-            };
-            if word.before >= Separation::HardLine {
-                if setext {
-                    word.prefix = LinePrefix::Escape;
-                } else if matches!(word.prefix, LinePrefix::Indent | LinePrefix::JoinOrIndent) {
-                    // The indentation protects a block opener such as "1. item".
-                    // Breaking after the marker can make it redundant on reparse.
-                    join_through = index + 1;
-                    if wrap == ProseWrap::Preserve {
-                        // Appending text can also make a protected line (e.g. ***) ordinary prose.
-                        keep_source_break(&mut self.words[index + 1..]);
-                    }
-                } else if word.prefix == LinePrefix::None {
-                    if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) {
-                        (join_through, word.prefix) = self.anchor_table_delimiter(index);
-                    } else {
-                        join_through = index
-                            + protect_line_start(
-                                value,
-                                &mut self.words[index + 1..],
-                                &self.buffer,
-                                wrap,
-                                block_math,
-                                false,
-                            );
-                    }
-                }
-            }
+            let value = word.text(&self.buffer);
             // An inline span can itself contain the physical line break
             // before a potential math opener. Keep its disambiguating dollar.
             if may_have_math
@@ -1017,16 +1156,17 @@ impl<'a> Prose<'a> {
                 join_through = join_through.max(index - 1 + through);
             }
             if word.before == Separation::Space
-                && (join
-                    || word.keep_with_previous
+                && (word.keep_with_previous
                     // An isolated MDX tag or expression becomes a flow block.
                     || (word.html_only || previous_group.html_only)
                         && self.source.document.dialect() == Dialect::Mdx
                     || wrap != ProseWrap::Always
                     || index <= join_through
-                    || previous_group.ends_with_text && word.starts_with_text && cjk()
+                    || previous_group.ends_with_text && word.starts_with_text && has_ambiguous_cjk_boundary(left, value)
                     || ends_with_unescaped_backslash(left)
                     || may_have_liquid && previous_word.liquid_needs_following_word(&self.buffer)
+                    // A joined line can begin with a normalized code span
+                    // that no longer looks like the source fence.
                     || self.requires_prefix_word(index, value))
             {
                 self.words[count - 1].join(word);
@@ -1085,10 +1225,11 @@ impl<'a> Prose<'a> {
 
     fn finish_preserved_lines(&mut self, join_markers: bool) -> bool {
         let mut previous = self.words[0];
-        if self.words[1..].iter().any(|&word| {
-            self.line_join(word, word.text(&self.buffer), join_markers)
-                .is_some()
-        }) {
+        if self
+            .words
+            .array_windows()
+            .any(|&[left, right]| self.joins_line(left, right, join_markers))
+        {
             return false;
         }
         for next in &mut self.words[1..] {
@@ -1109,6 +1250,12 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let at_document_start = matches!(placement, InlinePlacement::DocumentStart);
+        if let Some(bullet) = placement.bullet()
+            && let Some(line) = block.lines.first()
+            && bullet_forms_thematic_break(bullet, self.text(line.content).as_bytes())
+        {
+            writer.text("\\");
+        }
         // MDX ESM can open a block at column one, but never interrupts prose.
         // A container or an ATX marker already keeps the text off that margin.
         let mdx_margin = self.document.dialect() == Dialect::Mdx
@@ -1127,19 +1274,16 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
         let source = InlineSource::new(self.document, block, nodes);
+        let jsx =
+            |node: &Inline| matches!(node.kind, InlineKind::Extension(InlineExtension::MdxJsx));
+        // Keep a line enclosed by JSX together so wrapping cannot
+        // introduce new text children or change an inline tag to flow.
+        let leading_jsx = wrap == ProseWrap::Preserve
+            && self.document.dialect() == Dialect::Mdx
+            && nodes.first().is_some_and(jsx)
+            && !nodes.last().is_some_and(jsx);
         let wrap = match wrap {
-            // Prettier lays out leading JSX at the document width. Keep it
-            // in the paragraph so its children retain Markdown semantics.
-            ProseWrap::Preserve
-                if self.document.dialect() == Dialect::Mdx
-                    && block.lines.len() == 1
-                    && matches!(
-                        nodes.first().map(|node| node.kind),
-                        Some(InlineKind::Extension(InlineExtension::MdxJsx))
-                    ) =>
-            {
-                ProseWrap::Always
-            }
+            ProseWrap::Preserve if leading_jsx && block.lines.len() == 1 => ProseWrap::Always,
             // A single line has no soft breaks to join. Preserve can borrow
             // its text without splitting the line into words first.
             ProseWrap::Never if source.fits_source_line() => ProseWrap::Preserve,
@@ -1160,10 +1304,17 @@ impl<'a> Formatter<'a, '_, '_> {
             placement.hanging_indent(),
             std::mem::take(&mut self.prose_buffers),
         );
-        if wrap == ProseWrap::Preserve
+        // Only paragraph layout sees both sides of every line. Link labels
+        // and the wiki-link fallback must retain their own source breaks.
+        let join_markers = wrap == ProseWrap::Preserve
+            && self.prose_wrap == ProseWrap::Preserve
+            && matches!(block.kind, BlockKind::Paragraph(_));
+        // Collect words for a possible single line without reflowing literals or labels.
+        prose.split_words |= leading_jsx && join_markers && source.may_join_lines();
+        if !prose.split_words
             && matches!(
                 placement,
-                InlinePlacement::Body | InlinePlacement::Hanging(_)
+                InlinePlacement::Body | InlinePlacement::Hanging(_) | InlinePlacement::ListItem(_)
             )
             && let Some(line) = block.lines.first()
         {
@@ -1172,6 +1323,14 @@ impl<'a> Formatter<'a, '_, '_> {
             prose.reserve_text();
         }
         let emphasis = EmphasisScope::new(&source, nodes);
+        let nodes = if matches!(placement, InlinePlacement::ListItem(_))
+            && self.document.syntax().extensions.task_lists
+            && matches!(block.kind, BlockKind::Paragraph(_))
+        {
+            prose.literal_task_prefix(nodes)
+        } else {
+            nodes
+        };
         self.collect_inlines(
             block,
             nodes,
@@ -1191,12 +1350,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
             .is_none()
             .then(|| self.context.allocator().alloc_str(&prose.buffer));
-        // Only paragraph layout sees both sides of every line. Link labels
-        // and the wiki-link fallback must retain their own source breaks.
-        let join_markers = wrap == ProseWrap::Preserve
-            && self.prose_wrap == ProseWrap::Preserve
-            && matches!(block.kind, BlockKind::Paragraph(_));
-        prose.finish(placement, join_markers);
+        prose.finish(placement, join_markers, flat_text.is_some());
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
         }
@@ -1218,7 +1372,7 @@ impl<'a> Formatter<'a, '_, '_> {
             Some(text) => writer.text(part.value(text)),
             None => write_inline_lines(writer, &part.value(&prose.buffer), prose.alignment),
         };
-        if wrap == ProseWrap::Always && prose.words.len() > 1 {
+        if prose.wrap == ProseWrap::Always && prose.words.len() > 1 {
             writer.fill(|writer| {
                 let mut parts = prose.words.iter();
                 while let Some(part) = parts.next() {
@@ -2007,10 +2161,15 @@ fn protect_line_start(
     wrap: ProseWrap,
     block_math: BlockMath,
     paragraph_start: bool,
+    bullet: Option<u8>,
 ) -> usize {
     let Some(next) = following.first_mut() else {
         return 0;
     };
+    // A Setext marker alone after a required break underlines the paragraph.
+    if !paragraph_start && setext_marker(text) {
+        next.keep_with_previous = true;
+    }
     let fence = match text.as_bytes().first().copied() {
         Some(b'+' | b'-' | b'*' | b'0'..=b'9')
             if next.before == Separation::SourceLine
@@ -2021,7 +2180,8 @@ fn protect_line_start(
             return 0;
         }
         Some(marker @ (b'*' | b'_' | b'-')) if text.bytes().all(|byte| byte == marker) => {
-            return protect_thematic_break(following, buffer, marker, text.len());
+            let width = text.len() + usize::from(bullet == Some(marker));
+            return protect_thematic_break(following, buffer, marker, width);
         }
         Some(b'$') if wrap == ProseWrap::Always && starts_block_math(text, block_math) => '$',
         Some(b'`')

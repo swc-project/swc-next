@@ -16,7 +16,7 @@ use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCa
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
-    DefinitionIndex, Inline, InlineExtension, InlineKind, InlineMath, Link, LinkTarget,
+    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, InlineMath, Link, LinkTarget,
     ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span, Strikethrough, span_text,
 };
 
@@ -277,26 +277,43 @@ pub(crate) struct Options<'a, 'scratch> {
     pub references: &'a DefinitionIndex<'a>,
 }
 
+// Markdown counts the final spaces. MDX follows micromark and requires
+// the entire trailing whitespace run to consist of spaces.
+pub(super) fn hard_break_spaces(text: &[u8], dialect: Dialect) -> usize {
+    let Some(mut prefix) = text.strip_suffix(b"  ") else {
+        return 0;
+    };
+    while let Some(rest) = prefix.strip_suffix(b" ") {
+        prefix = rest;
+    }
+    if dialect != Dialect::Markdown && prefix.ends_with(b"\t") {
+        0
+    } else {
+        text.len() - prefix.len()
+    }
+}
+
 /// Emit fully scanned lines and return their length in the projected paragraph.
 fn push_plain_lines(
     source: &str,
     lines: &[SourceLine],
     count: usize,
+    dialect: Dialect,
     nodes: &mut PendingNodes,
 ) -> usize {
     let mut bytes = 0;
     nodes.reserve(count * 2 - usize::from(count == lines.len()));
     for (index, line) in lines[..count].iter().enumerate() {
-        let text = line.content_text(source);
+        let text = line.content_bytes(source);
         let last = index + 1 == lines.len();
         // The projection uses one logical newline even for CRLF.
         bytes += text.len() + usize::from(!last);
-        let hard = !last && text.ends_with("  ");
-        let end = if hard {
-            line.content.start + text.trim_end_matches(' ').len() as u32
+        let spaces = if last {
+            0
         } else {
-            line.content.end
+            hard_break_spaces(text, dialect)
         };
+        let end = line.content.end - spaces as u32;
         if end > line.content.start {
             nodes.push(Inline {
                 span: Span::from(line.content.start..end),
@@ -304,7 +321,7 @@ fn push_plain_lines(
             });
         }
         if !last {
-            let (span, kind) = if hard {
+            let (span, kind) = if spaces > 0 {
                 (Span::from(end..line.ending().end), InlineKind::HardBreak)
             } else {
                 (line.ending(), InlineKind::SoftBreak)
@@ -341,6 +358,7 @@ pub(crate) fn parse<'s>(
     lines: &[SourceLine],
     options: Options<'_, 's>,
 ) -> &'s [Inline] {
+    let dialect = options.parse.syntax.dialect;
     let urls = options.parse.syntax.extensions.autolink_literals;
     let first_marker = |bytes: &[u8]| {
         if urls {
@@ -390,7 +408,7 @@ pub(crate) fn parse<'s>(
             complete += 1;
         }
         if complete == lines.len() {
-            push_plain_lines(source, lines, complete, nodes);
+            push_plain_lines(source, lines, complete, dialect, nodes);
             return nodes;
         }
     }
@@ -418,7 +436,7 @@ pub(crate) fn parse<'s>(
     let start = if complete == 0 {
         0
     } else {
-        push_plain_lines(source, lines, complete, nodes)
+        push_plain_lines(source, lines, complete, dialect, nodes)
     };
     // The precheck only runs when the budget covers the entire plain prefix.
     let scanned = start + prefix;
@@ -670,7 +688,7 @@ struct Parser<'a> {
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
 const URL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
-const INLINE_CANDIDATES: AsciiByteSet = URL_MARKERS.with_bytes(b"@");
+pub(super) const INLINE_CANDIDATES: AsciiByteSet = URL_MARKERS.with_bytes(b"@");
 const PLAIN_LABEL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"@]");
 const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
 const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
@@ -822,12 +840,10 @@ impl<'a> Parser<'a> {
                     Some((p, p + 2, InlineKind::Escape))
                 }
                 b'\n' => {
-                    let mut begin = p;
-                    while begin > text_start && bytes[begin - 1] == b' ' {
-                        begin -= 1;
-                    }
-                    if p - begin >= 2 {
-                        Some((begin, p + 1, InlineKind::HardBreak))
+                    let spaces =
+                        hard_break_spaces(&bytes[text_start..p], self.options.syntax.dialect);
+                    if spaces > 0 {
+                        Some((p - spaces, p + 1, InlineKind::HardBreak))
                     } else {
                         Some((p, p + 1, InlineKind::SoftBreak))
                     }
@@ -1133,7 +1149,7 @@ impl<'a> Parser<'a> {
 
         let liquid = syntax.extensions.liquid;
         #[cfg(feature = "mdx")]
-        if syntax.dialect == crate::Dialect::Mdx {
+        if syntax.dialect == Dialect::Mdx {
             let text = &self.input.text[p..end];
             if let Some((size, kind)) = crate::mdx::expression(text) {
                 self.work = self.work.saturating_sub(size);
@@ -1265,7 +1281,7 @@ impl<'a> Parser<'a> {
 
         let limit = src.len().min(self.work.saturating_add(1));
         #[cfg(feature = "mdx")]
-        if self.options.syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(src) {
+        if self.options.syntax.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
             let size = crate::mdx::tag_end(src).unwrap_or(src.len());
             self.work = self.work.saturating_sub(size);
             return Some((p + size, AngleKind::Jsx));

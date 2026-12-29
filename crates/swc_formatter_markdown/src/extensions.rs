@@ -1,7 +1,7 @@
 use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{BlockMath, SourceLine, Span};
+use swc_next_markdown_parser::{BlockMath, Dialect, SourceLine, Span};
 
 use crate::{
     Formatter, Prefix, ProseWrap,
@@ -15,6 +15,7 @@ impl<'a> Formatter<'a, '_, '_> {
         blocks: &[Block],
         lines: &[SourceLine],
         continuation: &'a str,
+        in_item: bool,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         // Only whitespace left after the enclosing prefixes can be a short
@@ -51,8 +52,12 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         writer.space();
         let wrap = self.prose_wrap;
+        // An empty definition marker or a blank between footnote blocks
+        // can make the enclosing MDX list item loose.
+        let preserve_gaps = in_item && self.document.syntax().dialect == Dialect::Mdx;
         self.aligned(Prefix::Footnote, writer, |formatter, writer| {
-            if let BlockKind::Paragraph(nodes) = &first.kind
+            if !preserve_gaps
+                && let BlockKind::Paragraph(nodes) = &first.kind
                 && children.next().is_none()
                 && wrap != ProseWrap::Always
             {
@@ -72,7 +77,17 @@ impl<'a> Formatter<'a, '_, '_> {
                     formatter.inlines(first, nodes, wrap, InlinePlacement::Body, writer);
                 }
             } else {
-                formatter.blocks(blocks, Container::Footnote(lines), writer)?;
+                if preserve_gaps && first.lines[0].raw.start != lines[0].raw.start {
+                    writer.hard_line();
+                }
+                formatter.blocks(
+                    blocks,
+                    Container::Footnote {
+                        lines,
+                        preserve_gaps,
+                    },
+                    writer,
+                )?;
             }
             Ok(())
         })
@@ -120,7 +135,9 @@ impl<'a> Formatter<'a, '_, '_> {
             // A standalone run inside the body must not become the closing marker.
             let width = self
                 .math_body_runs(body)
-                .filter(|&(_, _, indent)| indent <= 3)
+                .filter(|&(_, _, indent)| {
+                    indent <= 3 || self.document.syntax().dialect == Dialect::Mdx
+                })
                 .map(|(width, _, _)| width)
                 .max()
                 .unwrap_or(1)

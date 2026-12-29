@@ -117,6 +117,56 @@ fn blocks() {
 
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..syntax
+    };
+
+    let source = "A\n    # Heading\nB\n";
+    assert_eq!(format(source, layout, mdx), "A\n\n# Heading\n\nB\n");
+
+    let source = "    Title\n    ===\n";
+    assert_eq!(format(source, layout, syntax), source);
+    assert_eq!(format(source, layout, mdx), "Title\n===\n");
+
+    let source = "<Note>\n  Steps:\n    1. Start\n    2. Stop\n</Note>\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "<Note>\nSteps:\n\n1. Start\n2. Stop\n</Note>\n"
+    );
+
+    let source = "<Note>\n    First\t  \n    Second\n</Note>\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "<Note>\nFirst\nSecond\n</Note>\n"
+    );
+
+    let source = "<Note>\n    - One\n  </Note>\n";
+    assert_eq!(format(source, layout, mdx), "<Note>\n- One\n</Note>\n");
+
+    let source = "          - One\n          - Two\n        {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- One\n-        Two\n        {value}\n"
+    );
+
+    let source = "    - item\n    -\n      next\n    {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- item\n-    next\n    {value}\n"
+    );
+
+    let source = "          - One\n          -\n        {value}\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "-        One\n       -\n        {value}\n"
+    );
+
+    let source = "> A\n>     - B\n";
+    assert_eq!(format(source, layout, mdx), "> A\n>\n> - B\n");
+
+    let source = "-     A\n  - B\n";
+    assert_eq!(format(source, layout, mdx), "- A\n- B\n");
 
     let source = "#  heading  #\n";
     let result = format(source, layout, syntax);
@@ -472,6 +522,10 @@ fn list_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "*     ---\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- ```\n  ---\n  ```\n");
+
     let source = "1.  Build\n2.  \tmake\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, "1.  Build\n2.  ```\n     make\n    ```\n");
@@ -559,6 +613,46 @@ fn list_markers() {
     let source = "- - - Example\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
+
+    let narrow = PrintOptions {
+        line_width: 6,
+        ..layout
+    };
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+
+        let source = "* a\n* --\n* b\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- a\n- \\--\n- b\n");
+
+        let source = "- a\n\n+ **\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- a\n\n* \\**\n");
+
+        let source = "* -- item\n";
+        let result = format(source, narrow, syntax);
+        assert_eq!(result, "- -- item\n");
+
+        let source = "- [  ] Review  the draft\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- [  ] Review the draft\n");
+        let document = parse(&result);
+        let BlockKind::List(list) = &document.blocks[0].kind else {
+            panic!("expected a list");
+        };
+        assert!(list.items[0].task.is_none());
+
+        let source = "1. [ \t ] Count\n";
+        let result = format(source, narrow, syntax);
+        assert!(result.starts_with("1. [ \t ]"));
+
+        let source = "- [ ] --\n- [X] Text\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "- [ ] --\n- [x] Text\n");
+    }
 }
 
 #[test]
@@ -804,12 +898,18 @@ fn definition_paragraphs() {
     let source = "[ref]: /manual\ntitle\n===\n";
     assert_eq!(preserve(source), "[ref]: /manual\n\ntitle\n===\n");
 
+    let source = "[ref]: /manual\n  \"Title\"\nGuide\n===\n";
+    assert_eq!(preserve(source), "[ref]: /manual \"Title\"\n\nGuide\n===\n");
+
     let layout = PrintOptions::default();
     for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
         let syntax = SyntaxOptions {
             prose_wrap,
             ..Default::default()
         };
+        let source = "[ref]: /manual\n2024. Release notes\n---\n";
+        assert_eq!(format(source, layout, syntax), source);
+
         let source = "[//]: # \"x\"\n<img src=\"a\"/>\ntext **b**\n";
         let result = format(source, layout, syntax);
         let document = parse(&result);
@@ -856,10 +956,32 @@ fn footnote_code() {
 
         let source = "[^long]:\t\ttext   *here*\n";
         assert_eq!(format(source, layout, options), "[^long]: text _here_\n");
-
-        let source = "[^n]:\n        text   *here*\n";
-        assert_eq!(format(source, layout, options), source);
     }
+
+    let source = "[^n]:\n        text   *here*\n";
+    assert_eq!(format(source, layout, syntax), source);
+    assert_eq!(format(source, layout, mdx), "[^n]: text _here_\n");
+
+    let source = "- text\n  [^n]:\n          note\n";
+    assert_eq!(format(source, layout, mdx), "- text\n  [^n]:\n      note\n");
+
+    let source = "    - item[^n]\n      [^n]: first\n          - sub\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- item[^n]\n  [^n]: first\n      - sub\n"
+    );
+
+    let source = "[^n]:\n        {value}\n";
+    assert_eq!(format(source, layout, mdx), source);
+
+    let source = "[^n]:\n        <A> {value}</A>\n";
+    assert_eq!(format(source, layout, mdx), source);
+
+    let source = "- text\n      [^n]: note\n      | --- |\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "- text\n  [^n]: | note |\n      | ---- |\n"
+    );
 
     let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -1203,6 +1325,56 @@ fn mdx_paragraphs() {
         ..Default::default()
     };
 
+    let narrow = PrintOptions {
+        line_width: 18,
+        ..layout
+    };
+    let source = "See version\n01. New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version 01. New entry\n");
+    let markdown = SyntaxOptions::default();
+    assert_eq!(
+        format(source, layout, markdown),
+        "See version\n\n1. New entry\n"
+    );
+
+    let source = "See version\n1) New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version\n\n1. New entry\n");
+
+    let source = "See version\n\n01. New entry\n";
+    assert_eq!(format(source, layout, mdx), "See version\n\n1. New entry\n");
+
+    let source = "<B /> version one to\n2. new entry\n";
+    let result = format(source, narrow, mdx);
+    assert_eq!(result, "<B /> version one\nto 2. new entry\n");
+    assert!(
+        matches!(mdx.parse(&result).blocks.as_slice(), [block] if matches!(block.kind, BlockKind::Paragraph(_)))
+    );
+
+    let source = "<B /> version one to\n2. new\n3. more\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one\nto 2. new 3. more\n"
+    );
+
+    let source = "<B /> version one to\n2. new\nkeep this line\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one to 2. new\nkeep this line\n"
+    );
+
+    let source = "<B /> version one to\n2. new  \n3. more\n";
+    assert_eq!(
+        format(source, narrow, mdx),
+        "<B /> version one to 2. new  \n3. more\n"
+    );
+
+    let source = "<B /> version one to  \n2. new\n";
+    assert_eq!(format(source, narrow, mdx), source);
+
+    let source = "<B /> Read [the guide](\nurl) before you start.\n";
+    let result = format(source, narrow, mdx);
+    assert_eq!(result, "<B /> Read\n[the guide](url)\nbefore you start.\n");
+
     let source = "- <Button>Go</Button>\nmore\n";
     assert_eq!(
         format(source, layout, mdx),
@@ -1359,11 +1531,19 @@ fn nested_list_openings() {
         "- parent\n  02. `start\n     |---|\n      end`\n  3. next item\n"
     );
 
-    let source = "- parent\n  2. Key|Val\n     ---|---\n     a|b\n  3. created in\n     1991.\n";
-    assert_eq!(
-        preserve(source),
-        "- parent\n  2. Key   | Val |\n     | --- | --- |\n     | a   | b   |\n  3. created in 1991.\n"
-    );
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+        let source =
+            "- parent\n  2. Key|Val\n     ---|---\n     a|b\n  3. created in\n     1991.\n";
+        assert_eq!(
+            format(source, layout, syntax),
+            "- parent\n  2. Key   | Val |\n     | --- | --- |\n     | a   | b   |\n  3. created in 1991.\n"
+        );
+    }
 
     let source = "- parent\n  2. Key | Val\n     --- | ---\n  3. next\n\n     > one   two\n";
     assert_eq!(
@@ -1462,6 +1642,12 @@ fn prose_wrap_boundaries() {
 
     let source = "a bcd  \nx y\n";
     assert_eq!(wrap(source), "a\nbcd  \nx y\n");
+
+    let source = "Total  \n= $125.00 due\n";
+    assert_eq!(wrap(source), "Total  \n= $125.00\ndue\n");
+
+    let source = "a run:\n    ```sh\n    npm i\n    ```\n";
+    assert_eq!(wrap(source), "a run:\n`sh     npm i     `\n");
 
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
@@ -1707,6 +1893,15 @@ fn inline_links() {
             prose_wrap,
             ..options
         };
+
+        let source = "[guide](/guide \"Setup:\n\\- Linux\")\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "> ![preview](/image 'Render:\n> &gt; result')\n";
+        assert_eq!(format(source, layout, syntax), source);
+
+        let source = "[guide]: /guide (Setup:\n1\\. Linux)\n";
+        assert_eq!(format(source, layout, syntax), source);
 
         let source = "[a](<\nb>)\n";
         assert_eq!(format(source, layout, syntax), source);
@@ -2075,6 +2270,20 @@ fn tables() {
         "| [x](url \"a&#10;b\") |\n| ------------------ |\n"
     );
 
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let mdx = SyntaxOptions {
+            dialect: Dialect::Mdx,
+            prose_wrap,
+            ..syntax
+        };
+        let expected = "- [ ] review\n  | a   | b   |\n  | --- | --- |\n  | c   | d   |\n";
+        let source = "- [ ] review\n  a|b\n  -|-\n  c|d\n";
+        assert_eq!(format(source, layout, mdx), expected);
+
+        let source = "- [ ] review\n      a|b\n      -|-\n      c|d\n";
+        assert_eq!(format(source, layout, mdx), expected);
+    }
+
     let source = "x\n    |a|b|\n|-|-|\n";
     assert_eq!(format(source, layout, syntax), "x\n|a|b| |-|-|\n");
 
@@ -2397,6 +2606,16 @@ fn description_lists() {
     assert_eq!(
         format(source, layout, preserve),
         "> Term\n>     : Definition\n"
+    );
+
+    let mdx = SyntaxOptions {
+        dialect: Dialect::Mdx,
+        ..preserve
+    };
+    let source = "> Term\n  : Definition\n  More\n";
+    assert_eq!(
+        format(source, layout, mdx),
+        "> Term\n> \\: Definition\n> More\n"
     );
 
     let source = "Term\n    : Description\n";

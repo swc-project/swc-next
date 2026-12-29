@@ -2,6 +2,8 @@
 //! Extensions are opt-in. Start with [`Extensions::GFM`] or enable individual fields.
 //! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
+//! Use [`mod@syntax`] for individual grammar queries and [`syntax::rewrite`] to
+//! check how a proposed edit affects parsing.
 
 mod block;
 mod code;
@@ -16,25 +18,14 @@ mod reference;
 mod source;
 pub mod syntax;
 
-pub use block::{
-    alert_label, can_continue_link_definition, extent, front_matter_opener,
-    html_interrupts_paragraph, indent_protects_paragraph, interrupts_paragraph,
-    is_front_matter_closing_line, is_standalone_html_tag, is_table_delimiter_row,
-    liquid_block_delimiter, starts_block_math, starts_footnote_definition, trim,
-};
+pub use block::{extent, trim};
 pub use code::{CodeSource, CodeSpan, MappedCode};
-pub use inline::{
-    delimiter_flanking, emphasis_runs_match, has_literal_autolink_prefix, html_attribute_markers,
-};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
-pub use link::{link_suffix_fields, link_title_end};
-#[cfg(feature = "mdx")]
-pub use mdx::starts_mdx_esm;
 pub use options::{
     BlockMath, Dialect, Extensions, FrontMatterStyle, InlineMath, Limits, ParseOptions,
     Strikethrough, Syntax,
 };
-pub use reference::character_reference;
+pub use source::{SourceLine, SourceLines, Span, span_text};
 pub use syntax::event::{
     BlockEvent, Event, EventKind, Sink, TopLevelBlocks, parse, parse_selected_with, parse_with,
 };
@@ -45,8 +36,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-pub use source::{SourceLine, SourceLines, Span, span_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryReason {
@@ -249,6 +238,19 @@ pub enum Ignore {
     End,
 }
 
+/// The children and separators of a JSX block in MDX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MdxJsxContent {
+    /// Adjacent flow tags and expressions, possibly on separate lines.
+    Flow,
+    /// Inline text or a gap after a closing or self-closing sibling.
+    InlineText,
+    /// A space expression, or a gap after an expression, after an opening
+    /// tag or before a closing tag.
+    /// In MDX flow, only the explicit expression contributes a child.
+    SignificantWhitespace,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Inline {
     pub span: Span,
@@ -282,6 +284,7 @@ pub enum InlineExtension {
         label: Span,
     },
     Math {
+        /// Number of dollar signs in each delimiter.
         width: u32,
     },
     /// A JSX tag, including its attributes.
@@ -443,6 +446,17 @@ mod tests {
     #[cfg(feature = "mdx")]
     #[test]
     fn mdx_events() {
+        fn destinations(source: &str) -> Vec<&str> {
+            let mut destinations = Vec::new();
+            parse(source, mdx_options(), |event| {
+                if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+                    let entry = event.reference_definition().unwrap();
+                    destinations.push(span_text(source, entry.definition.destination));
+                }
+            });
+            destinations
+        }
+
         let mdx = mdx_options();
         let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {/* note */ x * y * z} {/*ok*/}";
         assert_events(source, mdx);
@@ -469,14 +483,70 @@ mod tests {
         );
 
         let source = "[x][id]\n\nexport const note = `first\n\n[id]: /wrong\n`\n\n[id]: /right";
-        let mut destinations = Vec::new();
-        parse(source, mdx, |event| {
-            if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
-                let entry = event.reference_definition().unwrap();
-                destinations.push(span_text(source, entry.definition.destination));
-            }
-        });
-        assert_eq!(destinations, ["/right"]);
+        assert_eq!(destinations(source), ["/right"]);
+
+        let source = "<Foo />\n<Bar>*x* [docs]</Bar>\n\n[docs]: /docs";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxJsx),
+            ["<Foo />", "<Bar>", "</Bar>"]
+        );
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["<Bar>*x* [docs]</Bar>"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::Emphasis), ["*x*"]);
+        assert_eq!(destinations(source), ["/docs"]);
+
+        let source = "> <Box>\n> <X\n>   value={x+y} /> </Box>\n> <After/>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxJsx),
+            ["<Box>", "<X\n>   value={x+y} /> </Box>", "<After/>"]
+        );
+
+        let source = "<Box>\n{\" \"}\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxJsx), ["<Box>", "</Box>"]);
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxExpression), ["{\" \"}"]);
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_paragraphs() {
+        let mdx = mdx_options();
+        let source = "<Box>\nHello <Icon />\n</Box>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["Hello <Icon />"]
+        );
+
+        let source = "<Box>\n<i>x</i>\n<b>y</b>\n</Box>";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["<i>x</i>\n<b>y</b>"]
+        );
+        assert_eq!(spans(source, mdx, SyntaxKind::SoftBreak), ["\n"]);
+
+        let source = "<Box>\n<i>x</i>  \n<b>y</b>\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::HardBreak), ["  \n"]);
+
+        let source = "<Box>\n<i>x</i>\n---\n</Box>";
+        let heading = SyntaxKind::Heading {
+            level: 2,
+            setext: true,
+        };
+        assert_eq!(spans(source, mdx, heading), ["<i>x</i>\n---"]);
+
+        let source = "<Box>\n<i>hello world</i>\n</Box>";
+        assert_eq!(spans(source, mdx, SyntaxKind::MdxJsx), [source]);
+
+        let source = "<Icon />\n{count} *items*\n{value} <Badge />";
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::Paragraph),
+            ["{count} *items*"]
+        );
+        assert_eq!(
+            spans(source, mdx, SyntaxKind::MdxExpression),
+            ["{count}", "{value} <Badge />"]
+        );
     }
 
     #[cfg(feature = "mdx")]
@@ -904,11 +974,11 @@ mod tests {
     fn mdx_extensions() {
         let mut mdx = mdx_options();
         let source = "See $x^{a*b*c}$ and {value}";
-        assert!(spans(source, mdx, SyntaxKind::Math { display: false }).is_empty());
+        assert!(spans(source, mdx, SyntaxKind::Math { block: false }).is_empty());
 
         mdx.syntax.extensions.inline_math = InlineMath::SingleOrMore;
         assert_eq!(
-            spans(source, mdx, SyntaxKind::Math { display: false }),
+            spans(source, mdx, SyntaxKind::Math { block: false }),
             ["$x^{a*b*c}$"]
         );
         assert_eq!(spans(source, mdx, SyntaxKind::MdxExpression), ["{value}"]);
@@ -920,26 +990,39 @@ mod tests {
             ["{{ label: '}' }}", "{value}"]
         );
         assert_eq!(spans(source, mdx, SyntaxKind::Raw), ["{% include page %}"]);
+
+        let source = "- [ ] label\n      | --- |";
+        assert!(spans(source, mdx, SyntaxKind::Table).is_empty());
+
+        mdx.syntax.extensions = Extensions::GFM;
+        assert_eq!(spans(source, mdx, SyntaxKind::Cell), ["[ ] label"]);
+
+        let source = "| a |\n    --";
+        assert!(spans(source, mdx, SyntaxKind::Table).is_empty());
     }
 
     #[test]
     fn math_delimiters() {
         let mut options = ParseOptions::default();
         let source = "a $x$ and $$y$$ and $$$x $$ y$$$";
-        let inline = SyntaxKind::Math { display: false };
-        let display = SyntaxKind::Math { display: true };
+        let inline = SyntaxKind::Math { block: false };
+        let block = SyntaxKind::Math { block: true };
         assert!(spans(source, options, inline).is_empty());
-        assert!(spans(source, options, display).is_empty());
+        assert!(spans(source, options, block).is_empty());
 
         options.syntax.extensions.inline_math = InlineMath::DoubleOrMore;
-        assert!(spans(source, options, inline).is_empty());
-        assert_eq!(spans(source, options, display), ["$$y$$", "$$$x $$ y$$$"]);
+        assert_eq!(spans(source, options, inline), ["$$y$$", "$$$x $$ y$$$"]);
+        assert!(spans(source, options, block).is_empty());
 
         options.syntax.extensions.inline_math = InlineMath::SingleOrMore;
-        assert_eq!(spans(source, options, inline), ["$x$"]);
+        assert_eq!(
+            spans(source, options, inline),
+            ["$x$", "$$y$$", "$$$x $$ y$$$"]
+        );
+
         let mut markers = Vec::new();
         parse("see $$$x$$$", options, |event| {
-            if event.kind == EventKind::Token(display) {
+            if event.kind == EventKind::Token(inline) {
                 for part in event.parts(&mut Vec::new()) {
                     markers.push(part.span);
                 }
@@ -951,14 +1034,19 @@ mod tests {
         let parsed = blocks(source, options);
         assert!(matches!(parsed.blocks[0], BlockEvent::Paragraph));
 
-        options.syntax.extensions.inline_math = InlineMath::Off;
         options.syntax.extensions.block_math = BlockMath::Paired;
-        assert_eq!(spans(source, options, display), [source]);
-        assert!(spans("a $$x$$", options, display).is_empty());
-        assert!(spans("$$ title\nx", options, display).is_empty());
+        assert_eq!(spans(source, options, block), [source]);
+
+        let mixed = "> see $$x$$\n>\n> $$\n> y\n> $$";
+        assert_eq!(spans(mixed, options, inline), ["$$x$$"]);
+        assert_eq!(spans(mixed, options, block), ["$$\n> y\n> $$"]);
+
+        options.syntax.extensions.inline_math = InlineMath::Off;
+        assert!(spans("a $$x$$", options, inline).is_empty());
+        assert!(spans("$$ title\nx", options, block).is_empty());
 
         options.syntax.extensions.block_math = BlockMath::Fenced;
-        assert_eq!(spans("$$ title\nx", options, display), ["$$ title\nx"]);
+        assert_eq!(spans("$$ title\nx", options, block), ["$$ title\nx"]);
     }
 
     #[test]
@@ -1040,6 +1128,14 @@ mod tests {
 
         let result = tokens("Read file_name.txt", markdown);
         assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
+
+        let source = "*first* \t   \r\nsecond";
+        assert_eq!(spans(source, markdown, SyntaxKind::HardBreak), ["   \r\n"]);
+        #[cfg(feature = "mdx")]
+        assert_eq!(
+            spans(source, mdx_options(), SyntaxKind::SoftBreak),
+            ["\r\n"]
+        );
 
         let result = tokens("> α  \r\n> β\r\n> see `x`", markdown);
         assert_eq!(
@@ -1278,8 +1374,17 @@ mod tests {
     #[cfg(feature = "mdx")]
     #[test]
     fn mdx_blocks() {
+        let mdx = mdx_options();
+        let source = "    >     ~~~txt\n    >       body\n    >     ~~~";
+        let output = blocks(source, mdx);
+        let [BlockEvent::Fence(fence), BlockEvent::Quote(1)] = &output.blocks[..] else {
+            panic!()
+        };
+        assert!(fence.closing.is_some());
+        assert_eq!(fence.code.value(source), "  body");
+
         let source = "export const s = `start\n\n~~~txt\nhidden\n~~~\nend`\n\n~~~js\nx\n~~~";
-        let output = blocks(source, mdx_options());
+        let output = blocks(source, mdx);
         let [
             BlockEvent::MdxEsm,
             BlockEvent::Blank,

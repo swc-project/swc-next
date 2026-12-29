@@ -12,7 +12,7 @@ use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
 use crate::{
-    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Fence,
+    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
     FrontMatter, FrontMatterStyle, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine,
     SourceLines, Span, Syntax, Task, inline, link, source::span_bytes,
 };
@@ -69,6 +69,8 @@ struct BlockLookahead {
     delimited: DelimitedBlocks,
     #[cfg(feature = "mdx")]
     projected: Option<crate::mdx::Projection>,
+    #[cfg(feature = "mdx")]
+    jsx: crate::mdx::JsxFlow,
 }
 
 enum BlockScope<'a> {
@@ -130,7 +132,7 @@ impl<'a> Parser<'a> {
         containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         #[cfg(feature = "mdx")]
-        if self.options.syntax.dialect == crate::Dialect::Mdx {
+        if self.options.syntax.dialect == Dialect::Mdx {
             return self.blocks_for::<true>(lines, depth, scope, containers);
         }
         self.blocks_for::<false>(lines, depth, scope, containers)
@@ -145,6 +147,7 @@ impl<'a> Parser<'a> {
         mut containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         let source = self.source;
+        let dialect = self.options.syntax.dialect;
         let root = matches!(scope, BlockScope::Document);
         let (end, mut first_task) = match scope {
             BlockScope::ListItem { end, task } => (end, Some(task)),
@@ -187,6 +190,7 @@ impl<'a> Parser<'a> {
                         text,
                         rows,
                         root.then_some((PreviousModules(self), &mut imports)),
+                        &mut lookahead.jsx,
                     );
                 }
                 None
@@ -207,20 +211,20 @@ impl<'a> Parser<'a> {
                 )
             } else if let Some(block) = opening() {
                 block
-            } else if line.indent(source) >= 4 {
+            } else if !MDX && line.indent(source) >= 4 {
                 self.indented(rest)
             } else if matches!(first, Some(b'\x60' | b'~'))
-                && let Some(mark) = fence_open(source, line)
+                && let Some(mark) = fence_open(source, line, dialect)
             {
                 self.fence(&lines, p, mark)
             } else if first == Some(b'#')
-                && let Some(head) = atx(source, line)
+                && let Some(head) = atx(source, line, dialect)
             {
                 (1, BlockEvent::Heading(head))
-            } else if matches!(first, Some(b'*' | b'_' | b'-')) && thematic(source, line) {
+            } else if matches!(first, Some(b'*' | b'_' | b'-')) && thematic(source, line, dialect) {
                 (1, BlockEvent::ThematicBreak)
             } else if first == Some(b'>')
-                && let Some(inner) = quote(source, line)
+                && let Some(inner) = quote(source, line, dialect)
             {
                 self.quote(
                     ContainerInput::new(rest, p, &mut projected_delimiters),
@@ -229,7 +233,7 @@ impl<'a> Parser<'a> {
                     containers.as_mut().map(|scan| scan.at(p)),
                 )
             } else if matches!(first, Some(b'*' | b'+' | b'-' | b'0'..=b'9'))
-                && let Some(marker) = list_marker(source, line)
+                && let Some(marker) = list_marker(source, line, dialect)
             {
                 self.list(
                     ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
@@ -257,7 +261,7 @@ impl<'a> Parser<'a> {
             {
                 definition
             } else if first == Some(b'<')
-                && let Some(special) = html_block::<MDX>(source, rest)
+                && let Some(special) = html_block(source, rest, dialect)
             {
                 special
             } else if self.options.syntax.extensions.description_lists
@@ -345,7 +349,8 @@ impl<'a> Parser<'a> {
             .iter()
             .enumerate()
             .find_map(|(i, &line)| {
-                fence_close(source, line, mark).map(|span| (body_start + i, span))
+                fence_close(source, line, mark, self.options.syntax.dialect)
+                    .map(|span| (body_start + i, span))
             });
         let body_end = close.map_or(lines.len(), |(i, _)| i);
         let body = if mark.indent == 0 {
@@ -462,7 +467,6 @@ impl<'a> Parser<'a> {
                         }),
                     );
                 }
-                ParagraphContinuation::Table(_) if n > 1 && MDX => {}
                 ParagraphContinuation::Table(header) => {
                     if n == 1 {
                         return self.table(lines, header);
@@ -478,10 +482,12 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Span of a nonempty sequence of lines, including internal line endings.
 pub fn extent(lines: &[SourceLine]) -> Span {
     Span::from(lines[0].start()..lines[lines.len() - 1].content.end)
 }
 
+/// Trim leading and trailing spaces and tabs while retaining source offsets.
 pub fn trim(source: &str, span: impl Into<Span>) -> Span {
     let span = span.into();
     let bytes = span_bytes(source, span);
@@ -496,18 +502,33 @@ pub fn trim(source: &str, span: impl Into<Span>) -> Span {
         .count();
     Span::from(span.start + start as u32..span.end - trailing as u32)
 }
+
 #[inline]
-fn visible(source: &str, line: SourceLine) -> Option<SourceLine> {
-    visible_with_width(source, line).map(|(line, _)| line)
+fn visible(source: &str, line: SourceLine, dialect: Dialect) -> Option<SourceLine> {
+    block_indent(source, line, dialect, 0).map(|(line, _)| line)
 }
+
+// Markdown reserves four columns after any required padding for indented
+// code. MDX permits any indentation, but lists and fences still need the
+// original column count.
 #[inline(always)]
-fn visible_with_width(source: &str, line: SourceLine) -> Option<(SourceLine, usize)> {
+fn block_indent(
+    source: &str,
+    line: SourceLine,
+    dialect: Dialect,
+    padding: usize,
+) -> Option<(SourceLine, usize)> {
     if line.virtual_spaces == 0 && !matches!(line.content_bytes(source).first(), Some(b' ' | b'\t'))
     {
         return Some((line, 0));
     }
-    let (stripped, width) = line.strip_with_width(source, 4);
-    (width < 4).then_some((stripped, width))
+    let limit = if dialect == Dialect::Markdown {
+        4 + padding
+    } else {
+        usize::MAX
+    };
+    let (stripped, width) = line.strip_with_width(source, limit);
+    (width < limit).then_some((stripped, width))
 }
 pub(crate) fn paragraph_inline<'s>(
     source: &str,
@@ -542,11 +563,11 @@ pub(crate) fn paragraph_inline<'s>(
     }
     inline::parse(source, &body, options)
 }
-fn setext(source: &str, line: SourceLine) -> Option<(u8, Span)> {
+fn setext(source: &str, line: SourceLine, dialect: Dialect) -> Option<(u8, Span)> {
     if line.lazy {
         return None;
     }
-    let span = trim(source, visible(source, line)?.content);
+    let span = trim(source, visible(source, line, dialect)?.content);
     let text = span_bytes(source, span);
     let &byte = text.first()?;
     let level = match byte {
@@ -556,8 +577,8 @@ fn setext(source: &str, line: SourceLine) -> Option<(u8, Span)> {
     };
     text.iter().all(|&b| b == byte).then_some((level, span))
 }
-fn thematic(source: &str, line: SourceLine) -> bool {
-    let Some(line) = visible(source, line) else {
+fn thematic(source: &str, line: SourceLine, dialect: Dialect) -> bool {
+    let Some(line) = visible(source, line, dialect) else {
         return false;
     };
     let [mark @ (b'-' | b'*' | b'_'), rest @ ..] = line.content_bytes(source) else {
@@ -579,8 +600,8 @@ fn thematic_tail(mark: u8, rest: &[u8]) -> bool {
     }
     n >= 3
 }
-fn atx(source: &str, line: SourceLine) -> Option<Heading> {
-    let line = visible(source, line)?;
+fn atx(source: &str, line: SourceLine, dialect: Dialect) -> Option<Heading> {
+    let line = visible(source, line, dialect)?;
     let bytes = line.content_bytes(source);
     if bytes.first() != Some(&b'#') {
         return None;
@@ -602,8 +623,8 @@ struct FenceMark {
     byte: u8,
     indent: usize,
 }
-fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
-    let (line, indent) = visible_with_width(source, line)?;
+fn fence_open(source: &str, line: SourceLine, dialect: Dialect) -> Option<FenceMark> {
+    let (line, indent) = block_indent(source, line, dialect, 0)?;
     let text = line.content_bytes(source);
     let &byte @ (b'\x60' | b'~') = text.first()? else {
         return None;
@@ -618,8 +639,8 @@ fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
         indent,
     })
 }
-fn fence_close(source: &str, line: SourceLine, mark: FenceMark) -> Option<Span> {
-    let line = visible(source, line)?;
+fn fence_close(source: &str, line: SourceLine, mark: FenceMark, dialect: Dialect) -> Option<Span> {
+    let line = visible(source, line, dialect)?;
     let text = line.content_bytes(source);
     if text.first() != Some(&mark.byte) {
         return None;
@@ -631,17 +652,17 @@ fn fence_close(source: &str, line: SourceLine, mark: FenceMark) -> Option<Span> 
 }
 
 #[inline]
-pub(crate) fn quote_marker(source: &str, line: SourceLine) -> Option<SourceLine> {
+pub(crate) fn quote_marker(source: &str, line: SourceLine, dialect: Dialect) -> Option<SourceLine> {
     if line.lazy {
         return None;
     }
-    let start = visible(source, line)?;
+    let start = visible(source, line, dialect)?;
     (start.content_bytes(source).first() == Some(&b'>')).then_some(start)
 }
 
 #[inline]
-pub(crate) fn quote(source: &str, line: SourceLine) -> Option<SourceLine> {
-    let after = quote_marker(source, line)?.marker(1);
+pub(crate) fn quote(source: &str, line: SourceLine, dialect: Dialect) -> Option<SourceLine> {
+    let after = quote_marker(source, line, dialect)?.marker(1);
     match after.content_bytes(source).first() {
         Some(b' ') => Some(after.marker(1)),
         Some(b'\t') => Some(after.strip(source, 1)),
@@ -660,13 +681,25 @@ pub(crate) struct Marker {
 
 impl Marker {
     fn is_thematic(&self, source: &str) -> bool {
-        matches!(self.delimiter, b'-' | b'*')
-            && thematic_tail(self.delimiter, self.body.content_bytes(source))
+        bullet_forms_thematic_break(self.delimiter, self.body.content_bytes(source))
+    }
+
+    fn interrupts_paragraph(&self, source: &str, dialect: Dialect) -> bool {
+        // CommonMark compares the start number. MDX requires a single
+        // digit when interrupting prose, even though a list may start at 01.
+        self.number.is_none_or(|number| {
+            number == 1 && (dialect == Dialect::Markdown || self.token.end - self.token.start == 2)
+        }) && !self.body.blank(source)
     }
 }
 
-pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
-    let (start, i) = visible_with_width(source, line)?;
+/// Whether a list bullet and the remaining bytes on its line form a thematic break.
+pub fn bullet_forms_thematic_break(bullet: u8, rest: &[u8]) -> bool {
+    matches!(bullet, b'-' | b'*') && thematic_tail(bullet, rest)
+}
+
+pub(crate) fn list_marker(source: &str, line: SourceLine, dialect: Dialect) -> Option<Marker> {
+    let (start, i) = block_indent(source, line, dialect, 0)?;
     let bytes = start.content_bytes(source);
     let first = *bytes.first()?;
     let (n, number) = match first {
@@ -694,14 +727,9 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
     let (body, pad) = match &bytes[n..] {
         [] => (after, 1),
         [b' ', rest @ ..] if !matches!(rest.first(), Some(b' ' | b'\t')) => (after.marker(1), 1),
-        [b' ' | b'\t', ..] => {
-            let (stripped, indent) = after.strip_with_width(source, 5);
-            if indent <= 4 && !stripped.content.is_empty() {
-                (stripped, indent)
-            } else {
-                (after.strip(source, 1), 1)
-            }
-        }
+        [b' ' | b'\t', ..] => block_indent(source, after, dialect, 1)
+            .filter(|(body, _)| !body.content.is_empty())
+            .unwrap_or_else(|| (after.strip(source, 1), 1)),
         _ => return None,
     };
     Some(Marker {
@@ -730,7 +758,7 @@ fn paragraph_continuation(
     }
     let first = line.first_content_byte(source);
     if matches!(first, Some(b'-' | b'='))
-        && let Some((level, marker)) = setext(source, line)
+        && let Some((level, marker)) = setext(source, line, syntax.dialect)
     {
         ParagraphContinuation::Heading(level, marker)
     } else if first.is_none() || !continues_paragraph(source, line, syntax) {
@@ -738,7 +766,7 @@ fn paragraph_continuation(
     } else if !line.lazy
         && table::is_delimiter_start(first)
         && syntax.extensions.tables
-        && let Some(header) = table::header(source, previous, line)
+        && let Some(header) = table::header(source, previous, line, syntax)
     {
         ParagraphContinuation::Table(header)
     } else {
@@ -754,7 +782,7 @@ pub fn indent_protects_paragraph(
     index: usize,
     syntax: &Syntax,
 ) -> bool {
-    if index == 0 || index >= lines.len() {
+    if syntax.dialect != Dialect::Markdown || index == 0 || index >= lines.len() {
         return false;
     }
     let line = lines[index];
@@ -763,12 +791,6 @@ pub fn indent_protects_paragraph(
         return false;
     }
     let line = line.strip(source, indent);
-    // MDX checks tags before indentation. A tag already in a paragraph
-    // (including a multiline one) cannot become a block by dedenting.
-    #[cfg(feature = "mdx")]
-    if syntax.dialect == crate::Dialect::Mdx && crate::mdx::starts_tag(line.content_text(source)) {
-        return false;
-    }
     // Restoring the container prefix keeps a type 7 HTML tag inside the
     // paragraph. Only a missing prefix would let it start a separate block.
     if line.starts_lazy_html(source) {
@@ -794,6 +816,35 @@ pub fn indent_protects_paragraph(
         }
         _ => true,
     }
+}
+
+/// Whether dedenting two adjacent paragraph lines and restoring container
+/// prefixes would turn the second line into a table delimiter.
+pub fn normalization_opens_table(
+    source: &str,
+    previous: SourceLine,
+    line: SourceLine,
+    syntax: &Syntax,
+) -> bool {
+    if !line.lazy && syntax.dialect != Dialect::Markdown
+        || !table::is_delimiter_start(line.first_content_byte(source))
+    {
+        return false;
+    }
+    let indent = line.indent(source);
+    let previous_indent = previous.indent(source);
+    if !line.lazy && indent < 4 && previous_indent < 4 {
+        return false;
+    }
+    let delimiter = SourceLine {
+        lazy: false,
+        ..line.strip(source, indent)
+    };
+    let header = previous.strip(source, previous_indent);
+    matches!(
+        paragraph_continuation(source, header, delimiter, syntax),
+        ParagraphContinuation::Table(_)
+    )
 }
 
 // A link target immediately after the first closing bracket rules out a
@@ -835,33 +886,6 @@ impl SourceLine {
         }
         matches!(text, [b':'] | [b':', b' ' | b'\t', ..])
     }
-
-    /// Whether dedenting both lines and writing explicit container prefixes would
-    /// turn this paragraph continuation into a table delimiter.
-    pub fn normalization_opens_table(
-        self,
-        source: &str,
-        previous: SourceLine,
-        syntax: &Syntax,
-    ) -> bool {
-        if !table::is_delimiter_start(self.first_content_byte(source)) {
-            return false;
-        }
-        let indent = self.indent(source);
-        let previous_indent = previous.indent(source);
-        if !self.lazy && indent < 4 && previous_indent < 4 {
-            return false;
-        }
-        let delimiter = Self {
-            lazy: false,
-            ..self.strip(source, indent)
-        };
-        let header = previous.strip(source, previous_indent);
-        matches!(
-            paragraph_continuation(source, header, delimiter, syntax),
-            ParagraphContinuation::Table(_)
-        )
-    }
 }
 
 fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
@@ -869,13 +893,14 @@ fn can_continue(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
 }
 fn lazy_candidate(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     // Even an empty item or a list starting after one can open a sibling block.
-    can_continue(source, line, syntax) && list_marker(source, line).is_none()
+    can_continue(source, line, syntax) && list_marker(source, line, syntax.dialect).is_none()
 }
 fn continues_paragraph(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     can_continue(source, line, syntax) && !line.starts_lazy_html(source)
 }
 fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
-    let Some(v) = visible(source, line) else {
+    let dialect = syntax.dialect;
+    let Some(v) = visible(source, line, dialect) else {
         return false;
     };
     let s = v.content_text(source);
@@ -885,7 +910,7 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
     match b {
         #[cfg(feature = "mdx")]
         b'<' | b'{'
-            if syntax.dialect == crate::Dialect::Mdx
+            if dialect == Dialect::Mdx
                 && let Some(inline) =
                     crate::mdx::continues_on_line(source, v, syntax.extensions.liquid) =>
         {
@@ -902,11 +927,11 @@ fn interrupts(source: &str, line: SourceLine, syntax: &Syntax) -> bool {
                     .get(run)
                     .is_none_or(|b| matches!(b, b' ' | b'\t'))
         }
-        b'\x60' | b'~' => fence_open(source, line).is_some(),
+        b'\x60' | b'~' => fence_open(source, v, dialect).is_some(),
         b'-' | b'*' | b'_' | b'+' | b'0'..=b'9' => {
-            thematic(source, line)
-                || list_marker(source, line)
-                    .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
+            thematic(source, v, dialect)
+                || list_marker(source, v, dialect)
+                    .is_some_and(|marker| marker.interrupts_paragraph(source, dialect))
         }
         b'<' => html_interrupts_paragraph(s),
         _ => false,
@@ -973,7 +998,7 @@ fn definition_continuation(
     syntax: &Syntax,
 ) -> bool {
     continues_paragraph(source, line, syntax)
-        && setext(source, line).is_none()
+        && setext(source, line, syntax.dialect).is_none()
         && !is_table_header(source, line, following, syntax)
 }
 
@@ -1110,10 +1135,10 @@ fn definition_title<'a>(
     }
 }
 
-fn html_block<const MDX: bool>(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
-    let first = visible(source, lines[0])?;
+fn html_block(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockEvent)> {
+    let first = visible(source, lines[0], dialect)?;
     #[cfg(feature = "mdx")]
-    if MDX && crate::mdx::starts_tag(first.content_text(source)) {
+    if dialect == Dialect::Mdx && crate::mdx::starts_tag(first.content_text(source)) {
         return None;
     }
     let s = first.content_text(source).trim_end_matches([' ', '\t']);
@@ -1165,7 +1190,7 @@ impl Parser<'_> {
         input: ContainerInput<'_>,
         depth: usize,
     ) -> Option<(usize, BlockEvent)> {
-        let first = visible(self.source, input.lines[0])?;
+        let first = visible(self.source, input.lines[0], self.options.syntax.dialect)?;
         let label = footnote_label(first.content_text(self.source))?;
         self.definition_index
             .footnotes
@@ -1182,19 +1207,19 @@ impl Parser<'_> {
         depth: usize,
     ) -> Option<(usize, BlockEvent)> {
         let source = self.source;
+        let syntax = &self.options.syntax;
         let marker = |line: SourceLine| -> Option<SourceLine> {
-            let line = visible(source, line)?;
+            let line = visible(source, line, syntax.dialect)?;
             (!line.lazy && line.has_description_marker(source)).then_some(line)
         };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.
-        let syntax = &self.options.syntax;
         let terms_end = |start: usize| -> Option<(usize, usize)> {
             let mut end = start;
             while let Some(&line) = lines.get(end) {
                 if !can_continue(source, line, syntax)
                     || marker(line).is_some()
-                    || setext(source, line).is_some()
+                    || setext(source, line, syntax.dialect).is_some()
                 {
                     break;
                 }

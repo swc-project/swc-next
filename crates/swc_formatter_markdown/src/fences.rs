@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use crate::document::{Block, CodeBlock};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{CodeSource, Fence, SourceLine, extent};
+use swc_next_markdown_parser::{
+    CodeSource, Fence, SourceLine, extent, syntax::bullet_forms_thematic_break,
+};
 
 use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
 
@@ -291,10 +293,24 @@ impl<'a> Formatter<'a, '_, '_> {
         );
     }
 
-    pub(super) fn indented_code(&mut self, code: &CodeBlock<CodeSource>, writer: &mut Writer<'a>) {
+    pub(super) fn indented_code(
+        &mut self,
+        code: &CodeBlock<CodeSource>,
+        bullet: Option<u8>,
+        writer: &mut Writer<'a>,
+    ) {
+        // A literal code line cannot be escaped. Fence it if the bullet
+        // and the first code line would form a thematic break.
+        let lines = self.code_lines(code);
+        if let Some(bullet) = bullet
+            && let Some((_, first)) = lines.clone().next()
+            && bullet_forms_thematic_break(bullet, first.as_bytes())
+        {
+            return self.unlabelled_fence(code, writer);
+        }
         writer.text("    ");
         self.aligned(Prefix::Columns(4), writer, |formatter, writer| {
-            formatter.write_code_lines(writer, formatter.code_lines(code), CodeLayout::Indented);
+            formatter.write_code_lines(writer, lines, CodeLayout::Indented);
         });
     }
 

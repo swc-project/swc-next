@@ -55,7 +55,7 @@ impl DelimitedBlocks {
     ) -> Option<DelimitedBlock> {
         self.open(
             source,
-            visible(source, lines[0])?,
+            visible(source, lines[0], syntax.dialect)?,
             row,
             lines[1..].iter().copied(),
             syntax,
@@ -75,13 +75,7 @@ impl DelimitedBlocks {
         }
         let text = visible_line.content_text(source);
         if text.starts_with('$') {
-            return DelimitedBlock::math(
-                source,
-                visible_line,
-                row,
-                following,
-                syntax.extensions.block_math,
-            );
+            return DelimitedBlock::math(source, visible_line, row, following, syntax);
         }
 
         if !syntax.extensions.liquid {
@@ -193,10 +187,10 @@ impl DelimitedBlock {
         line: SourceLine,
         row: usize,
         following: impl Iterator<Item = SourceLine>,
-        mode: BlockMath,
+        syntax: &Syntax,
     ) -> Option<Self> {
-        let fence = MathFence::open(line.content_text(source), line.content.start, mode)?;
-        let closing = if mode == BlockMath::Paired {
+        let fence = MathFence::open(line.content_text(source), line.content.start, syntax)?;
+        let closing = if fence.mode == BlockMath::Paired {
             match fence.find_end(source, row + 1, following) {
                 MathEnd::Closed(end, closing) => Some((end, closing)),
                 MathEnd::Interrupted(first_lazy) => return Some(Self::Interrupted { first_lazy }),
@@ -257,6 +251,7 @@ impl DelimitedBlock {
 pub(super) struct MathFence {
     opening: Span,
     mode: BlockMath,
+    dialect: crate::Dialect,
 }
 
 enum MathEnd {
@@ -266,14 +261,19 @@ enum MathEnd {
 }
 
 impl MathFence {
-    fn open(text: &str, start: u32, mode: BlockMath) -> Option<Self> {
+    fn open(text: &str, start: u32, syntax: &Syntax) -> Option<Self> {
+        let mode = syntax.extensions.block_math;
         let width = math_open(text, mode)?;
         let opening = Span::from(start..start + width as u32);
-        Some(Self { opening, mode })
+        Some(Self {
+            opening,
+            mode,
+            dialect: syntax.dialect,
+        })
     }
 
     pub(super) fn closing(self, source: &str, line: SourceLine) -> Option<Span> {
-        let span = trim(source, visible(source, line)?.content);
+        let span = trim(source, visible(source, line, self.dialect)?.content);
         let text = span_text(source, span);
         let width = (self.opening.end - self.opening.start) as usize;
         (text.len() >= width

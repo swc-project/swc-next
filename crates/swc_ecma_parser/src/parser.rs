@@ -1888,19 +1888,41 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         C::expression_container_end(self)
     }
 
-    pub(crate) fn expression_container_end_impl(mut self) -> Option<u32> {
+    pub(crate) fn expression_container_end_impl(self) -> Option<u32> {
+        self.expression_container_impl().map(|(end, _)| end)
+    }
+
+    /// Return the end of the container and its decoded value for string literals.
+    /// Parentheses are transparent. Empty and spread containers have no literal value.
+    #[doc(hidden)]
+    pub fn expression_container(self) -> Option<(u32, Option<&'a str>)> {
+        C::expression_container(self)
+    }
+
+    pub(crate) fn expression_container_impl(mut self) -> Option<(u32, Option<&'a str>)> {
         self.enter_program_context(SourceType::Module, FragmentContext::TopLevel);
         self.advance()?;
         if self.current_token.tag() != TokenTag::LeftBrace {
             return None;
         }
         self.advance()?;
+        let mut string = None;
         if self.current_token.tag() != TokenTag::RightBrace {
+            let may_be_string = matches!(
+                self.current_token.tag(),
+                TokenTag::StringLiteral | TokenTag::LeftParen
+            );
             self.eat(TokenTag::Spread)?;
-            self.parse_value_expression(Precedence::Lowest)?;
+            let expression = self.parse_value_expression(Precedence::Lowest)?;
+            if may_be_string
+                && let ExprData::StringLiteral(literal) =
+                    self.ast.expr_data(self.unwrap_parens(expression))
+            {
+                string = self.ast.get_wtf8(literal.value(&self.ast)).as_str();
+            }
         }
         (self.current_token.tag() == TokenTag::RightBrace && !self.diagnostics.has_errors())
-            .then(|| self.current_token.end())
+            .then(|| (self.current_token.end(), string))
     }
 
     /// Parses arrow function parameters without the outer `()`.
@@ -19601,6 +19623,21 @@ mod tests {
         };
         let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
+    }
+
+    #[test]
+    fn expression_containers() {
+        let allocator = Allocator::default();
+        let parse = |source| {
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig)
+                .expression_container()
+        };
+
+        assert_eq!(parse("{('\\x20')}tail"), Some((10, Some(" "))));
+        assert_eq!(parse("{...props}"), Some((10, None)));
+        assert_eq!(parse("{'a' + b}"), Some((9, None)));
+        assert_eq!(parse("{}"), Some((2, None)));
+        assert_eq!(parse("{'a'"), None);
     }
 
     #[test]

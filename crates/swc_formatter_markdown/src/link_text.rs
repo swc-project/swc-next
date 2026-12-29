@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use crate::document::BlockKind;
-use swc_next_markdown_parser::character_reference;
+use swc_next_markdown_parser::syntax::character_reference;
 use swc_next_simd::memchr::AsciiByteSet;
 
 pub(super) struct Decoded<'a> {
@@ -167,6 +167,13 @@ pub(super) fn title<'a>(
     if raw.as_bytes()[0] == quote
         && raw.as_bytes().last() == Some(&quote)
         && memchr::memchr3(b'\\', b'&', quote, content.as_bytes()).is_none()
+    {
+        return Some(raw);
+    }
+    // Block parsing runs before title decoding. Keep escapes and character
+    // references on continuation lines so they cannot expose a block marker.
+    if let Some((_, rest)) = content.split_once('\n')
+        && memchr::memchr2(b'\\', b'&', rest.as_bytes()).is_some()
     {
         return Some(raw);
     }

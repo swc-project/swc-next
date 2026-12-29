@@ -2,7 +2,8 @@ use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{EmbeddedError, FrontMatter, FrontMatterSlot, write_front_matter};
 use swc_next_markdown_parser::{
-    FrontMatter as ParsedFrontMatter, front_matter_opener, is_front_matter_closing_line,
+    FrontMatter as ParsedFrontMatter,
+    syntax::{front_matter_opener, is_front_matter_closing_line},
 };
 
 use crate::{Formatter, bridge::deferred_front_matter};

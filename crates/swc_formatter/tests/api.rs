@@ -5242,7 +5242,51 @@ fn mdx_components() {
         "Example \\<Tag title='\n\n# Title\n\n'/>\n",
     );
 
+    check_mdx("<A/>\n<i>x</i>  \nnext", "<A />\n<i>x</i>  \nnext\n");
+
+    check_mdx("<Box>\n<i>*x*</i>\n</Box>", "<Box>\n<i>_x_</i>\n</Box>\n");
+
+    let source = "<Box>\n<i>`{name+1}`</i>\n</Box>\n";
+    check_mdx(source, source);
+
+    let source = "> <Box>\n> <i>`a   b`</i>\n> </Box>\n";
+    check_mdx(source, source);
+
+    let source = "- <Box>\n  <i>[x](file \"a   b\")</i>\n  </Box>\n";
+    check_mdx(source, source);
+
     check_mdx("<A/><B>text</B>", "<A/><B>text</B>\n");
+
+    check_mdx(
+        "<Name>{first} {last}</Name>",
+        "<Name>{first} {last}</Name>\n",
+    );
+
+    check_mdx("<A>{' '}</A>", "<A>{' '}</A>\n");
+
+    let source = "<Wrap>\n  <A>text{' '}word</A>\n</Wrap>\n";
+    check_mdx(source, source);
+
+    let source = "<Wrap>\n  <A>{\" \"}word</A>\n  <B>text</B>\n</Wrap>\n";
+    check_mdx(source, source);
+
+    let source = "<Before/>\n\n<Wrap>\n  <A>text{('\\x20')}word</A>\n</Wrap>\n\n<After/>";
+    let expected = "<Before />\n\n<Wrap>\n  <A>text{('\\x20')}word</A>\n</Wrap>\n\n<After />\n";
+    check_mdx(source, expected);
+
+    check_mdx("<A> <Icon/> </A>", "<A> <Icon/> </A>\n");
+
+    check_mdx(
+        "<Panel>\n  <Button>Go <Icon/></Button>\n</Panel>",
+        "<Panel>\n<Button>Go <Icon/></Button>\n</Panel>\n",
+    );
+
+    check_mdx("<Icon/>\nA new <Example/>", "<Icon />\nA new <Example/>\n");
+
+    check_mdx(
+        "<Panel>\n<Label count={n+1}>Hello {name}</Label>\n</Panel>",
+        "<Panel>\n  <Label count={n + 1}>Hello {name}</Label>\n</Panel>\n",
+    );
 
     check_mdx("<Card>\n#   Title\n</Card>", "<Card>\n# Title\n</Card>\n");
 
@@ -5292,10 +5336,52 @@ fn mdx_components() {
     );
 
     let mut options = mdx_options();
-    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Always;
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Never;
+    let source = "<Card>\n<Title>Hello\nworld</Title>\n</Card>\n";
+    check_mdx_with_options(source, source, options);
+
+    let source = "<Wrap>\nHello\nworld <Icon/>\n</Wrap>\n";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
+    assert_eq!(text, source);
+
+    let source = "<Icon/>\nHello\nworld <Link/>\n";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
+    assert_eq!(text, "<Icon />\nHello world <Link/>\n");
+
+    let source = "<Badge></Badge>\nHello\nworld <Icon/>\n";
+    let expected = "<Badge></Badge>\nHello world <Icon/>\n";
+    check_mdx_with_options(source, expected, options);
+
+    let source = "<Badge>\n</Badge>\nHello\nworld <Icon/>\n";
+    check_mdx_with_options(source, expected, options);
+
+    let source = "<A><B/></A>\nHello\nworld <Icon/>\n";
+    let expected = "<A>\n  <B />\n</A>\nHello world <Icon/>\n";
+    check_mdx_with_options(source, expected, options);
+
+    let source = "<Wrap> <Badge/>\nHello\nworld <Icon/>\n</Wrap>\n";
+    check_mdx_with_options(source, source, options);
+
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Preserve;
     options.layout.line_width = 10;
+    let source = "<Box name=\"hi\" value={v}>\n  <X/> </Box>\n";
+    check_mdx_with_options(source, source, options);
+
+    let source = "<A>Hello world</A>\n";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
+    assert_eq!(text, source);
+
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Always;
     let text = swc_next_formatter::markdown::format("{ok && <X/>} next", options).unwrap();
     assert_eq!(text, "{ok && <X/>} next\n");
+
+    let source = "<Wrap>\n{value} <Icon/>\n</Wrap>\n";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
+    assert_eq!(text, source);
+
+    let source = "<A>{first} <Icon/></A>\n";
+    let text = swc_next_formatter::markdown::format(source, options).unwrap();
+    assert_eq!(text, source);
 
     let source = "<A>\n<B>hello world</B>\n</A>";
     let text = swc_next_formatter::markdown::format(source, options).unwrap();
@@ -5377,6 +5463,17 @@ fn mdx_range() {
         apply_edit(source, edit),
         "😀\n\n<X n={1 + 2} />\n\n#   Title\n"
     );
+
+    let source = "    - item\n    -\n    # Heading\n";
+    let edit = markdown_edit(source, "item", mdx_options()).unwrap();
+    let result = apply_edit(source, edit);
+    assert_eq!(result, "-    item\n   -\n    # Heading\n");
+    assert_eq!(markdown_edit(&result, "item", mdx_options()), None);
+
+    let mut options = mdx_options();
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Never;
+    let source = "<Wrap>\nIntro\n<Badge/>\nHello\nworld <Icon/>\n</Wrap>\n";
+    assert_eq!(markdown_edit(source, "Hello", options), None);
 
     let source = "😀\n\nexport const count = 2\r\n \t\r\n- first\r\n- second\r\n";
     let edit = markdown_edit(source, "count", mdx_options()).unwrap();
