@@ -199,6 +199,13 @@ fn collection_keys() {
     );
     assert_eq!(scalar_roles(&result), [("a", false)]);
 
+    let result = events("[a, b] : value\n");
+    assert!(result.contains(&(collection(Sequence, Flow), "[", true)));
+    assert_eq!(
+        scalar_roles(&result),
+        [("a", false), ("b", false), ("value", false)]
+    );
+
     let result = events("[rock 'n roll]: genre\n");
     assert!(result.contains(&(collection(Sequence, Flow), "[", true)));
     assert!(result.contains(&(EventKind::MappingValue, ":", false)));
