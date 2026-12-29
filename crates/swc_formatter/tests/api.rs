@@ -1580,6 +1580,93 @@ fn ignored_tuple_elements() {
 }
 
 #[test]
+fn union_annotations() {
+    let check = format_ts_as_needed;
+
+    let output = check("interface Options { mode?:\n/** fast */\n| Fast\n/** safe */\n| Safe; }");
+    assert_eq!(
+        output,
+        "interface Options {\n  mode?:\n    /** fast */\n    | Fast\n    /** safe */\n    | Safe\n}\n"
+    );
+
+    let output = check("declare function f(x?:\n/**\n * modes\n */\n| A\n/** safe */\n| B): void;");
+    assert_eq!(
+        output,
+        "declare function f(\n  x?:\n    /**\n     * modes\n     */\n    | A\n    /** safe */\n    | B,\n): void\n"
+    );
+
+    let output = check("declare function f(x:X):\n/** modes */\n(// kind\n| A\n/** safe */\n| B);");
+    assert_eq!(
+        output,
+        "declare function f(x: X):\n  /** modes */\n  // kind\n  | A\n  /** safe */\n  | B\n"
+    );
+
+    let output = check("interface T { k: /** @ts-expect-error */\nstring | Missing; }");
+    assert!(output.contains("/** @ts-expect-error */\n  string | Missing"));
+
+    let output = check("interface T { k:\n/** doc */\n/* prettier-ignore */\nN  . T | U; }");
+    assert!(output.contains("/** doc */\n    /* prettier-ignore */\n    N  . T | U"));
+}
+
+#[test]
+fn arrow_return_types() {
+    let check = format_ts_as_needed;
+
+    let output = check("const f=():((/** item */ {}))=>0;");
+    assert_eq!(output, "const f = (): ((/** item */ {})) => 0\n");
+
+    let output = check("const f=():(0 | (/** item */ {}))=>0;");
+    assert_eq!(output, "const f = (): (0 | (/** item */ {})) => 0\n");
+
+    let output = check("const f=():(A & (/* prettier-ignore */ { a:   T }))=>0;");
+    assert_eq!(
+        output,
+        "const f = (): (A & (/* prettier-ignore */ { a:   T })) => 0\n"
+    );
+
+    let output = check("const f=():(A extends B ? C : (/** item */ D))=>0;");
+    assert_eq!(
+        output,
+        "const f = (): (A extends B ? C : (/** item */ D)) => 0\n"
+    );
+
+    let output = check("const f=(x:X):x is (() => (/** result */ T))=>true;");
+    assert_eq!(
+        output,
+        "const f = (x: X): x is () => ((/** result */ T)) => true\n"
+    );
+
+    let output = check("const f=():new () => ((/** slot */ [T]))=>0;");
+    assert_eq!(output, "const f = (): new () => ((/** slot */ [T])) => 0\n");
+
+    let output = check("const f=():(0 | (/** item */ T)[])=>0;");
+    assert_eq!(output, "const f = (): 0 | (/** item */ T)[] => 0\n");
+}
+
+#[test]
+fn callable_return_comments() {
+    let check = format_ts_as_needed;
+
+    let output = check("const make=():\n/** @deprecated */\n(new () => D)=>{throw 0;};");
+    assert!(output.contains("/** @deprecated */\n(new () => D) =>"));
+
+    let output = check("const make=():\n/** @deprecated */\n() => D=>{throw 0;};");
+    assert!(output.contains("/** @deprecated */\n() => D =>"));
+
+    let output = check("declare function guard(x:X):x is\n/** docs */\n(new () => D);");
+    assert!(output.contains("x is\n/** docs */\n(new () => D)"));
+
+    let output = check("declare function f():\n/* docs */\n(new () => D);");
+    assert_eq!(output, "declare function f(): /* docs */ new () => D\n");
+
+    let output = check("declare function f():\n/** @ts-expect-error */\n(new () => Missing);");
+    assert!(output.contains("/** @ts-expect-error */\nnew () => Missing"));
+
+    let output = check("const f=():\n/** docs */\n/* prettier-ignore */\n(x:T)=> D=>0;");
+    assert!(output.contains("/* prettier-ignore */\n(x:T)=> D =>"));
+}
+
+#[test]
 fn tuple_union_boundaries() {
     let ts = ParserOptions {
         lang: Lang::Ts,

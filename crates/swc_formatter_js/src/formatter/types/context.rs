@@ -2,6 +2,7 @@
 
 use swc_next_ecma_ast::{
     Ast, FormalParameterItemData, TsLiteralData, TsType, TsTypeData, TsTypeNameData,
+    TsTypeOperatorKind,
 };
 
 use crate::formatter::{MAX_RECURSION_DEPTH, suppression::ContentMode};
@@ -14,7 +15,9 @@ pub(in crate::formatter) enum TypeContext {
         before_keyword: bool,
     },
     Parenthesized,
-    ArrowReturn,
+    ArrowReturn {
+        wrap_function: bool,
+    },
     BeforeFunctionBody,
     AngleAssertion,
     PostfixOperand,
@@ -41,6 +44,7 @@ pub(in crate::formatter) enum TypeContext {
 pub(super) enum TypeEnclosure {
     None,
     Parentheses,
+    ArrowReturn,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,6 +52,18 @@ pub(super) enum TypeFrame {
     None,
     Tight,
     Block,
+}
+
+impl TypeEnclosure {
+    pub(super) fn return_context(self) -> TypeContext {
+        if self == Self::ArrowReturn {
+            TypeContext::ArrowReturn {
+                wrap_function: false,
+            }
+        } else {
+            TypeContext::Root
+        }
+    }
 }
 
 impl TypeFrame {
@@ -109,10 +125,10 @@ impl TypeContext {
     }
 
     pub(super) fn enclosure(self) -> TypeEnclosure {
-        if matches!(self, Self::Parenthesized) {
-            TypeEnclosure::Parentheses
-        } else {
-            TypeEnclosure::None
+        match self {
+            Self::Parenthesized => TypeEnclosure::Parentheses,
+            Self::ArrowReturn { .. } => TypeEnclosure::ArrowReturn,
+            _ => TypeEnclosure::None,
         }
     }
 
@@ -159,7 +175,9 @@ impl TypeContext {
                         _ => super::type_data_requires_terminator(data, ast),
                     };
             }
-            Self::ArrowReturn => return matches!(data, TsTypeData::TsFunctionType(_)),
+            Self::ArrowReturn { wrap_function } => {
+                return wrap_function && matches!(data, TsTypeData::TsFunctionType(_));
+            }
             Self::BeforeFunctionBody => {
                 return matches!(
                     super::terminal_type_data(data, ast, true),
@@ -320,6 +338,22 @@ fn conditional_assertion_type_can_start_arrow(
             matches!(branch, TsTypeData::TsFunctionType(_))
                 || conditional_assertion_type_can_start_arrow(branch, ast, remaining - 1)
         })
+}
+
+/// Immediately before `=>` an identifier or a destructuring pattern in a
+/// retained pair can be parsed as the parameters of a function type.
+pub(super) fn could_be_parameter(data: TsTypeData, ast: &Ast<'_>) -> bool {
+    match data {
+        TsTypeData::TsThisType(_)
+        | TsTypeData::TsTypeLiteral(_)
+        | TsTypeData::TsTupleType(_)
+        | TsTypeData::TsMappedType(_) => true,
+        TsTypeData::TsTypeOperator(node) => node.operator(ast) == TsTypeOperatorKind::Readonly,
+        TsTypeData::TsVoidKeyword(_)
+        | TsTypeData::TsNullKeyword(_)
+        | TsTypeData::TsLiteralType(_) => false,
+        _ => jsdoc_operand_looks_like_parameter(data, ast),
+    }
 }
 
 // An enclosing type pair speculates a function when a single identifier-like

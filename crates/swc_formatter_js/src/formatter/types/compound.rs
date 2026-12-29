@@ -1158,6 +1158,67 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         }
     }
 
+    /// A bound comment stays before the whole union. Put it inside the
+    /// union's indent so the gap after it cannot double the opening break.
+    pub(super) fn format_bound_annotation_union(
+        &mut self,
+        node: PreparedType,
+        target: Span,
+        pending: &CommentBoundary<'ast>,
+        context: TypeContext,
+        layout: TypeLayout,
+        writer: &mut Writer<'ast>,
+    ) -> Result<Option<TypeOutput<'ast>>, FormatError> {
+        if !matches!(layout, TypeLayout::Root | TypeLayout::SignatureParameter)
+            || !self.source_has_comment_in_range(node.node.span(self.ast))
+        {
+            return Ok(None);
+        }
+        let mut current = node;
+        let (mut union, next_start) = loop {
+            let body = self.prepare_delimited_type(current)?;
+            current = match body.content {
+                PreparedTypeContent::Union(union) => break (union, body.span.start),
+                PreparedTypeContent::Parentheses(pair)
+                    if pair.movable && !context.preserves_union_head(pair.child.node, self.ast) =>
+                {
+                    pair.child
+                }
+                PreparedTypeContent::Compound(single) if single.movable => single.current,
+                _ => return Ok(None),
+            };
+        };
+        // An own-line JSDoc between members forces this union to break.
+        // An ordinary comment could move here when parentheses disappear.
+        let documented_member = union.links.iter().any(|link| {
+            let comments = match &link.boundary {
+                TypeBoundaryLayout::Formatted { before, .. } => before.comments(),
+                TypeBoundaryLayout::Source(gap) => self.source_comments_in_range(*gap),
+            };
+            comments.iter().any(|&comment| {
+                self.is_jsdoc(comment) && self.layout_position_starts_line(comment.span.start)
+            })
+        });
+        if !documented_member {
+            return Ok(None);
+        }
+        let comments = self.comments.in_range(Span::new(target.start, next_start));
+        let mut inner = PendingTypeHead::new(comments, next_start, None);
+        self.transfer_union_inline_head(&mut union, &mut inner);
+        let _scope = self.recursion_scope(node.node)?;
+        writer.space();
+        let (head, ()) = writer.record_with_value(|writer| {
+            self.format_comment_boundary_with_layout(
+                pending,
+                CommentRunLayout::Leading(target.start),
+                writer,
+            )?;
+            self.format_type_head_packet(&mut inner, next_start, writer)
+        })?;
+        self.format_prepared_union_body(union, context, layout, Some(head), writer)
+            .map(Some)
+    }
+
     pub(super) fn prepare_union(
         &self,
         node: PreparedType,

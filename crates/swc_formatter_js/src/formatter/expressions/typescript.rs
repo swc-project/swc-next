@@ -628,8 +628,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_expression_tail(tail, writer)?;
         let output = self.format_binary_type_rhs(source, writer)?;
         Ok(ExpressionOutput {
+            right_edge: output.expression_right_edge(),
             pending: output.pending,
-            right_edge: output.right_edge,
             punctuation_tail: None,
         })
     }
