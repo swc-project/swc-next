@@ -9,7 +9,7 @@ use swc_next_formatter_host::{
     TemplateLayout, TemplateQuasi,
 };
 
-use super::escape_template_text;
+use super::{escape_template, escape_template_text};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -64,9 +64,8 @@ fn body<'a>(
             } else {
                 let doc = context
                     .produce(&GraphqlDocumentProducer, text, &options)
-                    .ok()?
-                    .map_text(escape_template_text);
-                w.write_doc(&doc);
+                    .ok()?;
+                w.write_doc(&escape_template(doc, std::slice::from_ref(quasi)));
             }
             if !last && blank_margin(text.rsplit('\n')) {
                 w.hard_line();

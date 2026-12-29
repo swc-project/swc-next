@@ -30,6 +30,9 @@ fn at_item_start(before: &str, at_boundary: bool) -> bool {
 }
 
 fn marker(text: &str) -> Option<(Range<usize>, u32)> {
+    if text.is_ascii() {
+        return None;
+    }
     let pos = text.find([OPEN, CLOSE])?;
     let (start, digits, tail) = if text[pos..].starts_with(OPEN) {
         (pos, pos + OPEN.len_utf8(), "\u{e001}")
@@ -57,7 +60,12 @@ pub(super) fn format<'a>(
     let unsupported = DispatchOutcome::Fallback(FallbackReason::Unsupported);
     // JavaScript escapes are observable in a tagged template. Requoting a
     // CSS string could change the raw escape sequence seen by its consumer.
-    if quasis.iter().any(|q| q.raw.contains(['\\', OPEN, CLOSE])) {
+    // The raw check only needs to know if either delimiter occurs. Separate
+    // character searches avoid decoding every scalar in the template.
+    if quasis.iter().any(|q| {
+        let raw = q.raw;
+        raw.contains('\\') || !raw.is_ascii() && (raw.contains(OPEN) || raw.contains(CLOSE))
+    }) {
         return Ok(unsupported);
     }
     let mut writer = Writer::new(context.allocator());

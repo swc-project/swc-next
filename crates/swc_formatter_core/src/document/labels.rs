@@ -82,6 +82,50 @@ pub(super) fn in_order(root: Fragment<'_>, count: usize) -> bool {
     if !root.summary.has_labels() {
         return count == 0;
     }
+
+    // Most guests have one layout and empty slots. No visited map is needed
+    // because revisiting a labeled fragment would repeat its first slot.
+    // Restart with the graph traversal for alternatives, fallbacks or suffixes.
+    let mut pending = Vec::new();
+    let mut elements = root.elements();
+    let mut next = 0;
+    loop {
+        while let Some((&element, rest)) = elements.split_first() {
+            elements = match element {
+                I::StartLabel(label) => {
+                    let [I::EndLabel, tail @ ..] = rest else {
+                        return layouts_in_order(root, count);
+                    };
+                    if next >= count || label.0 as usize != next {
+                        return false;
+                    }
+                    next += 1;
+                    tail
+                }
+                I::Fragment { elements, summary } | I::FlatFragment { elements, summary }
+                    if summary.has_labels() =>
+                {
+                    if !rest.is_empty() {
+                        pending.push(rest);
+                    }
+                    elements.get()
+                }
+                I::StartLineSuffix { .. }
+                | I::Conditional(_)
+                | I::FlatConditional(_)
+                | I::CompactGroup(_)
+                | I::SourceGroup(_) => return layouts_in_order(root, count),
+                _ => rest,
+            };
+        }
+        let Some(rest) = pending.pop() else {
+            return next == count;
+        };
+        elements = rest;
+    }
+}
+
+fn layouts_in_order(root: Fragment<'_>, count: usize) -> bool {
     let mut ranges = FxHashMap::default();
     let mut pending = vec![(root, false)];
     while let Some((fragment, ready)) = pending.pop() {

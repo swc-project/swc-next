@@ -259,18 +259,17 @@ impl<'a> EmbeddedTemplates<'a> {
         }
         let mut replacements = Vec::with_capacity(self.records.len());
         let mut layouts = Vec::with_capacity(self.records.len());
-        for record in &self.records {
+        for record in &mut self.records {
             let (fragment, layout) = match record {
                 Record::Template { site, holes } => {
                     let guest = site
                         .dispatch(context, &mut self.guests)
                         .map_err(FormatError::embedded)?;
                     if let DispatchOutcome::Formatted(guest) = guest {
-                        let holes: Vec<_> = holes
-                            .iter()
-                            .map(|&hole| writer.resolve_labels(hole, &replacements))
-                            .collect();
-                        let fragment = writer.interpolate(&guest.doc, &holes);
+                        for hole in holes.iter_mut() {
+                            *hole = writer.resolve_labels(*hole, &replacements);
+                        }
+                        let fragment = writer.interpolate(&guest.doc, holes);
                         (fragment, fragment.map(|_| guest.layout))
                     } else {
                         (None, None)

@@ -1768,7 +1768,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Ok(parser.ast.into())
     }
 
-    fn check_fragment_hashbang(&mut self) -> Option<()> {
+    fn prepare_fragment(&mut self) -> Option<()> {
         if let Some(hashbang) = self.lexer.hashbang {
             let end = hashbang.start + hashbang.len;
             self.report(
@@ -1779,6 +1779,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
 
+        // A template may keep hundreds of fragment ASTs in one arena.
+        // Cap the program estimate for short fragments, allowing two slots
+        // per byte for dense bindings such as `{a},{b},{c}`.
+        let len = self.source.len();
+        let (nodes, extra) = estimate_ast_capacity(len);
+        let limit = len.saturating_mul(2);
+        self.ast.reserve(nodes.min(limit), extra.min(limit));
         Some(())
     }
 
@@ -1786,10 +1793,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         parse: impl Fn(&mut Self, Span) -> Option<T>,
     ) -> Result<(Self, T), Vec<Diagnostic>> {
-        if self.check_fragment_hashbang().is_none() {
+        if self.prepare_fragment().is_none() {
             return Err(self.diagnostics.finish());
         }
-        self.ensure_capacity();
         if self.advance().is_none() {
             let node = self.finish_fragment::<T>(None)?;
             return Ok((self, node));
@@ -1855,10 +1861,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         fragment_context: FragmentContext,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        if self.check_fragment_hashbang().is_none() {
+        if self.prepare_fragment().is_none() {
             return Err(self.diagnostics.finish());
         }
-        self.ensure_capacity();
         if self.advance().is_none() {
             self.current_token = Token::eof(0);
         }

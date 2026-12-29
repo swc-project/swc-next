@@ -15,7 +15,7 @@ use swc_next_formatter_css::{
 use swc_next_formatter_graphql::{GraphqlDocumentProducer, SyntaxOptions as GraphqlSyntaxOptions};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
-    TemplateDocument, TemplateRequest, TextRequest,
+    TemplateDocument, TemplateQuasi, TemplateRequest, TextRequest,
 };
 use swc_next_formatter_js::{
     EcmaDocumentProducer, FormatError, FormatErrorKind, SyntaxOptions as JsSyntaxOptions,
@@ -223,8 +223,29 @@ impl EmbeddedDispatcher for BuiltinFormatters {
     }
 }
 
+fn escape_template<'a>(doc: Doc<'a>, quasis: &[TemplateQuasi<'_>]) -> Doc<'a> {
+    // Cooking an escape usually shortens its quasi. Go straight to the
+    // rewrite in that case. Otherwise check every layout for delimiters
+    // the guest may have generated before paying for a full rewrite.
+    let cooked = quasis
+        .iter()
+        .any(|q| q.cooked.is_some_and(|text| text.len() != q.raw.len()));
+    if cooked || doc.any_text(needs_template_escape) {
+        doc.map_text(escape_template_text)
+    } else {
+        doc
+    }
+}
+
+fn needs_template_escape(source: &str) -> bool {
+    source.bytes().enumerate().any(|(index, byte)| {
+        matches!(byte, b'\\' | b'`' | b'\r')
+            || (byte == b'$' && source[index + 1..].starts_with('{'))
+    })
+}
+
 fn escape_template_text(source: &str) -> Cow<'_, str> {
-    if !source.contains(['\\', '`', '\r']) && !source.contains("${") {
+    if !needs_template_escape(source) {
         return Cow::Borrowed(source);
     }
     let mut text = String::with_capacity(source.len());
