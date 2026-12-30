@@ -823,3 +823,31 @@ test("parseSync semantic binding.kind and space flags stay orthogonal", () => {
     assert.deepEqual(summary("En"), ["enum", true, true, true]);
   }
 });
+
+test("parseSync semantic captures enum member binding names", () => {
+  const source = 'enum E { A = 1, B = A, "foo-bar" = 2, ["baz"] = 3, [`tpl`] = 4, "" = 5 }';
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { program, semantic } = parse(source, { lang: "ts", sourceType: "module", semantic: true });
+    const enumDecl = program.body[0];
+    const members = enumDecl.body.members;
+
+    assert.deepEqual(
+      members.map((member) => semantic.bindingOf(member)?.name),
+      ["A", "B", "foo-bar", "baz", "tpl", ""],
+    );
+
+    const refA = semantic.referenceOf(members[1].initializer);
+    assert.equal(refA?.binding, semantic.bindingOf(members[0]));
+    assert.equal(refA?.binding?.name, "A");
+
+    const enumScope = semantic.scopeOf(enumDecl.body);
+    assert.equal(enumScope?.getOwnBinding("A"), semantic.bindingOf(members[0]));
+    assert.equal(enumScope?.getOwnBinding("B"), semantic.bindingOf(members[1]));
+    assert.equal(enumScope?.getOwnBinding("foo-bar"), semantic.bindingOf(members[2]));
+
+    // Mutating member.id.name must not change the captured snapshot binding name.
+    members[0].id.name = "Renamed";
+    assert.equal(semantic.bindingOf(members[0])?.name, "A");
+  }
+});

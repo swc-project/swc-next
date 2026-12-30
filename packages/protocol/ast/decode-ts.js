@@ -139,6 +139,16 @@ function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId
   target.end = typeAnnotation.end;
   if (semParentIds !== undefined) semParentIds[typeAnnotationId] = targetId;
 }
+function enumMemberName(node) {
+  if (node.type !== "TSEnumMember") return undefined;
+  const id = node.id;
+  if (id.type === "Identifier" && !node.computed) return id.name;
+  if (id.type === "Literal" && typeof id.value === "string") return id.value;
+  if (id.type === "TemplateLiteral" && id.expressions.length === 0 && id.quasis.length === 1) {
+    return id.quasis[0].value.cooked ?? undefined;
+  }
+  return undefined;
+}
 function formalParameter(index) {
   const spanI32 = 10 + (index << 1);
   const end = _i32[spanI32 + 1];
@@ -2003,14 +2013,14 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
     const sem = semNodeSemantic[index];
     if (semParentIds !== undefined) {
       semParent = prevParent;
-      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
       semNodesById[index] = result;
       semParentIds[index] = prevParent;
       result[NODE_ID] = index;
     } else if (sem !== 0) {
       semNodesById[index] = result;
       result[NODE_ID] = index;
-      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
     }
   }
   return result;

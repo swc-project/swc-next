@@ -248,6 +248,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
     if is_ts {
         output.push_str(TS_ATTACH_TYPE_HELPER);
+        output.push_str(TS_ENUM_MEMBER_NAME_HELPER);
     }
     output.push_str(&formal_param_fn);
     let fp_kind = formal_param_kind.expect("FormalParameter kind must exist");
@@ -286,7 +287,11 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     output.push_str(COLD_NODE_PREAMBLE);
     output.push_str(&cold_cases);
-    output.push_str(COLD_NODE_POSTAMBLE);
+    output.push_str(if is_ts {
+        TS_COLD_NODE_POSTAMBLE
+    } else {
+        COLD_NODE_POSTAMBLE
+    });
     writeln!(output, "}} {PIFE_END});").unwrap();
 
     output.push_str("\nlet node = nodeHot;\nlet unknownAstError = null;\n\n");
@@ -1654,6 +1659,18 @@ const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typ
 }
 "#;
 
+const TS_ENUM_MEMBER_NAME_HELPER: &str = r#"function enumMemberName(node) {
+  if (node.type !== "TSEnumMember") return undefined;
+  const id = node.id;
+  if (id.type === "Identifier" && !node.computed) return id.name;
+  if (id.type === "Literal" && typeof id.value === "string") return id.value;
+  if (id.type === "TemplateLiteral" && id.expressions.length === 0 && id.quasis.length === 1) {
+    return id.quasis[0].value.cooked ?? undefined;
+  }
+  return undefined;
+}
+"#;
+
 const TS_FORMAL_PARAMETERS_HELPER: &str = r#"function recordParameterSpan(params, index) {
   const spanI32 = 10 + (index << 1);
   const start = _i32[spanI32];
@@ -1759,6 +1776,32 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       semNodesById[index] = result;
       result[NODE_ID] = index;
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
+  }
+  return result;
+"#;
+
+const TS_COLD_NODE_POSTAMBLE: &str = r#"    default: {
+      const kind = bytes[kinds + index];
+      if (HOT_KIND_MAP[kind] !== 0) {
+        if (semParentIds !== undefined) semParent = prevParent;
+        return nodeHot(index);
+      }
+      throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
+    }
+  }
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (semParentIds !== undefined) {
+      semParent = prevParent;
+      if (sem !== 0 && sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
+      semNodesById[index] = result;
+      semParentIds[index] = prevParent;
+      result[NODE_ID] = index;
+    } else if (sem !== 0) {
+      semNodesById[index] = result;
+      result[NODE_ID] = index;
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name ?? enumMemberName(result);
     }
   }
   return result;
