@@ -1607,27 +1607,28 @@ impl Reduction {
         let mut references = Vec::new();
         // Records the statements, expressions, and declarators in `dead`.
         // Code recorded by an earlier walk is not walked again.
-        const DEAD_CODE: WalkFilter = WalkFilter {
-            enter: NodeKindSet::STMTS
+        const DEAD_CODE: WalkFilter = WalkFilter::new(
+            NodeKindSet::STMTS
                 .union(NodeKindSet::EXPRS)
                 .union(NodeKindSet::of(&[
                     NodeKind::VariableDeclarator,
                     NodeKind::JsxIdentifier,
                     NodeKind::ExportSpecifier,
                 ])),
-            skip: NodeKindSet::TS_TYPES,
-        };
-        ast.walk(node, &DEAD_CODE, &mut |node| match ast.node_kind(node) {
+        )
+        .skip_ts_types();
+        ast.walk(node, &DEAD_CODE, |node| match node.kind() {
             NodeKind::JsxIdentifier | NodeKind::ExportSpecifier => {
                 references.extend(reference_at(ast, context.semantic, node));
                 WalkAction::Skip
             }
             kind => {
-                if !self.dead.insert(node) {
+                let id = node.node_id();
+                if !self.dead.insert(id) {
                     return WalkAction::Skip;
                 }
                 if kind == NodeKind::IdentifierReference {
-                    references.extend(context.semantic.reference_of(node));
+                    references.extend(context.semantic.reference_of(id));
                 }
                 WalkAction::Continue
             }
@@ -1836,27 +1837,22 @@ fn declares_used_outside(
     statement: Stmt,
     removed: &IdSet<NodeId>,
 ) -> bool {
-    const BINDINGS: WalkFilter = WalkFilter::values(&[NodeKind::BindingIdentifier]);
+    const BINDINGS: WalkFilter = WalkFilter::js(&[NodeKind::BindingIdentifier]);
     let semantic = context.semantic;
-    ast.walk(statement.node_id(), &BINDINGS, &mut |binding| {
-        let Some(symbol) = semantic.symbol_of(binding) else {
-            return WalkAction::Continue;
+    ast.any_node(statement, &BINDINGS, |binding| {
+        let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
+            return false;
         };
         let flags = semantic.symbol_flags(symbol);
         let name = semantic.symbol_name(symbol);
         let blocks_annex_b = !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
             && declarations.blocks_function(ast, name);
-        if blocks_annex_b
+        blocks_annex_b
             || context.dynamic.contains(semantic, symbol)
             || !context.in_function.contains(symbol)
             || semantic
                 .uses(symbol)
                 .iter()
                 .any(|id| !removed.contains(semantic.reference(*id).node))
-        {
-            WalkAction::Stop
-        } else {
-            WalkAction::Continue
-        }
     })
 }

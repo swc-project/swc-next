@@ -25,7 +25,7 @@ use std::cell::Cell;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, Class, ClassElementData, Expr, ExprData, Function, NodeId, NodeKind,
     NodeKindData, ObjectPropertyKindData, PropertyKeyData, PropertyKind, ScopeId, SymbolId,
-    VariableDeclarator, VariableKind, WalkAction, WalkFilter,
+    VariableDeclarator, VariableKind, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -956,29 +956,20 @@ pub(in crate::compress) fn keeps_class(
     // Whether `part` reads the name of the class, one of its private names
     // with `private_names`, or either in a direct `eval`.
     let reads_class = |part: Expr, private_names: bool| {
-        const FILTER: WalkFilter = WalkFilter::values(&[
+        const FILTER: WalkFilter = WalkFilter::js(&[
             NodeKind::CallExpression,
             NodeKind::IdentifierReference,
             NodeKind::JsxIdentifier,
             NodeKind::PrivateIdentifier,
         ]);
-        ast.walk(part.node_id(), &FILTER, &mut |node| {
-            let found = match ast.kind_data(node) {
-                NodeKindData::CallExpression(call) => {
-                    crate::dynamic::direct_eval(ast, call).is_some()
-                }
-                NodeKindData::PrivateIdentifier(_) => private_names,
-                _ => {
-                    symbol.is_some()
-                        && semantic
-                            .reference_of(node)
-                            .is_some_and(|id| semantic.reference(id).symbol == symbol)
-                }
-            };
-            if found {
-                WalkAction::Stop
-            } else {
-                WalkAction::Continue
+        ast.any_node(part, &FILTER, |node| match node {
+            NodeKindData::CallExpression(call) => crate::dynamic::direct_eval(ast, call).is_some(),
+            NodeKindData::PrivateIdentifier(_) => private_names,
+            _ => {
+                symbol.is_some()
+                    && semantic
+                        .reference_of(node.node_id())
+                        .is_some_and(|id| semantic.reference(id).symbol == symbol)
             }
         })
     };

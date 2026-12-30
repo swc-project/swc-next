@@ -21,8 +21,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ClassBody, ClassElementData, ExprData, NodeId, NodeKind, NodeKindData, NodeVisitor,
-    PrivateIdentifier, PropertyKey, PropertyKeyData, WalkAction, WalkFilter,
+    Ast, ClassBody, ClassElementData, ExprData, NodeKind, NodeKindData, PrivateIdentifier,
+    PropertyKey, PropertyKeyData, WalkAction, WalkFilter, WalkVisitor,
 };
 use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
 
@@ -61,11 +61,7 @@ pub(crate) fn rename(
         eval: false,
         kept: false,
     };
-    ast.walk(
-        ast.root_program().node_id(),
-        &Collector::FILTER,
-        &mut collector,
-    );
+    ast.walk_with(ast.root_program(), &Collector::FILTER, &mut collector);
     if collector.eval || collector.kept || collector.uses.is_empty() {
         return;
     }
@@ -151,11 +147,12 @@ struct Collector<'a, 'b> {
 }
 
 impl Collector<'_, '_> {
-    const FILTER: WalkFilter = WalkFilter::values(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::ClassBody,
         NodeKind::PrivateIdentifier,
         NodeKind::CallExpression,
-    ]);
+    ])
+    .leave(&[NodeKind::ClassBody]);
 
     /// The private names that the elements of `body` declare.
     fn declared(&mut self, body: ClassBody) -> Vec<(Vec<u8>, usize)> {
@@ -219,10 +216,10 @@ fn private_key(ast: &Ast<'_>, key: PropertyKey) -> Option<Vec<u8>> {
     Some(ast.get_utf8(identifier.name(ast)).as_bytes().to_vec())
 }
 
-impl NodeVisitor for Collector<'_, '_> {
-    fn enter(&mut self, node: NodeId) -> WalkAction {
+impl WalkVisitor for Collector<'_, '_> {
+    fn enter(&mut self, node: NodeKindData) -> WalkAction {
         let ast = self.ast;
-        match ast.kind_data(node) {
+        match node {
             NodeKindData::ClassBody(body) => {
                 let names = self.declared(body);
                 self.classes.push(Class {
@@ -230,9 +227,6 @@ impl NodeVisitor for Collector<'_, '_> {
                     names,
                 });
                 self.stack.push(self.classes.len() - 1);
-                ast.walk_children(node, &Self::FILTER, self);
-                self.stack.pop();
-                return WalkAction::Skip;
             }
             NodeKindData::PrivateIdentifier(identifier) => {
                 let name = ast.get_utf8(identifier.name(ast)).as_bytes();
@@ -254,6 +248,10 @@ impl NodeVisitor for Collector<'_, '_> {
             _ => {}
         }
         WalkAction::Continue
+    }
+
+    fn leave(&mut self, _node: NodeKindData) {
+        self.stack.pop();
     }
 }
 

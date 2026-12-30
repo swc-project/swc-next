@@ -1152,13 +1152,13 @@ pub(super) struct References<'a, 'b> {
 impl References<'_, '_> {
     /// Adds the references in `node`.
     pub(super) fn visit(&mut self, node: NodeId) {
-        const REFERENCES: WalkFilter = WalkFilter::values(&[
+        const REFERENCES: WalkFilter = WalkFilter::js(&[
             NodeKind::IdentifierReference,
             NodeKind::JsxIdentifier,
             NodeKind::ExportSpecifier,
         ]);
         let ast = self.ast;
-        ast.walk(node, &REFERENCES, &mut |node| {
+        ast.walk(node, &REFERENCES, |node| {
             self.found.extend(reference_at(ast, self.semantic, node));
             WalkAction::Skip
         });
@@ -1166,12 +1166,12 @@ impl References<'_, '_> {
 }
 
 /// The reference that an identifier or an export specifier makes.
-fn reference_at(ast: &Ast<'_>, semantic: &Semantic<'_>, node: NodeId) -> Option<ReferenceId> {
-    let node = match ast.kind_data(node) {
+fn reference_at(ast: &Ast<'_>, semantic: &Semantic<'_>, node: NodeKindData) -> Option<ReferenceId> {
+    let node = match node {
         NodeKindData::ExportSpecifier(specifier) => {
             specifier.local(ast).as_identifier_name(ast)?.node_id()
         }
-        _ => node,
+        _ => node.node_id(),
     };
     semantic.reference_of(node)
 }

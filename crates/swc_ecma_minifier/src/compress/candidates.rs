@@ -23,7 +23,7 @@
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, NodeId, NodeKind, NodeKindData, ScopeId,
-    SourceType, SymbolId, VariableDeclarator, VariableKind, WalkAction, WalkFilter,
+    SourceType, SymbolId, VariableDeclarator, VariableKind, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, Semantic, SymbolFlags, analyze,
@@ -2857,17 +2857,17 @@ fn redeclares_catch_param(
 ) -> bool {
     /// A `var` declaration in a nested function or class declares its own
     /// binding.
-    const DECLARATIONS: WalkFilter = WalkFilter::values(&[
+    const DECLARATIONS: WalkFilter = WalkFilter::js(&[
         NodeKind::VariableDeclaration,
         NodeKind::ForInStatement,
         NodeKind::ForOfStatement,
     ])
-    .skipping(&[
+    .skip(&[
         NodeKind::Function,
         NodeKind::ArrowFunctionExpression,
         NodeKind::Class,
     ]);
-    const BINDINGS: WalkFilter = WalkFilter::values(&[NodeKind::BindingIdentifier]);
+    const BINDINGS: WalkFilter = WalkFilter::js(&[NodeKind::BindingIdentifier]);
 
     let clause = semantic.scope(scope).node;
     let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {
@@ -2876,36 +2876,40 @@ fn redeclares_catch_param(
     let name = ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes();
     // Whether `declarator` binds the name, also in a pattern, as `{ a: e }`.
     let binds = |declarator: VariableDeclarator| {
-        ast.walk(
-            declarator.id(ast).node_id(),
-            &BINDINGS,
-            &mut |node| match ast.kind_data(node) {
+        ast.any_node(declarator.id(ast), &BINDINGS, |node| {
+            matches!(
+                node,
                 NodeKindData::BindingIdentifier(binding)
-                    if ast.get_utf8(binding.name(ast)).as_bytes() == name =>
-                {
-                    WalkAction::Stop
-                }
-                _ => WalkAction::Continue,
-            },
-        )
+                    if ast.get_utf8(binding.name(ast)).as_bytes() == name
+            )
+        })
     };
-    ast.walk(clause.body(ast).node_id(), &DECLARATIONS, &mut |node| {
-        let left = match ast.kind_data(node) {
-            NodeKindData::ForInStatement(statement) => Some(statement.left(ast)),
-            NodeKindData::ForOfStatement(statement) => Some(statement.left(ast)),
-            _ => None,
+    ast.any_node(clause.body(ast), &DECLARATIONS, |node| {
+        let (declaration, is_loop) = match node {
+            NodeKindData::VariableDeclaration(declaration) => (declaration, false),
+            NodeKindData::ForInStatement(statement) => {
+                let NodeKindData::VariableDeclaration(declaration) =
+                    ast.kind_data(statement.left(ast).node_id())
+                else {
+                    return false;
+                };
+                (declaration, true)
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                let NodeKindData::VariableDeclaration(declaration) =
+                    ast.kind_data(statement.left(ast).node_id())
+                else {
+                    return false;
+                };
+                (declaration, true)
+            }
+            _ => return false,
         };
         // The declaration of a loop writes the name without an initializer.
-        let declaration = left.map_or(node, |left| left.node_id());
-        if let NodeKindData::VariableDeclaration(declaration) = ast.kind_data(declaration)
-            && declaration.kind(ast) == VariableKind::Var
+        declaration.kind(ast) == VariableKind::Var
             && declaration.declarators(ast).iter().any(|id| {
                 let declarator = ast.get_node_in_sub_range(id);
-                (left.is_some() || declarator.init(ast).is_some()) && binds(declarator)
+                (is_loop || declarator.init(ast).is_some()) && binds(declarator)
             })
-        {
-            return WalkAction::Stop;
-        }
-        WalkAction::Continue
     })
 }

@@ -21,8 +21,8 @@
 use rustc_hash::FxHashMap;
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, Comment, ExprData, NodeId, NodeKind, NodeKindData, NodeVisitor, Span, WalkAction,
-    WalkFilter,
+    Ast, Comment, ExprData, NodeId, NodeKind, NodeKindData, Span, WalkAction, WalkFilter,
+    WalkVisitor,
 };
 
 use crate::id_set::IdSet;
@@ -54,11 +54,7 @@ pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a
         candidates: FxHashMap::default(),
         chained: IdSet::default(),
     };
-    ast.walk(
-        ast.root_program().node_id(),
-        &PureCandidates::FILTER,
-        &mut calls,
-    );
+    ast.walk_with(ast.root_program(), &PureCandidates::FILTER, &mut calls);
     let mut retained = ArenaVec::new_in(ast.allocator());
     let mut marked = Vec::new();
     let mut next_token = 0;
@@ -93,7 +89,7 @@ struct PureCandidates<'a, 'b> {
 }
 
 impl PureCandidates<'_, '_> {
-    const FILTER: WalkFilter = WalkFilter::values(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::ChainExpression,
         NodeKind::CallExpression,
         NodeKind::NewExpression,
@@ -152,10 +148,11 @@ fn skip_trivia(mut s: &str) -> &str {
     }
 }
 
-impl NodeVisitor for PureCandidates<'_, '_> {
-    fn enter(&mut self, node: NodeId) -> WalkAction {
+impl WalkVisitor for PureCandidates<'_, '_> {
+    fn enter(&mut self, node: NodeKindData) -> WalkAction {
         let ast = self.ast;
-        match ast.kind_data(node) {
+        let id = node.node_id();
+        match node {
             NodeKindData::ChainExpression(chain) => {
                 // Parenthesizing a call in the middle of a chain would end it.
                 let mut expr = chain.expression(ast);
@@ -181,11 +178,11 @@ impl NodeVisitor for PureCandidates<'_, '_> {
                 }
                 return WalkAction::Continue;
             }
-            NodeKindData::CallExpression(_) if !self.chained.contains(node) => {}
+            NodeKindData::CallExpression(_) if !self.chained.contains(id) => {}
             NodeKindData::TaggedTemplateExpression(_) | NodeKindData::NewExpression(_) => {}
             _ => return WalkAction::Continue,
         }
-        self.candidates.entry(ast.span(node).start).or_insert(node);
+        self.candidates.entry(ast.span(id).start).or_insert(id);
         WalkAction::Continue
     }
 }

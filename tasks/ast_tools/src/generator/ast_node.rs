@@ -110,6 +110,28 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
                     // payload as `AstEnumDataRepr<B>` for every variant, and `NodeId<B>` is `Copy`.
                     unsafe { (&raw const self).cast::<AstEnumDataRepr<B>>().read().node_id }
                 }
+
+                #[inline]
+                pub fn kind(self) -> NodeKind {
+                    // SAFETY: `NodeKindData<B>` uses the same C layout and `NodeKind` discriminant
+                    // as `AstEnumDataRepr<B>` for every variant.
+                    unsafe { (&raw const self).cast::<AstEnumDataRepr<B>>().read().kind }
+                }
+
+                #[inline]
+                pub(crate) unsafe fn from_raw_parts(kind: NodeKind, node_id: NodeId<B>) -> Self {
+                    let repr = AstEnumDataRepr { kind, node_id };
+                    // SAFETY: `NodeKindData<B>` uses the same C layout, discriminant, and node ID
+                    // payload as `AstEnumDataRepr<B>` for every `NodeKind`.
+                    unsafe { (&raw const repr).cast::<NodeKindData<B>>().read() }
+                }
+            }
+
+            impl<B> From<NodeKindData<B>> for NodeId<B> {
+                #[inline]
+                fn from(node: NodeKindData<B>) -> Self {
+                    node.node_id()
+                }
             }
 
             #node_impls
@@ -435,6 +457,13 @@ fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
             #[inline]
             pub fn node_id(self) -> NodeId<B> {
                 self.0
+            }
+        }
+
+        impl<B> From<#name<B>> for NodeId<B> {
+            #[inline]
+            fn from(node: #name<B>) -> Self {
+                node.0
             }
         }
 

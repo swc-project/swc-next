@@ -3,16 +3,13 @@ mod extra_data;
 pub mod ffi;
 #[cfg(feature = "internal_ffi2")]
 pub mod ffi2;
-mod generated {
+pub(crate) mod generated {
     mod ast_builder;
-    pub(super) mod ast_clone_layout;
+    pub(crate) mod ast_clone_layout;
     pub(super) mod ast_payload;
     mod ast_property;
 }
 mod string_pool;
-mod walk;
-
-pub use walk::{NodeKindSet, NodeVisitor, WalkAction, WalkFilter};
 
 use std::marker::PhantomData;
 

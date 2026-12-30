@@ -3990,11 +3990,32 @@ impl<B> NodeKindData<B> {
                 .node_id
         }
     }
+    #[inline]
+    pub fn kind(self) -> NodeKind {
+        unsafe { (&raw const self).cast::<AstEnumDataRepr<B>>().read().kind }
+    }
+    #[inline]
+    pub(crate) unsafe fn from_raw_parts(kind: NodeKind, node_id: NodeId<B>) -> Self {
+        let repr = AstEnumDataRepr { kind, node_id };
+        unsafe { (&raw const repr).cast::<NodeKindData<B>>().read() }
+    }
+}
+impl<B> From<NodeKindData<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: NodeKindData<B>) -> Self {
+        node.node_id()
+    }
 }
 impl<B> Program<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<Program<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Program<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for Program<B> {}
@@ -4026,6 +4047,12 @@ impl<B> Stmt<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<Stmt<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Stmt<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for Stmt<B> {}
@@ -4186,6 +4213,12 @@ impl<B> Decl<B> {
         self.0
     }
 }
+impl<B> From<Decl<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Decl<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Decl<B> {}
 impl<B> AstNode<B> for Decl<B> {
     #[inline]
@@ -4267,6 +4300,12 @@ impl<B> Expr<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<Expr<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Expr<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for Expr<B> {}
@@ -4502,6 +4541,12 @@ impl<B> BindingPattern<B> {
         self.0
     }
 }
+impl<B> From<BindingPattern<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BindingPattern<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BindingPattern<B> {}
 impl<B> AstNode<B> for BindingPattern<B> {
     #[inline]
@@ -4565,6 +4610,12 @@ impl<B> AssignmentTarget<B> {
         self.0
     }
 }
+impl<B> From<AssignmentTarget<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: AssignmentTarget<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for AssignmentTarget<B> {}
 impl<B> AstNode<B> for AssignmentTarget<B> {
     #[inline]
@@ -4611,6 +4662,12 @@ impl<B> SimpleAssignmentTarget<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<SimpleAssignmentTarget<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: SimpleAssignmentTarget<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for SimpleAssignmentTarget<B> {}
@@ -4676,6 +4733,12 @@ impl<B> PropertyKey<B> {
         self.0
     }
 }
+impl<B> From<PropertyKey<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: PropertyKey<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for PropertyKey<B> {}
 impl<B> AstNode<B> for PropertyKey<B> {
     #[inline]
@@ -4717,6 +4780,12 @@ impl<B> ModuleExportName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ModuleExportName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ModuleExportName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ModuleExportName<B> {}
@@ -4762,6 +4831,12 @@ impl<B> Argument<B> {
         self.0
     }
 }
+impl<B> From<Argument<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Argument<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Argument<B> {}
 impl<B> AstNode<B> for Argument<B> {
     #[inline]
@@ -4803,6 +4878,12 @@ impl<B> ObjectPropertyKind<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ObjectPropertyKind<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ObjectPropertyKind<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ObjectPropertyKind<B> {}
@@ -4848,6 +4929,12 @@ impl<B> ForStatementInit<B> {
         self.0
     }
 }
+impl<B> From<ForStatementInit<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ForStatementInit<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ForStatementInit<B> {}
 impl<B> AstNode<B> for ForStatementInit<B> {
     #[inline]
@@ -4889,6 +4976,12 @@ impl<B> ForStatementLeft<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ForStatementLeft<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ForStatementLeft<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ForStatementLeft<B> {}
@@ -4934,6 +5027,12 @@ impl<B> ArrowFunctionBody<B> {
         self.0
     }
 }
+impl<B> From<ArrowFunctionBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ArrowFunctionBody<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ArrowFunctionBody<B> {}
 impl<B> AstNode<B> for ArrowFunctionBody<B> {
     #[inline]
@@ -4977,6 +5076,12 @@ impl<B> FormalParameterItem<B> {
         self.0
     }
 }
+impl<B> From<FormalParameterItem<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FormalParameterItem<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for FormalParameterItem<B> {}
 impl<B> AstNode<B> for FormalParameterItem<B> {
     #[inline]
@@ -5018,6 +5123,12 @@ impl<B> FormalParameterPattern<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<FormalParameterPattern<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FormalParameterPattern<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for FormalParameterPattern<B> {}
@@ -5066,6 +5177,12 @@ impl<B> ClassElement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ClassElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ClassElement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ClassElement<B> {}
@@ -5126,6 +5243,12 @@ impl<B> ImportDeclarationSpecifier<B> {
         self.0
     }
 }
+impl<B> From<ImportDeclarationSpecifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportDeclarationSpecifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ImportDeclarationSpecifier<B> {}
 impl<B> AstNode<B> for ImportDeclarationSpecifier<B> {
     #[inline]
@@ -5172,6 +5295,12 @@ impl<B> ExportDefaultDeclarationKind<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ExportDefaultDeclarationKind<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExportDefaultDeclarationKind<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ExportDefaultDeclarationKind<B> {}
@@ -5232,6 +5361,12 @@ impl<B> Super<B> {
         self.0
     }
 }
+impl<B> From<Super<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Super<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Super<B> {}
 impl<B> AstNode<B> for Super<B> {
     #[inline]
@@ -5261,6 +5396,12 @@ impl<B> ThisExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ThisExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ThisExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ThisExpression<B> {}
@@ -5294,6 +5435,12 @@ impl<B> StringLiteral<B> {
         self.0
     }
 }
+impl<B> From<StringLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: StringLiteral<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for StringLiteral<B> {}
 impl<B> AstNode<B> for StringLiteral<B> {
     #[inline]
@@ -5323,6 +5470,12 @@ impl<B> NumericLiteral<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<NumericLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: NumericLiteral<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for NumericLiteral<B> {}
@@ -5356,6 +5509,12 @@ impl<B> BigIntLiteral<B> {
         self.0
     }
 }
+impl<B> From<BigIntLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BigIntLiteral<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BigIntLiteral<B> {}
 impl<B> AstNode<B> for BigIntLiteral<B> {
     #[inline]
@@ -5385,6 +5544,12 @@ impl<B> BooleanLiteral<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<BooleanLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BooleanLiteral<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for BooleanLiteral<B> {}
@@ -5418,6 +5583,12 @@ impl<B> NullLiteral<B> {
         self.0
     }
 }
+impl<B> From<NullLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: NullLiteral<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for NullLiteral<B> {}
 impl<B> AstNode<B> for NullLiteral<B> {
     #[inline]
@@ -5447,6 +5618,12 @@ impl<B> RegExpLiteral<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<RegExpLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: RegExpLiteral<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for RegExpLiteral<B> {}
@@ -5480,6 +5657,12 @@ impl<B> TemplateLiteral<B> {
         self.0
     }
 }
+impl<B> From<TemplateLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TemplateLiteral<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TemplateLiteral<B> {}
 impl<B> AstNode<B> for TemplateLiteral<B> {
     #[inline]
@@ -5509,6 +5692,12 @@ impl<B> TemplateElement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TemplateElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TemplateElement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TemplateElement<B> {}
@@ -5542,6 +5731,12 @@ impl<B> IdentifierReference<B> {
         self.0
     }
 }
+impl<B> From<IdentifierReference<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: IdentifierReference<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for IdentifierReference<B> {}
 impl<B> AstNode<B> for IdentifierReference<B> {
     #[inline]
@@ -5571,6 +5766,12 @@ impl<B> PrivateIdentifier<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<PrivateIdentifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: PrivateIdentifier<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for PrivateIdentifier<B> {}
@@ -5604,6 +5805,12 @@ impl<B> BindingIdentifier<B> {
         self.0
     }
 }
+impl<B> From<BindingIdentifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BindingIdentifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BindingIdentifier<B> {}
 impl<B> AstNode<B> for BindingIdentifier<B> {
     #[inline]
@@ -5633,6 +5840,12 @@ impl<B> IdentifierName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<IdentifierName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: IdentifierName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for IdentifierName<B> {}
@@ -5666,6 +5879,12 @@ impl<B> LabelIdentifier<B> {
         self.0
     }
 }
+impl<B> From<LabelIdentifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: LabelIdentifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for LabelIdentifier<B> {}
 impl<B> AstNode<B> for LabelIdentifier<B> {
     #[inline]
@@ -5695,6 +5914,12 @@ impl<B> AssignmentPattern<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<AssignmentPattern<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: AssignmentPattern<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for AssignmentPattern<B> {}
@@ -5728,6 +5953,12 @@ impl<B> BindingRestElement<B> {
         self.0
     }
 }
+impl<B> From<BindingRestElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BindingRestElement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BindingRestElement<B> {}
 impl<B> AstNode<B> for BindingRestElement<B> {
     #[inline]
@@ -5757,6 +5988,12 @@ impl<B> ArrayPattern<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ArrayPattern<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ArrayPattern<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ArrayPattern<B> {}
@@ -5790,6 +6027,12 @@ impl<B> ObjectPattern<B> {
         self.0
     }
 }
+impl<B> From<ObjectPattern<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ObjectPattern<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ObjectPattern<B> {}
 impl<B> AstNode<B> for ObjectPattern<B> {
     #[inline]
@@ -5819,6 +6062,12 @@ impl<B> BindingProperty<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<BindingProperty<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BindingProperty<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for BindingProperty<B> {}
@@ -5852,6 +6101,12 @@ impl<B> BinaryExpression<B> {
         self.0
     }
 }
+impl<B> From<BinaryExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BinaryExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BinaryExpression<B> {}
 impl<B> AstNode<B> for BinaryExpression<B> {
     #[inline]
@@ -5881,6 +6136,12 @@ impl<B> LogicalExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<LogicalExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: LogicalExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for LogicalExpression<B> {}
@@ -5914,6 +6175,12 @@ impl<B> ConditionalExpression<B> {
         self.0
     }
 }
+impl<B> From<ConditionalExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ConditionalExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ConditionalExpression<B> {}
 impl<B> AstNode<B> for ConditionalExpression<B> {
     #[inline]
@@ -5943,6 +6210,12 @@ impl<B> UnaryExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<UnaryExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: UnaryExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for UnaryExpression<B> {}
@@ -5976,6 +6249,12 @@ impl<B> UpdateExpression<B> {
         self.0
     }
 }
+impl<B> From<UpdateExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: UpdateExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for UpdateExpression<B> {}
 impl<B> AstNode<B> for UpdateExpression<B> {
     #[inline]
@@ -6005,6 +6284,12 @@ impl<B> AssignmentExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<AssignmentExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: AssignmentExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for AssignmentExpression<B> {}
@@ -6038,6 +6323,12 @@ impl<B> VariableDeclaration<B> {
         self.0
     }
 }
+impl<B> From<VariableDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: VariableDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for VariableDeclaration<B> {}
 impl<B> AstNode<B> for VariableDeclaration<B> {
     #[inline]
@@ -6067,6 +6358,12 @@ impl<B> VariableDeclarator<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<VariableDeclarator<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: VariableDeclarator<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for VariableDeclarator<B> {}
@@ -6100,6 +6397,12 @@ impl<B> IfStatement<B> {
         self.0
     }
 }
+impl<B> From<IfStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: IfStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for IfStatement<B> {}
 impl<B> AstNode<B> for IfStatement<B> {
     #[inline]
@@ -6129,6 +6432,12 @@ impl<B> SwitchStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<SwitchStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: SwitchStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for SwitchStatement<B> {}
@@ -6162,6 +6471,12 @@ impl<B> SwitchCase<B> {
         self.0
     }
 }
+impl<B> From<SwitchCase<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: SwitchCase<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for SwitchCase<B> {}
 impl<B> AstNode<B> for SwitchCase<B> {
     #[inline]
@@ -6191,6 +6506,12 @@ impl<B> ForStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ForStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ForStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ForStatement<B> {}
@@ -6224,6 +6545,12 @@ impl<B> ForInStatement<B> {
         self.0
     }
 }
+impl<B> From<ForInStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ForInStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ForInStatement<B> {}
 impl<B> AstNode<B> for ForInStatement<B> {
     #[inline]
@@ -6253,6 +6580,12 @@ impl<B> ForOfStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ForOfStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ForOfStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ForOfStatement<B> {}
@@ -6286,6 +6619,12 @@ impl<B> TryStatement<B> {
         self.0
     }
 }
+impl<B> From<TryStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TryStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TryStatement<B> {}
 impl<B> AstNode<B> for TryStatement<B> {
     #[inline]
@@ -6315,6 +6654,12 @@ impl<B> CatchClause<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<CatchClause<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: CatchClause<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for CatchClause<B> {}
@@ -6348,6 +6693,12 @@ impl<B> BreakStatement<B> {
         self.0
     }
 }
+impl<B> From<BreakStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BreakStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for BreakStatement<B> {}
 impl<B> AstNode<B> for BreakStatement<B> {
     #[inline]
@@ -6377,6 +6728,12 @@ impl<B> ContinueStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ContinueStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ContinueStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ContinueStatement<B> {}
@@ -6410,6 +6767,12 @@ impl<B> LabeledStatement<B> {
         self.0
     }
 }
+impl<B> From<LabeledStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: LabeledStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for LabeledStatement<B> {}
 impl<B> AstNode<B> for LabeledStatement<B> {
     #[inline]
@@ -6439,6 +6802,12 @@ impl<B> ExpressionStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ExpressionStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExpressionStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ExpressionStatement<B> {}
@@ -6472,6 +6841,12 @@ impl<B> ReturnStatement<B> {
         self.0
     }
 }
+impl<B> From<ReturnStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ReturnStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ReturnStatement<B> {}
 impl<B> AstNode<B> for ReturnStatement<B> {
     #[inline]
@@ -6501,6 +6876,12 @@ impl<B> ThrowStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ThrowStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ThrowStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ThrowStatement<B> {}
@@ -6534,6 +6915,12 @@ impl<B> DebuggerStatement<B> {
         self.0
     }
 }
+impl<B> From<DebuggerStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: DebuggerStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for DebuggerStatement<B> {}
 impl<B> AstNode<B> for DebuggerStatement<B> {
     #[inline]
@@ -6563,6 +6950,12 @@ impl<B> EmptyStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<EmptyStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: EmptyStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for EmptyStatement<B> {}
@@ -6596,6 +6989,12 @@ impl<B> Directive<B> {
         self.0
     }
 }
+impl<B> From<Directive<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Directive<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Directive<B> {}
 impl<B> AstNode<B> for Directive<B> {
     #[inline]
@@ -6625,6 +7024,12 @@ impl<B> Decorator<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<Decorator<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Decorator<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for Decorator<B> {}
@@ -6658,6 +7063,12 @@ impl<B> Class<B> {
         self.0
     }
 }
+impl<B> From<Class<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Class<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Class<B> {}
 impl<B> AstNode<B> for Class<B> {
     #[inline]
@@ -6687,6 +7098,12 @@ impl<B> ClassBody<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ClassBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ClassBody<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ClassBody<B> {}
@@ -6720,6 +7137,12 @@ impl<B> MethodDefinition<B> {
         self.0
     }
 }
+impl<B> From<MethodDefinition<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: MethodDefinition<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for MethodDefinition<B> {}
 impl<B> AstNode<B> for MethodDefinition<B> {
     #[inline]
@@ -6749,6 +7172,12 @@ impl<B> PropertyDefinition<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<PropertyDefinition<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: PropertyDefinition<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for PropertyDefinition<B> {}
@@ -6782,6 +7211,12 @@ impl<B> StaticBlock<B> {
         self.0
     }
 }
+impl<B> From<StaticBlock<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: StaticBlock<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for StaticBlock<B> {}
 impl<B> AstNode<B> for StaticBlock<B> {
     #[inline]
@@ -6811,6 +7246,12 @@ impl<B> Function<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<Function<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Function<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for Function<B> {}
@@ -6844,6 +7285,12 @@ impl<B> FunctionBody<B> {
         self.0
     }
 }
+impl<B> From<FunctionBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FunctionBody<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for FunctionBody<B> {}
 impl<B> AstNode<B> for FunctionBody<B> {
     #[inline]
@@ -6873,6 +7320,12 @@ impl<B> BlockStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<BlockStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: BlockStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for BlockStatement<B> {}
@@ -6906,6 +7359,12 @@ impl<B> WhileStatement<B> {
         self.0
     }
 }
+impl<B> From<WhileStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: WhileStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for WhileStatement<B> {}
 impl<B> AstNode<B> for WhileStatement<B> {
     #[inline]
@@ -6935,6 +7394,12 @@ impl<B> DoWhileStatement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<DoWhileStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: DoWhileStatement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for DoWhileStatement<B> {}
@@ -6968,6 +7433,12 @@ impl<B> WithStatement<B> {
         self.0
     }
 }
+impl<B> From<WithStatement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: WithStatement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for WithStatement<B> {}
 impl<B> AstNode<B> for WithStatement<B> {
     #[inline]
@@ -6997,6 +7468,12 @@ impl<B> FormalParameters<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<FormalParameters<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FormalParameters<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for FormalParameters<B> {}
@@ -7030,6 +7507,12 @@ impl<B> FormalParameter<B> {
         self.0
     }
 }
+impl<B> From<FormalParameter<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FormalParameter<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for FormalParameter<B> {}
 impl<B> AstNode<B> for FormalParameter<B> {
     #[inline]
@@ -7059,6 +7542,12 @@ impl<B> FormalParameterRest<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<FormalParameterRest<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: FormalParameterRest<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for FormalParameterRest<B> {}
@@ -7092,6 +7581,12 @@ impl<B> ArrayExpression<B> {
         self.0
     }
 }
+impl<B> From<ArrayExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ArrayExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ArrayExpression<B> {}
 impl<B> AstNode<B> for ArrayExpression<B> {
     #[inline]
@@ -7121,6 +7616,12 @@ impl<B> ObjectExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ObjectExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ObjectExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ObjectExpression<B> {}
@@ -7154,6 +7655,12 @@ impl<B> SpreadElement<B> {
         self.0
     }
 }
+impl<B> From<SpreadElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: SpreadElement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for SpreadElement<B> {}
 impl<B> AstNode<B> for SpreadElement<B> {
     #[inline]
@@ -7183,6 +7690,12 @@ impl<B> ObjectProperty<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ObjectProperty<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ObjectProperty<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ObjectProperty<B> {}
@@ -7216,6 +7729,12 @@ impl<B> ParenthesizedExpression<B> {
         self.0
     }
 }
+impl<B> From<ParenthesizedExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ParenthesizedExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ParenthesizedExpression<B> {}
 impl<B> AstNode<B> for ParenthesizedExpression<B> {
     #[inline]
@@ -7245,6 +7764,12 @@ impl<B> ArrowFunctionExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ArrowFunctionExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ArrowFunctionExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ArrowFunctionExpression<B> {}
@@ -7278,6 +7803,12 @@ impl<B> SequenceExpression<B> {
         self.0
     }
 }
+impl<B> From<SequenceExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: SequenceExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for SequenceExpression<B> {}
 impl<B> AstNode<B> for SequenceExpression<B> {
     #[inline]
@@ -7307,6 +7838,12 @@ impl<B> MemberExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<MemberExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: MemberExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for MemberExpression<B> {}
@@ -7340,6 +7877,12 @@ impl<B> CallExpression<B> {
         self.0
     }
 }
+impl<B> From<CallExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: CallExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for CallExpression<B> {}
 impl<B> AstNode<B> for CallExpression<B> {
     #[inline]
@@ -7369,6 +7912,12 @@ impl<B> ChainExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ChainExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ChainExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ChainExpression<B> {}
@@ -7402,6 +7951,12 @@ impl<B> TaggedTemplateExpression<B> {
         self.0
     }
 }
+impl<B> From<TaggedTemplateExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TaggedTemplateExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TaggedTemplateExpression<B> {}
 impl<B> AstNode<B> for TaggedTemplateExpression<B> {
     #[inline]
@@ -7431,6 +7986,12 @@ impl<B> NewExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<NewExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: NewExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for NewExpression<B> {}
@@ -7464,6 +8025,12 @@ impl<B> AwaitExpression<B> {
         self.0
     }
 }
+impl<B> From<AwaitExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: AwaitExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for AwaitExpression<B> {}
 impl<B> AstNode<B> for AwaitExpression<B> {
     #[inline]
@@ -7493,6 +8060,12 @@ impl<B> YieldExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<YieldExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: YieldExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for YieldExpression<B> {}
@@ -7526,6 +8099,12 @@ impl<B> MetaProperty<B> {
         self.0
     }
 }
+impl<B> From<MetaProperty<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: MetaProperty<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for MetaProperty<B> {}
 impl<B> AstNode<B> for MetaProperty<B> {
     #[inline]
@@ -7555,6 +8134,12 @@ impl<B> ImportExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ImportExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ImportExpression<B> {}
@@ -7588,6 +8173,12 @@ impl<B> ImportDeclaration<B> {
         self.0
     }
 }
+impl<B> From<ImportDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ImportDeclaration<B> {}
 impl<B> AstNode<B> for ImportDeclaration<B> {
     #[inline]
@@ -7617,6 +8208,12 @@ impl<B> ImportSpecifier<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ImportSpecifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportSpecifier<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ImportSpecifier<B> {}
@@ -7650,6 +8247,12 @@ impl<B> ImportDefaultSpecifier<B> {
         self.0
     }
 }
+impl<B> From<ImportDefaultSpecifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportDefaultSpecifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ImportDefaultSpecifier<B> {}
 impl<B> AstNode<B> for ImportDefaultSpecifier<B> {
     #[inline]
@@ -7679,6 +8282,12 @@ impl<B> ImportNamespaceSpecifier<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ImportNamespaceSpecifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportNamespaceSpecifier<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ImportNamespaceSpecifier<B> {}
@@ -7712,6 +8321,12 @@ impl<B> ImportAttribute<B> {
         self.0
     }
 }
+impl<B> From<ImportAttribute<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ImportAttribute<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ImportAttribute<B> {}
 impl<B> AstNode<B> for ImportAttribute<B> {
     #[inline]
@@ -7741,6 +8356,12 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ExportNamedDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExportNamedDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ExportNamedDeclaration<B> {}
@@ -7774,6 +8395,12 @@ impl<B> ExportDefaultDeclaration<B> {
         self.0
     }
 }
+impl<B> From<ExportDefaultDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExportDefaultDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ExportDefaultDeclaration<B> {}
 impl<B> AstNode<B> for ExportDefaultDeclaration<B> {
     #[inline]
@@ -7803,6 +8430,12 @@ impl<B> ExportAllDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<ExportAllDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExportAllDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for ExportAllDeclaration<B> {}
@@ -7836,6 +8469,12 @@ impl<B> ExportSpecifier<B> {
         self.0
     }
 }
+impl<B> From<ExportSpecifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: ExportSpecifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for ExportSpecifier<B> {}
 impl<B> AstNode<B> for ExportSpecifier<B> {
     #[inline]
@@ -7867,6 +8506,12 @@ impl<B> Hashbang<B> {
         self.0
     }
 }
+impl<B> From<Hashbang<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: Hashbang<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for Hashbang<B> {}
 impl<B> AstNode<B> for Hashbang<B> {
     #[inline]
@@ -7896,6 +8541,12 @@ impl<B> TsType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsType<B> {}
@@ -8121,6 +8772,12 @@ impl<B> TsTypeName<B> {
         self.0
     }
 }
+impl<B> From<TsTypeName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeName<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypeName<B> {}
 impl<B> AstNode<B> for TsTypeName<B> {
     #[inline]
@@ -8162,6 +8819,12 @@ impl<B> TsQualifiedNameLeft<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsQualifiedNameLeft<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsQualifiedNameLeft<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsQualifiedNameLeft<B> {}
@@ -8222,6 +8885,12 @@ impl<B> TsImportTypeQualifier<B> {
         self.0
     }
 }
+impl<B> From<TsImportTypeQualifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsImportTypeQualifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsImportTypeQualifier<B> {}
 impl<B> AstNode<B> for TsImportTypeQualifier<B> {
     #[inline]
@@ -8263,6 +8932,12 @@ impl<B> TsTypeQueryExprName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeQueryExprName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeQueryExprName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeQueryExprName<B> {}
@@ -8311,6 +8986,12 @@ impl<B> TsLiteral<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsLiteral<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsLiteral<B> {}
@@ -8376,6 +9057,12 @@ impl<B> TsTupleElement<B> {
         self.0
     }
 }
+impl<B> From<TsTupleElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTupleElement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTupleElement<B> {}
 impl<B> AstNode<B> for TsTupleElement<B> {
     #[inline]
@@ -8417,6 +9104,12 @@ impl<B> TsTypeElement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeElement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeElement<B> {}
@@ -8477,6 +9170,12 @@ impl<B> TsTypePredicateName<B> {
         self.0
     }
 }
+impl<B> From<TsTypePredicateName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypePredicateName<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypePredicateName<B> {}
 impl<B> AstNode<B> for TsTypePredicateName<B> {
     #[inline]
@@ -8518,6 +9217,12 @@ impl<B> TsEnumMemberName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsEnumMemberName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsEnumMemberName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsEnumMemberName<B> {}
@@ -8568,6 +9273,12 @@ impl<B> TsModuleName<B> {
         self.0
     }
 }
+impl<B> From<TsModuleName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsModuleName<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsModuleName<B> {}
 impl<B> AstNode<B> for TsModuleName<B> {
     #[inline]
@@ -8616,6 +9327,12 @@ impl<B> TsModuleBody<B> {
         self.0
     }
 }
+impl<B> From<TsModuleBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsModuleBody<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsModuleBody<B> {}
 impl<B> AstNode<B> for TsModuleBody<B> {
     #[inline]
@@ -8657,6 +9374,12 @@ impl<B> TsModuleReference<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsModuleReference<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsModuleReference<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsModuleReference<B> {}
@@ -8702,6 +9425,12 @@ impl<B> TsFunction<B> {
         self.0
     }
 }
+impl<B> From<TsFunction<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsFunction<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsFunction<B> {}
 impl<B> AstNode<B> for TsFunction<B> {
     #[inline]
@@ -8731,6 +9460,12 @@ impl<B> TsMethodDefinition<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsMethodDefinition<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsMethodDefinition<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsMethodDefinition<B> {}
@@ -8764,6 +9499,12 @@ impl<B> TsTypeAnnotation<B> {
         self.0
     }
 }
+impl<B> From<TsTypeAnnotation<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeAnnotation<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypeAnnotation<B> {}
 impl<B> AstNode<B> for TsTypeAnnotation<B> {
     #[inline]
@@ -8793,6 +9534,12 @@ impl<B> TsAnyKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsAnyKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsAnyKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsAnyKeyword<B> {}
@@ -8826,6 +9573,12 @@ impl<B> TsUnknownKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsUnknownKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsUnknownKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsUnknownKeyword<B> {}
 impl<B> AstNode<B> for TsUnknownKeyword<B> {
     #[inline]
@@ -8855,6 +9608,12 @@ impl<B> TsNeverKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsNeverKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNeverKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsNeverKeyword<B> {}
@@ -8888,6 +9647,12 @@ impl<B> TsVoidKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsVoidKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsVoidKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsVoidKeyword<B> {}
 impl<B> AstNode<B> for TsVoidKeyword<B> {
     #[inline]
@@ -8917,6 +9682,12 @@ impl<B> TsNullKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsNullKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNullKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsNullKeyword<B> {}
@@ -8950,6 +9721,12 @@ impl<B> TsUndefinedKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsUndefinedKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsUndefinedKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsUndefinedKeyword<B> {}
 impl<B> AstNode<B> for TsUndefinedKeyword<B> {
     #[inline]
@@ -8979,6 +9756,12 @@ impl<B> TsStringKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsStringKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsStringKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsStringKeyword<B> {}
@@ -9012,6 +9795,12 @@ impl<B> TsNumberKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsNumberKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNumberKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsNumberKeyword<B> {}
 impl<B> AstNode<B> for TsNumberKeyword<B> {
     #[inline]
@@ -9041,6 +9830,12 @@ impl<B> TsBigIntKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsBigIntKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsBigIntKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsBigIntKeyword<B> {}
@@ -9074,6 +9869,12 @@ impl<B> TsBooleanKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsBooleanKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsBooleanKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsBooleanKeyword<B> {}
 impl<B> AstNode<B> for TsBooleanKeyword<B> {
     #[inline]
@@ -9103,6 +9904,12 @@ impl<B> TsSymbolKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsSymbolKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsSymbolKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsSymbolKeyword<B> {}
@@ -9136,6 +9943,12 @@ impl<B> TsObjectKeyword<B> {
         self.0
     }
 }
+impl<B> From<TsObjectKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsObjectKeyword<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsObjectKeyword<B> {}
 impl<B> AstNode<B> for TsObjectKeyword<B> {
     #[inline]
@@ -9165,6 +9978,12 @@ impl<B> TsIntrinsicKeyword<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsIntrinsicKeyword<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsIntrinsicKeyword<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsIntrinsicKeyword<B> {}
@@ -9198,6 +10017,12 @@ impl<B> TsThisType<B> {
         self.0
     }
 }
+impl<B> From<TsThisType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsThisType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsThisType<B> {}
 impl<B> AstNode<B> for TsThisType<B> {
     #[inline]
@@ -9227,6 +10052,12 @@ impl<B> TsTypeReference<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeReference<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeReference<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeReference<B> {}
@@ -9260,6 +10091,12 @@ impl<B> TsQualifiedName<B> {
         self.0
     }
 }
+impl<B> From<TsQualifiedName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsQualifiedName<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsQualifiedName<B> {}
 impl<B> AstNode<B> for TsQualifiedName<B> {
     #[inline]
@@ -9289,6 +10126,12 @@ impl<B> TsTypeQuery<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeQuery<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeQuery<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeQuery<B> {}
@@ -9322,6 +10165,12 @@ impl<B> TsImportType<B> {
         self.0
     }
 }
+impl<B> From<TsImportType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsImportType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsImportType<B> {}
 impl<B> AstNode<B> for TsImportType<B> {
     #[inline]
@@ -9351,6 +10200,12 @@ impl<B> TsTypeParameter<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeParameter<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeParameter<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeParameter<B> {}
@@ -9384,6 +10239,12 @@ impl<B> TsTypeParameterDeclaration<B> {
         self.0
     }
 }
+impl<B> From<TsTypeParameterDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeParameterDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypeParameterDeclaration<B> {}
 impl<B> AstNode<B> for TsTypeParameterDeclaration<B> {
     #[inline]
@@ -9413,6 +10274,12 @@ impl<B> TsTypeParameterInstantiation<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeParameterInstantiation<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeParameterInstantiation<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeParameterInstantiation<B> {}
@@ -9446,6 +10313,12 @@ impl<B> TsLiteralType<B> {
         self.0
     }
 }
+impl<B> From<TsLiteralType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsLiteralType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsLiteralType<B> {}
 impl<B> AstNode<B> for TsLiteralType<B> {
     #[inline]
@@ -9475,6 +10348,12 @@ impl<B> TsTemplateLiteralType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTemplateLiteralType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTemplateLiteralType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTemplateLiteralType<B> {}
@@ -9508,6 +10387,12 @@ impl<B> TsArrayType<B> {
         self.0
     }
 }
+impl<B> From<TsArrayType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsArrayType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsArrayType<B> {}
 impl<B> AstNode<B> for TsArrayType<B> {
     #[inline]
@@ -9537,6 +10422,12 @@ impl<B> TsIndexedAccessType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsIndexedAccessType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsIndexedAccessType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsIndexedAccessType<B> {}
@@ -9570,6 +10461,12 @@ impl<B> TsTupleType<B> {
         self.0
     }
 }
+impl<B> From<TsTupleType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTupleType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTupleType<B> {}
 impl<B> AstNode<B> for TsTupleType<B> {
     #[inline]
@@ -9599,6 +10496,12 @@ impl<B> TsNamedTupleMember<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsNamedTupleMember<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNamedTupleMember<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsNamedTupleMember<B> {}
@@ -9632,6 +10535,12 @@ impl<B> TsOptionalType<B> {
         self.0
     }
 }
+impl<B> From<TsOptionalType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsOptionalType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsOptionalType<B> {}
 impl<B> AstNode<B> for TsOptionalType<B> {
     #[inline]
@@ -9661,6 +10570,12 @@ impl<B> TsRestType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsRestType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsRestType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsRestType<B> {}
@@ -9694,6 +10609,12 @@ impl<B> TsJsDocNullableType<B> {
         self.0
     }
 }
+impl<B> From<TsJsDocNullableType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsJsDocNullableType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsJsDocNullableType<B> {}
 impl<B> AstNode<B> for TsJsDocNullableType<B> {
     #[inline]
@@ -9723,6 +10644,12 @@ impl<B> TsJsDocNonNullableType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsJsDocNonNullableType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsJsDocNonNullableType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsJsDocNonNullableType<B> {}
@@ -9756,6 +10683,12 @@ impl<B> TsJsDocUnknownType<B> {
         self.0
     }
 }
+impl<B> From<TsJsDocUnknownType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsJsDocUnknownType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsJsDocUnknownType<B> {}
 impl<B> AstNode<B> for TsJsDocUnknownType<B> {
     #[inline]
@@ -9785,6 +10718,12 @@ impl<B> TsUnionType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsUnionType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsUnionType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsUnionType<B> {}
@@ -9818,6 +10757,12 @@ impl<B> TsIntersectionType<B> {
         self.0
     }
 }
+impl<B> From<TsIntersectionType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsIntersectionType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsIntersectionType<B> {}
 impl<B> AstNode<B> for TsIntersectionType<B> {
     #[inline]
@@ -9847,6 +10792,12 @@ impl<B> TsConditionalType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsConditionalType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsConditionalType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsConditionalType<B> {}
@@ -9880,6 +10831,12 @@ impl<B> TsInferType<B> {
         self.0
     }
 }
+impl<B> From<TsInferType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsInferType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsInferType<B> {}
 impl<B> AstNode<B> for TsInferType<B> {
     #[inline]
@@ -9909,6 +10866,12 @@ impl<B> TsTypeOperator<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeOperator<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeOperator<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeOperator<B> {}
@@ -9942,6 +10905,12 @@ impl<B> TsParenthesizedType<B> {
         self.0
     }
 }
+impl<B> From<TsParenthesizedType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsParenthesizedType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsParenthesizedType<B> {}
 impl<B> AstNode<B> for TsParenthesizedType<B> {
     #[inline]
@@ -9971,6 +10940,12 @@ impl<B> TsFunctionType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsFunctionType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsFunctionType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsFunctionType<B> {}
@@ -10004,6 +10979,12 @@ impl<B> TsConstructorType<B> {
         self.0
     }
 }
+impl<B> From<TsConstructorType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsConstructorType<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsConstructorType<B> {}
 impl<B> AstNode<B> for TsConstructorType<B> {
     #[inline]
@@ -10033,6 +11014,12 @@ impl<B> TsTypePredicate<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypePredicate<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypePredicate<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypePredicate<B> {}
@@ -10066,6 +11053,12 @@ impl<B> TsTypeLiteral<B> {
         self.0
     }
 }
+impl<B> From<TsTypeLiteral<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeLiteral<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypeLiteral<B> {}
 impl<B> AstNode<B> for TsTypeLiteral<B> {
     #[inline]
@@ -10095,6 +11088,12 @@ impl<B> TsMappedType<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsMappedType<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsMappedType<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsMappedType<B> {}
@@ -10128,6 +11127,12 @@ impl<B> TsPropertySignature<B> {
         self.0
     }
 }
+impl<B> From<TsPropertySignature<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsPropertySignature<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsPropertySignature<B> {}
 impl<B> AstNode<B> for TsPropertySignature<B> {
     #[inline]
@@ -10157,6 +11162,12 @@ impl<B> TsMethodSignature<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsMethodSignature<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsMethodSignature<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsMethodSignature<B> {}
@@ -10190,6 +11201,12 @@ impl<B> TsCallSignatureDeclaration<B> {
         self.0
     }
 }
+impl<B> From<TsCallSignatureDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsCallSignatureDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsCallSignatureDeclaration<B> {}
 impl<B> AstNode<B> for TsCallSignatureDeclaration<B> {
     #[inline]
@@ -10219,6 +11236,12 @@ impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsConstructSignatureDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsConstructSignatureDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsConstructSignatureDeclaration<B> {}
@@ -10252,6 +11275,12 @@ impl<B> TsIndexSignature<B> {
         self.0
     }
 }
+impl<B> From<TsIndexSignature<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsIndexSignature<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsIndexSignature<B> {}
 impl<B> AstNode<B> for TsIndexSignature<B> {
     #[inline]
@@ -10281,6 +11310,12 @@ impl<B> TsTypeAliasDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsTypeAliasDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeAliasDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsTypeAliasDeclaration<B> {}
@@ -10314,6 +11349,12 @@ impl<B> TsInterfaceDeclaration<B> {
         self.0
     }
 }
+impl<B> From<TsInterfaceDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsInterfaceDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsInterfaceDeclaration<B> {}
 impl<B> AstNode<B> for TsInterfaceDeclaration<B> {
     #[inline]
@@ -10343,6 +11384,12 @@ impl<B> TsInterfaceBody<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsInterfaceBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsInterfaceBody<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsInterfaceBody<B> {}
@@ -10376,6 +11423,12 @@ impl<B> TsInterfaceHeritage<B> {
         self.0
     }
 }
+impl<B> From<TsInterfaceHeritage<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsInterfaceHeritage<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsInterfaceHeritage<B> {}
 impl<B> AstNode<B> for TsInterfaceHeritage<B> {
     #[inline]
@@ -10405,6 +11458,12 @@ impl<B> TsClassImplements<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsClassImplements<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsClassImplements<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsClassImplements<B> {}
@@ -10438,6 +11497,12 @@ impl<B> TsEnumDeclaration<B> {
         self.0
     }
 }
+impl<B> From<TsEnumDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsEnumDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsEnumDeclaration<B> {}
 impl<B> AstNode<B> for TsEnumDeclaration<B> {
     #[inline]
@@ -10467,6 +11532,12 @@ impl<B> TsEnumBody<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsEnumBody<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsEnumBody<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsEnumBody<B> {}
@@ -10500,6 +11571,12 @@ impl<B> TsEnumMember<B> {
         self.0
     }
 }
+impl<B> From<TsEnumMember<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsEnumMember<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsEnumMember<B> {}
 impl<B> AstNode<B> for TsEnumMember<B> {
     #[inline]
@@ -10529,6 +11606,12 @@ impl<B> TsModuleDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsModuleDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsModuleDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsModuleDeclaration<B> {}
@@ -10562,6 +11645,12 @@ impl<B> TsModuleBlock<B> {
         self.0
     }
 }
+impl<B> From<TsModuleBlock<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsModuleBlock<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsModuleBlock<B> {}
 impl<B> AstNode<B> for TsModuleBlock<B> {
     #[inline]
@@ -10591,6 +11680,12 @@ impl<B> TsGlobalDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsGlobalDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsGlobalDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsGlobalDeclaration<B> {}
@@ -10624,6 +11719,12 @@ impl<B> TsParameterProperty<B> {
         self.0
     }
 }
+impl<B> From<TsParameterProperty<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsParameterProperty<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsParameterProperty<B> {}
 impl<B> AstNode<B> for TsParameterProperty<B> {
     #[inline]
@@ -10653,6 +11754,12 @@ impl<B> TsThisParameter<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsThisParameter<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsThisParameter<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsThisParameter<B> {}
@@ -10686,6 +11793,12 @@ impl<B> TsAsExpression<B> {
         self.0
     }
 }
+impl<B> From<TsAsExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsAsExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsAsExpression<B> {}
 impl<B> AstNode<B> for TsAsExpression<B> {
     #[inline]
@@ -10715,6 +11828,12 @@ impl<B> TsSatisfiesExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsSatisfiesExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsSatisfiesExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsSatisfiesExpression<B> {}
@@ -10748,6 +11867,12 @@ impl<B> TsTypeAssertion<B> {
         self.0
     }
 }
+impl<B> From<TsTypeAssertion<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsTypeAssertion<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsTypeAssertion<B> {}
 impl<B> AstNode<B> for TsTypeAssertion<B> {
     #[inline]
@@ -10777,6 +11902,12 @@ impl<B> TsNonNullExpression<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsNonNullExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNonNullExpression<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsNonNullExpression<B> {}
@@ -10810,6 +11941,12 @@ impl<B> TsInstantiationExpression<B> {
         self.0
     }
 }
+impl<B> From<TsInstantiationExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsInstantiationExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsInstantiationExpression<B> {}
 impl<B> AstNode<B> for TsInstantiationExpression<B> {
     #[inline]
@@ -10839,6 +11976,12 @@ impl<B> TsExportAssignment<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsExportAssignment<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsExportAssignment<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsExportAssignment<B> {}
@@ -10872,6 +12015,12 @@ impl<B> TsNamespaceExportDeclaration<B> {
         self.0
     }
 }
+impl<B> From<TsNamespaceExportDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsNamespaceExportDeclaration<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsNamespaceExportDeclaration<B> {}
 impl<B> AstNode<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
@@ -10901,6 +12050,12 @@ impl<B> TsImportEqualsDeclaration<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<TsImportEqualsDeclaration<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsImportEqualsDeclaration<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for TsImportEqualsDeclaration<B> {}
@@ -10934,6 +12089,12 @@ impl<B> TsExternalModuleReference<B> {
         self.0
     }
 }
+impl<B> From<TsExternalModuleReference<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsExternalModuleReference<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsExternalModuleReference<B> {}
 impl<B> AstNode<B> for TsExternalModuleReference<B> {
     #[inline]
@@ -10965,6 +12126,12 @@ impl<B> TsIndexSignatureParameter<B> {
         self.0
     }
 }
+impl<B> From<TsIndexSignatureParameter<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: TsIndexSignatureParameter<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for TsIndexSignatureParameter<B> {}
 impl<B> AstNode<B> for TsIndexSignatureParameter<B> {
     #[inline]
@@ -10994,6 +12161,12 @@ impl<B> JsxElementName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxElementName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxElementName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxElementName<B> {}
@@ -11044,6 +12217,12 @@ impl<B> JsxMemberExpressionObject<B> {
         self.0
     }
 }
+impl<B> From<JsxMemberExpressionObject<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxMemberExpressionObject<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxMemberExpressionObject<B> {}
 impl<B> AstNode<B> for JsxMemberExpressionObject<B> {
     #[inline]
@@ -11085,6 +12264,12 @@ impl<B> JsxAttributeName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxAttributeName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxAttributeName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxAttributeName<B> {}
@@ -11130,6 +12315,12 @@ impl<B> JsxAttributeItem<B> {
         self.0
     }
 }
+impl<B> From<JsxAttributeItem<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxAttributeItem<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxAttributeItem<B> {}
 impl<B> AstNode<B> for JsxAttributeItem<B> {
     #[inline]
@@ -11171,6 +12362,12 @@ impl<B> JsxAttributeValue<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxAttributeValue<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxAttributeValue<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxAttributeValue<B> {}
@@ -11226,6 +12423,12 @@ impl<B> JsxExpression<B> {
         self.0
     }
 }
+impl<B> From<JsxExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxExpression<B> {}
 impl<B> AstNode<B> for JsxExpression<B> {
     #[inline]
@@ -11267,6 +12470,12 @@ impl<B> JsxChild<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxChild<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxChild<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxChild<B> {}
@@ -11327,6 +12536,12 @@ impl<B> JsxElement<B> {
         self.0
     }
 }
+impl<B> From<JsxElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxElement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxElement<B> {}
 impl<B> AstNode<B> for JsxElement<B> {
     #[inline]
@@ -11356,6 +12571,12 @@ impl<B> JsxOpeningElement<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxOpeningElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxOpeningElement<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxOpeningElement<B> {}
@@ -11389,6 +12610,12 @@ impl<B> JsxClosingElement<B> {
         self.0
     }
 }
+impl<B> From<JsxClosingElement<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxClosingElement<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxClosingElement<B> {}
 impl<B> AstNode<B> for JsxClosingElement<B> {
     #[inline]
@@ -11418,6 +12645,12 @@ impl<B> JsxFragment<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxFragment<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxFragment<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxFragment<B> {}
@@ -11451,6 +12684,12 @@ impl<B> JsxOpeningFragment<B> {
         self.0
     }
 }
+impl<B> From<JsxOpeningFragment<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxOpeningFragment<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxOpeningFragment<B> {}
 impl<B> AstNode<B> for JsxOpeningFragment<B> {
     #[inline]
@@ -11480,6 +12719,12 @@ impl<B> JsxClosingFragment<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxClosingFragment<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxClosingFragment<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxClosingFragment<B> {}
@@ -11513,6 +12758,12 @@ impl<B> JsxIdentifier<B> {
         self.0
     }
 }
+impl<B> From<JsxIdentifier<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxIdentifier<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxIdentifier<B> {}
 impl<B> AstNode<B> for JsxIdentifier<B> {
     #[inline]
@@ -11542,6 +12793,12 @@ impl<B> JsxNamespacedName<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxNamespacedName<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxNamespacedName<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxNamespacedName<B> {}
@@ -11575,6 +12832,12 @@ impl<B> JsxMemberExpression<B> {
         self.0
     }
 }
+impl<B> From<JsxMemberExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxMemberExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxMemberExpression<B> {}
 impl<B> AstNode<B> for JsxMemberExpression<B> {
     #[inline]
@@ -11604,6 +12867,12 @@ impl<B> JsxAttribute<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxAttribute<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxAttribute<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxAttribute<B> {}
@@ -11637,6 +12906,12 @@ impl<B> JsxSpreadAttribute<B> {
         self.0
     }
 }
+impl<B> From<JsxSpreadAttribute<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxSpreadAttribute<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxSpreadAttribute<B> {}
 impl<B> AstNode<B> for JsxSpreadAttribute<B> {
     #[inline]
@@ -11666,6 +12941,12 @@ impl<B> JsxExpressionContainer<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxExpressionContainer<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxExpressionContainer<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxExpressionContainer<B> {}
@@ -11699,6 +12980,12 @@ impl<B> JsxEmptyExpression<B> {
         self.0
     }
 }
+impl<B> From<JsxEmptyExpression<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxEmptyExpression<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxEmptyExpression<B> {}
 impl<B> AstNode<B> for JsxEmptyExpression<B> {
     #[inline]
@@ -11730,6 +13017,12 @@ impl<B> JsxText<B> {
         self.0
     }
 }
+impl<B> From<JsxText<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxText<B>) -> Self {
+        node.0
+    }
+}
 impl<B> SealedAstNode for JsxText<B> {}
 impl<B> AstNode<B> for JsxText<B> {
     #[inline]
@@ -11759,6 +13052,12 @@ impl<B> JsxSpreadChild<B> {
     #[inline]
     pub fn node_id(self) -> NodeId<B> {
         self.0
+    }
+}
+impl<B> From<JsxSpreadChild<B>> for NodeId<B> {
+    #[inline]
+    fn from(node: JsxSpreadChild<B>) -> Self {
+        node.0
     }
 }
 impl<B> SealedAstNode for JsxSpreadChild<B> {}

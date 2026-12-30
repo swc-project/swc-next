@@ -16,8 +16,8 @@
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, DoWhileStatement, Expr, ForStatement, GetSpan,
-    LogicalOperator, NodeId, NodeKind, NodeKindData, NodeKindSet, NodeVisitor, Stmt,
-    VariableDeclaration, VariableKind, Visit, VisitWith, WalkAction, WalkFilter,
+    LogicalOperator, NodeKind, NodeKindData, NodeKindSet, Stmt, VariableDeclaration, VariableKind,
+    Visit, VisitWith, WalkAction, WalkFilter, WalkVisitor,
 };
 
 use super::{
@@ -363,23 +363,14 @@ pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> b
         return false;
     }
     const FILTER: WalkFilter =
-        WalkFilter::values(&[NodeKind::CallExpression, NodeKind::IdentifierReference]);
-    expressions.iter().any(|expression| {
-        ast.walk(expression.node_id(), &FILTER, &mut |node| {
-            let found = match ast.kind_data(node) {
-                NodeKindData::CallExpression(call) => {
-                    crate::dynamic::direct_eval(ast, call).is_some()
-                }
-                NodeKindData::IdentifierReference(reference) => {
-                    names.contains(&ast.get_utf8(reference.name(ast)))
-                }
-                _ => false,
-            };
-            if found {
-                WalkAction::Stop
-            } else {
-                WalkAction::Continue
+        WalkFilter::js(&[NodeKind::CallExpression, NodeKind::IdentifierReference]);
+    expressions.iter().any(|&expression| {
+        ast.any_node(expression, &FILTER, |node| match node {
+            NodeKindData::CallExpression(call) => crate::dynamic::direct_eval(ast, call).is_some(),
+            NodeKindData::IdentifierReference(reference) => {
+                names.contains(&ast.get_utf8(reference.name(ast)))
             }
+            _ => false,
         })
     })
 }
@@ -388,8 +379,8 @@ pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> b
 /// with `breaks`, a `break` does. A labeled jump is assumed to target the
 /// loop: a labeled `do` loop whose body breaks to its label stays a loop.
 fn jumps_out(ast: &Ast<'_>, statement: Stmt, breaks: bool) -> bool {
-    ast.walk(
-        statement.node_id(),
+    ast.walk_with(
+        statement,
         &JUMPS,
         &mut Jumps {
             ast,
@@ -398,25 +389,31 @@ fn jumps_out(ast: &Ast<'_>, statement: Stmt, breaks: bool) -> bool {
             switches: 0,
         },
     )
+    .is_stopped()
 }
 
 /// Expressions are skipped: only the functions and classes in them contain
 /// statements, and jumps cannot leave those.
-const JUMPS: WalkFilter = WalkFilter {
-    enter: NodeKindSet::of(&[
-        NodeKind::BreakStatement,
-        NodeKind::ContinueStatement,
-        NodeKind::SwitchStatement,
-        NodeKind::WhileStatement,
-        NodeKind::DoWhileStatement,
-        NodeKind::ForStatement,
-        NodeKind::ForInStatement,
-        NodeKind::ForOfStatement,
-    ]),
-    skip: NodeKindSet::TS_TYPES
-        .union(NodeKindSet::EXPRS)
-        .union(NodeKindSet::of(&[NodeKind::Function, NodeKind::Class])),
-};
+const JUMPS: WalkFilter = WalkFilter::js(&[
+    NodeKind::BreakStatement,
+    NodeKind::ContinueStatement,
+    NodeKind::SwitchStatement,
+    NodeKind::WhileStatement,
+    NodeKind::DoWhileStatement,
+    NodeKind::ForStatement,
+    NodeKind::ForInStatement,
+    NodeKind::ForOfStatement,
+])
+.leave(&[
+    NodeKind::SwitchStatement,
+    NodeKind::WhileStatement,
+    NodeKind::DoWhileStatement,
+    NodeKind::ForStatement,
+    NodeKind::ForInStatement,
+    NodeKind::ForOfStatement,
+])
+.skip_set(NodeKindSet::EXPRS)
+.skip(&[NodeKind::Function, NodeKind::Class]);
 
 /// Stops the walk at a jump out of the statement.
 struct Jumps<'a, 'b> {
@@ -426,31 +423,42 @@ struct Jumps<'a, 'b> {
     switches: u32,
 }
 
-impl NodeVisitor for Jumps<'_, '_> {
-    fn enter(&mut self, node: NodeId) -> WalkAction {
+impl WalkVisitor for Jumps<'_, '_> {
+    fn enter(&mut self, node: NodeKindData) -> WalkAction {
         let ast = self.ast;
-        let found = match ast.kind_data(node) {
+        match node {
             NodeKindData::BreakStatement(jump) => {
-                self.breaks && (jump.label(ast).is_some() || self.loops == 0 && self.switches == 0)
+                if self.breaks
+                    && (jump.label(ast).is_some() || self.loops == 0 && self.switches == 0)
+                {
+                    WalkAction::Stop
+                } else {
+                    WalkAction::Skip
+                }
             }
-            NodeKindData::ContinueStatement(jump) => jump.label(ast).is_some() || self.loops == 0,
+            NodeKindData::ContinueStatement(jump) => {
+                if jump.label(ast).is_some() || self.loops == 0 {
+                    WalkAction::Stop
+                } else {
+                    WalkAction::Skip
+                }
+            }
             NodeKindData::SwitchStatement(_) => {
                 self.switches += 1;
-                let found = ast.walk_children(node, &JUMPS, self);
-                self.switches -= 1;
-                found
+                WalkAction::Continue
             }
             _ => {
                 self.loops += 1;
-                let found = ast.walk_children(node, &JUMPS, self);
-                self.loops -= 1;
-                found
+                WalkAction::Continue
             }
-        };
-        if found {
-            WalkAction::Stop
+        }
+    }
+
+    fn leave(&mut self, node: NodeKindData) {
+        if matches!(node, NodeKindData::SwitchStatement(_)) {
+            self.switches -= 1;
         } else {
-            WalkAction::Skip
+            self.loops -= 1;
         }
     }
 }

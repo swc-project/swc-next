@@ -13,7 +13,7 @@ use crate::{
 
 use super::ast_node::{concrete_node_kinds, node_kind_access};
 
-fn is_ts_type_root(name: &str) -> bool {
+pub(crate) fn is_ts_type_root(name: &str) -> bool {
     matches!(
         name,
         "TsType"

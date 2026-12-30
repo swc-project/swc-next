@@ -22,8 +22,7 @@ use swc_next_ecma_ast::{
     ForStatementInitData, ForStatementLeftData, Function, IdentifierReference, LogicalOperator,
     MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WalkAction,
-    WalkFilter,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WalkFilter,
 };
 use swc_next_ecma_semantic::Reference;
 
@@ -3117,9 +3116,9 @@ fn suspends(ast: &Ast<'_>, expr: Expr) -> bool {
         return false;
     }
     const SUSPENSIONS: WalkFilter =
-        WalkFilter::values(&[NodeKind::AwaitExpression, NodeKind::YieldExpression])
-            .skipping(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
-    ast.walk(expr.node_id(), &SUSPENSIONS, &mut |_| WalkAction::Stop)
+        WalkFilter::js(&[NodeKind::AwaitExpression, NodeKind::YieldExpression])
+            .skip(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
+    ast.has_node(expr, &SUSPENSIONS)
 }
 
 /// Appends the first `count` statements of `list` to `out`, flattening merged

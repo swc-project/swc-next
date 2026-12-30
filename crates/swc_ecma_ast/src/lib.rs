@@ -32,7 +32,6 @@ cfg_select! {
         mod native;
         pub use native::Ast;
         pub use native::ffi;
-        pub use native::{NodeKindSet, NodeVisitor, WalkAction, WalkFilter};
         #[cfg(feature = "internal_ffi2")]
         #[doc(hidden)]
         pub use native::ffi2;
@@ -68,7 +67,7 @@ pub use handle::{
     AstNode, AstUtf8, AstWtf8, ExtraDataId, NodeId, ReferenceId, ScopeId, SubRange, SymbolId,
 };
 pub use syntax::*;
-pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
+pub use visit::*;
 
 pub const DUMMY_SP: Span = Span { start: 0, end: 0 };
 

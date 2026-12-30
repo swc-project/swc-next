@@ -23,9 +23,9 @@ use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ExprData, MemberExpression, NodeId, NodeKind, NodeKindData, NodeKindSet, NodeVisitor,
-    ObjectExpression, ObjectProperty, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
-    ScopeId, SymbolId, UnaryOperator, VariableDeclarator, WalkAction, WalkFilter,
+    Ast, ExprData, MemberExpression, NodeId, NodeKind, NodeKindData, NodeKindSet, ObjectExpression,
+    ObjectProperty, ObjectPropertyKindData, PropertyKeyData, PropertyKind, ScopeId, SymbolId,
+    UnaryOperator, VariableDeclarator, WalkAction, WalkFilter, WalkVisitor,
 };
 use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
@@ -937,26 +937,23 @@ const PRUNED: NodeKindSet = NodeKindSet::of(&[
     NodeKind::ExportDefaultDeclaration,
 ]);
 
-const RECORD_USES: WalkFilter = WalkFilter {
-    enter: PRUNED.union(NodeKindSet::of(&[
-        NodeKind::MemberExpression,
-        NodeKind::IdentifierReference,
-        NodeKind::UnaryExpression,
-        // The parents of assignment targets, see `target`.
-        NodeKind::AssignmentExpression,
-        NodeKind::UpdateExpression,
-        NodeKind::AssignmentPattern,
-        NodeKind::BindingRestElement,
-        NodeKind::ArrayPattern,
-        NodeKind::ObjectPattern,
-        NodeKind::BindingProperty,
-    ])),
-    skip: NodeKindSet::TS_TYPES,
-};
+const RECORD_USES: WalkFilter = WalkFilter::new(PRUNED.union(NodeKindSet::of(&[
+    NodeKind::MemberExpression,
+    NodeKind::IdentifierReference,
+    NodeKind::UnaryExpression,
+    // The parents of assignment targets, see `target`.
+    NodeKind::AssignmentExpression,
+    NodeKind::UpdateExpression,
+    NodeKind::AssignmentPattern,
+    NodeKind::BindingRestElement,
+    NodeKind::ArrayPattern,
+    NodeKind::BindingProperty,
+])))
+.skip_ts_types();
 
 impl RecordUseVisitor<'_, '_> {
     fn walk(&mut self, node: NodeId) {
-        self.ast.walk(node, &RECORD_USES, self);
+        self.ast.walk_with(node, &RECORD_USES, self);
     }
 
     /// Walks a node that is written. Assignment, update, destructuring, and
@@ -964,7 +961,7 @@ impl RecordUseVisitor<'_, '_> {
     /// `o.x` is not accepted as a read-only member access.
     fn target(&mut self, node: NodeId) {
         if self.ast.node_kind(node) == NodeKind::MemberExpression {
-            self.ast.walk_children(node, &RECORD_USES, self);
+            self.ast.walk_descendants_with(node, &RECORD_USES, self);
         } else {
             self.walk(node);
         }
@@ -992,13 +989,14 @@ impl RecordUseVisitor<'_, '_> {
     }
 }
 
-impl NodeVisitor for RecordUseVisitor<'_, '_> {
-    fn enter(&mut self, node: NodeId) -> WalkAction {
+impl WalkVisitor for RecordUseVisitor<'_, '_> {
+    fn enter(&mut self, node: NodeKindData) -> WalkAction {
         let ast = self.ast;
-        if PRUNED.contains(ast.node_kind(node)) && !self.has_target_in(node) {
+        let id = node.node_id();
+        if PRUNED.contains(node.kind()) && !self.has_target_in(id) {
             return WalkAction::Skip;
         }
-        match ast.kind_data(node) {
+        match node {
             NodeKindData::MemberExpression(member) => {
                 if !self.accept_member(member) {
                     return WalkAction::Continue;
@@ -1008,8 +1006,8 @@ impl NodeVisitor for RecordUseVisitor<'_, '_> {
                 }
             }
             NodeKindData::IdentifierReference(_) => {
-                if self.record_candidate_reads.contains(node)
-                    && let Some(&(idx, ref_id)) = self.target_refs.get(&node)
+                if self.record_candidate_reads.contains(id)
+                    && let Some(&(idx, ref_id)) = self.target_refs.get(&id)
                 {
                     self.rejected[idx].get_or_insert(ref_id);
                 }
@@ -1041,8 +1039,6 @@ impl NodeVisitor for RecordUseVisitor<'_, '_> {
                 self.walk(pattern.right(ast).node_id());
             }
             NodeKindData::BindingRestElement(rest) => self.target(rest.argument(ast).node_id()),
-            // `Ast::walk` would walk the rest element of the next three nodes
-            // first, but the reads are recorded in source order.
             NodeKindData::ArrayPattern(array) => {
                 for id in array.elements(ast).iter() {
                     if let Some(element) = ast.get_node_in_sub_range(id) {
@@ -1050,22 +1046,6 @@ impl NodeVisitor for RecordUseVisitor<'_, '_> {
                     }
                 }
                 if let Some(rest) = array.rest(ast) {
-                    self.walk(rest.node_id());
-                }
-            }
-            NodeKindData::ObjectPattern(object) => {
-                for id in object.properties(ast).iter() {
-                    self.walk(ast.get_node_in_sub_range(id).node_id());
-                }
-                if let Some(rest) = object.rest(ast) {
-                    self.walk(rest.node_id());
-                }
-            }
-            NodeKindData::FormalParameters(parameters) => {
-                for id in parameters.items(ast).iter() {
-                    self.walk(ast.get_node_in_sub_range(id).node_id());
-                }
-                if let Some(rest) = parameters.rest(ast) {
                     self.walk(rest.node_id());
                 }
             }
