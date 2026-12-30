@@ -302,6 +302,19 @@ fn less() {
     let parsed = stylesheet("a{.m(1;2);&:hover{color:@x}}", Dialect::Less);
     assert!(parsed.regions.contains(&(S::MixinCall, ".m(1;2);")));
     assert!(parsed.regions.contains(&(S::Selector, "&:hover")));
+
+    let parsed = stylesheet(".m(@a;@b){}", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::Selector, ".m(@a;@b)")));
+
+    let parsed = stylesheet(".@{name}[disabled]{}", Dialect::Less);
+    assert!(
+        parsed
+            .regions
+            .contains(&(S::Selector, ".@{name}[disabled]"))
+    );
+
+    let parsed = stylesheet(".m(fn('{'));", Dialect::Less);
+    assert!(parsed.regions.contains(&(S::MixinCall, ".m(fn('{'));")));
 }
 
 #[test]
