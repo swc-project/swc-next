@@ -85,7 +85,7 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::trans
 cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
-The parser and formatter groups share [language filters](benches/gungraun.rs).
+The parser and formatter groups share [language filters](src/workloads.rs).
 For Markdown, both runners measure the same default source formatter,
 including parsing, embedded languages, layout and printing. The parser
 group measures event parsing separately. Use `bench_json*` to select both
