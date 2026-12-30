@@ -195,15 +195,16 @@ export interface MangleConfig {
 export interface ManglePropsConfig {
   /**
    * Mangle only the names that this regular expression matches. The
-   * pattern uses the syntax of the Rust `regex` crate and has no slashes
-   * or flags: write `^_`, not `/^_/`. An empty pattern mangles nothing; a
-   * pattern that does not compile, such as one with a lookaround, is
-   * reported as an error.
+   * pattern uses the syntax of the Rust `regex-lite` crate and has no
+   * slashes or flags: write `^_`, not `/^_/`. `\w`, `\d`, `\s`, `\b`, and
+   * `(?i)` are ASCII-only. An empty pattern mangles nothing; a pattern that
+   * does not compile, such as one with a lookaround or `\p{L}`, is reported
+   * as an error.
    */
   regex: string
   /**
-   * Exclude property names matching this regular expression (Rust `regex`
-   * syntax, such as `^__`), even when they also match `regex`.
+   * Exclude property names matching this regular expression (Rust
+   * `regex-lite` syntax, such as `^__`), even when they also match `regex`.
    */
   excludeRegex?: string
   /** Property names that are never mangled and never generated. */

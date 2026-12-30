@@ -142,12 +142,12 @@ impl PropertyRenames {
         if options.regex.is_empty() {
             return Self::default();
         }
-        let Ok(regex) = regex::Regex::new(&options.regex) else {
+        let Ok(regex) = regex_lite::Regex::new(&options.regex) else {
             return Self::default();
         };
         let exclude_regex = match options.exclude_regex.as_deref().filter(|p| !p.is_empty()) {
             None => None,
-            Some(pattern) => match regex::Regex::new(pattern) {
+            Some(pattern) => match regex_lite::Regex::new(pattern) {
                 Ok(regex) => Some(regex),
                 Err(_) => return Self::default(),
             },
