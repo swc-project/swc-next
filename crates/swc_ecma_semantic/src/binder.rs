@@ -2803,11 +2803,16 @@ impl<'a> SymbolTracker<'a> {
     ) -> ReferenceId {
         debug_assert!(node.index() < tree.node_count());
         // Ambient syntax still resolves through the same declaration space,
-        // but its erased expressions do not access the binding at runtime.
-        // Normalize only actual references instead of checking ambient state
-        // while entering every AST node.
+        // but its erased expressions do not access the binding at runtime and
+        // may reference type-only imports in value positions (`declare class Z
+        // extends A`, `declare enum E { B = A }`).
         let flags = if self.in_ambient_context() {
-            flags.no_access()
+            let flags = flags.no_access();
+            if flags.space == ReferenceSpace::Value {
+                flags.with_space(ReferenceSpace::Typeof)
+            } else {
+                flags
+            }
         } else {
             flags
         };

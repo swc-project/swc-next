@@ -70,7 +70,14 @@ export interface Binding<TNode = Node> {
   readonly isNamespace: boolean;
 }
 
-/** A lexical scope in the semantic model. */
+/**
+ * A lexical scope in the semantic model.
+ *
+ * Scope lookups (`bindings`, `getBinding`, `getOwnBinding`) walk only lexical
+ * declarations and parent scopes in value space. They do not project members
+ * across merged TypeScript `enum` or `namespace` blocks; use
+ * `Semantic.bindingOf` or `Semantic.referenceOf` for fully resolved references.
+ */
 export interface Scope<TNode = Node> {
   /** Coarse lexical scope kind. */
   readonly kind: ScopeKind;
@@ -80,16 +87,16 @@ export interface Scope<TNode = Node> {
   readonly parent: Scope<TNode> | null;
   /** Top-level program scope. */
   readonly root: Scope<TNode>;
-  /** Value-space bindings declared directly in this scope (lazily built). */
+  /** Value-space bindings declared directly in this lexical scope (lazily built). */
   readonly bindings: ReadonlyMap<string, Binding<TNode>>;
 
   /** Look up a value-space binding by walking up the lexical scope chain. */
   getBinding(name: string): Binding<TNode> | null;
-  /** Whether a value-space binding named `name` is visible from this scope. */
+  /** Whether a value-space binding named `name` is visible along the lexical scope chain. */
   hasBinding(name: string): boolean;
-  /** Look up a value-space binding declared directly in this scope. */
+  /** Look up a value-space binding declared directly in this lexical scope. */
   getOwnBinding(name: string): Binding<TNode> | null;
-  /** Whether this scope directly declares a value-space binding named `name`. */
+  /** Whether this lexical scope directly declares a value-space binding named `name`. */
   hasOwnBinding(name: string): boolean;
 
   /** Generate a file-wide collision-free identifier name (does not mutate AST). */
