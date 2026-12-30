@@ -1,10 +1,27 @@
 //! Table-driven read-only AST traversal for native flat SoA storage.
 //!
-//! [`Visit`](crate::Visit) generates a typed traversal of the whole AST for each
-//! visitor, which costs about 10 KB of machine code. [`Ast::walk`] is compiled
-//! once: it finds children through the descriptor tables that cloning uses
-//! (`NODE_CLONE_LAYOUTS`, `EXTRA_CLONE_OPS`, and `NODE_WALK_W0_POS`), and calls
-//! the visitor only for the kinds requested in its [`WalkFilter`].
+//! [`Visit`](crate::Visit) monomorphizes a full traversal for every visitor
+//! (~10 KB of machine code each). The `Ast::walk*` methods share one compiled
+//! traversal backed by the layout tables (`NODE_CLONE_LAYOUTS`,
+//! `EXTRA_CLONE_OPS`, and `NODE_WALK_W0_POS`), visiting nodes in schema
+//! pre-order and calling back only for kinds enabled in [`WalkFilter`].
+//!
+//! # Choosing an entry point
+//!
+//! - **Simple queries (no `Skip` / `leave`)**:
+//!   - [`Ast::has_node`] — check whether any node matches the filter.
+//!   - [`Ast::any_node`] — check whether a predicate holds for any matching node.
+//!   - [`Ast::for_each_node`] — run a closure on every matching node.
+//! - **Custom control flow (`Continue` / `Skip` / `Stop`)**:
+//!   - [`Ast::walk`] — pass a closure `FnMut(NodeKindData<B>) -> WalkAction`
+//!     (enter-only, starts at `root`).
+//!   - [`Ast::walk_with`] — pass a `&mut impl WalkVisitor<B>` when you need
+//!     paired [`WalkVisitor::enter`] / [`WalkVisitor::leave`] callbacks or a
+//!     reusable stateful visitor (starts at `root`).
+//!   - [`Ast::walk_descendants_with`] — like [`Ast::walk_with`], but skips
+//!     `root` itself and walks only its descendants (useful when a visitor
+//!     handles `root` specially and wants to resume walking its children without
+//!     re-entering `root`).
 
 use super::{
     Ast,
@@ -292,11 +309,16 @@ impl<B> WalkVisitor<B> for StopOnEnter {
 }
 
 impl<B> Ast<'_, B> {
-    /// Walks `root` and its descendants in schema pre-order, calling `on_enter`
-    /// for each unskipped node whose kind is in `filter.enter_kinds()`.
+    /// Walks `root` and its descendants in schema pre-order using a closure.
     ///
-    /// Prefer this over [`Visit`](crate::Visit) for visitors that act on few
-    /// node kinds and are not on a hot path: it shares one compiled traversal.
+    /// Calls `on_enter` for each unskipped node in `filter.enter_kinds()`,
+    /// letting the closure control traversal with [`WalkAction::Continue`],
+    /// [`WalkAction::Skip`], or [`WalkAction::Stop`].
+    ///
+    /// - Use [`Self::has_node`], [`Self::any_node`], or [`Self::for_each_node`]
+    ///   when you do not need [`WalkAction::Skip`].
+    /// - Use [`Self::walk_with`] when you need [`WalkVisitor::leave`] or a
+    ///   stateful [`WalkVisitor`] struct.
     #[inline]
     pub fn walk(
         &self,
@@ -308,20 +330,12 @@ impl<B> Ast<'_, B> {
         self.walk_raw(root.into(), filter, &mut visitor)
     }
 
-    /// Walks the descendants of `root` as [`Self::walk`] does, without `root`.
-    #[inline]
-    pub fn walk_descendants(
-        &self,
-        root: impl Into<NodeId<B>>,
-        filter: &WalkFilter,
-        on_enter: impl FnMut(NodeKindData<B>) -> WalkAction,
-    ) -> WalkOutcome {
-        let mut visitor = ClosureVisitor(on_enter);
-        self.walk_descendants_raw(root.into(), filter, &mut visitor)
-    }
-
-    /// Walks `root` and its descendants with a [`WalkVisitor`], supporting
-    /// paired [`WalkVisitor::enter`] and [`WalkVisitor::leave`] callbacks.
+    /// Walks `root` and its descendants in schema pre-order using a
+    /// [`WalkVisitor`].
+    ///
+    /// Unlike [`Self::walk`], this takes a `&mut impl WalkVisitor<B>` so a
+    /// stateful visitor can receive both [`WalkVisitor::enter`] and
+    /// [`WalkVisitor::leave`] callbacks (for kinds in `filter.leave_kinds()`).
     #[inline]
     pub fn walk_with(
         &self,
@@ -332,7 +346,12 @@ impl<B> Ast<'_, B> {
         self.walk_raw(root.into(), filter, visitor)
     }
 
-    /// Walks the descendants of `root` with a [`WalkVisitor`], without `root`.
+    /// Walks only the descendants of `root` using a [`WalkVisitor`], without
+    /// entering, leaving, or skip-checking `root` itself.
+    ///
+    /// Use this instead of [`Self::walk_with`] when `root` has already been
+    /// handled (for example, inside [`WalkVisitor::enter`] or when the root
+    /// node's own kind should not trigger its own filter rule).
     #[inline]
     pub fn walk_descendants_with(
         &self,
@@ -344,7 +363,7 @@ impl<B> Ast<'_, B> {
     }
 
     /// Returns whether `root` or any unskipped descendant matches
-    /// `filter.enter_kinds()`.
+    /// `filter.enter_kinds()`, stopping at the first match.
     #[inline]
     pub fn has_node(&self, root: impl Into<NodeId<B>>, filter: &WalkFilter) -> bool {
         let mut visitor = StopOnEnter;
@@ -353,7 +372,7 @@ impl<B> Ast<'_, B> {
     }
 
     /// Returns whether `predicate` returns `true` for `root` or any unskipped
-    /// descendant matching `filter.enter_kinds()`.
+    /// descendant in `filter.enter_kinds()`, stopping at the first `true`.
     #[inline]
     pub fn any_node(
         &self,
@@ -372,8 +391,9 @@ impl<B> Ast<'_, B> {
             .is_stopped()
     }
 
-    /// Calls `on_enter` for `root` and every unskipped descendant matching
-    /// `filter.enter_kinds()`.
+    /// Calls `on_enter` on `root` and every unskipped descendant in
+    /// `filter.enter_kinds()` in schema pre-order, without early exit or
+    /// per-node skipping.
     #[inline]
     pub fn for_each_node(
         &self,

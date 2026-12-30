@@ -346,8 +346,15 @@ fn walk() {
 
         let calls = WalkFilter::js_kinds(&[NodeKind::CallExpression]);
         assert!(ast.has_node(call, &calls));
+
+        struct StopVisitor;
+        impl<B> WalkVisitor<B> for StopVisitor {
+            fn enter(&mut self, _node: NodeKindData<B>) -> WalkAction {
+                WalkAction::Stop
+            }
+        }
         assert_eq!(
-            ast.walk_descendants(call, &calls, |_| WalkAction::Stop),
+            ast.walk_descendants_with(call, &calls, &mut StopVisitor),
             WalkOutcome::Completed
         );
 
