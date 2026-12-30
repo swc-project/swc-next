@@ -2,7 +2,7 @@
 //!
 //! Coordinates pre-traversal semantic analysis (`Candidates::build`) with a
 //! single bottom-up AST traversal (`Compressor::walk_program`) and post-pass
-//! annotation cleanup (`annotations::drop_stale_annotations`).
+//! annotation cleanup.
 //!
 //! ```js
 //! // Before
@@ -166,6 +166,8 @@ pub(super) fn compress(
     mangle: Option<&MangleOptions>,
 ) {
     options.const_to_let &= options.target >= 2015;
+    // SAFETY: All annotation targets belong to this exclusively owned AST.
+    let retained_comments = annotations::bind_pure_annotations(unsafe { ast.ast_mut() });
     let candidates = Candidates::build(ast, &options, mangle);
     let has_moved_uses = candidates.moved.uses_len() != 0;
     let has_complex_params = candidates.scanned_nodes == 0 || candidates.flags.has_complex_params();
@@ -227,7 +229,9 @@ pub(super) fn compress(
         call_param_filter,
     };
     compressor.walk_program(ast, program);
-    annotations::drop_stale_annotations(ast);
+    if let Some(comments) = retained_comments {
+        ast.set_attached_comments(comments);
+    }
 }
 
 /// Bit in `Compressor::function_flags`: innermost open function is an async generator.
@@ -1529,12 +1533,12 @@ impl Compressor {
                         | ExprData::UpdateExpression(_)
                         | ExprData::AwaitExpression(_)
                         | ExprData::YieldExpression(_)
-                        | ExprData::TaggedTemplateExpression(_)
                         | ExprData::ChainExpression(_)
                         | ExprData::ThisExpression(_)
                         | ExprData::Super(_)
                         | ExprData::ImportExpression(_) => true,
                         ExprData::MemberExpression(_) => self.listed_literal(ast, expr).is_none(),
+                        ExprData::TaggedTemplateExpression(tagged) => !tagged.pure(ast),
                         ExprData::CallExpression(call) => {
                             !call.pure(ast)
                                 && ast.comments().is_empty()
@@ -5438,14 +5442,18 @@ mod tests {
     }
 
     pub(super) fn minify_with_comments(source: &str) -> String {
-        minify_parsed_with_comments(source, script_options())
+        minify_parsed_with_comments(source, script_options(), MinifierOptions::default())
     }
 
-    fn minify_parsed_with_comments(source: &str, options: Options) -> String {
+    fn minify_parsed_with_comments(
+        source: &str,
+        options: Options,
+        minifier: MinifierOptions,
+    ) -> String {
         let allocator = Allocator::new();
         let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
-        Minifier::minify(&mut ast, MinifierOptions::default());
+        Minifier::minify(&mut ast, minifier);
         let options = GeneratorOptions {
             minify: true,
             comments: Comments::all(),
@@ -5460,8 +5468,8 @@ mod tests {
             preserve_parens: true,
             ..script_options()
         };
-        let output =
-            minify_parsed_with_comments("function f(local){return ((eval))('local')}", options);
+        let source = "function f(local){return ((eval))('local')}";
+        let output = minify_parsed_with_comments(source, options, MinifierOptions::default());
         assert!(output.contains("f(local)"));
     }
 
@@ -5538,7 +5546,117 @@ mod tests {
     }
 
     #[test]
+    fn optional_chain_annotations() {
+        let parser = script_options();
+        let options = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2020,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let source = "function f(o){return o===null||o===void 0?void 0:/*#__PURE__*/o.m().n}";
+        let output = minify_parsed_with_comments(source, parser, options.clone());
+        assert_eq!(output, "function f(o){return o?.m().n}");
+
+        let source = "function f(o){if(o===null||o===void 0)return;return /*#__PURE__*/o().x.y}";
+        let output = minify_parsed_with_comments(source, parser, options.clone());
+        assert_eq!(output, "function f(o){return o?.().x.y}");
+
+        let source = "function f(o){return o===null||o===void 0?void 0:/*#__PURE__*/o.m()}";
+        let output = minify_parsed_with_comments(source, parser, options);
+        assert_eq!(output, "function f(o){return/* #__PURE__ */o?.m()}");
+    }
+
+    #[test]
+    fn pure_callees() {
+        fn check(source: &str) {
+            let first = minify_with_comments(source);
+            let second = minify_with_comments(&first);
+            for output in [first, second] {
+                let (_, rest) = output.split_once("init()").unwrap();
+                assert!(rest.contains("arg()"));
+            }
+        }
+
+        check("(()=>{const t=init();return /*#__PURE__*/t(arg())})();");
+
+        check("(()=>{const T=init();return /*#__PURE__*/new T(arg())})();");
+
+        check("(()=>{const t=init();return /*#__PURE__*/styled(t)`${arg()}`})();");
+
+        let output = minify_compress("(()=>{const x=init();return /*#__PURE__*/tag`${x}`})();");
+        assert_eq!(output, "init();");
+    }
+
+    #[test]
+    fn pure_initializers() {
+        let keep = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let source = "function f(){const unused=/*#__PURE__*/tag`css`}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("tag`css`"));
+
+        let source = "function f(){const unused=/*#__PURE__*/foo()}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("foo()"));
+
+        let source = "function f(){const unused=/*#__PURE__*/new Foo()}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("new Foo"));
+
+        let source = "function f(){class C { static x=/*#__PURE__*/foo() }}";
+        let output = minify_compress_with(source, keep.clone());
+        assert!(output.contains("foo()"));
+
+        let source = "function f(){class C { [/*#__PURE__*/key()](){} }}";
+        let output = minify_compress_with(source, keep);
+        assert!(output.contains("key()"));
+    }
+
+    #[test]
     fn pure_annotations() {
+        let output = minify_with_comments("/*#__PURE__*/tag`unused`;");
+        assert_eq!(output, "");
+
+        let output = minify_with_comments("/*#__PURE__*/tag`${first()}${42}${last()}`;");
+        assert_eq!(output, "first(),last();");
+
+        let keep_effects = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let source = "function f(x){function id(y){return y}return id(x,/*#__PURE__*/tag`css`)}";
+        let output = minify_compress_with(source, keep_effects);
+        assert!(output.contains("tag`css`"));
+
+        let output = minify_compress(source);
+        assert!(!output.contains("tag`css`"));
+
+        let output = minify_with_comments("export const node = /*#__PURE__*/makeTag()`value`;");
+        assert!(output.contains("/* #__PURE__ */makeTag()`value`"));
+
+        let source = "export const value = /*#__PURE__*/ ((audit`loading`), format)`ready`;";
+        let output = minify_with_comments(source);
+        assert!(output.contains("/* #__PURE__ */(audit`loading`,format)`ready`"));
+
+        let output = minify_with_comments("/*#__PURE__*/ ((audit`loading`), 0);");
+        assert_eq!(output, "audit`loading`;");
+
+        let source = "export function init(){readOnly?/*#__PURE__*/cache.open():db.open()}";
+        let output = minify_with_comments(source);
+        assert_eq!(output, "export function init(){readOnly||db.open()}");
+
+        let source = "export function init(){choose()?/*#__PURE__*/a.open():/*#__PURE__*/b.open()}";
+        let output = minify_with_comments(source);
+        assert_eq!(output, "export function init(){choose()}");
+
+        let output = minify_with_comments("tag`unchanged`;");
+        assert_eq!(output, "tag`unchanged`;");
+
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
         assert!(output.ends_with("{return 1}"));
 

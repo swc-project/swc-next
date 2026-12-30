@@ -1,0 +1,24 @@
+import styled from "styled-components";
+export const Dynamic = styled.div.withConfig(getOptions())([
+    ``
+]);
+export const Named = styled.div.withConfig({
+    displayName: "manual"
+}).withConfig({
+    componentId: "sc-d09c582-0"
+})([
+    ``
+]);
+export const Quoted = styled.div.withConfig({
+    "componentId": "manual"
+}).withConfig({
+    displayName: "code__Quoted"
+})([
+    ``
+]);
+export const Next = styled.div.withConfig({
+    displayName: "code__Next",
+    componentId: "sc-d09c582-1"
+})([
+    ``
+]);

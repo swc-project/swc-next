@@ -21,8 +21,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, Comment, ExprData, NewExpression, NodeId, NodeKind, NodeKindData,
-    NodeVisitor, Span, WalkAction, WalkFilter,
+    Ast, Comment, ExprData, NodeId, NodeKind, NodeKindData, NodeVisitor, Span, WalkAction,
+    WalkFilter,
 };
 
 #[inline]
@@ -37,21 +37,15 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
     annotated_expression(ast, span, Comment::is_noinline)
 }
 
-/// Moves the `/* #__PURE__ */` annotations of calls and `new` expressions to
-/// their AST nodes, and removes the annotations that no longer come right
-/// before a call or a `new` expression, because compression removed the
-/// expression that they annotated. The code generator prints a comment before
-/// the first node that starts after it, so a comment would mark other code as
-/// pure when compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()`
-/// to `a ? g() : f()`, or removed the parentheses around it, as in
-/// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
-/// a marked call or `new` node before it, in parentheses when needed.
-pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
-    let source_str = ast.source();
-    let source = source_str.as_bytes();
-    let is_pure = |comment: &Comment| comment.is_pure(source_str);
+/// Bind each PURE comment to its original invocation before any pass can move
+/// or discard it. Keep the original comments during compression: inlining and
+/// collapsing consult them to avoid moving annotated source. The caller installs
+/// the filtered comment list afterwards so only surviving node flags are printed.
+pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a, Comment>> {
+    let source = ast.source();
+    let is_pure = |comment: &Comment| comment.is_pure(source);
     if !ast.comments().iter().any(is_pure) {
-        return;
+        return None;
     }
     let mut calls = PureCandidates {
         ast,
@@ -63,123 +57,36 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         &PureCandidates::FILTER,
         &mut calls,
     );
-    let candidates = calls.candidates;
-    let mut marked = Vec::new();
-    // An annotation applies to the first code after it, past white space
-    // and the comments that follow it.
-    let comments = ast.comments();
-    let mut kept = vec![true; comments.len()];
-    // The start of the next comment, and the code that it applies to.
-    let mut next: Option<(u32, u32)> = None;
-    for index in (0..comments.len()).rev() {
-        let comment = comments[index];
-        let rest = &source[comment.span.end as usize..];
-        let first = comment.span.end
-            + rest
-                .iter()
-                .position(|byte| !byte.is_ascii_whitespace())
-                .unwrap_or(rest.len()) as u32;
-        let applies_to = match next {
-            Some((start, applies_to)) if start == first => applies_to,
-            _ => first,
-        };
-        next = Some((comment.span.start, applies_to));
-        if !is_pure(&comment) {
-            continue;
-        }
-        kept[index] = false;
-        // An annotation before parentheses, as in `/* #__PURE__ */ (f())`,
-        // applies to the call or `new` expression that they hold, but not to
-        // `f()` in `/* #__PURE__ */ (f().a)`.
-        let mut start = applies_to;
-        let mut parentheses = 0;
-        let candidate = loop {
-            if let Some(candidate) = candidates.get(&start)
-                && (parentheses == 0 || hold_only(source, candidate.span(ast).end, parentheses))
-            {
-                break Some(*candidate);
-            }
-            if source.get(start as usize) != Some(&b'(') {
-                break None;
-            }
-            parentheses += 1;
-            start += 1;
-            start += source[start as usize..]
-                .iter()
-                .take_while(|byte| byte.is_ascii_whitespace())
-                .count() as u32;
-        };
-        marked.extend(candidate);
-    }
     let mut retained = ArenaVec::new_in(ast.allocator());
-    for (comment, kept) in comments.iter().zip(kept) {
-        if kept {
-            retained.push(*comment);
+    let mut marked = Vec::new();
+    let mut next_token = 0;
+    for &comment in ast.comments() {
+        if !is_pure(&comment) {
+            retained.push(comment);
+        } else if comment.span.end as usize > next_token {
+            // Consecutive annotations before the same token have one owner.
+            let rest = skip_trivia(&source[comment.span.end as usize..]);
+            next_token = source.len() - rest.len();
+            if let Some(id) = calls.target(source, rest) {
+                marked.push(id);
+            }
         }
     }
-    ast.set_attached_comments(retained);
-    for candidate in marked {
-        match candidate {
-            PureCandidate::Call(call) => call.set_pure(ast, true),
-            PureCandidate::New(new_expr) => new_expr.set_pure(ast, true),
+    for id in marked {
+        match ast.kind_data(id) {
+            NodeKindData::CallExpression(call) => call.set_pure(ast, true),
+            NodeKindData::NewExpression(new) => new.set_pure(ast, true),
+            NodeKindData::TaggedTemplateExpression(tagged) => tagged.set_pure(ast, true),
+            _ => unreachable!(),
         }
     }
+    Some(retained)
 }
 
-/// Whether the innermost `parentheses` pairs of parentheses around an
-/// expression that ends at `end` hold only the expression, besides comments and
-/// the TypeScript syntax after it, as in `(f() as T)` and `(f()!)`.
-fn hold_only(source: &[u8], end: u32, mut parentheses: u32) -> bool {
-    let mut rest = &source[end as usize..];
-    while parentheses > 0 {
-        let length = match rest {
-            [b')', ..] => {
-                parentheses -= 1;
-                1
-            }
-            [byte, ..] if byte.is_ascii_whitespace() => 1,
-            [b'!', after, ..] if *after != b'=' => 1,
-            [b'/', b'*', comment @ ..] => {
-                let Some(length) = comment.windows(2).position(|end| end == b"*/") else {
-                    return false;
-                };
-                length + 4
-            }
-            [b'/', b'/', comment @ ..] => {
-                comment.iter().take_while(|byte| **byte != b'\n').count() + 2
-            }
-            // The end of a type is not known here.
-            _ => return rest.starts_with(b"as ") || rest.starts_with(b"satisfies "),
-        };
-        rest = &rest[length..];
-    }
-    true
-}
-
-#[derive(Clone, Copy)]
-enum PureCandidate {
-    Call(CallExpression),
-    New(NewExpression),
-}
-
-impl PureCandidate {
-    fn span(self, ast: &Ast<'_>) -> Span {
-        match self {
-            Self::Call(call) => ast.span(call.node_id()),
-            Self::New(new_expr) => ast.span(new_expr.node_id()),
-        }
-    }
-}
-
-/// Collects the outermost call or `new` expression that starts at each position
-/// in a tree.
+/// The outermost invocation at each starting offset, in tree rather than arena order.
 struct PureCandidates<'a, 'b> {
     ast: &'b Ast<'a>,
-    candidates: FxHashMap<u32, PureCandidate>,
-    /// Calls in the middle of an optional chain, as `a?.b()` in
-    /// `a?.b().c`, found before they are entered. The parentheses that the
-    /// code generator prints around a marked call would end the chain. A
-    /// call before the first `?.`, as `a()` in `a()?.b`, is not one of them.
+    candidates: FxHashMap<u32, NodeId>,
     chained: FxHashSet<NodeId>,
 }
 
@@ -188,7 +95,59 @@ impl PureCandidates<'_, '_> {
         NodeKind::ChainExpression,
         NodeKind::CallExpression,
         NodeKind::NewExpression,
+        NodeKind::TaggedTemplateExpression,
     ]);
+
+    fn target(&self, source: &str, mut rest: &str) -> Option<NodeId> {
+        let mut parens = 0;
+        loop {
+            let offset = (source.len() - rest.len()) as u32;
+            // Stripped parentheses must enclose the invocation, not a sequence
+            // or member access that merely begins with it.
+            if let Some(&id) = self.candidates.get(&offset)
+                && (parens == 0 || hold_only(source.get(self.ast.span(id).end as usize..)?, parens))
+            {
+                return Some(id);
+            }
+            rest = skip_trivia(rest.strip_prefix('(')?);
+            parens += 1;
+        }
+    }
+}
+
+/// Whether the enclosing parentheses hold only the expression, apart from
+/// trivia and TypeScript suffixes such as `(f()!)` or `(f() as T)`.
+fn hold_only(mut rest: &str, mut parentheses: u32) -> bool {
+    while parentheses > 0 {
+        rest = skip_trivia(rest);
+        if let Some(tail) = rest.strip_prefix(')') {
+            rest = tail;
+            parentheses -= 1;
+        } else if let Some(tail) = rest.strip_prefix('!')
+            && !tail.starts_with('=')
+        {
+            rest = tail;
+        } else {
+            // The end of a type is not known here.
+            return rest.starts_with("as ") || rest.starts_with("satisfies ");
+        }
+    }
+    true
+}
+
+fn skip_trivia(mut s: &str) -> &str {
+    loop {
+        s = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if let Some(comment) = s.strip_prefix("/*") {
+            s = comment.split_once("*/").map_or("", |(_, rest)| rest);
+        } else if let Some(comment) = s.strip_prefix("//") {
+            s = comment
+                .find(['\r', '\n', '\u{2028}', '\u{2029}'])
+                .map_or("", |i| &comment[i..]);
+        } else {
+            return s;
+        }
+    }
 }
 
 impl NodeVisitor for PureCandidates<'_, '_> {
@@ -196,6 +155,7 @@ impl NodeVisitor for PureCandidates<'_, '_> {
         let ast = self.ast;
         match ast.kind_data(node) {
             NodeKindData::ChainExpression(chain) => {
+                // Parenthesizing a call in the middle of a chain would end it.
                 let mut expr = chain.expression(ast);
                 // The calls that no `?.` comes before yet.
                 let mut calls = Vec::new();
@@ -215,20 +175,13 @@ impl NodeVisitor for PureCandidates<'_, '_> {
                         calls.push(call.node_id());
                     }
                 }
+                return WalkAction::Continue;
             }
-            // A call is entered before the calls in its callee.
-            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
-                self.candidates
-                    .entry(ast.span(call.node_id()).start)
-                    .or_insert(PureCandidate::Call(call));
-            }
-            NodeKindData::NewExpression(new_expr) => {
-                self.candidates
-                    .entry(ast.span(new_expr.node_id()).start)
-                    .or_insert(PureCandidate::New(new_expr));
-            }
-            _ => {}
+            NodeKindData::CallExpression(_) if !self.chained.contains(&node) => {}
+            NodeKindData::TaggedTemplateExpression(_) | NodeKindData::NewExpression(_) => {}
+            _ => return WalkAction::Continue,
         }
+        self.candidates.entry(ast.span(node).start).or_insert(node);
         WalkAction::Continue
     }
 }
@@ -272,7 +225,9 @@ fn annotated_expression(
         .iter()
         .filter(|byte| **byte == b'(')
         .count() as u32;
-    hold_only(source, span.end, parentheses)
+    ast.source()
+        .get(span.end as usize..)
+        .is_some_and(|rest| hold_only(rest, parentheses))
 }
 
 /// Whether a pure or no-side-effects annotation comes right before `start`.

@@ -60,7 +60,7 @@ fn compile(ctx: &mut AstCtx, options: PluginOptions) -> Result<TransformResult, 
     // SAFETY: Scope and node handles are all read from this model's own AST.
     let model_ast = unsafe { model.ctx().ast() };
     let scope = scope::scope_info(model_ast, model.semantic());
-    let free_names = free_reference_names(model_ast, model.semantic(), &scope);
+    let free_names = free_reference_names(model_ast, model.semantic());
     let is_module = model_ast.is_module();
     let program_require_bound = scope.scopes[scope.program_scope.0 as usize]
         .bindings
@@ -254,15 +254,13 @@ fn is_member_expression(expr: swc_next_ecma_ast::Expr, ast: &Ast) -> bool {
 fn free_reference_names(
     ast: &Ast,
     semantic: &swc_next_ecma_semantic::Semantic,
-    scope: &react_compiler_ast::scope::ScopeInfo,
 ) -> rustc_hash::FxHashSet<String> {
     let mut names = rustc_hash::FxHashSet::default();
     for entry in semantic.iter_references() {
         let reference = entry.reference;
-        if scope
-            .ref_node_id_to_binding
-            .contains_key(&reference.node.raw())
-        {
+        // The compiler's value-only scope omits type-only bindings. A
+        // reference resolved by the semantic model is still bound.
+        if reference.symbol.is_some() {
             continue;
         }
         let name = match ast.kind_data(reference.node) {

@@ -3234,6 +3234,7 @@ pub(super) fn validate_fields(
                 true,
             )?;
             input.node(Field::Extra(1usize), &[NodeKind::TemplateLiteral], false)?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::NewExpression => {
             input.extra(4usize, 3usize)?;

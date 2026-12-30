@@ -33,7 +33,7 @@ use super::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_run_code},
     order::TreeOrder,
     statements,
     value::{Value, skip_parentheses},
@@ -1709,7 +1709,11 @@ impl Compressor {
             }
         }
         let collapse = &self.candidates.collapse;
-        let strict = may_have_side_effects(ast, init);
+        let strict = if self.options.side_effects {
+            may_have_side_effects(ast, init)
+        } else {
+            may_run_code(ast, init)
+        };
         let callee = !is_member(ast, init)
             && (collapse.dynamic.is_known_empty()
                 || !collapse
@@ -2525,15 +2529,24 @@ impl Compressor {
                     return Walk::Dirty;
                 }
                 let callee = call.callee(ast);
-                // A `super` call evaluates its arguments first.
-                if ast.node_kind(callee.node_id()) != NodeKind::Super {
+                // Dropping a PURE invocation keeps its arguments but discards
+                // its entire callee. Never move effects into that subtree.
+                if search.strict && call.pure(ast) {
+                    maybe!(callee);
+                } else if ast.node_kind(callee.node_id()) != NodeKind::Super {
+                    // A `super` call evaluates its arguments first.
                     visit!(call_callee callee, new => call.set_callee(ast, new));
                 }
                 arguments!(call.arguments(ast));
                 return Walk::Dirty;
             }
             ExprData::NewExpression(new_expression) => {
-                visit!(new_expression.callee(ast), new => new_expression.set_callee(ast, new));
+                let callee = new_expression.callee(ast);
+                if search.strict && new_expression.pure(ast) {
+                    maybe!(callee);
+                } else {
+                    visit!(callee, new => new_expression.set_callee(ast, new));
+                }
                 arguments!(new_expression.arguments(ast));
                 return Walk::Dirty;
             }
@@ -2572,7 +2585,11 @@ impl Compressor {
             }
             ExprData::TaggedTemplateExpression(tagged) => {
                 let tag = tagged.tag(ast);
-                visit!(callee tag, new => tagged.set_tag(ast, new));
+                if search.strict && tagged.pure(ast) {
+                    maybe!(tag);
+                } else {
+                    visit!(callee tag, new => tagged.set_tag(ast, new));
+                }
                 let expressions = tagged.quasi(ast).expressions(ast);
                 for id in expressions.iter() {
                     let item = ast.get_node_in_sub_range(id);
