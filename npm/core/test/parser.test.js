@@ -845,6 +845,8 @@ test("parseSync semantic captures enum member binding names", () => {
     assert.equal(enumScope?.getOwnBinding("A"), semantic.bindingOf(members[0]));
     assert.equal(enumScope?.getOwnBinding("B"), semantic.bindingOf(members[1]));
     assert.equal(enumScope?.getOwnBinding("foo-bar"), semantic.bindingOf(members[2]));
+    assert.equal(enumScope?.getOwnBinding(""), semantic.bindingOf(members[5]));
+    assert.equal(enumScope?.hasOwnBinding(""), true);
 
     // Mutating member.id.name must not change the captured snapshot binding name.
     members[0].id.name = "Renamed";

@@ -214,15 +214,15 @@ class ScopeView {
   get bindings() {
     if (this.#bindings === null) {
       const raw = this.#semantic.raw;
+      const nodeNames = this.#semantic.nodeNames;
       const symbolIds = raw.scopeSymbols(this.#id);
       const map = new Map();
       for (let i = 0; i < symbolIds.length; i++) {
         const symId = symbolIds[i];
         if (!raw.symbolVisibleIn(symId, ReferenceSpace.Value)) continue;
-        const binding = this.#semantic.getBinding(symId);
-        const name = binding.name;
-        if (name.length > 0 && !map.has(name)) {
-          map.set(name, binding);
+        const name = nodeNames[raw.declNode(raw.symbolPrimaryDeclaration(symId))];
+        if (name !== undefined && !map.has(name)) {
+          map.set(name, this.#semantic.getBinding(symId));
         }
       }
       this.#bindings = map;
