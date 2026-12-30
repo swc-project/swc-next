@@ -57,16 +57,27 @@ interface Semantic<TNode = Node> {
 | Member | Behavior |
 | --- | --- |
 | `rootScope` | Top-level program `Scope`. |
-| `parentOf(node)` | Returns the parent AST node containing `node`, or `null` for the root program or unrelated nodes. |
+| `parentOf(node)` | Returns the parent AST node containing `node`, or `null` for the root program or unrelated nodes. (JavaScript plugins use `ctx.parent` and `ctx.ancestors()` instead.) |
 | `scopeOf(node)` | Returns the `Scope` created directly by `node`, or `null` if `node` does not create a scope. |
-| `bindingOf(node)` | Returns the `Binding` declared or referenced by an `Identifier` / `JSXIdentifier`, or `null` for unresolved globals, property names, or newly created nodes. |
-| `declarationOf(node)` | Returns per-declaration metadata (`BindingDeclaration`) for a declaration AST node (such as an entry of `binding.declarations` or `ref.declarations`), or `null` for reference sites, non-declarations, or newly created nodes. |
 | `referenceOf(node)` | Returns the `Reference` for a reference `Identifier` / `JSXIdentifier`, or `null` for declarations, property names, labels, or newly created nodes. |
+| `bindingOf(node)` | Returns the `Binding` for a declaration node (`Identifier` / `TSEnumMember`) or resolved reference (`Identifier` / `JSXIdentifier`), or `null` for unresolved globals, property names, or newly created nodes. |
+| `declarationOf(node)` | Returns per-declaration metadata (`BindingDeclaration`) for a declaration node (such as an entry of `binding.declarations` or `ref.declarations`), or `null` otherwise. |
 | `scopes`, `bindings`, `references` | Lazily materialized arrays of all scopes, bindings, and references in the file. |
+
+```js
+import { parseSync } from "@swc-next/core";
+
+const { semantic } = parseSync("import { log } from 'logger'; log('hi');", {
+  semantic: true,
+});
+
+const ref = semantic.rootScope.getOwnBinding("log").references[0];
+semantic.parentOf(ref.node)?.type; // "CallExpression"
+```
 
 ## Scope
 
-Represents a lexical scope in the file. Value-space lookup methods only search value bindings (skipping TypeScript type-only bindings):
+Represents a lexical scope in the file. Lookup methods (`bindings`, `getBinding`, `getOwnBinding`) only search lexical value-space declarations along the parent chain — they skip TypeScript type-only bindings and do not project members across merged `enum` or `namespace` blocks (use `bindingOf` or `referenceOf` for fully resolved references):
 
 ```ts
 type ScopeKind =
@@ -161,15 +172,15 @@ interface Binding<TNode = Node> {
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Immutable original identifier spelling captured at snapshot time. |
-| `kind` | Coarse declaration kind. |
-| `node` | Primary declaration `Identifier` AST node. |
+| `name` | Immutable original binding name captured at snapshot time (does not change if the AST node is renamed). |
+| `kind` | Coarse declaration kind. Preserves `"import"` for `import type` and `"namespace"` for type-only namespaces; for merged declarations, inspect each site with `declarationOf(node).kind`. |
+| `node` | Primary declaration AST node (typically an `Identifier`, or `TSEnumMember` for enum members). |
 | `declarations` | All declaration AST nodes contributing to this binding in source order (such as TypeScript overloads or merged declarations). |
 | `scope` | Scope owning the primary declaration. |
 | `references` | All resolved references targeting this binding in source order. |
 | `isReferenced` | `true` when `references.length > 0`. |
 | `isConstant` | `true` when the binding has no write references and at most one runtime value declaration. |
-| `isValue` | `true` when visible in value space (including ambient declarations such as `declare const`). |
+| `isValue` | `true` when visible in value space (including ambient declarations such as `declare const`; check `declarationOf(node)?.isAmbient` to exclude them). |
 | `isType` | `true` when visible in TypeScript type space. |
 | `isNamespace` | `true` when visible in TypeScript namespace space. |
 
@@ -177,7 +188,7 @@ interface Binding<TNode = Node> {
 import { parseSync } from "@swc-next/core";
 
 const { semantic } = parseSync(
-  "type Id = number; let count: Id = 0; count += 1; const unused = 42;",
+  'import type { Props } from "./types"; let count = 0; count += 1; namespace Utils { export type ID = string; }',
   { lang: "ts", semantic: true },
 );
 
@@ -187,19 +198,21 @@ count.isReferenced; // true
 count.isConstant; // false (reassigned by `count += 1`)
 count.isValue; // true
 
-const unused = semantic.rootScope.getOwnBinding("unused");
-unused.isReferenced; // false
-unused.isConstant; // true
+const props = semantic.bindings.find((b) => b.name === "Props");
+props.kind; // "import"
+props.isValue; // false
+props.isType; // true
+props.isNamespace; // true
 
-const idType = semantic.bindings.find((b) => b.name === "Id");
-idType.kind; // "type"
-idType.isValue; // false
-idType.isType; // true
+const utils = semantic.bindings.find((b) => b.name === "Utils");
+utils.kind; // "namespace"
+utils.isValue; // false
+utils.isNamespace; // true
 ```
 
 ## BindingDeclaration
 
-Represents per-declaration metadata for a single declaration site (returned by `semantic.declarationOf(node)` or `ctx.declarationOf(node)`). Useful when a binding has merged TypeScript declarations or overloads whose individual declarations differ in `kind`, space visibility, or ambient status:
+Per-declaration metadata for a single declaration node, returned by `semantic.declarationOf(node)` or `ctx.declarationOf(node)`. Use it when a binding has merged declarations or overloads whose individual declarations differ in `kind`, space visibility, or ambient status:
 
 ```ts
 interface BindingDeclaration<TNode = Node> {
@@ -214,29 +227,49 @@ interface BindingDeclaration<TNode = Node> {
 
 | Field | Meaning |
 | --- | --- |
-| `node` | Declaration AST node (identical to the corresponding entry in `binding.declarations`). |
+| `node` | Declaration AST node (same object as the corresponding entry in `binding.declarations`). |
 | `kind` | Coarse declaration kind of this specific declaration site. |
 | `isValue` | `true` when this declaration is visible in value space (including ambient declarations such as `declare const`). |
 | `isType` | `true` when this declaration is visible in TypeScript type space. |
 | `isNamespace` | `true` when this declaration is visible in TypeScript namespace space. |
-| `isAmbient` | `true` when this declaration is ambient or declaration-only in the semantic model: declarations inside `declare` / `.d.ts` contexts and bodyless TypeScript function overload signatures (`TSDeclareFunction`, even without an explicit `declare` keyword). |
+| `isAmbient` | `true` for ambient declarations (`declare` or `.d.ts`) and bodyless TypeScript function overload signatures (such as `function f(x: string): void;`). `false` for regular declarations, including non-ambient `type` and `interface` declarations. |
 
 ```js
 import { parseSync } from "@swc-next/core";
 
 const { semantic } = parseSync(
-  "function format(x: string): void; function format(x: unknown) {}",
+  [
+    "function format(x: string): void;",
+    "function format(x: unknown) {}",
+    "declare const Config: { debug: boolean };",
+    "type Config = typeof Config;",
+  ].join("\n"),
   { lang: "ts", semantic: true },
 );
 
-const binding = semantic.rootScope.getOwnBinding("format");
-binding.declarations.map((node) => {
-  const decl = semantic.declarationOf(node);
-  return { kind: decl.kind, isValue: decl.isValue, isAmbient: decl.isAmbient };
-});
+const inspect = (name) =>
+  semantic.bindings
+    .find((b) => b.name === name)
+    .declarations.map((node) => {
+      const decl = semantic.declarationOf(node);
+      return {
+        kind: decl.kind,
+        isValue: decl.isValue,
+        isType: decl.isType,
+        isAmbient: decl.isAmbient,
+      };
+    });
+
+inspect("format");
 // [
-//   { kind: "function", isValue: true, isAmbient: true  },
-//   { kind: "function", isValue: true, isAmbient: false },
+//   { kind: "function", isValue: true, isType: false, isAmbient: true  },
+//   { kind: "function", isValue: true, isType: false, isAmbient: false },
+// ]
+
+inspect("Config");
+// [
+//   { kind: "const", isValue: true,  isType: false, isAmbient: true  },
+//   { kind: "type",  isValue: false, isType: true,  isAmbient: false },
 // ]
 ```
 
@@ -264,11 +297,18 @@ interface Reference<TNode = Node> {
 | `node` | Referencing `Identifier` / `JSXIdentifier` AST node. |
 | `scope` | Enclosing lexical scope of the reference. |
 | `binding` | Resolved `Binding`, or `null` when unresolved (such as a global reference). |
-| `declarations` | Declaration AST nodes of `binding` targeted by this reference in source order (empty when unresolved). Disambiguates merged TypeScript declarations by the reference's target space. |
+| `declarations` | Declaration AST nodes of `binding` targeted by this reference in source order (empty when unresolved). For merged TypeScript declarations, narrows `binding.declarations` to those visible in this reference's `space`. |
 | `isRead` | `true` when evaluating this reference reads the binding. |
 | `isWrite` | `true` when evaluating this reference writes to the binding. |
-| `isType` | `true` when this reference is type-only (erased with TypeScript types, such as `: T`, `typeof x`, or `export type { x }`). |
-| `space` | Target declaration space accessed by this reference (`"value"`, `"type"`, `"namespace"`, or `"any"`), orthogonal to `isType` and `isRead`/`isWrite`. |
+| `isType` | `true` when this reference is type-only (erased with TypeScript types, such as `: T`, `typeof x`, `export type { x }`, or references inside `declare` contexts). |
+| `space` | Target declaration space accessed by this reference, independent of `isType` and `isRead`/`isWrite`. |
+
+| `space` | Typical syntax | `isType` |
+| --- | --- | --- |
+| `"value"` | `f(x)`, `delete x` (`isRead: false, isWrite: false`) / `typeof x`, `declare class B extends A {}` | `false` / `true` |
+| `"type"` | `let a: T`, `interface B extends T {}` | `true` |
+| `"namespace"` | `import A = N.M` / `let b: N.T`, `import type A = N.M` | `false` / `true` |
+| `"any"` | `export { X }` / `export type { X }` (targets all declarations of `X`) | `false` / `true` |
 
 ```js
 import { parseSync } from "@swc-next/core";
@@ -286,5 +326,39 @@ semantic.references.map((ref) => ({
 // [
 //   { name: "total", resolved: true,  read: true, write: true  },
 //   { name: "step",  resolved: false, read: true, write: false },
+// ]
+```
+
+With merged TypeScript declarations, `space`, `isType`, and `declarations` distinguish which declaration each reference targets:
+
+```js
+import { parseSync } from "@swc-next/core";
+
+const { semantic } = parseSync(
+  [
+    "const Shape = 1;",
+    "type Shape = string;",
+    "namespace Shape { export type Point = 1; }",
+    "f(Shape);",
+    "let a: Shape;",
+    "let b: Shape.Point;",
+    "let c: typeof Shape;",
+    "export type { Shape };",
+  ].join("\n"),
+  { lang: "ts", semantic: true },
+);
+
+const shape = semantic.bindings.find((b) => b.name === "Shape");
+shape.references.map((ref) => ({
+  space: ref.space,
+  isType: ref.isType,
+  declKinds: ref.declarations.map((d) => semantic.declarationOf(d).kind),
+}));
+// [
+//   { space: "value",     isType: false, declKinds: ["const"] },
+//   { space: "type",      isType: true,  declKinds: ["type"] },
+//   { space: "namespace", isType: true,  declKinds: ["namespace"] },
+//   { space: "value",     isType: true,  declKinds: ["const"] },
+//   { space: "any",       isType: true,  declKinds: ["const", "type", "namespace"] },
 // ]
 ```

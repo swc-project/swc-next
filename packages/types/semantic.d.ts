@@ -23,7 +23,13 @@ export type BindingKind =
   | "namespace"
   | "type";
 
-/** Target declaration space accessed by an identifier reference. */
+/**
+ * Target declaration space accessed by an identifier reference:
+ * - `"value"`: value expressions, `typeof x` queries, and ambient value positions
+ * - `"type"`: type positions (e.g. `: T`)
+ * - `"namespace"`: qualified name prefixes (e.g. `N.T`) and `import A = N.M`
+ * - `"any"`: space-agnostic references (e.g. `export { X }`, `export type { X }`)
+ */
 export type ReferenceSpace = "value" | "type" | "namespace" | "any";
 
 /** Per-declaration metadata for a single declaration site of a binding. */
@@ -39,11 +45,10 @@ export interface BindingDeclaration<TNode = Node> {
   /** Whether this declaration is visible in TypeScript namespace space. */
   readonly isNamespace: boolean;
   /**
-   * Whether this declaration is ambient or declaration-only in the semantic model.
+   * Whether this declaration is ambient (`declare` or `.d.ts`) or a bodyless
+   * TypeScript function overload signature (e.g. `function f(x: string): void;`).
    *
-   * True for declarations inside `declare` blocks / `.d.ts` files and for
-   * bodyless TypeScript function overload signatures (`TSDeclareFunction`,
-   * even without an explicit `declare` keyword).
+   * `false` for regular declarations, including non-ambient `type` and `interface` declarations.
    */
   readonly isAmbient: boolean;
 }
@@ -64,17 +69,17 @@ export interface Reference<TNode = Node> {
   readonly isWrite: boolean;
   /** Whether this reference is type-only (erased with TypeScript types, e.g. `: T`, `typeof x`, `export type { x }`). */
   readonly isType: boolean;
-  /** Target declaration space accessed by this reference, orthogonal to `isType` and `isRead`/`isWrite`. */
+  /** Target declaration space accessed by this reference, independent of `isType` and `isRead`/`isWrite`. */
   readonly space: ReferenceSpace;
 }
 
 /** A declared binding in the semantic model. */
 export interface Binding<TNode = Node> {
-  /** Immutable original identifier spelling captured at snapshot time. */
+  /** Immutable original binding name captured at snapshot time. */
   readonly name: string;
   /** Coarse declaration kind of this binding. */
   readonly kind: BindingKind;
-  /** Primary declaration `Identifier` AST node. */
+  /** Primary declaration AST node (typically an `Identifier`, or `TSEnumMember` for enum members). */
   readonly node: TNode | undefined;
   /** All declaration AST nodes contributing to this binding in source order (e.g. TS overloads or merged declarations). */
   readonly declarations: readonly TNode[];
@@ -86,7 +91,7 @@ export interface Binding<TNode = Node> {
   readonly isReferenced: boolean;
   /** Whether this binding has no write references and at most one runtime value declaration. */
   readonly isConstant: boolean;
-  /** Whether this binding is visible in value space (including ambient declarations such as `declare const`). */
+  /** Whether this binding is visible in value space (including ambient declarations; check `declarationOf(node)?.isAmbient` to exclude them). */
   readonly isValue: boolean;
   /** Whether this binding is visible in TypeScript type space. */
   readonly isType: boolean;
