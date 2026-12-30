@@ -64,6 +64,41 @@ The job summary and the `paired-walltime-<arch>` artifact contain the results. A
 `-f targets=all` or `-f rounds=<even number>` to change the targets or the number of
 rounds. The workflow must exist on the default branch before it can be dispatched.
 
+## Memory allocations
+
+`cargo allocs` runs the [same cases](src/workloads.rs) as Gungraun and writes
+JSON to standard output. Each case runs in a fresh process without Valgrind.
+Only the benchmark thread is measured. Argument setup and destruction of
+the returned value are outside the measurement.
+
+```sh
+cargo allocs
+cargo allocs -- parser::bench_javascript::three
+```
+
+The [Profile Performance workflow](../../.github/workflows/profile-perf.yml)
+caches measurements for each `main` commit. The job summary and PR comment
+show heap and arena allocation counts beside instruction counts. Both counts
+exclude reallocations. A zero means no allocations were observed. A dash
+marks an unavailable measurement, including a revision that predates the
+allocation runner.
+
+Within each group, a change of at least 1% in instructions, heap allocations
+or arena allocations keeps the row visible. Smaller changes and unchanged
+rows are collapsed. Both tables sort by the absolute difference in raw
+instruction counts (Ir), largest first. If every row is below 1%, the
+whole table is collapsed. New and removed cases stay visible.
+
+The peak table compares the largest increase in live heap bytes above the
+start of each case or part, even when its counts are unchanged. It lists up
+to 20 changes by absolute byte difference. Heap metrics exclude arena
+backing chunks. Process RSS and allocations on other threads are outside
+the measurement.
+
+Metric changes do not fail CI. The artifact retains both revisions' JSON
+for 90 days, including reallocation counts, heap bytes allocated (including
+growth) and arena bytes in use at reset or drop.
+
 ## Instructions and profiles
 
 On Linux with Valgrind and the `gungraun-runner` version matching the workspace's
@@ -85,7 +120,7 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::trans
 cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
-The parser and formatter groups share [language filters](benches/gungraun.rs).
+The parser and formatter groups share [language filters](src/workloads.rs).
 For Markdown, both runners measure the same default source formatter,
 including parsing, embedded languages, layout and printing. The parser
 group measures event parsing separately. Use `bench_json*` to select both

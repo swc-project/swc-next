@@ -142,7 +142,7 @@ macro_rules! multi_index_vec {
                 .min(max_len);
 
                 let new_layout = Self::compute_layout(new_cap);
-                let new_base = self.allocator.alloc_layout(new_layout).as_ptr();
+                let new_base = self.allocator.alloc_buffer(new_layout, self.cap).as_ptr();
                 let old_len = self.len as usize;
                 let mut layout = ::core::alloc::Layout::new::<()>();
 

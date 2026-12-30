@@ -5,6 +5,8 @@ use allocator_api2::alloc::{AllocError, Allocator};
 unsafe impl Allocator for crate::Allocator {
     #[inline]
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+        #[cfg(feature = "track_allocations")]
+        let _op = crate::tracking::allocate();
         Allocator::allocate(&&self.arena, layout)
     }
 
@@ -20,6 +22,8 @@ unsafe impl Allocator for crate::Allocator {
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
+        #[cfg(feature = "track_allocations")]
+        let _op = crate::tracking::resize();
         unsafe { Allocator::shrink(&&self.arena, ptr, old_layout, new_layout) }
     }
 
@@ -30,6 +34,8 @@ unsafe impl Allocator for crate::Allocator {
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
+        #[cfg(feature = "track_allocations")]
+        let _op = crate::tracking::resize();
         unsafe { Allocator::grow(&&self.arena, ptr, old_layout, new_layout) }
     }
 
@@ -40,6 +46,8 @@ unsafe impl Allocator for crate::Allocator {
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
+        #[cfg(feature = "track_allocations")]
+        let _op = crate::tracking::resize();
         unsafe { Allocator::grow_zeroed(&&self.arena, ptr, old_layout, new_layout) }
     }
 }

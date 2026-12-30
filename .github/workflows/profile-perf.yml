@@ -1,7 +1,7 @@
 name: Profile Performance
 
-# Builds base and head and runs the Gungraun benchmarks in one x86_64 job to
-# compare instruction counts. Wall time runs in the CodSpeed workflow.
+# Compare instruction counts and memory allocations on the same x86_64 runner.
+# The allocation benchmark runs separately so it cannot affect instruction counts.
 
 on:
   push:
@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   warm-base:
-    name: Build base Gungraun cache
+    name: Build base performance cache
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -74,12 +74,16 @@ jobs:
           restore-keys: |
             gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache base Gungraun baseline
+      - name: Cache base measurements
         id: cache-base-baseline
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/gungraun-base-cache
-          key: profile-perf-gungraun-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ github.sha }}
+          path: ${{ runner.temp }}/performance-base-cache
+          key: profile-perf-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ github.sha }}
+
+      - name: Measure base allocations
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
+        run: cargo allocs > "$RUNNER_TEMP/allocations-base.json"
 
       - name: Build and save base Gungraun baseline
         if: steps.cache-base-baseline.outputs.cache-hit != 'true'
@@ -109,14 +113,14 @@ jobs:
             --callgrind-metrics=Ir \
             --save-baseline=base 2>&1 | tee "$RUNNER_TEMP/gungraun-base.txt"
 
-          cache_dir="$RUNNER_TEMP/gungraun-base-cache"
+          cache_dir="$RUNNER_TEMP/performance-base-cache"
           rm -rf "$cache_dir"
           mkdir -p "$cache_dir"
           cp -a "$RUNNER_TEMP/gungraun" "$cache_dir/gungraun"
-          cp "$RUNNER_TEMP/gungraun-base.txt" "$cache_dir/gungraun-base.txt"
+          cp "$RUNNER_TEMP/gungraun-base.txt" "$RUNNER_TEMP/allocations-base.json" "$cache_dir/"
 
   gungraun:
-    name: Measure Gungraun instruction counts
+    name: Measure instruction counts and allocations
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -228,16 +232,25 @@ jobs:
           restore-keys: |
             gungraun-runner-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache base Gungraun baseline
+      - name: Cache base measurements
         id: cache-base-baseline
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/gungraun-base-cache
-          key: profile-perf-gungraun-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ steps.revisions.outputs.base-sha }}
+          path: ${{ runner.temp }}/performance-base-cache
+          key: profile-perf-baseline-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.toolchain.outputs.runner-version }}-${{ steps.valgrind.outputs.cache-key }}-${{ steps.revisions.outputs.base-sha }}
 
       - name: Check out base
         if: steps.cache-base-baseline.outputs.cache-hit != 'true'
         run: git checkout --detach "$BASE_SHA"
+
+      - name: Measure base allocations
+        if: steps.cache-base-baseline.outputs.cache-hit != 'true'
+        run: |
+          # Older revisions predate the allocation benchmark.
+          if [[ -f tasks/benchmark/examples/allocations/main.rs ]]
+          then
+            cargo allocs > "$RUNNER_TEMP/allocations-base.json"
+          fi
 
       - name: Build base Gungraun benchmark
         id: gungraun-base
@@ -262,6 +275,16 @@ jobs:
       - name: Check out head
         if: steps.cache-base-baseline.outputs.cache-hit != 'true'
         run: git checkout --detach "$HEAD_SHA"
+
+      - name: Measure head allocations
+        run: |
+          # A manual run can also select an older revision for head.
+          if [[ ! -f tasks/benchmark/examples/allocations/main.rs ]]
+          then
+            exit 0
+          fi
+          cargo test --locked -p benchmark --features allocations --example allocations --profile allocations
+          cargo allocs > "$RUNNER_TEMP/allocations-head.json"
 
       - name: Build head Gungraun benchmark
         id: gungraun-head
@@ -288,8 +311,12 @@ jobs:
         if: steps.cache-base-baseline.outputs.cache-hit == 'true'
         run: |
           rm -rf "$RUNNER_TEMP/gungraun"
-          cp -a "$RUNNER_TEMP/gungraun-base-cache/gungraun" "$RUNNER_TEMP/gungraun"
-          cp "$RUNNER_TEMP/gungraun-base-cache/gungraun-base.txt" "$RUNNER_TEMP/gungraun-base.txt"
+          cache_dir="$RUNNER_TEMP/performance-base-cache"
+          cp -a "$cache_dir/gungraun" "$cache_dir/gungraun-base.txt" "$RUNNER_TEMP/"
+          if [[ -f "$cache_dir/allocations-base.json" ]]
+          then
+            cp "$cache_dir/allocations-base.json" "$RUNNER_TEMP/"
+          fi
 
       - name: Save base Gungraun benchmark
         if: steps.cache-base-baseline.outputs.cache-hit != 'true'
@@ -312,11 +339,15 @@ jobs:
 
           if [[ -z "$BENCHMARK_FILTER" ]]
           then
-            cache_dir="$RUNNER_TEMP/gungraun-base-cache"
+            cache_dir="$RUNNER_TEMP/performance-base-cache"
             rm -rf "$cache_dir"
             mkdir -p "$cache_dir"
             cp -a "$RUNNER_TEMP/gungraun" "$cache_dir/gungraun"
-            cp "$RUNNER_TEMP/gungraun-base.txt" "$cache_dir/gungraun-base.txt"
+            cp "$RUNNER_TEMP/gungraun-base.txt" "$cache_dir/"
+            if [[ -f "$RUNNER_TEMP/allocations-base.json" ]]
+            then
+              cp "$RUNNER_TEMP/allocations-base.json" "$cache_dir/"
+            fi
           fi
 
       - name: Compare head Gungraun benchmark
@@ -342,7 +373,7 @@ jobs:
           benchmark_status="${PIPESTATUS[0]}"
 
           node "$RUNNER_TEMP/render-gungraun-summary.mjs" \
-            "$RUNNER_TEMP/gungraun" > "$summary"
+            "$RUNNER_TEMP/gungraun" "$RUNNER_TEMP" > "$summary"
           summary_status="$?"
           set -e
 
@@ -356,7 +387,7 @@ jobs:
           fi
 
           {
-            echo "## Gungraun benchmark diff"
+            echo "## Performance benchmark diff"
             echo
             cat "$RUNNER_TEMP/gungraun-revisions.txt"
             echo
@@ -503,6 +534,8 @@ jobs:
             ${{ runner.temp }}/gungraun-diff.txt
             ${{ runner.temp }}/gungraun-summary.md
             ${{ runner.temp }}/gungraun-metadata.json
+            ${{ runner.temp }}/allocations-base.json
+            ${{ runner.temp }}/allocations-head.json
           if-no-files-found: error
           retention-days: 90
           compression-level: 6
@@ -515,9 +548,9 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload-valgrind.outputs.artifact-url }}
         run: |
           {
-            echo "### Valgrind analysis artifact"
+            echo "### Performance artifact"
             echo
-            echo "[Download the raw Gungraun and Valgrind data]($ARTIFACT_URL) (retained for 90 days)."
+            echo "[Download the raw benchmark data]($ARTIFACT_URL) (retained for 90 days)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The comment jobs post this body, so this job never gets a write token.
@@ -534,7 +567,7 @@ jobs:
           if [[ -f "$report" ]]
           then
             {
-              echo '## Gungraun benchmark diff'
+              echo '## Performance benchmark diff'
               echo
               cat "$RUNNER_TEMP/gungraun-revisions.txt"
               echo
@@ -542,7 +575,7 @@ jobs:
               echo
               if [[ -n "$ARTIFACT_URL" ]]
               then
-                echo "[Download the raw Gungraun and Valgrind data]($ARTIFACT_URL) (retained for 90 days)."
+                echo "[Download the raw benchmark data]($ARTIFACT_URL) (retained for 90 days)."
                 echo
               fi
               if [[ -s "$summary" ]]
@@ -550,13 +583,19 @@ jobs:
                 cat "$summary"
                 echo
               fi
-              echo '<details>'
-              echo '<summary>Benchmark results</summary>'
-              echo
-              echo '```text'
-              cat "$report"
-              echo '```'
-              echo '</details>'
+              # Keep the tables when the raw log would overflow the PR comment.
+              if [[ -s "$summary" ]] && (( $(wc -c < "$summary") + $(wc -c < "$report") > 63000 ))
+              then
+                echo 'The full Gungraun output is available in the job summary.'
+              else
+                echo '<details>'
+                echo '<summary>Gungraun output</summary>'
+                echo
+                echo '```text'
+                cat "$report"
+                echo '```'
+                echo '</details>'
+              fi
             } > "$comments/gungraun.md"
           fi
 

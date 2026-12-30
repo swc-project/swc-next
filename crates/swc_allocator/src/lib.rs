@@ -5,6 +5,9 @@ pub mod boxed;
 pub mod hash_map;
 pub mod hash_set;
 pub mod hash_table;
+#[cfg(feature = "track_allocations")]
+#[doc(hidden)]
+pub mod tracking;
 pub mod vec;
 pub mod wtf8;
 
@@ -47,6 +50,8 @@ impl<'a> CloneIn<'a> for &[u8] {
     type Cloned = &'a [u8];
 
     fn clone_in(&self, allocator: &'a Allocator) -> Self::Cloned {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::allocate();
         allocator.arena.alloc_slice_copy(self)
     }
 }
@@ -192,6 +197,8 @@ impl Allocator {
 
     #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     pub fn reset(&mut self) {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::release(self);
         self.arena.reset();
     }
 
@@ -201,17 +208,35 @@ impl Allocator {
     }
 
     pub fn alloc<T>(&self, value: T) -> &mut T {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::allocate();
         self.arena.alloc(value)
     }
 
     pub fn alloc_str(&self, s: &str) -> &str {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::allocate();
         self.arena.alloc_str(s)
     }
 
     /// Allocates uninitialized storage with the requested layout.
     #[doc(hidden)]
     pub fn alloc_layout(&self, layout: Layout) -> NonNull<u8> {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::allocate();
         self.arena.alloc_layout(layout)
+    }
+
+    /// `multi_index_vec!` expands in other crates. Keep the feature check here.
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn alloc_buffer(&self, layout: Layout, _old_capacity: u32) -> NonNull<u8> {
+        #[cfg(feature = "track_allocations")]
+        if _old_capacity != 0 {
+            let _op = tracking::resize();
+            return self.arena.alloc_layout(layout);
+        }
+        self.alloc_layout(layout)
     }
 
     /// Tries to allocate uninitialized storage with the requested layout.
@@ -221,7 +246,10 @@ impl Allocator {
     /// # Errors
     ///
     /// Returns an error if the arena cannot satisfy the allocation.
+    #[inline(always)]
     pub fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, bumpalo::AllocErr> {
+        #[cfg(feature = "track_allocations")]
+        let _op = tracking::allocate();
         self.arena.try_alloc_layout(layout)
     }
 
