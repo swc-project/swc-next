@@ -279,6 +279,24 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
                 S::Declaration
             };
         }
+        // A directly adjacent colon need not be queued just to inspect the
+        // value. The terminator probe can start at the colon itself.
+        if body == Body::Style
+            && self.token.kind == K::Ident
+            && self.pending.len == 0
+            && self.lexer.at_colon()
+        {
+            if custom_name(span_text(self.source, self.token_span())) {
+                return S::CustomProperty;
+            }
+            if self.lexer.has_plain_terminator() {
+                return S::Declaration;
+            }
+            // Preserve the token immediately after ':' for pseudo-classes
+            // and property groups. Do not probe the same value twice.
+            self.ahead(0);
+            return self.before_block_tokens(1, S::Declaration);
+        }
         if EXTENDED {
             return self.preprocessor_item(body);
         }
@@ -328,6 +346,7 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
 
     // A block-valued mixin can occur at the root. A pseudo
     // selector after the colon still starts an invalid rule.
+    #[inline(never)]
     fn postcss_custom_rule(&mut self, offset: usize) -> S {
         if self.significant_from(offset).1 == K::LBrace {
             S::CustomProperty
@@ -373,7 +392,7 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
 
     // Look only as far as the first exposed block or statement terminator.
     // A Less mixin can have exactly the same head as a qualified rule.
-    fn before_block(&mut self, mut i: usize, statement: S) -> S {
+    fn before_block(&mut self, i: usize, statement: S) -> S {
         // Only probe at the lexer cursor. If a simple declaration ends
         // before a block can start, its value needs no token queue.
         if statement == S::Declaration
@@ -382,6 +401,10 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
         {
             return statement;
         }
+        self.before_block_tokens(i, statement)
+    }
+
+    fn before_block_tokens(&mut self, mut i: usize, statement: S) -> S {
         let mut empty = true;
         let start = i;
         loop {
@@ -467,6 +490,18 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
                 || (matches!(first, K::Dimension | K::Number)
                     && span_text(self.source, self.token_span()).starts_with('.')))
         {
+            // The lexer must be just past this token and closes_group must
+            // have room to accept a single level of grouping.
+            if self.pending.len == 0
+                && self.depth < MAX_DEPTH
+                && let Some(block) = self.lexer.less_head_has_block()
+            {
+                return if block {
+                    S::QualifiedRule
+                } else {
+                    S::MixinCall
+                };
+            }
             return self.before_block(0, S::MixinCall);
         }
         if less && first == K::Function {
@@ -479,6 +514,9 @@ impl<E, T: FnMut(Event) -> Result<(), E>, const EXTENDED: bool, const POSTCSS: b
             )
         {
             return S::QualifiedRule;
+        }
+        if first == K::Variable && self.pending.len == 0 && self.lexer.at_colon() {
+            return S::VariableDeclaration;
         }
         let mut variable = first == K::Variable;
         let mut interpolation = usize::from(first == K::InterpolationStart);

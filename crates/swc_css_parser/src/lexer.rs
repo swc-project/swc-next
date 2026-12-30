@@ -212,6 +212,10 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
         self.next()
     }
 
+    pub fn at_colon(&self) -> bool {
+        self.bytes.get(self.pos) == Some(&b':')
+    }
+
     // Ordinary functions can be balanced without buffering their tokens.
     // Only accept an exposed terminator. Leave nested delimiters (including
     // semicolons in URLs), strings, comments and escapes to token lookahead.
@@ -229,6 +233,35 @@ impl<'a, const EXTENDED: bool, const POSTCSS: bool> Lexer<'a, EXTENDED, POSTCSS>
             rest = &rest[i + 1..];
         }
         false
+    }
+
+    // Probe a Less selector or mixin head without advancing the lexer. Skip
+    // flat groups only. Strings, comments, escapes, nested or mismatched
+    // delimiters and long heads need the normal token lookahead.
+    #[inline(never)]
+    pub fn less_head_has_block(&self) -> Option<bool> {
+        const GROUP_STOP: AsciiByteSet = AsciiByteSet::new(b"}{()[]/\\\"'`");
+        const STOP: AsciiByteSet = GROUP_STOP.with_bytes(b";");
+        let rest = &self.bytes[self.pos..];
+        let mut rest = &rest[..rest.len().min(256)];
+        while let Some(i) = STOP.find(rest) {
+            let close = match rest[i] {
+                b'{' if i > 0 && matches!(rest[i - 1], b'@' | b'$') => b'}',
+                b'{' => return Some(true),
+                b';' | b'}' => return Some(false),
+                b'(' => b')',
+                b'[' => b']',
+                _ => return None,
+            };
+            // Semicolons inside a group can separate mixin arguments.
+            rest = &rest[i + 1..];
+            let end = GROUP_STOP.find(rest)?;
+            if rest[end] != close {
+                return None;
+            }
+            rest = &rest[end + 1..];
+        }
+        None
     }
 
     pub fn next(&mut self) -> Token {
