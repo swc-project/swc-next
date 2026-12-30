@@ -1,5 +1,9 @@
 import { builders, utils } from "prettier/doc";
-import { guestOptions, resolveEmbeddedLanguage } from "./embedded-language.js";
+import {
+  guestOptions,
+  printsCompleteDocument,
+  resolveEmbeddedLanguage,
+} from "./embedded-language.js";
 import { acceptsDocumentEnd, hasFrontMatterPrefix } from "./front-matter.js";
 import { longestRun } from "./marker-run.js";
 import { requestedRange } from "./range.js";
@@ -38,7 +42,7 @@ export async function embedFrontMatter(block, options, textToDoc) {
 
   try {
     const doc = await textToDoc(block.body, guestOptions(options, child));
-    return printFrontMatter(block, doc, child.parser === "swc-yaml");
+    return printFrontMatter(block, doc, printsCompleteDocument(child.parser));
   } catch {
     // The label contains the original header if the guest declines it.
     return undefined;

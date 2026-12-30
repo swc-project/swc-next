@@ -1,8 +1,8 @@
 //! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, GraphQL,
-//! Markdown (including MDX), HTML, Vue, Angular, Astro, Svelte and YAML formatting.
+//! Markdown (including MDX), HTML, Vue, Angular, Astro, Svelte, TOML and YAML formatting.
 //!
 //! The runner reads Prettier's own `runFormatTest` specifications and committed
-//! Jest snapshots, plus the Astro and Svelte plugins' checked-in fixtures.
+//! Jest snapshots, plus the Astro, Svelte and TOML plugins' checked-in fixtures.
 //! This keeps the oracle independent from both our formatter and a locally
 //! installed Prettier executable.
 
@@ -28,16 +28,19 @@ mod json;
 mod markdown;
 mod markup;
 mod options;
+mod plugin;
 mod prettier;
 mod range;
 mod replay;
 mod snapshot;
+mod toml;
 mod yaml;
 
 pub use graphql::run_graphql_conformance;
 pub use json::run_json_conformance;
 pub use markdown::run_markdown_conformance;
 pub use markup::run_markup_conformance;
+pub use toml::run_toml_conformance;
 pub use yaml::run_yaml_conformance;
 
 use divergences::KNOWN_DIVERGENCES;

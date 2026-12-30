@@ -42,7 +42,7 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::{css, graphql, json, markdown, markup, yaml};
+use swc_next_formatter::{css, graphql, json, markdown, markup, toml, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser as markdown_parser;
 use swc_next_markup_parser::{self as markup_parser, Dialect as MarkupDialect};
@@ -542,6 +542,14 @@ mod formatter_benches {
     }
 
     #[library_benchmark]
+    #[bench::ruff_cargo(RUFF_CARGO)]
+    #[bench::ruff_pyproject(RUFF_PYPROJECT)]
+    #[bench::swc_next_cliff(SWC_NEXT_CLIFF)]
+    pub fn bench_toml(source: &str) -> String {
+        toml::format(black_box(source), toml::FormatOptions::default()).unwrap()
+    }
+
+    #[library_benchmark]
     #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
     #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
     #[bench::vscode_pr(VSCODE_PR)]
@@ -561,6 +569,7 @@ mod formatter_benches {
             bench_graphql,
             bench_markdown,
             bench_markup,
+            bench_toml,
             bench_yaml
         ]
     );

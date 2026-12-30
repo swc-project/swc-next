@@ -25,6 +25,7 @@ swc_next_formatter_js       = { workspace = true }
 swc_next_formatter_json     = { workspace = true }
 swc_next_formatter_markdown = { workspace = true }
 swc_next_formatter_markup   = { workspace = true }
+swc_next_formatter_toml     = { workspace = true }
 swc_next_formatter_yaml     = { workspace = true }
 
 [dev-dependencies]

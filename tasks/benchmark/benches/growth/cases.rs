@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use swc_next_ecma_ast::Lang;
 use swc_next_ecma_parser::Options;
-use swc_next_formatter::{css, graphql, js, json, markdown, markup, yaml};
+use swc_next_formatter::{css, graphql, js, json, markdown, markup, toml, yaml};
 
 const SIZES: [usize; 3] = [32, 128, 512];
 
@@ -25,6 +25,7 @@ macro_rules! workloads {
             markup_format => MARKUP_FORMAT,
             markup_recovery => MARKUP_RECOVERY,
             toml_parse => TOML_PARSE,
+            toml_format => TOML_FORMAT,
             yaml_parse => YAML_PARSE,
             yaml_format => YAML_FORMAT,
             js_format => JS_FORMAT,
@@ -221,6 +222,11 @@ pub const TOML_PARSE: Case = Case {
             swc_next_toml_parser::events(consume),
         )
     },
+};
+
+pub const TOML_FORMAT: Case = Case {
+    input: toml_packages,
+    run: |source| consume(toml::format(source, Default::default()).unwrap()),
 };
 
 pub const YAML_PARSE: Case = Case {

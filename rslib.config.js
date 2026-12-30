@@ -22,6 +22,8 @@ const components = {
     "markdown/native",
     "markup/index",
     "markup/native",
+    "toml/index",
+    "toml/native",
     "yaml/index",
     "yaml/native",
   ],

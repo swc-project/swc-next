@@ -34,6 +34,7 @@ pub mod json;
 pub mod markdown;
 pub mod markup;
 pub use swc_next_formatter_graphql as graphql;
+pub use swc_next_formatter_toml as toml;
 pub use swc_next_formatter_yaml as yaml;
 
 pub use builtins::BuiltinFormatters;

@@ -3,7 +3,7 @@
 Format a file or obtain a single edit for a selection. The
 [Rust API](src/lib.rs) supports JavaScript and TypeScript, JSON and JSONC,
 stylesheets, GraphQL, Markdown and MDX, markup and component templates,
-and YAML. The built-in host can format one language inside another.
+TOML and YAML. The built-in host can format one language inside another.
 
 For custom hosts, use [formatting sessions](../swc_formatter_host).
 For direct document construction and printing, use the

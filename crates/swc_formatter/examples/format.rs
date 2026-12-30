@@ -10,12 +10,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{css, graphql, js, json, markdown, markup, yaml};
+use swc_next_formatter::{css, graphql, js, json, markdown, markup, toml, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
 #[command(
-    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, HTML, Vue, Angular, Astro, Svelte, XML or YAML"
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, HTML, Vue, Angular, Astro, Svelte, XML, TOML or YAML"
 )]
 struct Args {
     /// Files to format. With no files, read stdin.
@@ -72,6 +72,7 @@ enum InputParser {
     Astro,
     Svelte,
     Xml,
+    Toml,
     #[value(alias = "yml")]
     Yaml,
 }
@@ -83,6 +84,7 @@ enum InputFormat {
     Json(json::SourceKind),
     Markdown(markdown::Dialect),
     Markup(markup::Dialect),
+    Toml,
     Yaml,
 }
 
@@ -135,6 +137,7 @@ impl InputFormat {
                     _ => json::SourceKind::JsonStringify,
                 }));
             }
+            (Some(InputParser::Toml), _) | (None, Some("toml")) => return Ok(Self::Toml),
             (Some(InputParser::Yaml), _) | (None, Some("yaml" | "yml")) => return Ok(Self::Yaml),
             (Some(InputParser::Mdx), _) | (None, Some("mdx")) => {
                 return Ok(Self::Markdown(markdown::Dialect::Mdx));
@@ -189,6 +192,7 @@ impl InputFormat {
                 Ok(css::format(source, options)?)
             }
             Self::Graphql => Ok(graphql::format(source, Default::default())?),
+            Self::Toml => Ok(toml::format(source, Default::default())?),
             Self::Yaml => Ok(yaml::format(source, Default::default())?),
         }
     }

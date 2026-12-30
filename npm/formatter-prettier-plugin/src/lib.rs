@@ -11,6 +11,7 @@ pub mod javascript;
 pub mod json;
 pub mod markdown;
 pub mod markup;
+pub mod toml;
 pub mod yaml;
 
 use swc_next_formatter::bridge::{FormatDocOutput, utf8_range, utf16_range_record};
