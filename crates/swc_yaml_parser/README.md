@@ -1,26 +1,14 @@
-# swc_yaml_parser
+# swc_next_yaml_parser
 
-Parse YAML into a stream of events without building a tree. Each event carries
-UTF-8 byte offsets into the source, so callers can read the original spelling
-of scalars, comments, tags, anchors, and aliases.
+Read a YAML stream as collection boundaries, scalars and source markers.
+Use the [parser API](src/lib.rs) to inspect the original spelling of tags,
+anchors, aliases and comments.
 
-```rust
-use swc_next_yaml_parser::{EventKind, events, parse, span_text};
+The parser tolerates incomplete input. Callers handle validation, tag
+resolution and scalar decoding.
 
-let source = "items: [tea, coffee]\n";
-let mut values = Vec::new();
-parse(source, events(|event| {
-    if matches!(event.kind, EventKind::Scalar(_)) && !event.is_key {
-        values.push(span_text(source, event.span));
-    }
-}));
-assert_eq!(values, ["tea", "coffee"]);
+## Testing
+
+```sh
+cargo test --locked -p swc_next_yaml_parser
 ```
-
-Pass `&mut sink` to `parse` to use a custom `Sink`.
-
-The parser accepts incomplete documents and closes open collections at document
-boundaries and end of input. It does not validate YAML, resolve tags, or decode
-scalar values. Input is limited to `u32::MAX` bytes.
-
-Run `cargo test -p swc_next_yaml_parser` to test the parser.

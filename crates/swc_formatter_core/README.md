@@ -1,29 +1,15 @@
-# swc_formatter_core
+# swc_next_formatter_core
 
-Language-independent document construction and layout printing for SWC Next. Supports groups, indentation, conditional layouts, line suffixes, and document encoding.
+Build and print layout documents independently of the input language.
+Use the [writer API](src/lib.rs) to describe groups, indentation and
+alternative line breaks. The printer chooses a layout for the available
+width.
 
-**Experimental and unstable.** APIs, document formats, and output may change. Unicode width measurement can produce different line breaks from Prettier.
-
-## Usage
-
-```rust
-use swc_next_allocator::Allocator;
-use swc_next_formatter_core::{PrintOptions, Writer};
-
-let allocator = Allocator::new();
-let mut writer = Writer::new(&allocator);
-writer.text("hello");
-writer.hard_line();
-writer.text("world");
-let output = writer.finish().print(PrintOptions::default());
-```
-
-See the [crate API](src/lib.rs) for document operations and storage requirements. For JavaScript and TypeScript source formatting, use [swc_formatter_js](../swc_formatter_js).
+Use the [source formatter](../swc_formatter) to format an existing file.
+The document encoding is experimental.
 
 ## Testing
 
-Unit tests cover document construction, layout, and binary encoding and decoding.
-
 ```sh
-cargo test -p swc_next_formatter_core --locked
+cargo test --locked -p swc_next_formatter_core
 ```

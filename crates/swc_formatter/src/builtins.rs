@@ -31,7 +31,12 @@ use swc_next_formatter_markup::{
 };
 use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
-/// Routes embedded documents to the native formatters and supplies their syntax options.
+/// Routes embedded documents and templates to native producers.
+///
+/// The parent identifies the embedded language. This dispatcher chooses
+/// the producer and its syntax settings. YAML headers and YAML code fences
+/// share the same options. An unsupported language, such as TOML, leaves
+/// the parent in charge of preserving the original content.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.

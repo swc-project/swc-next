@@ -132,6 +132,8 @@ fn container_lines<'a>(
     }))
 }
 
+/// Split a span into source fragments, omitting enclosing container prefixes.
+/// Line endings are separate fragments. An empty span stays at its original offset.
 pub fn fragments_in(surface_lines: &[SourceLine], span: Span) -> impl Iterator<Item = Span> + '_ {
     span.is_empty().then_some(span).into_iter().chain(
         covering_lines(surface_lines, span)

@@ -17,6 +17,9 @@ use super::{
 };
 use crate::{IndentWidth, LineEnding, PrintOptions};
 
+/// Builds a document in source order. Use the scoped methods to keep
+/// groups and indentation balanced. Iterative callers must close manual
+/// scopes in reverse order, on the writer that opened them.
 pub struct Writer<'a> {
     allocator: &'a Allocator,
     elements: Vec<Instruction<'a>>,
@@ -152,10 +155,9 @@ impl<'a> Writer<'a> {
         .is_ok()
     }
 
-    /// Appends one string whose complete source width participates in layout.
-    /// Internal newlines do not reset the layout column or expand groups; LF is
-    /// converted to the selected output line ending. Use [`Self::literal_text`]
-    /// when source lines should instead behave as explicit literal lines.
+    /// Measure the whole string as one piece of text. Internal newlines do
+    /// not reset the column or expand groups. LF follows the output line ending.
+    /// Use [`Self::literal_text`] when physical lines should affect layout.
     #[inline]
     pub fn text<'text>(&mut self, text: impl Into<Cow<'text, str>>)
     where
@@ -244,27 +246,47 @@ impl<'a> Writer<'a> {
         self.elements.push(Instruction::LiteralLineAtCurrentIndent);
     }
 
-    /// Writes one literal separator; the syntax owner decides whether it is needed.
+    /// Insert a literal space that stays a space in both layouts.
     pub fn space(&mut self) {
         self.elements.push(Instruction::text(Text::new(" ")));
     }
 
+    /// Print nothing in flat mode and a line break in broken mode.
     pub fn soft_line(&mut self) {
         self.elements.push(Instruction::SoftLine);
     }
 
+    /// Break only when both the current layout and the named group break.
     pub fn soft_line_if_break(&mut self, group: GroupId) {
         self.facts.conditional_line();
         self.elements
             .push(Instruction::SoftLineIfGroupBreaks(group));
     }
 
+    /// Print one space in flat mode and a line break in broken mode.
     pub fn line(&mut self) {
         self.elements.push(Instruction::NormalLine);
     }
 
-    /// Writes one raw Prettier `line` Doc without an added `breakParent`.
-    /// Use [`Self::hard_line`] for Prettier's complete `hardline` composition.
+    /// Write one raw Prettier `line` command without adding `breakParent`.
+    /// The raw hard line below leaves the first `line` flat. Replacing it
+    /// with [`Self::hard_line`] expands the group and prints `"a\nb\nc"`.
+    ///
+    /// ```
+    /// use swc_next_allocator::Allocator;
+    /// use swc_next_formatter_core::{LineMode, LineOptions, PrintOptions, Writer};
+    ///
+    /// let arena = Allocator::new();
+    /// let mut writer = Writer::new(&arena);
+    /// writer.group(false, |w| {
+    ///     w.text("a");
+    ///     w.line();
+    ///     w.text("b");
+    ///     w.raw_line(LineOptions { mode: LineMode::Hard, literal: false });
+    ///     w.text("c");
+    /// });
+    /// assert_eq!(writer.finish().print(PrintOptions::default()), "a b\nc");
+    /// ```
     pub fn raw_line(&mut self, options: LineOptions) {
         let element = Instruction::raw_line(options);
         self.facts.observe(element);
@@ -291,14 +313,17 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Include the text only in the current broken layout.
     pub fn if_break(&mut self, text: &'a str) {
         self.if_break_for(ConditionTarget::Current, text);
     }
 
+    /// Include the text only in the current flat layout.
     pub fn if_flat(&mut self, text: &'a str) {
         self.if_flat_for(ConditionTarget::Current, text);
     }
 
+    /// `ifBreak(text, "", { groupId })`. [`ConditionTarget::Current`] omits `groupId`.
     pub fn if_break_for(&mut self, target: ConditionTarget, text: &'a str) {
         if !text.is_empty() {
             match target {
@@ -316,6 +341,7 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// `ifBreak("", text, { groupId })`. [`ConditionTarget::Current`] omits `groupId`.
     pub fn if_flat_for(&mut self, target: ConditionTarget, text: &'a str) {
         if !text.is_empty() {
             match target {
@@ -345,7 +371,8 @@ impl<'a> Writer<'a> {
         Fragment::new(elements, facts.scope.finish(elements))
     }
 
-    /// Both branches contribute break effects, including the unselected branch.
+    /// Prettier's `ifBreak(broken, flat, { groupId })`. Both branches
+    /// contribute break effects, including the unselected branch.
     pub fn if_break_doc(
         &mut self,
         target: ConditionTarget,
@@ -394,16 +421,20 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Force a line break here if any deferred suffixes are waiting.
     pub fn line_suffix_boundary(&mut self) {
         self.facts.line_suffix_boundary();
         self.elements.push(Instruction::LineSuffixBoundary);
     }
 
+    /// Request expansion of enclosing groups without inserting a line break.
     pub fn break_parent(&mut self) {
         self.facts.require_break();
         self.elements.push(Instruction::BreakParent);
     }
 
+    /// Choose a layout for the enclosed breaks as a unit. Set `expand` to
+    /// request a broken layout even when the group fits on the current line.
     pub fn group<T>(&mut self, expand: bool, write: impl FnOnce(&mut Self) -> T) -> T {
         self.group_with_request(GroupRequest::from(expand), write)
     }
@@ -532,6 +563,7 @@ impl<'a> Writer<'a> {
         self.elements.push(Instruction::EndGroup(inner));
     }
 
+    /// Add one indentation level to lines that begin within this scope.
     pub fn indent<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         let scope = self.begin_indent();
         let result = write(self);
@@ -604,6 +636,7 @@ impl<'a> Writer<'a> {
             .push(Instruction::IndentPadding(indentation_width(used)));
     }
 
+    /// Add one indentation level only if the named group breaks.
     pub fn indent_if_break<T>(&mut self, group: GroupId, write: impl FnOnce(&mut Self) -> T) -> T {
         self.indent_if_break_with_options(
             IndentIfBreakOptions {
@@ -638,6 +671,8 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Add a fixed number of columns to the indentation in this scope.
+    /// Use [`Self::align_spaces`] when the language requires literal spaces.
     pub fn align<T>(&mut self, width: usize, write: impl FnOnce(&mut Self) -> T) -> T {
         if width == 0 {
             return write(self);
@@ -693,6 +728,7 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Undo the most recent indentation or alignment within this scope.
     pub fn dedent<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.facts.require_rich_indent();
         self.elements.push(Instruction::StartDedent);
@@ -702,6 +738,8 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Make the current indentation the root for nested [`Self::dedent_to_root`]
+    /// calls. This lets an embedded document return to its container prefix.
     pub fn mark_as_root<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.elements.push(Instruction::StartMarkRoot);
         let result = write(self);
@@ -710,6 +748,8 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Restore the indentation at the innermost [`Self::mark_as_root`] for
+    /// this scope, or the document root if no explicit root is active.
     pub fn dedent_to_root<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.elements.push(Instruction::StartDedentToRoot);
         let result = write(self);
@@ -718,6 +758,8 @@ impl<'a> Writer<'a> {
         result
     }
 
+    /// Pack as many entries as fit on each line. Use [`Self::fill_entry`]
+    /// for each piece of content and each intervening separator.
     pub fn fill<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
         self.fill_with_separator_policy(|writer| (write(writer), FillSeparatorPolicy::Preserve))
     }
@@ -769,6 +811,8 @@ impl<'a> Writer<'a> {
         self.fill_entry_with_handle(write).1
     }
 
+    /// Return a handle so [`Self::extend_fill_entry`] can add a suffix
+    /// before the next entry starts.
     pub fn fill_entry_with_handle<T>(
         &mut self,
         write: impl FnOnce(&mut Self) -> T,
@@ -784,6 +828,11 @@ impl<'a> Writer<'a> {
         (FillEntry { start, end }, result)
     }
 
+    /// Keep additional text in the same layout decision as the previous entry.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the entry no longer ends at the writer's current position.
     pub fn extend_fill_entry(&mut self, entry: FillEntry, write: impl FnOnce(&mut Self)) {
         assert_eq!(
             self.elements.len(),
@@ -863,6 +912,8 @@ impl<'a> Writer<'a> {
         child
     }
 
+    /// Record an anonymous group so the caller can choose between the
+    /// whole group and its contents after inspecting the callback result.
     pub fn record_group_with_value<T, E>(
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<T, E>,
@@ -926,15 +977,16 @@ impl<'a> Writer<'a> {
         Fragment::new(elements, facts.scope.finish_with_capabilities(capabilities))
     }
 
-    /// Writes a group with independent contents and at least one expanded state.
+    /// Write a Prettier `group` with independent `contents` and `expandedStates`.
     ///
-    /// `contents` is the primary layout. `first` retains Prettier's original
-    /// `expandedStates[0]`; when `rest` is nonempty it is not an executable
-    /// candidate. The intermediate entries of `rest` are tried after `contents`,
-    /// and the final state is the fallback. With no `rest`, `first` is the fallback.
-    /// An inherited flat layout selects `contents`; otherwise `Expanded` selects
-    /// the fallback without fitting. Use [`Self::write_alternatives`] when every
-    /// supplied preferred layout should participate in candidate selection.
+    /// `[first, ...rest]` preserves the entire `expandedStates` array.
+    /// Fitting starts with `contents`, skips `first` and tries the intermediate
+    /// states in order. The last state is the fallback, including `first`
+    /// when `rest` is empty.
+    ///
+    /// An inherited flat layout selects `contents`. Otherwise [`GroupRequest::Expanded`]
+    /// selects the fallback without fitting. Use [`Self::write_alternatives`]
+    /// when the first candidate also supplies `contents`.
     pub fn write_group_with_states(
         &mut self,
         request: GroupRequest,
@@ -1092,8 +1144,10 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes a standard conditional group. Branch-local break requests do not
-    /// force an enclosing group; the selected branch still retains its own groups.
+    /// Write Prettier's `conditionalGroup([...preferred, fallback])`.
+    /// The first preferred layout supplies `contents`. If `preferred` is
+    /// empty, `fallback` serves as both the primary and final layout.
+    /// Break requests inside candidates stop at the conditional group.
     pub fn write_alternatives(&mut self, preferred: &[Fragment<'a>], fallback: Fragment<'a>) {
         let mut choices = ArenaVec::with_capacity_in(preferred.len().max(1), self.allocator);
         if preferred.is_empty() {
@@ -1106,6 +1160,8 @@ impl<'a> Writer<'a> {
         self.elements.push(group.element());
     }
 
+    /// Move the completed document into the arena. Use [`Self::with_doc`]
+    /// for immediate printing or encoding without retaining the root there.
     pub fn finish(self) -> Doc<'a> {
         drop(self.recording);
         let summary = self.facts.scope.finish(&self.elements);

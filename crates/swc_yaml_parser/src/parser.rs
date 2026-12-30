@@ -11,8 +11,10 @@ use crate::{
     ScalarStyle, Sink, Span, bom_len,
 };
 
-/// Parse a YAML stream. On completion the parser finishes pending scalars
-/// and closes open collections. An early stop skips both steps.
+/// Parse a YAML stream. A flow delimiter closes the innermost flow
+/// collection even on a mismatch. Document boundaries and end of input
+/// finish pending scalars and close open collections. Early exit skips
+/// those callbacks.
 ///
 /// ```
 /// use std::ops::ControlFlow::{Break, Continue};

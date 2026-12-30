@@ -1,11 +1,35 @@
-//! Language-independent layout documents backed by a formatting arena.
+//! Describe legal layouts with a [`Writer`]. The printer resolves groups,
+//! line breaks and indentation using [`PrintOptions`]. A [`Doc`] borrows
+//! its arena and any borrowed text until printing or encoding finishes.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! A [`line`](Writer::line) separates words with a space when a group fits
+//! and starts a new line when it breaks. Place the break inside the
+//! [`indent`](Writer::indent) scope to indent the continuation. The example
+//! builds the equivalent of Prettier's `group(["label:", indent([line, "value"])])`.
 //!
-//! [`Writer`] constructs balanced scopes and shared [`Fragment`]s. Finishing a
-//! writer seals its document; the arena and borrowed text must remain alive
-//! until the document has been printed or encoded.
+//! ```
+//! use swc_next_allocator::Allocator;
+//! use swc_next_formatter_core::{PrintOptions, Writer};
+//!
+//! let arena = Allocator::new();
+//! let mut writer = Writer::new(&arena);
+//! writer.group(false, |w| {
+//!     w.text("label:");
+//!     w.indent(|w| {
+//!         w.line();
+//!         w.text("value");
+//!     });
+//! });
+//! let options = PrintOptions { line_width: 10, ..Default::default() };
+//! assert_eq!(writer.finish().print(options), "label:\n  value");
+//! ```
+//!
+//! See [`measure_text_width`] for how the printer counts text columns.
+//!
+//! The JavaScript adapter converts Prettier Docs to SWCD for [`Doc::decode`].
+//! In the other direction the Prettier plugin reads [`Doc::encode`] output
+//! and reconstructs the layout with Prettier builders. SWCD is internal.
+//! Use matching encoders and decoders.
 
 #![deny(clippy::all)]
 #![deny(unused)]

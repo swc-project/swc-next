@@ -1,7 +1,6 @@
-//! Native and Wasm JavaScript and TypeScript formatting document production.
-//!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! Build JavaScript and TypeScript documents. The Prettier host can resolve
+//! template guests before choosing the surrounding call layout. Native
+//! selections use the built-in dispatcher.
 
 use swc_next::js::parser::JsParserConfig as ParserConfig;
 use swc_next_bridge::bridge;

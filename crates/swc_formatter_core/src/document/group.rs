@@ -1,8 +1,5 @@
-//! One group contract with static dispatch over compact and source storage.
-//!
-//! Ordinary groups and cached flat measurements remain inline instructions.
-//! Candidate groups share operations without a runtime wrapper or extra lowering.
-//! Source fields and executable layouts have distinct traversal policies.
+//! Candidate layouts for a group. Keep the original alternatives available
+//! for encoding and break propagation even when the printer skips a state.
 
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
@@ -11,27 +8,29 @@ use super::{
     layout::{self, Mode},
 };
 
-/// Anonymous Auto storage whose primary is its first candidate.
+/// An anonymous `conditionalGroup` with `break: false`. The first candidate
+/// serves as both `contents` and `expandedStates[0]`.
 #[derive(Debug)]
 pub(super) struct CompactGroup<'a> {
-    /// Leading `expandedStates`; the first is also the Prettier group's `contents`.
+    /// All `expandedStates` before the fallback, in order of preference.
     preferred: &'a [Fragment<'a>],
     /// Final `expandedStates` entry, used when no preferred layout fits.
     fallback: Fragment<'a>,
 }
 
-/// Storage retaining independent contents and original expanded states.
+/// A Prettier `group` with `expandedStates`. JavaScript's `encodeDoc`
+/// preserves this form even when `contents` equals the first state.
 #[derive(Debug)]
 pub(super) struct SourceGroup<'a> {
-    /// Prettier `contents`, retained independently of `expandedStates[0]`.
+    /// Prettier's `contents` can differ from `expandedStates[0]`.
     contents: Fragment<'a>,
-    /// Original nonempty `expandedStates`, retained independently of `contents`.
-    /// Execution uses `contents`, states between first and last, then the last state.
-    /// A single state therefore remains the fallback instead of replacing `contents`.
+    /// The complete, nonempty `expandedStates` for encoding and break propagation.
+    /// Fitting tries `contents` followed by any intermediate states. The last
+    /// state is the fallback, even when it is the only state.
     states: &'a [Fragment<'a>],
-    /// Builder `shouldBreak`, stored as `break` on the Prettier Doc.
+    /// `group.break`, passed back to the builder as `shouldBreak`.
     request: GroupRequest,
-    /// Prettier group `id`, remapped to a local ID; `None` is anonymous.
+    /// Local identity for `group.id`. Only named groups bind a `groupId`.
     id: Option<GroupId>,
 }
 

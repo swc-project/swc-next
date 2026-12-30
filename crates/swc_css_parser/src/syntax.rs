@@ -95,6 +95,7 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    /// Includes both comment styles, whitespace and the leading BOM.
     pub fn is_trivia(self) -> bool {
         matches!(
             self,

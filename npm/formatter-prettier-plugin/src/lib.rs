@@ -1,7 +1,8 @@
-//! Native and Wasm bindings for the SWC Next Prettier plugin.
+//! Build language documents for the Prettier plugin and native range API.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! The binding converts JavaScript UTF-16 selections to UTF-8 byte ranges.
+//! A successful selection carries its actual replacement bounds back in
+//! UTF-16. Printing and applying the edit belong to the host.
 
 pub mod css;
 pub mod graphql;

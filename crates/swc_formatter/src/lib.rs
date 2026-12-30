@@ -1,25 +1,28 @@
-//! Source formatting, configuration, and document transport for SWC Next.
+//! Format source files or turn a selection into a single [`FormatEdit`].
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! Use the language module's `format` function for a complete file. For a
+//! selection, pass the **complete source** and a half-open UTF-8 byte range to
+//! `format_range`. The returned edit can extend beyond the requested bytes.
+//! See [`js::format_range`] for an example of applying an edit.
 //!
-//! These internal APIs and binary formats do not follow semantic versioning.
-//! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
+//! ```
+//! use swc_next_formatter::js;
 //!
-//! Provides formatting and configuration for JavaScript, TypeScript, JSON, JSONC,
-//! CSS, SCSS, Less, GraphQL, Markdown (including MDX), YAML, HTML, Vue, Angular,
-//! Astro, Svelte and XML.
-//! Range formatting uses half-open UTF-8 byte offsets for inputs up to [`u32::MAX`]
-//! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
-//! Apply a returned edit with [`FormatEdit::apply_to`].
+//! let output = js::format("const answer=42", Default::default(), js::FormatOptions::prettier())?;
+//! assert_eq!(output, "const answer = 42;\n");
+//! # Ok::<(), js::FormatError>(())
+//! ```
 //!
-//! Callers handle file pragmas for every language. Check the original file
-//! before formatting a document or range. Native formatters treat `@format`,
-//! `@prettier`, `@noformat` and `@noprettier` as comment text and never insert
-//! them. Local `prettier-ignore` directives still apply.
+//! File pragmas such as `@format` and `@noformat` belong to the caller. Check
+//! the original file before formatting and insert pragmas only on whole-file
+//! writes. Local `prettier-ignore` directives still apply.
 //!
-//! Enable `serde` for camelCase configuration deserialization.
-//! The `bridge` feature enables the internal binary transport helpers.
+//! [`BuiltinFormatters`] handles embedded languages. Use a language's
+//! `format_with_dispatcher` entry point where available to supply a custom host.
+//!
+//! Enable `serde` for camelCase configuration input or `bridge` for the
+//! internal binary transport. These experimental APIs and document formats
+//! can change. Keep wrappers and bindings in sync.
 
 use swc_next_formatter_core::{Doc, InvalidIndentWidth, PrintOptions};
 use swc_next_formatter_host::RangeDocument;
@@ -64,7 +67,8 @@ fn print_source_document_with_capacity(
     output
 }
 
-/// Shared layout options. Omitted fields use the native document printer defaults.
+/// Partial layout settings. Convert with [`PrintOptions::try_from`] to validate
+/// the indentation width and fill in the printer defaults.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -155,6 +159,8 @@ impl From<LineEnding> for swc_next_formatter_core::LineEnding {
     }
 }
 
+/// Binary document transport and conversions between Rust byte ranges and
+/// JavaScript UTF-16 selections.
 #[cfg(feature = "bridge")]
 pub mod bridge {
     use std::range::Range;

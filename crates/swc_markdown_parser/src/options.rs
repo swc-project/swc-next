@@ -1,3 +1,6 @@
+/// The base grammar defaults to Markdown. The default `mdx` Cargo feature
+/// makes `Dialect::Mdx` available without selecting it. Disable default
+/// features to omit MDX and its JavaScript parser dependency.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Dialect {
     #[default]
@@ -16,7 +19,7 @@ pub struct Syntax {
 
 /// Optional grammar shared by Markdown and MDX. All extensions are off by default.
 ///
-/// `GFM` is a starting point. Each field can be changed independently.
+/// Start with [`Extensions::GFM`] and override individual fields.
 ///
 /// ```
 /// use swc_next_markdown_parser::{Extensions, ParseOptions, Strikethrough};
@@ -27,6 +30,7 @@ pub struct Syntax {
 ///     strikethrough: Strikethrough::Double,
 ///     ..Extensions::GFM
 /// };
+/// assert!(options.syntax.extensions.tables);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Extensions {
@@ -49,7 +53,9 @@ pub struct Extensions {
 }
 
 impl Extensions {
-    /// GitHub Flavored Markdown syntax. Footnotes and alerts are independent.
+    /// GitHub Flavored Markdown tables, task lists, bare links and strikethrough.
+    /// Both single and double tildes open strikethrough.
+    /// Footnotes and alerts are separate opt-ins.
     pub const GFM: Self = Self {
         tables: true,
         task_lists: true,
@@ -109,6 +115,7 @@ pub enum FrontMatterStyle {
     Tagged,
 }
 
+/// Grammar and work limits for a single document. See [`crate::Sink`] for output choices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ParseOptions {
     pub syntax: Syntax,

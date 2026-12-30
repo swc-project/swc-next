@@ -1,4 +1,14 @@
-//! Prettier-compatible YAML layout built from source-backed parser events.
+//! Format YAML streams with [`format()`] or [`format_range`]. Use
+//! [`YamlDocumentProducer`] to embed YAML in another document. Indentation
+//! uses spaces even in a tab-indented host. Tabs in scalar content are data.
+//!
+//! ```
+//! use swc_next_formatter_yaml::format;
+//!
+//! let output = format("items:  [tea,coffee]", Default::default())?;
+//! assert_eq!(output, "items: [tea, coffee]\n");
+//! # Ok::<(), swc_next_formatter_yaml::Error>(())
+//! ```
 
 #![deny(clippy::all)]
 #![deny(unused)]

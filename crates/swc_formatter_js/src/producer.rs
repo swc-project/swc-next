@@ -68,6 +68,8 @@ pub struct EcmaDocumentProducer {
 }
 
 impl EcmaDocumentProducer {
+    /// Use these grammar settings for a top-level program. Use
+    /// [`Self::with_fragment_context`] when the surrounding syntax matters.
     pub fn new(parser_options: ParserOptions) -> Self {
         Self {
             parser_options,
@@ -439,6 +441,7 @@ pub struct PluginDocument<'a> {
 }
 
 impl<'a> PluginDocument<'a> {
+    /// Whether any template sites need a decision from the host.
     pub fn has_embeds(&self) -> bool {
         self.templates
             .as_deref()

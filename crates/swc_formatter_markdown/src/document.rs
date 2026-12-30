@@ -14,6 +14,8 @@ mod tests;
 pub(super) use builder::Builder;
 pub use builder::{parse_document, parse_document_with_options};
 
+/// A parsed document borrowing the complete source. Block and inline spans
+/// refer to this input, including any leading BOM and container prefixes.
 #[derive(Debug)]
 pub struct Document<'a> {
     pub source: &'a str,
@@ -27,6 +29,7 @@ pub struct Document<'a> {
 }
 
 impl<'a> Document<'a> {
+    /// Return the original input without normalizing line endings.
     pub fn source(&self) -> &'a str {
         self.source
     }

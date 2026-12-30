@@ -16,6 +16,8 @@ pub struct FrontMatterSlot<'a> {
 }
 
 impl FrontMatterSlot<'_> {
+    /// Reserve a caller-owned label. The request stays empty until a supported
+    /// header is encountered.
     pub fn new(label: LabelId) -> Self {
         Self {
             label,
@@ -24,8 +26,11 @@ impl FrontMatterSlot<'_> {
     }
 }
 
-/// Format a recognized document through the host or leave a labeled request
+/// Format a YAML or TOML header through the host or leave a labeled request
 /// for an external printer. The surrounding producer owns the following gap.
+///
+/// Keep the original header on fallback or when a guest layout could
+/// introduce a closing marker, including inside a quoted string.
 pub fn write_front_matter<'a>(
     w: &mut Writer<'a>,
     context: FormatContext<'a, '_>,

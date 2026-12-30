@@ -6,7 +6,12 @@ use crate::{
     span_text,
 };
 
-/// Parse a GraphQL document in source order.
+/// Parse a document in source order, including fragment arguments.
+///
+/// Syntax errors are events. Incomplete regions close during recovery.
+/// At the nesting limit the parser scans to the matching delimiter without
+/// assigning deeper roles. Name resolution and schema validation belong
+/// to the caller.
 ///
 /// # Panics
 ///

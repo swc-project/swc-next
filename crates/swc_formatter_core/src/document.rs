@@ -1,16 +1,11 @@
-//! Flat instruction streams with borrowed text and explicit layout scopes.
+//! Documents and their balanced instruction scopes.
 //!
-//! Construction grows a temporary instruction buffer.
-//! Finishing stores an immutable slice in the formatting arena; source text
-//! remains borrowed from its owner.
-//! Compact instructions retain immutable borrows with checked lengths.
-//! Line suffixes retain complete Docs and their insertion mode and indentation.
-//! Syntax-specific whitespace and break requests belong to the caller's Doc.
+//! See [`instruction`] for how [`Writer`] and [`Doc::decode`] represent
+//! Prettier Docs as native instructions.
 //!
-//! [`Writer`] selects flat [`Instruction`] storage directly from semantic builders.
-//! [`Fragment`] seals a complete scope with its construction facts. Fit probes and
-//! printing execute the same instructions; each graph analysis chooses its own
-//! traversal policy. SWCD preserves group contents and states for host adapters.
+//! Fit checks and printing read the same instructions. Queries can visit
+//! different branches depending on whether they inspect possible output,
+//! the primary layout or a request to expand an enclosing group.
 
 mod breaks;
 mod decode;
@@ -47,7 +42,8 @@ use instruction::{AlignText, Condition, Conditional, IndentRange, Instruction, R
 use text::Text;
 use thin::ThinSlice;
 
-/// Prettier group `id` / conditional `groupId`, remapped to a document-local identity.
+/// A Prettier group `id` and its matching `groupId` references share this
+/// document-local identity. Importing a document remaps them together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GroupId(NonZeroU32);
 
@@ -57,25 +53,26 @@ impl GroupId {
     }
 }
 
-/// Prettier `label.label`, represented by a caller-owned metadata ID.
+/// Identifies the caller's metadata for Prettier's `label.label` field.
+/// [`Writer::import_doc`] preserves these IDs so the caller can resolve them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LabelId(pub u32);
 
-/// Conditions read either the active execution mode or an explicitly named group.
+/// Prettier's optional `groupId` for `ifBreak` and `indentIfBreak`.
 #[derive(Debug, Clone, Copy)]
 pub enum ConditionTarget {
-    /// An omitted Prettier `groupId`, reading the active execution mode.
+    /// An omitted `groupId` reads the layout mode at the point of evaluation.
     Current,
-    /// Prettier `groupId`, reading the resolved mode of that named group.
+    /// A supplied `groupId` reads the layout decision for the matching `group.id`.
     Group(GroupId),
 }
 
-/// Selects the group mode that controls conditional indentation.
+/// Options for Prettier's `indentIfBreak(contents, { groupId, negate })`.
 #[derive(Debug, Clone, Copy)]
 pub struct IndentIfBreakOptions {
-    /// Prettier `groupId`; `Current` corresponds to an omitted group ID.
+    /// The `groupId` to consult. Defaults to [`ConditionTarget::Current`].
     pub target: ConditionTarget,
-    /// Prettier `negate`: indent in flat mode instead of break mode.
+    /// Set `negate` to indent in flat mode. The default indents in broken mode.
     pub negate: bool,
 }
 
@@ -88,12 +85,14 @@ impl Default for IndentIfBreakOptions {
     }
 }
 
-/// Explicit layout requests use the same meaning during measurement and printing.
+/// The `shouldBreak` option of Prettier's `group` builder, stored as `group.break`.
+/// The native printer tracks break requests from children separately.
 #[derive(Debug, Clone, Copy)]
 pub enum GroupRequest {
-    /// Prettier `group.break = false`, leaving layout to fitting and child effects.
+    /// `break: false` lets available space and child breaks determine the layout.
     Auto,
-    /// Prettier `group.break = true`, requesting its expanded layout.
+    /// `break: true` requests the broken layout even if the group fits.
+    /// JavaScript's `encodeDoc` also maps `break: "propagated"` to this request.
     Expanded,
 }
 
@@ -126,12 +125,13 @@ impl BreakEffect {
     }
 }
 
-/// A complete immutable scope, owned by the current formatting call.
+/// A complete, balanced piece of a document. Its group IDs belong to the
+/// writer that recorded it.
 #[derive(Debug, Clone, Copy)]
 pub struct Fragment<'a> {
-    /// A complete Doc scope stored as flat instructions; no separate Prettier node type.
+    /// A balanced instruction sequence. Nested fragments can share this storage.
     elements: ThinSlice<'a, Instruction<'a>>,
-    /// Cached construction facts; no Prettier field.
+    /// Break effects and printing requirements of the entire sequence.
     summary: FragmentSummary,
 }
 
@@ -224,18 +224,18 @@ impl<'a> RecordedGroup<'a> {
     }
 }
 
-/// Context-free ASCII measurements with a width representable as `u16`.
-/// Literal text spaces remain part of `width`;
-/// only spaces contributed by `line` remain pending at the scope boundaries.
+/// Width of an ASCII group in flat mode, independent of its starting column.
+/// Adjacent `line` instructions contribute one space even across group boundaries.
 #[derive(Debug, Clone, Copy, Default)]
 struct FlatSummary {
-    /// Cached ASCII flat width; no Prettier field.
+    /// Columns of text, literal spaces and internal separators. Boundary
+    /// separators stay pending until the neighboring text is known.
     width: u16,
-    /// Whether flat contents include non-line text; no Prettier field.
+    /// Without text the whole group can only extend a pending separator.
     has_text: bool,
-    /// Whether a leading `line` space is pending; internal measurement metadata.
+    /// A `line` precedes the first text and can merge with a preceding separator.
     starts_with_line: bool,
-    /// Whether a trailing `line` space is pending; internal measurement metadata.
+    /// A `line` follows the last text or occurs in a group with no text.
     ends_with_line: bool,
 }
 
@@ -412,12 +412,16 @@ impl<'a> Fragment<'a> {
         self.summary.has_labels()
     }
 
+    /// Return a flat view when the fragment's instructions allow forced flat layout.
+    /// This check does not measure the space left on the line.
     pub fn try_flat(self) -> Option<FlatFragment<'a>> {
         self.capabilities()
             .permits_flat()
             .then_some(FlatFragment(self))
     }
 
+    /// Check whether the text stays the same in both print modes. Named groups
+    /// can still affect later decisions.
     pub fn try_neutral(self) -> Option<NeutralFragment<'a>> {
         self.capabilities()
             .is_neutral()
@@ -505,17 +509,21 @@ impl FragmentCapabilities {
     }
 }
 
-/// A flat-layout view of retained instructions, exported through standard Prettier
-/// Docs. This is a layout projection, independent of the flat storage format.
+/// A fragment viewed in flat mode. It retains the original instructions
+/// and resolves line breaks and current-mode `ifBreak` conditions as flat.
+/// Named conditions still consult their `groupId`.
 #[derive(Debug, Clone, Copy)]
 pub struct FlatFragment<'a>(Fragment<'a>);
 
+/// A layout ready for [`printing`](Self::print) or [`encoding`](Self::encode).
+/// It can borrow the original source or the buffer passed to [`Self::decode`].
 pub struct Doc<'a> {
-    /// Arena owning instruction storage; no Prettier field.
+    /// Storage for retained fragments and any new scopes created by transformations.
     allocator: &'a Allocator,
-    /// The root Prettier Doc represented as a complete flat scope.
+    /// The complete layout. [`Writer::with_doc`] can borrow its instruction slice
+    /// directly from the writer for the duration of the callback.
     root: Fragment<'a>,
-    /// Capacity for local group decisions; no Prettier field.
+    /// Slots reserved for named group decisions, including IDs in alternatives.
     group_count: u32,
     /// An intact, validated transport trailer borrowed from a decoded buffer.
     label_data: &'a [u8],
@@ -527,10 +535,8 @@ impl<'a> Doc<'a> {
         self.root.elements().is_empty()
     }
 
-    /// Whether the Doc contains an explicit line instruction, independent of
-    /// print width. Visits both conditional branches and line suffixes, follows
-    /// only the primary contents of conditional groups, and respects flat
-    /// projections. Ignores newlines in Text and requests to expand a group.
+    /// Whether the primary layout contains an explicit line instruction.
+    /// See [`Fragment::can_break`] for which branches contribute.
     pub fn can_break(&self) -> bool {
         self.root.can_break()
     }
@@ -670,28 +676,29 @@ impl<'a> Doc<'a> {
         normalize::strip_trailing_hardline(self)
     }
 
-    /// Decodes a versioned document, borrowing text and opaque label data from the buffer.
+    /// Decode an SWCD buffer from [`Self::encode`] or the JavaScript
+    /// `encodeDoc` adapter for Prettier Docs. Text and any opaque label
+    /// records in the buffer remain borrowed.
     ///
-    /// Supports version 0's complete balanced fragment scopes, including
-    /// shared fragments. Line suffixes must not depend on a fill outside the
-    /// suffix. This is not a decoder for arbitrary Prettier documents.
+    /// Each fragment must have balanced scopes. A line suffix cannot depend
+    /// on a fill outside the suffix. If present, the label table must cover
+    /// every encoded label ID.
     ///
-    /// Returns an error for unsupported versions or malformed documents. An
-    /// optional label table must contain a record for every encoded label ID.
-    /// Distinct text ranges may consume at most eight times the byte length
-    /// through the end of the string pool in decoding work. Exceeding this
-    /// limit returns a resource error. This limit applies to decoding.
+    /// # Errors
+    ///
+    /// Rejects malformed or incompatible buffers. To bound decoding work,
+    /// the decoder also limits the total length of distinct text ranges
+    /// relative to the size of the input through the string pool.
     pub fn decode(allocator: &'a Allocator, buffer: &'a [u8]) -> Result<Self, DocumentBufferError> {
         decode::decode(allocator, buffer)
     }
 
-    /// Encodes the logical document into an owned version-0 buffer.
+    /// Encode an owned SWCD buffer using [`crate::DOCUMENT_FORMAT_VERSION`].
     ///
-    /// Text instructions retain their complete strings, including source newlines.
-    /// Groups retain their original contents and expanded states independently.
-    /// A decoded document retains its label records when re-encoded.
-    /// This transport is still evolving and does not yet cover every document that
-    /// the native printer can render.
+    /// Text keeps its original newlines. A Prettier group's `contents` and
+    /// `expandedStates` remain distinct. Label records from a decoded
+    /// document survive re-encoding. The native printer supports some
+    /// layouts that the transport cannot represent.
     pub fn encode(self) -> Vec<u8> {
         encode::encode(self)
     }
@@ -721,6 +728,7 @@ impl<'a> Doc<'a> {
         encode::encode_with_label_data(self, records, exports)
     }
 
+    /// Render text only. Use [`Self::print_with_cursor`] to collect cursor positions.
     pub fn print(self, options: PrintOptions) -> String {
         self.print_with_capacity(options, 0)
     }

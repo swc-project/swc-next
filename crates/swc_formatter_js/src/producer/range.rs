@@ -94,6 +94,7 @@ impl<'a> From<RangeDocument<'a>> for PluginRangeDocument<'a> {
 }
 
 impl<'a> PluginRangeDocument<'a> {
+    /// The selected source extent in UTF-8 bytes, before conversion for the host.
     pub fn source_range(&self) -> Range<u32> {
         self.selection.source_range()
     }

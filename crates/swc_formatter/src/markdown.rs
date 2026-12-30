@@ -1,10 +1,20 @@
-//! Source and AST formatting for Markdown and MDX.
+//! Format Markdown or MDX with embedded code.
 //!
-//! Set [`SyntaxOptions::dialect`] to [`Dialect::Mdx`] for MDX source. For AST input,
-//! parse with [`SyntaxOptions::parse`] to apply the same dialect and extensions.
-//! Use [`SyntaxOptions::extensions_mut`] to change individual syntax features.
-//! The native host uses [`BuiltinFormatters`] for embedded code by default.
-//! Pass an [`EmbeddedDispatcher`] to customize how embedded code is formatted.
+//! Set [`SyntaxOptions::dialect`] before customizing extensions. For parsed
+//! input, [`format_ast`] and [`format_ast_range`] honor the grammar stored in
+//! the [`Document`]. Use [`SyntaxOptions::parse`] to match source formatting.
+//!
+//! ```
+//! use swc_next_formatter::markdown::{self, Dialect, FormatOptions};
+//!
+//! let mut options = FormatOptions::default();
+//! options.syntax.dialect = Dialect::Mdx;
+//! let source = "#  Welcome\n\n<Banner />\n";
+//! let document = options.syntax.parse(source);
+//! let output = markdown::format_ast(&document, options)?;
+//! assert_eq!(output, markdown::format(source, options)?);
+//! # Ok::<(), swc_next_formatter_host::EmbeddedError>(())
+//! ```
 
 use std::range::Range;
 
@@ -31,7 +41,9 @@ pub struct FormatOptions {
     pub embedded: EmbeddedOptions,
 }
 
-/// Parse and format a Markdown document.
+/// Format Markdown or MDX with [`BuiltinFormatters`]. Code fences with
+/// unknown languages keep their contents. Use [`format_with_dispatcher`]
+/// to provide another embedded formatter.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, EmbeddedError> {
     format_with_dispatcher(
         source,

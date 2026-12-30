@@ -1,5 +1,6 @@
-//! Format JSON and JSONC events as text or a layout document.
-//! Document construction is independent of print width and indentation settings.
+//! Format JSON and JSONC with [`format()`] or [`format_range`]. Choose a
+//! [`SourceKind`] before parsing because the file kind controls both accepted
+//! syntax and output. Use [`JsonDocumentProducer`] for an unprinted document.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -44,7 +45,10 @@ pub enum SourceKind {
 }
 
 impl SourceKind {
-    /// Match the basename before the extension, including nested packages.
+    /// Match the basename before the extension, ignoring ASCII case.
+    /// Only `package.json` is eligible for sorting. The stringify layout
+    /// also applies to `package-lock.json`, `composer.json` and files ending
+    /// in `.importmap`.
     pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
         let name = path.as_ref().file_name()?.to_str()?.to_ascii_lowercase();
         match name.as_str() {
@@ -140,6 +144,7 @@ pub struct JsonDocumentProducer {
 }
 
 impl JsonDocumentProducer {
+    /// Select the same grammar and layout rules for whole files and selections.
     pub fn new(kind: SourceKind) -> Self {
         Self { kind }
     }

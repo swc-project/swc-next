@@ -10,66 +10,31 @@ pipelines. Run commands from the workspace root.
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `css`, `graphql`,
-`json`, `markdown`, `markup`, or `yaml` instead of `parser` for those components.
+Other compiler targets include `visit`, `semantic`, `type_strip`, `minifier`,
+`codegen` and `formatter`.
 The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
 
-The `graphql` target measures parsing and formatting separately for three
-[documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
-The parsing benchmark consumes each event without storing it.
+### Event parsers and formatters
 
-| Size | Input | Content |
-| --- | --- | --- |
-| Small (2.63 KiB) | `base-introspection.graphql` | Apollo Kotlin's schema introspection query and three fragments |
-| Medium (7.32 KiB) | `supergraph.graphql` | Apollo supergraph schema |
-| Large (29.32 KiB) | `vscode-pull-requests.graphql` | Queries, mutations and fragments from the GitHub Pull Requests extension for VS Code |
+Use `css`, `graphql`, `json`, `markdown`, `markup` or `yaml` to compare event
+parsing with full source formatting on the same [fixtures](fixtures).
+The parser benchmark consumes events without retaining a tree. Full source
+formatting includes parsing and printing. The [CSS example](css.md) also
+measures allocations.
 
 ```sh
-cargo bench --locked -p benchmark --bench graphql
+cargo bench --locked -p benchmark --bench markdown
 ```
 
-The `json` target measures parsing and formatting separately for three JSON and
-three JSONC [documents](fixtures/json). The parser emits events without storing
-them. The formatter consumes events directly, so its measurement includes parsing.
+The [Markdown benchmark](benches/markdown.rs) measures entity callbacks and
+prose wrapping separately. Compare `parse/entities` with `parse` on the
+same file. Use `format/prose-wrap` to measure width-based paragraph
+wrapping. The [markup benchmark](benches/markup.rs) includes embedded
+languages for each template dialect.
 
-The `markdown` target measures event parsing and full formatting separately on
-three [documents](fixtures/markdown) with the formatter's default syntax.
-It also measures wrapped prose on the Nix changelog.
-The `parse/entities` case enables separate character reference tokens for
-`prettier-options.md`.
-
-The `markup` target uses [18 complete files](fixtures/markup) from
-[pinned upstream revisions](../../THIRD_PARTY_NOTICES). The parser benchmark
-consumes events without building a tree. The formatter benchmark uses the same
-files and includes parsing, embedded languages, layout and printing with the
-default options for each dialect.
-
-| Dialect | Small (1 to <4 KiB) | Medium (6 to <18 KiB) | Large (20 to <100 KiB) |
-| --- | --- | --- | --- |
-| HTML | VS Code sign-in page | Bootstrap color modes | VS Code mock policy server |
-| XML | PowerShell package manifest | PowerShell performance regions | Razor syntax definitions |
-| Vue | Playground version selector | Playground header | Vue DevTools timeline |
-| Astro | Portfolio project page | Starlight tabs | AstroWind home page |
-| Svelte | Flowbite alert | Flowbite command palette | Flowbite split panes |
-| Angular | Search history | Home page | Navigation menu |
-
-```sh
-cargo bench --locked -p benchmark --bench markup
-```
-
-The `yaml` target measures parsing and formatting separately for three [documents](fixtures/yaml) from
-[Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
-The parser benchmark consumes events without storing them. The formatter
-benchmark includes parsing, layout and printing with the default options.
-The small and large inputs are GitHub Actions workflows from Biome and VS Code.
-The medium input is a Kubernetes CSI hostpath manifest. All three are embedded
-at compile time.
-
-```sh
-cargo bench --locked -p benchmark --bench yaml
-```
+### Running in CI
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
 `parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `css`, `graphql`, `json`,
@@ -103,7 +68,7 @@ On Linux with Valgrind and the `gungraun-runner` version matching the workspace'
 Gungraun dependency:
 
 ```sh
-cargo bench -p benchmark --bench gungraun
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes
 ```
 
 The Profile Performance workflow also compares Gungraun instruction counts for
@@ -118,56 +83,35 @@ cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::trans
 cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
-The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
+The parser and formatter groups share [language filters](benches/gungraun.rs).
+For Markdown, both runners measure the same default source formatter,
+including parsing, embedded languages, layout and printing. The parser
+group measures event parsing separately. Use `bench_json*` to select both
+JSON and JSONC.
 
 ```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'
-```
-
-The `parser` and `formatter` groups use the same six [documents](fixtures/json)
-as the `json` wall-time target. The filter below selects both JSON and JSONC.
-
-```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
-```
-
-The `parser` and `formatter` groups use the same 18 documents as the
-`markup` wall-time target.
-
-```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markup::*'
-```
-
-The `parser` and `formatter` groups measure the same three YAML inputs as the
-`yaml` wall-time target.
-
-```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_yaml::*'
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
 ```
 
 ## Input growth
 
-The opt-in `growth` and `growth_ir` targets run the same workloads with 32, 128,
-and 512 repetitions. They exercise CSS, GraphQL, JSON, Markdown, HTML, and YAML
-event parsing and source formatting, Vue recovery from unclosed interpolations,
-and JavaScript and TypeScript formatting. JavaScript grows the depth of a
-single call chain, while TypeScript grows the number of interface fields. The
-Markdown range case requests five bytes near the middle and includes finding
-and printing the affected blocks. Input generation stays outside both measurements.
+The opt-in [growth workloads](benches/growth/cases.rs) vary input size
+for event parsing and formatting, Vue recovery, JavaScript call chains
+and TypeScript interfaces. Both runners exclude input generation.
+The Markdown range case includes finding the affected blocks and printing
+the replacement.
 
 ```sh
 cargo bench --locked -p benchmark --features growth --bench growth
 cargo bench --locked -p benchmark --features growth --bench growth_ir -- --allow-aslr=yes
 ```
 
-Match Gungraun's operation and `size_0`, `size_1`, or `size_2` with the Criterion
-ID `operation/size_index/bytes/architecture`. To list the actual UTF-8 byte
-counts without timing, run
-`cargo test --locked -p benchmark --features growth --bench growth -- --test`.
-This also checks the selected Markdown heading and one Vue recovery per `<div>`.
-Compare nanoseconds and Callgrind instructions (`Ir`) per input byte across sizes
-for each operation. Rising cost per byte can reflect repeated scans or changes
-in the number of events or output bytes per input byte.
+Match the operation and size index across the two runners. Use
+`cargo test --locked -p benchmark --features growth --bench growth -- --test`
+to list input byte counts and check the Markdown selection and Vue recovery
+without timing. Compare wall time and simulated instructions (`Ir`) per
+input byte. A rising cost can reflect more events or output per byte as
+well as repeated scans.
 
 ## Plugin transforms
 
@@ -230,11 +174,3 @@ The JS runtime benchmark uses the same fixture selection and reports the same
 parse, plugin, print and total phases, plus plugin load time. Its host parser
 and code generator run inside the `bridge_cli`-built Wasm module, while the
 plugin itself still uses the relinked single-module runtime.
-
-The Markdown parser and formatter use the same three [documents](fixtures/markdown).
-The parser benchmark consumes each event without storing it.
-The formatter receives a parsed document and preserves fenced code as plain text.
-
-```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
-```

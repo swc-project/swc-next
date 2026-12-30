@@ -1,7 +1,19 @@
-//! Source-backed Markdown and MDX formatting with embedded code.
+//! Build Markdown and MDX layouts from source or a parsed [`Document`].
 //!
-//! Experimental and unstable. Use the Markdown parser's source spans to retain
-//! constructs that require verbatim output.
+//! Use [`MarkdownDocumentProducer`] with a host session for source input.
+//! [`ast_to_writer`] and [`ast_range_to_doc`] accept a document that already
+//! owns its blocks, references and inline groups.
+//!
+//! ```
+//! use swc_next_formatter_host::FormatSession;
+//! use swc_next_formatter_markdown::{MarkdownDocumentProducer, SyntaxOptions};
+//!
+//! let session = FormatSession::default();
+//! let options = SyntaxOptions::default();
+//! let doc = session.produce(&MarkdownDocumentProducer, "#  Example\n", &options)?;
+//! assert_eq!(doc.print(session.print_options()), "# Example\n");
+//! # Ok::<(), swc_next_formatter_host::EmbeddedError>(())
+//! ```
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -37,11 +49,15 @@ use swc_next_markdown_parser::{RecoveryReason, Span};
 pub struct SyntaxOptions {
     /// Input dialect when formatting source. Preparsed documents carry their own.
     pub dialect: Dialect,
-    /// Override the formatter's Prettier extensions for this dialect.
+    /// `None` selects the dialect's Prettier-style extensions. Both dialects
+    /// enable footnotes and require double tildes for strikethrough.
+    /// Choose [`Self::dialect`] before calling [`Self::extensions_mut`].
     /// Use `Some(Extensions::default())` to disable all syntax extensions.
     pub extensions: Option<Extensions>,
-    /// How to handle soft line breaks in paragraphs. This syntax option
-    /// determines which breaks and layout alternatives the Doc contains.
+    /// Determines which soft breaks and layout alternatives the producer
+    /// puts in the document. The printer then fits them to the line width.
+    /// With [`ProseWrap::Always`], a line can exceed that width when a break
+    /// would introduce new syntax, such as a table or a footnote definition.
     ///
     /// With [`ProseWrap::Never`], the printer also removes extra column padding
     /// when an aligned table would exceed the available width. Other modes
@@ -52,6 +68,8 @@ pub struct SyntaxOptions {
 }
 
 impl SyntaxOptions {
+    /// Parse with the same grammar used to format source. The resulting
+    /// [`Document`] retains its grammar even if later syntax options change.
     pub fn parse(self, source: &str) -> Document<'_> {
         parse_document_with_options(source, self.parse_options())
     }
@@ -72,7 +90,9 @@ impl SyntaxOptions {
             .get_or_insert_with(|| prettier_extensions(self.dialect))
     }
 
-    /// Parser options used by the source and range formatters.
+    /// Effective grammar for source and range formatting. The formatter
+    /// enables extensions beyond the parser's plain Markdown defaults.
+    /// For example, only the MDX defaults allow single-dollar inline math.
     pub fn parse_options(self) -> ParseOptions {
         ParseOptions {
             syntax: Syntax {
@@ -146,6 +166,12 @@ pub enum EmbeddedBlock {
 }
 
 /// Produces Markdown documents within a formatting session.
+///
+/// Markdown owns fence delimiters, container prefixes and the gap after
+/// front matter. Guests receive LF-normalized content and control significant
+/// whitespace within it. A declined guest keeps its original content.
+/// Choose the fence length to exceed the longest possible run of its
+/// marker across all layouts of the formatted body.
 #[derive(Debug, Default)]
 pub struct MarkdownDocumentProducer;
 

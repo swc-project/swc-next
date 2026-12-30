@@ -1,19 +1,12 @@
-//! Source-aware JavaScript and TypeScript document production for the SWC Next AST.
+//! Produce layout documents for JavaScript, JSX, TypeScript and TSX.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! Use [`EcmaDocumentProducer`] to parse source in a formatting session or
+//! [`ast_to_writer`] when the caller already has a program with its original
+//! source, comments and parentheses. Use [`format_to_doc_buffer`] when
+//! the printer runs across a binding boundary.
 //!
-//! [`EcmaDocumentProducer`] parses source into documents for a host session.
-//! [`ast_to_writer()`] builds formatting instructions from an existing program, and
-//! [`format_to_doc_buffer()`] returns an encoded document. Printing and source
-//! formatting convenience APIs belong to `swc_next_formatter`.
-//! Formatting options live in `options`. Syntax support is added incrementally;
-//! unsupported programs return [`FormatErrorKind::Unsupported`].
-//!
-//! Recursive document construction allows 128 active formatter scopes, or 32
-//! with debug assertions enabled, to protect default thread stacks. Preparing
-//! and emitting one node share a scope; retained frames can add scopes of their
-//! own. Exceeding this budget returns [`FormatErrorKind::Unsupported`].
+//! Unsupported syntax and exhausted nesting budgets return
+//! [`FormatErrorKind::Unsupported`].
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -43,7 +36,8 @@ pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.2";
 
 pub use swc_next_formatter_core::DOCUMENT_FORMAT_VERSION;
 
-/// A formatter failure. Recursive layout carries its payload out of line.
+/// A formatting failure. Inspect [`Self::kind`] to distinguish a parser
+/// diagnostic from unsupported syntax or a host error.
 #[derive(Debug)]
 pub struct FormatError(Box<FormatErrorKind>);
 

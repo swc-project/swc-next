@@ -1,13 +1,8 @@
-//! Parse YAML as a stream of syntax events.
+//! Read YAML streams as source spans, including comments and scalar spelling.
 //!
-//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
-//! Events refer to the original UTF-8 source through byte spans. The parser
-//! builds no syntax tree and does not resolve tags or decode scalar values.
-//!
-//! Parsing is tolerant of incomplete documents. A closing flow delimiter
-//! closes the innermost flow collection, even on a mismatch. Open collections
-//! close at a document marker or end of input. Receiving events does not
-//! imply that the source is valid YAML.
+//! Call [`parse`] with [`events`] to inspect individual events or pass a
+//! [`Sink`] to collect spans across documents. Read those spans against the
+//! original input, including any leading BOM.
 //!
 //! ```
 //! use swc_next_yaml_parser::{Event, EventKind, Sink, Span, parse, span_text};

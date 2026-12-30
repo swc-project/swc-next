@@ -1,17 +1,24 @@
-//! Flat execution storage selected directly by construction and decoding.
+//! How Prettier Docs map to native instructions.
 //!
-//! | Prettier Doc | Storage |
-//! | --- | --- |
-//! | strings and lines | Direct instructions; common compositions stay fused |
-//! | `group(contents)` | Balanced scopes, optionally with cached flat measurements |
-//! | group candidates | `CompactGroup` or `SourceGroup`, sharing the group contract |
-//! | `ifBreak` | Branch references, or inline text for a single current-mode branch |
-//! | `fill(parts)` | Balanced Fill and FillPart scopes |
-//! | other `contents` wrappers | Balanced scopes |
-//! | shared arrays or flat projections | `Fragment` or `FlatFragment` references |
+//! A Prettier Doc is a string, an array of Docs or a command object.
+//! JavaScript's `encodeDoc` writes these to an SWCD buffer.
+//! [`Doc::decode`](super::Doc::decode) reads the buffer into the same instruction
+//! format that [`Writer`](super::Writer) builds directly. The writer can fuse
+//! a composition into one instruction.
 //!
-//! Skip offsets, cached measurements, and construction summaries are native
-//! execution metadata. The codec maps these instructions to version-0 transport.
+//! | Prettier expression | Imported from JavaScript | Built directly by `Writer` |
+//! | --- | --- | --- |
+//! | `hardline` | Fragments for `HardLineOnly` and `BreakParent` | [`hard_line`](super::Writer::hard_line) emits `HardLine` |
+//! | `group("a")` | `StartGroup` around a fragment | [`group`](super::Writer::group) can cache the width in `StartGroupWithFlatWidth` |
+//! | `group(indent(line), { id })` | Nested group and indent scopes | [`named_group`](super::Writer::named_group) can emit `IndentedLineGroup` |
+//! | `conditionalGroup(["a", "b"])` | [`SourceGroup`] retains `contents` and `expandedStates` | [`write_alternatives`](super::Writer::write_alternatives) emits [`CompactGroup`] |
+//! | `ifBreak("x", "")` | `TextIfBreak` | [`if_break`](super::Writer::if_break) emits `TextIfBreak` |
+//! | `ifBreak("x", "", { groupId })` | `Conditional` | [`if_break_for`](super::Writer::if_break_for) with a named group emits `Conditional` |
+//! | `ifBreak(softline, "", { groupId })` | `Conditional` | [`soft_line_if_break`](super::Writer::soft_line_if_break) emits `SoftLineIfGroupBreaks` |
+//!
+//! On export, [`Doc::encode`](super::Doc::encode) writes SWCD and the plugin's
+//! `decodeDoc` rebuilds Prettier Docs. The examples above describe equivalent
+//! layouts. An empty branch, for instance, can return as `""` or `[]`.
 
 use std::num::NonZeroU32;
 
@@ -41,184 +48,189 @@ pub(super) enum IndentPart {
     Remainder(u32),
 }
 
-/// Flat storage for Prettier Doc semantics and specialized standard Doc compositions.
+/// A Doc command, a composition of commands or one boundary of a scope.
 ///
-/// Prettier's `contents` become balanced start/end instructions; widths, summaries,
-/// and scope offsets are internal metadata rather than Prettier Doc fields.
+/// Paired instructions enclose a wrapper's `contents` or a fill's `parts`.
+/// Each `end_offset` counts instructions from the opener to its matching
+/// end. Skip offsets, cached text widths and construction summaries are
+/// native metadata. The encoder omits them from SWCD.
 ///
-/// Common names denote complete builder semantics: `HardLine` and `LiteralLine`
-/// include `breakParent`; `Only` omits that expansion request. Literal lines keep
-/// trailing whitespace and restore the marked root. `AtCurrentIndent` additionally
-/// marks the current indentation as that root. `IfGroupBreaks` reads a named group.
-///
-/// `TextIfBreak` / `TextIfFlat` specialize `Conditional` for current-mode string branches.
-/// `FlatConditional` and `FlatFragment` retain a flat projection without rewriting source
-/// storage. Groups keep their inline, measured, compact, or source-preserving forms.
-/// These specializations are sibling variants with one execution discriminant.
+/// `HardLine` and `LiteralLine` also request expansion of their parents.
+/// The `Only` variants leave that decision to the surrounding layout.
+/// Literal lines preserve trailing whitespace and return to the marked root.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Instruction<'a> {
-    /// A Prettier string Doc, with an internal measurement cache.
+    /// A string Doc. An empty string can also be an empty fragment.
     Text {
-        /// The borrowed string Doc itself.
+        /// The complete borrowed string, including any literal newlines.
         source: ThinStr<'a>,
-        /// Cached text measurement under our width policy; no Prettier field.
+        /// Cached classification and column count. Single-width ASCII
+        /// takes its width directly from the string length.
         width: Width,
     },
-    /// Prettier `softline`: `{ type: "line", soft: true }`.
+    /// `softline` (`{ type: "line", soft: true }`) disappears in flat mode.
     SoftLine,
-    /// Fused `ifBreak(softline, "", { groupId })`; the ID selects the tested group.
+    /// Fused `ifBreak(softline, "", { groupId })`. Once the named group breaks,
+    /// the current layout still determines whether the soft line breaks.
     SoftLineIfGroupBreaks(GroupId),
-    /// Fused `group(indent(line), { id })`. The group still commits its own mode.
+    /// Fused `group(indent(line), { id })`. The group still records its decision.
     IndentedLineGroup(GroupId),
-    /// Prettier `line`: `{ type: "line" }`, a space in flat mode.
+    /// `line` (`{ type: "line" }`) contributes a space in flat mode.
     NormalLine,
-    /// Prettier `hardline`: `[hardlineWithoutBreakParent, breakParent]`, fused.
+    /// Fused `hardline` (`[hardlineWithoutBreakParent, breakParent]`).
     HardLine,
-    /// Prettier `hardlineWithoutBreakParent`: `{ type: "line", hard: true }`.
+    /// `hardlineWithoutBreakParent` (`{ type: "line", hard: true }`).
     HardLineOnly,
-    /// Prettier `breakParent`; requests expansion without printing a newline.
+    /// `breakParent` (`type: "break-parent"`) requests expansion without a newline.
     BreakParent,
-    /// Prettier `literalline`: `[literallineWithoutBreakParent, breakParent]`, fused.
+    /// Fused `literalline` (`[literallineWithoutBreakParent, breakParent]`).
     LiteralLine,
-    /// Prettier `{ type: "line", hard: true, literal: true }`, without `breakParent`.
+    /// `literallineWithoutBreakParent` (`{ type: "line", hard: true, literal: true }`).
     LiteralLineOnly,
-    /// Fused `markAsRoot(literalline)`, including `breakParent`; resumes at the current indentation.
+    /// Fused `markAsRoot(literalline)`. Use the current indentation for this line only.
     LiteralLineAtCurrentIndent,
-    /// Fused `ifBreak(text, "")` controlled by the current execution mode.
+    /// `ifBreak(text, "")` with no `groupId`.
     TextIfBreak {
-        /// The string Doc in Prettier's `breakContents`.
+        /// The string in Prettier's `breakContents`.
         source: ThinStr<'a>,
-        /// Cached text measurement; no Prettier `if-break` field.
+        /// Cached text width, used only in broken mode.
         width: Width,
     },
-    /// Fused `ifBreak("", text)` controlled by the current execution mode.
+    /// `ifBreak("", text)` with no `groupId`.
     TextIfFlat {
-        /// The string Doc in Prettier's `flatContents`.
+        /// The string in Prettier's `flatContents`.
         source: ThinStr<'a>,
-        /// Cached text measurement; no Prettier `if-break` field.
+        /// Cached text width that can contribute to a group's flat measurement.
         width: Width,
     },
-    /// A choice based on a group mode or indentation settings.
+    /// `ifBreak` (`type: "if-break"`) or a choice resolved by the plugin
+    /// from `tabWidth`. [`Condition`] determines which branches propagate breaks.
     Conditional(&'a Conditional<'a>),
-    /// A flat projection retains the condition when it still depends on a named
-    /// group or indentation settings.
-    /// Export projects both branch Docs instead of introducing a new Prettier node type.
+    /// A flat view of a named `ifBreak` or an indentation width choice.
+    /// Export projects both branches while retaining the condition.
     FlatConditional(&'a Conditional<'a>),
-    /// Opens Prettier `lineSuffix(contents)`; even empty contents register a pending suffix.
+    /// `lineSuffix(contents)` (`type: "line-suffix"`). Even an empty suffix
+    /// establishes a pending line boundary.
     StartLineSuffix {
-        /// Distance to `EndLineSuffix`; an internal skip offset, not a Doc field.
+        /// Skip to `EndLineSuffix` now and print the body at the next line boundary.
         end_offset: u32,
     },
     EndLineSuffix,
-    /// Prettier `lineSuffixBoundary`; inserts a newline only when a suffix is pending.
+    /// `lineSuffixBoundary` (`type: "line-suffix-boundary"`) inserts a newline
+    /// only when a suffix is pending.
     LineSuffixBoundary,
-    /// Opens Prettier `group(contents, { shouldBreak, id })` without `expandedStates`.
+    /// `group(contents, { shouldBreak, id })` without `expandedStates`.
     StartGroup {
-        /// Builder `shouldBreak`, stored as `break` on the Prettier Doc.
+        /// Prettier's `group.break`. Export passes this request as `shouldBreak`.
         request: GroupRequest,
-        /// Cached request plus child break effects; Prettier propagates these into `break`.
+        /// Cached request combined with break effects from `contents`.
         effect: BreakEffect,
-        /// Prettier group `id`, remapped to a local ID; `None` is anonymous.
+        /// Local identity for `group.id`, or `None` for an anonymous group.
         id: Option<GroupId>,
-        /// Distance to `EndGroup`; internal scope metadata, not a Doc field.
+        /// Zero while the group is open. Closing it records the distance to `EndGroup`.
         end_offset: u32,
     },
-    /// Prettier `group(contents)`, anonymous and Auto, with cached flat measurements.
+    /// `group(contents)` with an implicit automatic request and no `id`.
     StartGroupWithFlatWidth {
-        /// Context-free ASCII flat fit measurements; omitted from the exported Prettier Doc.
+        /// Context-independent measurement of the flat contents.
         summary: FlatSummary,
-        /// Distance to `EndGroup`; internal scope metadata, not a Doc field.
+        /// A fit probe can skip to `EndGroup` after applying `summary`.
         end_offset: u32,
     },
-    /// Facts of the complete inline scope, before merging into its parent.
+    /// Facts for this scope before merging them into its parent.
     EndGroup(super::facts::ScopeFacts),
-    /// Opens Prettier `indent(contents)`, adding one configured indentation level.
+    /// `indent(contents)` adds one configured indentation level.
     StartIndent,
-    /// Root-relative indentation, expressed through standard Doc compositions.
-    /// Positive widths export via `addAlignmentToDoc(contents, width, tabWidth)`;
-    /// zero exports as `dedentToRoot(contents)`.
+    /// Export as `addAlignmentToDoc(contents, width, tabWidth)` when both
+    /// widths are positive, otherwise `dedentToRoot(align(width, contents))`.
     StartAbsoluteIndent {
-        /// Root-relative indentation width; distinct from relative `align(n, contents)`.
+        /// Columns from the marked root. Zero restores that root.
         width: u32,
     },
-    /// Root-relative offset measured at the active tab stops.
+    /// The plugin measures the prefix at the host's tab stops, then uses
+    /// the same Prettier builders as [`Self::StartAbsoluteIndent`].
     StartAbsoluteIndentPrefix(ThinStr<'a>),
-    /// Align by the leading or remaining columns of one indentation level.
+    /// Export the prefix or remainder of one level. In space mode use
+    /// `align` for partial levels and `indent` for a full prefix. In tab
+    /// mode only the prefix contributes an `indent`.
     StartIndentPart(IndentPart),
-    /// Inline separator spanning the rest of one indentation level.
+    /// Export a string Doc containing one tab or `max(1, tabWidth - used)` spaces.
     IndentPadding(u32),
-    /// Opens Prettier `indentIfBreak(contents, { groupId, negate })`.
+    /// `indentIfBreak(contents, { groupId, negate })` (`type: "indent-if-break"`).
     StartIndentIfBreak {
-        /// Prettier `groupId`; `Current` corresponds to an omitted group ID.
+        /// Prettier's `groupId`. An omitted ID selects the current mode.
         target: ConditionTarget,
-        /// Prettier `negate`: indent when the selected mode is flat instead.
+        /// Prettier's `negate` selects indentation in flat mode when true.
         negate: bool,
-        /// Distance to `EndIndent`; internal scope metadata, not a Doc field.
+        /// Delimits the body exported as an independent fragment.
         end_offset: u32,
     },
+    /// Close `indent`, `indentIfBreak`, absolute indentation or part of a level.
     EndIndent,
-    /// Opens numeric Prettier `align(n, contents)` with nonnegative `n`.
+    /// Numeric `align(n, contents)`. Zero adds no scope.
     StartAlign {
-        /// Prettier `align`'s numeric `n`, interpreted under the indentation options.
+        /// Positive `align.n` in columns relative to the current indentation.
+        /// A later indent can turn this alignment into a tab.
         width: u32,
     },
-    /// A string alignment of spaces. `None` resolves to one printed level
-    /// with a minimum of one space. A fixed column count ignores tab width.
+    /// Export as `align(" ".repeat(n), contents)`, even in tab mode. A fixed
+    /// count ignores `tabWidth`. `None` uses `max(1, tabWidth)` spaces.
     StartSpaceIndent(Option<NonZeroU32>),
-    /// Opens string Prettier `align(prefix, contents)`; payload holds `n` and its cached width.
+    /// String `align(prefix, contents)`. Imported space-only strings also
+    /// keep their exact prefix here.
     StartAlignText(&'a AlignText<'a>),
-    /// Opens Prettier `dedent(contents)`, i.e. `align(-1, contents)`.
+    /// `dedent(contents)` uses `align(-1, contents)`. Any finite negative
+    /// `align.n` imports as one dedent.
     StartDedent,
-    /// Opens Prettier `markAsRoot(contents)`, i.e. `align({ type: "root" }, contents)`.
+    /// `markAsRoot(contents)` uses `align({ type: "root" }, contents)`.
     StartMarkRoot,
-    /// Opens Prettier `dedentToRoot(contents)`, i.e. `align(-Infinity, contents)`.
+    /// `dedentToRoot(contents)` uses `align(-Infinity, contents)`.
     StartDedentToRoot,
+    /// Close a string `align`, `dedent`, `markAsRoot` or `dedentToRoot` scope.
     EndRichIndent(RichIndentKind),
     EndAlign {
+        /// The opening `align.n` to undo when leaving the scope.
         width: u32,
     },
-    /// Opens Prettier `fill(parts)`; each part has its own scope below.
+    /// `fill(parts)` encloses the alternating content and separator Docs.
     StartFill,
     EndFill,
-    /// Opens one Doc in Prettier `fill.parts`, preserving alternating content/separator positions.
-    /// Empty entries still occupy a part; this wrapper has no standalone Prettier node type.
+    /// One entry in `fill.parts`. Even an empty Doc occupies a position.
     StartFillPart {
-        /// Distance to `EndFillPart`; internal scope metadata, not a Doc field.
+        /// Jump to `EndFillPart` without inspecting nested fills.
         end_offset: u32,
     },
     EndFillPart,
-    /// A shared complete Doc sequence; exports as an ordinary Doc or array, not a custom node.
+    /// A shared Doc or Doc array. The plugin inserts the referenced
+    /// contents directly into the enclosing Doc.
     Fragment {
-        /// The referenced sequence's standard Doc contents, retaining sharing.
+        /// A complete scope shared by references to the same Doc.
         elements: ThinSlice<'a, Instruction<'a>>,
-        /// Cached construction facts and print capabilities; no Prettier field.
+        /// Construction facts used when composing this scope with its parent.
         summary: FragmentSummary,
     },
-    /// An internal flat projection of a shared scope, exported as ordinary Docs.
-    /// It flattens lines, resolves current-mode conditionals, and selects primary group layouts.
+    /// Export a flat view as ordinary Docs. Resolve lines and current-mode
+    /// `ifBreak` branches as flat and use each group's primary `contents`.
     FlatFragment {
-        /// Retained source instructions; flat projection does not rewrite this slice.
+        /// Original instructions shared with the unprojected view.
         elements: ThinSlice<'a, Instruction<'a>>,
-        /// Facts of the retained source scope; projection is tracked separately.
+        /// Describes the original scope, even if projection removes a break.
         summary: FragmentSummary,
     },
-    /// Compact `conditionalGroup([...preferred, fallback])` with `contents = preferred[0]`.
-    /// The payload has anonymous Auto metadata and stores the candidates once.
+    /// `conditionalGroup([...preferred, fallback])` with `contents = preferred[0]`.
     CompactGroup(&'a CompactGroup<'a>),
-    /// Prettier `group` with independent `contents`, `expandedStates`, `break`, and `id`.
-    /// SWCD retains the original expanded states alongside the primary contents.
+    /// `group(contents, { expandedStates, shouldBreak, id })`. SWCD retains
+    /// `contents` independently of `expandedStates[0]`.
     SourceGroup(&'a SourceGroup<'a>),
-    /// Raw Prettier `{ type: "line", hard: false, soft: true, literal: true }`.
-    /// Empty in flat mode; preserves whitespace and restores the marked root when broken.
+    /// `{ type: "line", literal: true, soft: true }` disappears when flat.
     SoftLiteralLine,
-    /// Raw Prettier `{ type: "line", hard: false, soft: false, literal: true }`.
-    /// A space in flat mode; preserves whitespace and restores the marked root when broken.
+    /// `{ type: "line", literal: true }` contributes a space when flat.
     NormalLiteralLine,
-    /// Prettier `trim`; removes trailing spaces and tabs already written.
+    /// `trim` removes trailing spaces and tabs already written on the current line.
     Trim,
-    /// Prettier `cursor`; marks an output position without emitting text.
+    /// `cursor` records an output position without emitting text.
     Cursor,
-    /// Opens Prettier `label(value, contents)`; the ID represents its `label` field.
+    /// `label(value, contents)`. The ID identifies the opaque `label.label` value.
     StartLabel(LabelId),
     EndLabel,
 }
@@ -227,12 +239,13 @@ const _: () = assert!(std::mem::size_of::<Instruction<'_>>() <= 16);
 
 #[derive(Debug)]
 pub(super) struct AlignText<'a> {
-    /// The string `n` in Prettier `align(n, contents)`.
+    /// The string in `align.n`, including any literal tabs.
     pub(super) source: &'a str,
-    /// Cached prefix measurement under our width policy; no Prettier field.
+    /// Display columns measured once under [`crate::measure_text_width`].
     pub(super) width: usize,
 }
 
+/// Inclusive bounds in columns per indentation level.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct IndentRange {
     pub(super) min: u8,
@@ -247,7 +260,10 @@ impl IndentRange {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Condition {
+    /// Both branches of `ifBreak` participate in `breakParent` propagation.
     Break(ConditionTarget),
+    /// The plugin selects one branch using `tabWidth` before Prettier
+    /// propagates `breakParent`.
     IndentWidth(IndentRange),
 }
 
@@ -259,8 +275,11 @@ impl Condition {
 
 #[derive(Debug)]
 pub(super) struct Conditional<'a> {
+    /// Prettier's optional `groupId` for `ifBreak`, or a native width range.
     pub(super) test: Condition,
+    /// Prettier's `breakContents` or the layout inside the indent width range.
     pub(super) yes: Fragment<'a>,
+    /// Prettier's `flatContents` or the layout outside the indent width range.
     pub(super) no: Fragment<'a>,
 }
 
@@ -271,7 +290,7 @@ impl<'a> Conditional<'a> {
 }
 
 impl<'a> Instruction<'a> {
-    /// Selects one raw line instruction; expansion requests are separate instructions.
+    /// Raw lines leave parent expansion to a separate instruction.
     #[inline]
     pub(super) fn raw_line(options: LineOptions) -> Self {
         match (options.mode, options.literal) {

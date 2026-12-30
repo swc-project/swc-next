@@ -1,5 +1,14 @@
-//! Format GraphQL parser events as text or a layout document.
-//! The printer resolves line breaks and indentation from the document.
+//! Format GraphQL operations, fragments and schema definitions with
+//! [`format()`]. Use [`format_range`] for a selection or [`GraphqlDocumentProducer`]
+//! to compose an unprinted document in a host session.
+//!
+//! ```
+//! use swc_next_formatter_graphql::format;
+//!
+//! let text = format("query Q{viewer{id}}", Default::default())?;
+//! assert_eq!(text, "query Q {\n  viewer {\n    id\n  }\n}\n");
+//! # Ok::<(), swc_next_formatter_graphql::Error>(())
+//! ```
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -55,7 +64,9 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Format an executable document or schema. Preserve the original file-leading BOM.
+/// Format an executable document or schema, preserving the file-leading BOM.
+/// Fragment arguments are accepted. The first syntax diagnostic returns
+/// an [`Error`] with byte offsets into the supplied source.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
     let session = FormatSession::new(options.layout);
     let mut writer = Writer::new(session.allocator());
