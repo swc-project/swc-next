@@ -132,7 +132,7 @@ const aliasUsedImports = {
 };
 ```
 
-See the [Semantic API](/api/javascript/semantic) for `ctx.scope`, `ctx.bindingOf`, `ctx.referenceOf`, and the full `Scope`, `Binding`, and `Reference` reference.
+See the [Semantic API](/api/javascript/semantic) for `ctx.scope`, `ctx.bindingOf`, `ctx.declarationOf`, `ctx.referenceOf`, and the full `Scope`, `Binding`, `BindingDeclaration`, and `Reference` reference.
 
 :::note
 Semantic data is a **read-only snapshot** taken at the start of your plugin's pass. Editing the AST during the walk does not update the snapshot mid-pass, and newly created nodes return `null`. Generated UIDs avoid collisions with identifiers in the snapshot and with earlier `generateUid` calls in the same pass.
