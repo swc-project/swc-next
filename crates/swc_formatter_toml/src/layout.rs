@@ -161,9 +161,72 @@ impl<'a> Formatter<'a> {
         !child
     }
 
-    fn write(&mut self, tokens: &[Token]) {
+    fn verbatim_scalar(&self, kind: K) -> bool {
+        match kind {
+            K::Scalar(ScalarKind::BasicString) => self.options.quote_style != QuoteStyle::Single,
+            K::Scalar(ScalarKind::LiteralString) => self.options.quote_style != QuoteStyle::Double,
+            K::Scalar(ScalarKind::LocalDateTime | ScalarKind::OffsetDateTime) => {
+                self.options.date_time_delimiter == DateTimeDelimiter::Preserve
+            }
+            K::Scalar(ScalarKind::MultilineBasicString | ScalarKind::MultilineLiteralString) => {
+                false
+            }
+            K::Scalar(_) => true,
+            _ => false,
+        }
+    }
+
+    // Borrow adjacent bare key segments, the separator and an unchanged scalar
+    // as one slice. The caller needs the last token for commas and line breaks.
+    fn key(&mut self, mut last: Token, style: KeyStyle, rest: &mut &[Token]) -> Token {
+        let start = last.span.start;
+        if style == KeyStyle::Bare {
+            // The parser validated the dot, so a one-byte gap excludes spaces.
+            while let [part, tail @ ..] = *rest
+                && matches!(
+                    part.kind,
+                    K::Key {
+                        style: KeyStyle::Bare,
+                        ..
+                    }
+                )
+                && part.span.start == last.span.end + 1
+            {
+                last = *part;
+                *rest = tail;
+            }
+            if let [next, tail @ ..] = *rest
+                && &self.source.as_bytes()[last.span.end as usize..next.span.start as usize]
+                    == b" = "
+            {
+                let end = if self.verbatim_scalar(next.kind) {
+                    last = *next;
+                    *rest = tail;
+                    next.span.end
+                } else {
+                    next.span.start
+                };
+                self.writer.text(span_text(self.source, start..end));
+                return last;
+            }
+            self.writer
+                .text(span_text(self.source, start..last.span.end));
+        } else {
+            self.quoted(span_text(self.source, last.span));
+        }
+        match rest.first().map(|t| t.kind) {
+            Some(K::Key { .. }) => self.writer.text("."),
+            Some(K::HeaderClose) | None => {}
+            _ => self.writer.text(" = "),
+        }
+        last
+    }
+
+    fn write(&mut self, mut tokens: &[Token]) {
         let mut previous = None;
-        for &token in tokens {
+        while let [first, rest @ ..] = tokens {
+            let mut token = *first;
+            tokens = rest;
             let text = span_text(self.source, token.span);
             let close = matches!(token.kind, K::RBracket | K::RBrace);
             if close {
@@ -179,12 +242,8 @@ impl<'a> Formatter<'a> {
                 self.before(previous, token.lines_before);
                 match token.kind {
                     K::LBracket | K::LBrace => self.open(token, text),
-                    K::Equals => self.writer.text(" = "),
-                    K::Key {
-                        style: KeyStyle::Basic | KeyStyle::Literal,
-                        ..
-                    }
-                    | K::Scalar(ScalarKind::BasicString | ScalarKind::LiteralString) => {
+                    K::Key { style, .. } => token = self.key(token, style, &mut tokens),
+                    K::Scalar(ScalarKind::BasicString | ScalarKind::LiteralString) => {
                         self.quoted(text);
                     }
                     K::Scalar(

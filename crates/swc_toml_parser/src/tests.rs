@@ -175,6 +175,21 @@ fn source_roles() {
 }
 
 #[test]
+fn comments() {
+    let doc = inspect("#\tconfig for 数据\x01\x7f\r\nx=1", TOML_11);
+    assert_eq!(
+        doc.errors,
+        [
+            (E::ControlCharacter, (19..20).into()),
+            (E::ControlCharacter, (20..21).into()),
+        ]
+    );
+    assert_eq!(doc.tokens[0], (K::Comment, "#\tconfig for 数据\x01\x7f"));
+    assert_eq!(doc.tokens[1], (K::Newline, "\r\n"));
+    assert_eq!(doc.keys(), [(Role::Property, Style::Bare, "x")]);
+}
+
+#[test]
 fn scalars() {
     let doc = valid("n=[-1,0xF_F,0o12,0b10,+1.25e-2,-nan]");
     assert_eq!(
@@ -229,6 +244,19 @@ fn strings() {
     );
     assert_eq!(doc.values(), [(V::BasicString, "\"\\uD800\\🦀\\xZ\"")]);
     assert_eq!(doc.errors.len(), 3);
+
+    let doc = valid("args=[\r\n  \"--message=hello\\tworld\",\r\n  'C:\\Program Files\\app',\r\n]");
+    assert_eq!(doc.escapes, [("\\t", true)]);
+    assert_eq!(
+        doc.values(),
+        [
+            (V::BasicString, "\"--message=hello\\tworld\""),
+            (V::LiteralString, "'C:\\Program Files\\app'"),
+        ]
+    );
+
+    let doc = inspect("k=\"a long string with \x7f inside\"", TOML_11);
+    assert_eq!(doc.errors, [(E::ControlCharacter, (22..23).into())]);
 }
 
 #[test]
@@ -288,6 +316,14 @@ fn recovery() {
         Some(&(Role::Property, Style::Bare, "next"))
     );
     assert_eq!(doc.regions[0], (S::Array, "[1,"));
+
+    let doc = inspect("x=[1,\r\n\"quoted\\\"key\".name = 'ok'", TOML_11);
+    assert_eq!(doc.errors, [(E::ExpectedArrayEnd, (5..5).into())]);
+    assert_eq!(doc.escapes, [("\\\"", true)]);
+    assert_eq!(
+        doc.keys()[1],
+        (Role::Property, Style::Basic, "\"quoted\\\"key\"")
+    );
 
     let doc = inspect("x=[{a=1]", TOML_11);
     assert_eq!(doc.errors, [(E::ExpectedInlineTableEnd, (7..7).into())]);
