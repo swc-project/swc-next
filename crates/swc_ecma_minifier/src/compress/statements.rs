@@ -27,7 +27,7 @@ use swc_next_ecma_ast::{
     ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeKind, NodeKindData,
     ObjectExpression, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
     PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt, SubRange, VariableDeclaration,
-    VariableDeclarator, VariableKind, WalkAction, WalkFilter,
+    VariableDeclarator, VariableKind, WalkFilter,
 };
 
 use super::{
@@ -1260,25 +1260,17 @@ fn is_proto_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
 /// but its callee runs when the value moves, and can read `name` before
 /// the literal is assigned to it.
 fn reads_name(ast: &Ast<'_>, expr: Expr, name: &str) -> bool {
-    const FILTER: WalkFilter = WalkFilter::values(&[
+    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
         NodeKind::IdentifierReference,
         NodeKind::CallExpression,
         NodeKind::NewExpression,
         NodeKind::TaggedTemplateExpression,
     ])
-    .skipping(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
-    ast.walk(
-        expr.node_id(),
-        &FILTER,
-        &mut |node| match ast.kind_data(node) {
-            NodeKindData::IdentifierReference(reference)
-                if ast.get_utf8(reference.name(ast)) != name =>
-            {
-                WalkAction::Continue
-            }
-            _ => WalkAction::Stop,
-        },
-    )
+    .skip(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
+    ast.any_node(expr, &FILTER, |node| match node {
+        NodeKindData::IdentifierReference(reference) => ast.get_utf8(reference.name(ast)) == name,
+        _ => true,
+    })
 }
 
 /// Rewrites `if (a) { b; return c; } return d;`, whose block always ends in

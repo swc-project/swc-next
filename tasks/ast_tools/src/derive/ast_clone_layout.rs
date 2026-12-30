@@ -6,11 +6,14 @@
 //! `Partial` layouts, pointing into a deduplicated `EXTRA_CLONE_OPS` slice
 //! describing each field stored in `extra_data`.
 
+use std::collections::HashSet;
+
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::{
     AST_CRATE_PATH,
+    generator::{ast_node::concrete_node_kinds, ast_visitor::is_ts_type_root},
     output::{RawOutput, RustOutput, module_output_path},
     schema::{AstStruct, AstType, LayoutMode, Schema},
     util::extra_data_unit_count,
@@ -136,6 +139,22 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
     let mut extra_ops_pool: Vec<ExtraOp> = Vec::new();
     let mut kind_checks = TokenStream::new();
     let mut max_extra_words: usize = 0;
+    let mut walk_w0_positions = Vec::new();
+
+    let mut ts_type_root_names = HashSet::new();
+    for (type_id, ty) in schema.types.iter().enumerate() {
+        let name = match ty {
+            AstType::Struct(s) => &s.name,
+            AstType::Enum(e) => &e.name,
+            _ => continue,
+        };
+        if is_ts_type_root(name) {
+            for kind_name in concrete_node_kinds(type_id.into(), schema) {
+                ts_type_root_names.insert(kind_name);
+            }
+        }
+    }
+    let mut ts_type_root_kinds = Vec::new();
 
     let mut kind_index: usize = 0;
     for ty in schema.types.iter() {
@@ -144,6 +163,9 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
         kind_checks.extend(quote!(
             assert!(NodeKind::#kind_ident as usize == #kind_index);
         ));
+        if ts_type_root_names.contains(&ast.name) {
+            ts_type_root_kinds.push(quote!(NodeKind::#kind_ident));
+        }
         kind_index += 1;
 
         let layout_expr = if ast.layout.mode == LayoutMode::Partial {
@@ -159,7 +181,19 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
                 .expect("EXTRA_CLONE_OPS exceeds u8");
             let len = u8::try_from(ops.len()).expect("struct extra ops exceeds u8");
             let words_u8 = u8::try_from(words).expect("struct extra words exceeds u8");
-            let w0 = encode_partial_w0(ast, schema);
+            let (w0, w0_field_index) = encode_partial_w0(ast, schema);
+            let w0_pos = if matches!(w0, WordOp::Node | WordOp::OptNode) {
+                let w0_field_index = w0_field_index.expect("node w0 must have field index");
+                let extra_before_w0 = ast
+                    .layout
+                    .extra_fields()
+                    .take_while(|&(field_index, _)| field_index < w0_field_index)
+                    .count();
+                u8::try_from(extra_before_w0).expect("extra fields before w0 exceeds u8")
+            } else {
+                u8::MAX
+            };
+            walk_w0_positions.push(w0_pos);
             let kind = match w0 {
                 WordOp::Raw if ops == [ExtraOp::String, ExtraOp::String] => {
                     PayloadKind::Partial2Strings
@@ -194,6 +228,7 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
             let kind = kind.ident();
             quote!(NodeCloneLayout::partial(PayloadKind::#kind, #start, #len, #words_u8))
         } else {
+            walk_w0_positions.push(u8::MAX);
             let kind = encode_full_payload(ast, schema).ident();
             quote!(NodeCloneLayout::full(PayloadKind::#kind))
         };
@@ -224,6 +259,19 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
             #(#extra_op_tokens),*
         ];
 
+        /// Concrete `NodeKind`s that root pure TypeScript type subtrees, matching
+        /// `Visit::VISIT_TS_TYPES`.
+        pub(crate) const TS_TYPE_ROOT_KINDS: &[NodeKind] = &[
+            #(#ts_type_root_kinds),*
+        ];
+
+        /// For each `NodeKind`, the index in its `EXTRA_CLONE_OPS` slice where
+        /// the inline `w0` child appears in schema declaration order (`u8::MAX`
+        /// when `w0` is not a child node or the node has a `Full` layout).
+        pub(crate) const NODE_WALK_W0_POS: [u8; #layout_count] = [
+            #(#walk_w0_positions),*
+        ];
+
         const _: () = {
             assert!(NODE_CLONE_LAYOUTS.len() == NodeKind::COUNT as usize);
             #kind_checks
@@ -237,7 +285,7 @@ pub fn ast_clone_layout(schema: &Schema) -> RawOutput {
     .into()
 }
 
-fn encode_partial_w0(ast: &AstStruct, schema: &Schema) -> WordOp {
+fn encode_partial_w0(ast: &AstStruct, schema: &Schema) -> (WordOp, Option<usize>) {
     let layout = &ast.layout;
     assert_eq!(
         layout.extra_start_offset(),
@@ -246,6 +294,7 @@ fn encode_partial_w0(ast: &AstStruct, schema: &Schema) -> WordOp {
         ast.name
     );
     let mut w0_op = WordOp::Raw;
+    let mut w0_field_index = None;
     for (field_index, offset, size) in layout.payload_fields() {
         assert!(
             offset + size <= 4,
@@ -257,11 +306,12 @@ fn encode_partial_w0(ast: &AstStruct, schema: &Schema) -> WordOp {
         if size == 4 {
             assert_eq!(offset, 0);
             w0_op = word_op_for_4byte_field(field_ty, schema, &ast.name);
+            w0_field_index = Some(field_index);
         } else {
             assert_scalar_small_field(field_ty, schema, &ast.name);
         }
     }
-    w0_op
+    (w0_op, w0_field_index)
 }
 
 fn encode_full_payload(ast: &AstStruct, schema: &Schema) -> PayloadKind {
@@ -295,18 +345,35 @@ fn encode_full_payload(ast: &AstStruct, schema: &Schema) -> PayloadKind {
 
     let mut w0_op = WordOp::Raw;
     let mut w1_op = WordOp::Raw;
+    let mut w0_field_index = None;
+    let mut w1_field_index = None;
     for (field_index, offset, size) in payload_fields {
         let field_ty = &schema.types[ast.fields[field_index].type_id];
         if size == 4 {
             let op = word_op_for_4byte_field(field_ty, schema, &ast.name);
             match offset {
-                0 => w0_op = op,
-                4 => w1_op = op,
+                0 => {
+                    w0_op = op;
+                    w0_field_index = Some(field_index);
+                }
+                4 => {
+                    w1_op = op;
+                    w1_field_index = Some(field_index);
+                }
                 _ => panic!("unaligned 4-byte payload field in {}", ast.name),
             }
         } else {
             assert_scalar_small_field(field_ty, schema, &ast.name);
         }
+    }
+    if matches!(w0_op, WordOp::Node | WordOp::OptNode)
+        && matches!(w1_op, WordOp::Node | WordOp::OptNode)
+    {
+        assert!(
+            w0_field_index < w1_field_index,
+            "full struct `{}` reordered payload node fields; update walk ordering",
+            ast.name
+        );
     }
 
     match (w0_op, w1_op) {

@@ -2,15 +2,18 @@
 //!
 //! [`Visit`](crate::Visit) generates a typed traversal of the whole AST for each
 //! visitor, which costs about 10 KB of machine code. [`Ast::walk`] is compiled
-//! once: it finds children through the descriptor table that cloning uses
-//! (`NODE_CLONE_LAYOUTS`), and calls the visitor only for the kinds it asks for.
+//! once: it finds children through the descriptor tables that cloning uses
+//! (`NODE_CLONE_LAYOUTS`, `EXTRA_CLONE_OPS`, and `NODE_WALK_W0_POS`), and calls
+//! the visitor only for the kinds requested in its [`WalkFilter`].
 
 use super::{
     Ast,
     clone::{ExtraFieldOp, PayloadKind},
-    generated::ast_clone_layout::{EXTRA_CLONE_OPS, NODE_CLONE_LAYOUTS},
+    generated::ast_clone_layout::{
+        EXTRA_CLONE_OPS, NODE_CLONE_LAYOUTS, NODE_WALK_W0_POS, TS_TYPE_ROOT_KINDS,
+    },
 };
-use crate::{NodeId, NodeKind, brand::Brand};
+use crate::{NodeId, NodeKind, NodeKindData, brand::Brand};
 
 /// The set of the kinds that the `NodeKind` predicate `$is` accepts.
 macro_rules! kinds_matching {
@@ -29,34 +32,41 @@ macro_rules! kinds_matching {
     }};
 }
 
-/// A constant-time set of [`NodeKind`]s.
+/// A constant-time bitset of [`NodeKind`]s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeKindSet {
     words: [u64; Self::WORDS],
 }
 
+impl Default for NodeKindSet {
+    #[inline]
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
 impl NodeKindSet {
     const WORDS: usize = (NodeKind::COUNT as usize).div_ceil(64);
 
-    /// The set without kinds.
+    /// The empty set.
     pub const EMPTY: Self = Self {
         words: [0; Self::WORDS],
     };
 
-    /// The roots of pure TypeScript type subtrees, which
-    /// [`Visit::VISIT_TS_TYPES`](crate::Visit::VISIT_TS_TYPES) controls.
-    pub const TS_TYPES: Self = kinds_matching!(is_ts_type).union(Self::of(&[
-        NodeKind::TsTypeAnnotation,
-        NodeKind::TsTypeParameterDeclaration,
-        NodeKind::TsTypeParameterInstantiation,
-        NodeKind::TsInterfaceDeclaration,
-        NodeKind::TsTypeAliasDeclaration,
-        NodeKind::TsClassImplements,
-        NodeKind::TsIndexSignature,
-        NodeKind::TsThisParameter,
-        NodeKind::TsNamespaceExportDeclaration,
-        NodeKind::TsGlobalDeclaration,
-    ]));
+    /// The set containing every [`NodeKind`].
+    pub const ALL: Self = {
+        let mut set = Self::EMPTY;
+        let mut index = 0;
+        while index < NodeKind::COUNT {
+            set.words[index as usize / 64] |= 1 << (index as usize % 64);
+            index += 1;
+        }
+        set
+    };
+
+    /// The roots of pure TypeScript type subtrees, matching
+    /// [`Visit::VISIT_TS_TYPES`](crate::Visit::VISIT_TS_TYPES).
+    pub const TS_TYPES: Self = Self::of(TS_TYPE_ROOT_KINDS);
 
     /// The kinds of [`Stmt`](crate::Stmt).
     pub const STMTS: Self = kinds_matching!(is_stmt);
@@ -64,7 +74,7 @@ impl NodeKindSet {
     /// The kinds of [`Expr`](crate::Expr).
     pub const EXPRS: Self = kinds_matching!(is_expr);
 
-    /// Creates a set of `kinds`.
+    /// Creates a set containing `kinds`.
     pub const fn of(kinds: &[NodeKind]) -> Self {
         let mut set = Self::EMPTY;
         let mut index = 0;
@@ -81,7 +91,13 @@ impl NodeKindSet {
         self
     }
 
-    /// Returns the kinds that are in this set or in `other`.
+    /// Returns this set with `kind` removed.
+    pub const fn without(mut self, kind: NodeKind) -> Self {
+        self.words[kind as usize / 64] &= !(1 << (kind as usize % 64));
+        self
+    }
+
+    /// Returns the kinds in this set or in `other`.
     pub const fn union(mut self, other: Self) -> Self {
         let mut index = 0;
         while index < Self::WORDS {
@@ -91,109 +107,334 @@ impl NodeKindSet {
         self
     }
 
-    /// Whether the set has `kind`.
+    /// Returns the kinds in both this set and `other`.
+    pub const fn intersection(mut self, other: Self) -> Self {
+        let mut index = 0;
+        while index < Self::WORDS {
+            self.words[index] &= other.words[index];
+            index += 1;
+        }
+        self
+    }
+
+    /// Returns the kinds in this set that are not in `other`.
+    pub const fn difference(mut self, other: Self) -> Self {
+        let mut index = 0;
+        while index < Self::WORDS {
+            self.words[index] &= !other.words[index];
+            index += 1;
+        }
+        self
+    }
+
+    /// Whether the set contains no kinds.
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        let mut index = 0;
+        while index < Self::WORDS {
+            if self.words[index] != 0 {
+                return false;
+            }
+            index += 1;
+        }
+        true
+    }
+
+    /// Whether the set contains `kind`.
     #[inline]
     pub const fn contains(&self, kind: NodeKind) -> bool {
         self.words[kind as usize / 64] >> (kind as usize % 64) & 1 != 0
     }
 }
 
-/// How [`Ast::walk`] continues after [`NodeVisitor::enter`].
+/// How [`Ast::walk`] continues after entering a node.
 #[must_use]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WalkAction {
     /// Walk the children of the node.
+    #[default]
     Continue,
     /// Do not walk the children of the node.
     Skip,
-    /// End the walk.
+    /// Stop the walk immediately.
     Stop,
 }
 
-/// The nodes that a [`NodeVisitor`] enters or skips.
-#[derive(Debug, Clone, Copy)]
+/// Whether a walk finished all reachable nodes or stopped early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkOutcome {
+    /// Every unskipped node was visited.
+    Completed,
+    /// A visitor returned [`WalkAction::Stop`].
+    Stopped,
+}
+
+impl WalkOutcome {
+    /// Whether a visitor returned [`WalkAction::Stop`].
+    #[inline]
+    pub const fn is_stopped(self) -> bool {
+        matches!(self, Self::Stopped)
+    }
+
+    /// Whether the walk finished without stopping early.
+    #[inline]
+    pub const fn is_completed(self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
+
+/// Configures which [`NodeKind`]s a walk enters, leaves, or skips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkFilter {
-    /// The kinds that are passed to [`NodeVisitor::enter`]. The walk goes
-    /// through nodes of other kinds without a call.
-    pub enter: NodeKindSet,
-    /// The kinds that are ignored with their descendants, also when they are
-    /// in `enter`.
-    pub skip: NodeKindSet,
+    enter: NodeKindSet,
+    leave: NodeKindSet,
+    skip: NodeKindSet,
 }
 
 impl WalkFilter {
-    /// Enters the nodes of `kinds`, and skips pure TypeScript type subtrees.
-    pub const fn values(kinds: &[NodeKind]) -> Self {
+    /// Enters the nodes in `enter`, without skipping any subtree.
+    pub const fn new(enter: NodeKindSet) -> Self {
         Self {
-            enter: NodeKindSet::of(kinds),
-            skip: NodeKindSet::TS_TYPES,
+            enter,
+            leave: NodeKindSet::EMPTY,
+            skip: NodeKindSet::EMPTY,
         }
     }
 
-    /// Returns this filter that also skips `kinds`.
-    pub const fn skipping(mut self, kinds: &[NodeKind]) -> Self {
-        self.skip = self.skip.union(NodeKindSet::of(kinds));
+    /// Enters the nodes of `kinds`, without skipping any subtree.
+    pub const fn kinds(kinds: &[NodeKind]) -> Self {
+        Self::new(NodeKindSet::of(kinds))
+    }
+
+    /// Enters the nodes of `kinds` and skips pure TypeScript type subtrees.
+    pub const fn js_kinds(kinds: &[NodeKind]) -> Self {
+        Self::kinds(kinds).skip_ts_types()
+    }
+
+    /// Returns this filter with pure TypeScript type subtrees also skipped.
+    pub const fn skip_ts_types(self) -> Self {
+        self.skip_set(NodeKindSet::TS_TYPES)
+    }
+
+    /// Returns this filter with `kinds` and their descendants also skipped.
+    pub const fn skip(self, kinds: &[NodeKind]) -> Self {
+        self.skip_set(NodeKindSet::of(kinds))
+    }
+
+    /// Returns this filter with `kinds` and their descendants also skipped.
+    pub const fn skip_set(mut self, kinds: NodeKindSet) -> Self {
+        self.skip = self.skip.union(kinds);
         self
+    }
+
+    /// Returns this filter with [`WalkVisitor::leave`] also called for `kinds`.
+    pub const fn leave(self, kinds: &[NodeKind]) -> Self {
+        self.leave_set(NodeKindSet::of(kinds))
+    }
+
+    /// Returns this filter with [`WalkVisitor::leave`] also called for `kinds`.
+    pub const fn leave_set(mut self, kinds: NodeKindSet) -> Self {
+        self.leave = self.leave.union(kinds);
+        self
+    }
+
+    /// The kinds that trigger enter callbacks.
+    #[inline]
+    pub const fn enter_kinds(&self) -> NodeKindSet {
+        self.enter
+    }
+
+    /// The kinds that trigger leave callbacks.
+    #[inline]
+    pub const fn leave_kinds(&self) -> NodeKindSet {
+        self.leave
+    }
+
+    /// The kinds that are skipped with their descendants.
+    #[inline]
+    pub const fn skip_kinds(&self) -> NodeKindSet {
+        self.skip
     }
 }
 
-/// A visitor for [`Ast::walk`], also implemented by closures.
-pub trait NodeVisitor<B = Brand<'static>> {
-    /// Called before the children of `node`, for the kinds in
-    /// [`WalkFilter::enter`].
-    fn enter(&mut self, node: NodeId<B>) -> WalkAction;
+/// A visitor for [`Ast::walk_with`] and [`Ast::walk_descendants_with`].
+pub trait WalkVisitor<B = Brand<'static>> {
+    /// Called before the children of `node`, for kinds in
+    /// [`WalkFilter::enter_kinds`].
+    fn enter(&mut self, node: NodeKindData<B>) -> WalkAction;
+
+    /// Called after the children of `node`, for kinds in
+    /// [`WalkFilter::leave_kinds`].
+    ///
+    /// Not called when [`Self::enter`] returned [`WalkAction::Skip`] or
+    /// [`WalkAction::Stop`]. Still called when a descendant returned
+    /// [`WalkAction::Stop`] so stack state stays balanced.
+    #[inline]
+    fn leave(&mut self, _node: NodeKindData<B>) {}
 }
 
-impl<B, F: FnMut(NodeId<B>) -> WalkAction> NodeVisitor<B> for F {
+struct ClosureVisitor<F>(F);
+
+impl<B, F: FnMut(NodeKindData<B>) -> WalkAction> WalkVisitor<B> for ClosureVisitor<F> {
     #[inline]
-    fn enter(&mut self, node: NodeId<B>) -> WalkAction {
-        self(node)
+    fn enter(&mut self, node: NodeKindData<B>) -> WalkAction {
+        (self.0)(node)
+    }
+}
+
+struct StopOnEnter;
+
+impl<B> WalkVisitor<B> for StopOnEnter {
+    #[inline]
+    fn enter(&mut self, _node: NodeKindData<B>) -> WalkAction {
+        WalkAction::Stop
     }
 }
 
 impl<B> Ast<'_, B> {
-    /// Walks `node` and its descendants, parents first, and returns whether the
-    /// visitor stopped the walk. Children are walked in storage order, which
-    /// differs from source order for a rest element: it comes before the other
-    /// elements of its pattern or parameter list.
+    /// Walks `root` and its descendants in schema pre-order, calling `on_enter`
+    /// for each unskipped node whose kind is in `filter.enter_kinds()`.
     ///
-    /// Prefer this to `Visit` for visitors that act on few node kinds and are
-    /// not on a hot path: it adds no traversal code for each visitor.
+    /// Prefer this over [`Visit`](crate::Visit) for visitors that act on few
+    /// node kinds and are not on a hot path: it shares one compiled traversal.
+    #[inline]
     pub fn walk(
         &self,
-        node: NodeId<B>,
+        root: impl Into<NodeId<B>>,
         filter: &WalkFilter,
-        visitor: &mut dyn NodeVisitor<B>,
-    ) -> bool {
-        Walker {
-            ast: self,
-            filter,
-            visitor,
-        }
-        .node(node.into_raw().raw())
+        on_enter: impl FnMut(NodeKindData<B>) -> WalkAction,
+    ) -> WalkOutcome {
+        let mut visitor = ClosureVisitor(on_enter);
+        self.walk_raw(root.into(), filter, &mut visitor)
     }
 
-    /// Walks the descendants of `node` as [`Self::walk`] does, without `node`.
-    pub fn walk_children(
+    /// Walks the descendants of `root` as [`Self::walk`] does, without `root`.
+    #[inline]
+    pub fn walk_descendants(
         &self,
-        node: NodeId<B>,
+        root: impl Into<NodeId<B>>,
         filter: &WalkFilter,
-        visitor: &mut dyn NodeVisitor<B>,
+        on_enter: impl FnMut(NodeKindData<B>) -> WalkAction,
+    ) -> WalkOutcome {
+        let mut visitor = ClosureVisitor(on_enter);
+        self.walk_descendants_raw(root.into(), filter, &mut visitor)
+    }
+
+    /// Walks `root` and its descendants with a [`WalkVisitor`], supporting
+    /// paired [`WalkVisitor::enter`] and [`WalkVisitor::leave`] callbacks.
+    #[inline]
+    pub fn walk_with(
+        &self,
+        root: impl Into<NodeId<B>>,
+        filter: &WalkFilter,
+        visitor: &mut impl WalkVisitor<B>,
+    ) -> WalkOutcome {
+        self.walk_raw(root.into(), filter, visitor)
+    }
+
+    /// Walks the descendants of `root` with a [`WalkVisitor`], without `root`.
+    #[inline]
+    pub fn walk_descendants_with(
+        &self,
+        root: impl Into<NodeId<B>>,
+        filter: &WalkFilter,
+        visitor: &mut impl WalkVisitor<B>,
+    ) -> WalkOutcome {
+        self.walk_descendants_raw(root.into(), filter, visitor)
+    }
+
+    /// Returns whether `root` or any unskipped descendant matches
+    /// `filter.enter_kinds()`.
+    #[inline]
+    pub fn has_node(&self, root: impl Into<NodeId<B>>, filter: &WalkFilter) -> bool {
+        let mut visitor = StopOnEnter;
+        self.walk_raw(root.into(), filter, &mut visitor)
+            .is_stopped()
+    }
+
+    /// Returns whether `predicate` returns `true` for `root` or any unskipped
+    /// descendant matching `filter.enter_kinds()`.
+    #[inline]
+    pub fn any_node(
+        &self,
+        root: impl Into<NodeId<B>>,
+        filter: &WalkFilter,
+        mut predicate: impl FnMut(NodeKindData<B>) -> bool,
     ) -> bool {
-        let raw = node.into_raw();
-        Walker {
+        let mut visitor = ClosureVisitor(move |node| {
+            if predicate(node) {
+                WalkAction::Stop
+            } else {
+                WalkAction::Continue
+            }
+        });
+        self.walk_raw(root.into(), filter, &mut visitor)
+            .is_stopped()
+    }
+
+    /// Calls `on_enter` for `root` and every unskipped descendant matching
+    /// `filter.enter_kinds()`.
+    #[inline]
+    pub fn for_each_node(
+        &self,
+        root: impl Into<NodeId<B>>,
+        filter: &WalkFilter,
+        mut on_enter: impl FnMut(NodeKindData<B>),
+    ) {
+        let mut visitor = ClosureVisitor(move |node| {
+            on_enter(node);
+            WalkAction::Continue
+        });
+        self.walk_raw(root.into(), filter, &mut visitor);
+    }
+
+    fn walk_raw(
+        &self,
+        root: NodeId<B>,
+        filter: &WalkFilter,
+        visitor: &mut dyn WalkVisitor<B>,
+    ) -> WalkOutcome {
+        let stopped = Walker {
             ast: self,
             filter,
             visitor,
+            has_leave: !filter.leave.is_empty(),
         }
-        .children(raw.raw(), *self.nodes.kind(raw))
+        .node(root.into_raw().raw());
+        if stopped {
+            WalkOutcome::Stopped
+        } else {
+            WalkOutcome::Completed
+        }
+    }
+
+    fn walk_descendants_raw(
+        &self,
+        root: NodeId<B>,
+        filter: &WalkFilter,
+        visitor: &mut dyn WalkVisitor<B>,
+    ) -> WalkOutcome {
+        let raw = root.into_raw();
+        let stopped = Walker {
+            ast: self,
+            filter,
+            visitor,
+            has_leave: !filter.leave.is_empty(),
+        }
+        .children(raw.raw(), *self.nodes.kind(raw));
+        if stopped {
+            WalkOutcome::Stopped
+        } else {
+            WalkOutcome::Completed
+        }
     }
 }
 
 struct Walker<'w, 'a, B> {
     ast: &'w Ast<'a, B>,
     filter: &'w WalkFilter,
-    visitor: &'w mut dyn NodeVisitor<B>,
+    visitor: &'w mut dyn WalkVisitor<B>,
+    has_leave: bool,
 }
 
 impl<B> Walker<'_, '_, B> {
@@ -211,17 +452,30 @@ impl<B> Walker<'_, '_, B> {
             return false;
         }
         if self.filter.enter.contains(kind) {
-            match self.visitor.enter(NodeId::new(raw)) {
+            // SAFETY: `kind` is the concrete `NodeKind` stored at `raw`.
+            let data = unsafe { NodeKindData::from_raw_parts(kind, NodeId::new(raw)) };
+            match self.visitor.enter(data) {
                 WalkAction::Continue => {}
                 WalkAction::Skip => return false,
                 WalkAction::Stop => return true,
             }
         }
-        // Leaves are about half of the nodes.
-        if NODE_CLONE_LAYOUTS[kind as usize].kind as u8 <= PayloadKind::OptStringU64 as u8 {
-            return false;
+        // Pure leaf nodes (including partial nodes with no child handles) are
+        // about half of all nodes.
+        let is_leaf =
+            NODE_CLONE_LAYOUTS[kind as usize].kind as u8 <= PayloadKind::PartialRawNoChildren as u8;
+        if !self.has_leave || !self.filter.leave.contains(kind) {
+            return !is_leaf && self.children(raw, kind);
         }
-        self.children(raw, kind)
+        let stopped = if is_leaf {
+            false
+        } else {
+            self.children(raw, kind)
+        };
+        // SAFETY: `kind` is the concrete `NodeKind` stored at `raw`.
+        let data = unsafe { NodeKindData::from_raw_parts(kind, NodeId::new(raw)) };
+        self.visitor.leave(data);
+        stopped
     }
 
     #[inline]
@@ -242,6 +496,40 @@ impl<B> Walker<'_, '_, B> {
         let extra_data = self.ast.extra_data.as_raw_slice();
         // SAFETY: Fields and ranges of a stored node are in bounds; see `Ast`.
         unsafe { extra_data.get_unchecked(index as usize).raw() }
+    }
+
+    #[inline]
+    fn extra_ops(&mut self, mut index: u32, ops: &[ExtraFieldOp]) -> (bool, u32) {
+        for op in ops {
+            let stopped = match op {
+                ExtraFieldOp::Node | ExtraFieldOp::OptNode => {
+                    let raw = self.extra(index);
+                    index += 1;
+                    self.opt_node(raw)
+                }
+                ExtraFieldOp::SubRange | ExtraFieldOp::OptSubRange => {
+                    let (start, end) = (self.extra(index), self.extra(index + 1));
+                    index += 2;
+                    self.sub_range(start, end)
+                }
+                ExtraFieldOp::Raw1 => {
+                    index += 1;
+                    false
+                }
+                ExtraFieldOp::Raw2
+                | ExtraFieldOp::String
+                | ExtraFieldOp::OptString
+                | ExtraFieldOp::Span
+                | ExtraFieldOp::OptSpan => {
+                    index += 2;
+                    false
+                }
+            };
+            if stopped {
+                return (true, index);
+            }
+        }
+        (false, index)
     }
 
     #[inline(never)]
@@ -270,48 +558,23 @@ impl<B> Walker<'_, '_, B> {
             | PayloadKind::OptNodeNode
             | PayloadKind::OptNodeOptNode => return self.opt_node(w0) || self.opt_node(w1),
             PayloadKind::SubRange => return self.sub_range(w0, w1),
-            PayloadKind::PartialRaw => {}
-            PayloadKind::PartialNodeOptNodeSubRange
+            PayloadKind::PartialRaw
+            | PayloadKind::PartialNodeOptNodeSubRange
             | PayloadKind::PartialNode2OptNodes
             | PayloadKind::PartialOptNodeSubRange
             | PayloadKind::PartialNode
-            | PayloadKind::PartialOptNode => {
-                if self.opt_node(w0) {
-                    return true;
-                }
-            }
+            | PayloadKind::PartialOptNode => {}
         }
         let start = layout.extra_ops_start as usize;
-        let mut index = w1;
-        for op in &EXTRA_CLONE_OPS[start..start + layout.extra_ops_len as usize] {
-            let stopped = match op {
-                ExtraFieldOp::Node | ExtraFieldOp::OptNode => {
-                    let raw = self.extra(index);
-                    index += 1;
-                    self.opt_node(raw)
-                }
-                ExtraFieldOp::SubRange | ExtraFieldOp::OptSubRange => {
-                    let (start, end) = (self.extra(index), self.extra(index + 1));
-                    index += 2;
-                    self.sub_range(start, end)
-                }
-                ExtraFieldOp::Raw1 => {
-                    index += 1;
-                    false
-                }
-                ExtraFieldOp::Raw2
-                | ExtraFieldOp::String
-                | ExtraFieldOp::OptString
-                | ExtraFieldOp::Span
-                | ExtraFieldOp::OptSpan => {
-                    index += 2;
-                    false
-                }
-            };
-            if stopped {
-                return true;
-            }
+        let ops = &EXTRA_CLONE_OPS[start..start + layout.extra_ops_len as usize];
+        let w0_pos = NODE_WALK_W0_POS[kind as usize] as usize;
+        if w0_pos == 0 {
+            return self.opt_node(w0) || self.extra_ops(w1, ops).0;
         }
-        false
+        if w0_pos > ops.len() {
+            return self.extra_ops(w1, ops).0;
+        }
+        let (stopped, next_index) = self.extra_ops(w1, &ops[..w0_pos]);
+        stopped || self.opt_node(w0) || self.extra_ops(next_index, &ops[w0_pos..]).0
     }
 }

@@ -12,8 +12,8 @@
 
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, Ast, AstUtf8, Class, ClassElementData, Decorator, Expr,
-    FormalParameters, Function, NodeId, NodeKind, NodeKindData, NodeVisitor, SubRange, WalkAction,
-    WalkFilter,
+    FormalParameters, Function, NodeId, NodeKind, NodeKindData, SubRange, WalkAction, WalkFilter,
+    WalkVisitor,
 };
 
 use crate::id_set::SmallNodeSet;
@@ -36,7 +36,8 @@ impl<'b> ContextCheck<'b> {
     pub(super) fn blocks_function(self, ast: &'b Ast<'_>, function: Function) -> bool {
         let mut finder = self.finder(ast);
         // Only nested functions introduce a new context for this check.
-        ast.walk_children(function.node_id(), &FILTER, &mut finder)
+        ast.walk_descendants_with(function, &FILTER, &mut finder)
+            .is_stopped()
     }
 
     pub(super) fn blocks_inline_arrow(ast: &'b Ast<'_>, arrow: ArrowFunctionExpression) -> bool {
@@ -68,7 +69,7 @@ impl<'b> ContextCheck<'b> {
     }
 }
 
-const FILTER: WalkFilter = WalkFilter::values(&[
+const FILTER: WalkFilter = WalkFilter::js_kinds(&[
     NodeKind::Function,
     NodeKind::ArrowFunctionExpression,
     NodeKind::Class,
@@ -89,7 +90,7 @@ struct FunctionContext<'a, 'b> {
 /// The methods return whether they found code that depends on the context.
 impl FunctionContext<'_, '_> {
     fn walk(&mut self, node: NodeId) -> bool {
-        self.ast.walk(node, &FILTER, self)
+        self.ast.walk_with(node, &FILTER, self).is_stopped()
     }
 
     /// Checks code that has its own function context.
@@ -146,21 +147,24 @@ impl FunctionContext<'_, '_> {
     }
 }
 
-impl NodeVisitor for FunctionContext<'_, '_> {
-    fn enter(&mut self, node: NodeId) -> WalkAction {
+impl WalkVisitor for FunctionContext<'_, '_> {
+    fn enter(&mut self, node: NodeKindData) -> WalkAction {
         let ast = self.ast;
         let reserved =
             |name: AstUtf8| name.len() == 5 && matches!(ast.get_utf8(name), "await" | "yield");
-        let found = match ast.kind_data(node) {
+        let found = match node {
             NodeKindData::Function(_) => {
-                if !self.nested(|finder| ast.walk_children(node, &FILTER, finder)) {
+                if !self.nested(|finder| {
+                    ast.walk_descendants_with(node, &FILTER, finder)
+                        .is_stopped()
+                }) {
                     return WalkAction::Skip;
                 }
                 true
             }
             NodeKindData::ArrowFunctionExpression(_) => {
                 if let ContextCheck::IifeToArrow(converted) = self.check
-                    && converted.contains(node)
+                    && converted.contains(node.node_id())
                 {
                     return WalkAction::Skip;
                 }

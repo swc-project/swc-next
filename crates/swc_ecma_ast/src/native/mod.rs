@@ -12,7 +12,7 @@ mod generated {
 mod string_pool;
 mod walk;
 
-pub use walk::{NodeKindSet, NodeVisitor, WalkAction, WalkFilter};
+pub use walk::{NodeKindSet, WalkAction, WalkFilter, WalkOutcome, WalkVisitor};
 
 use std::marker::PhantomData;
 

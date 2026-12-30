@@ -18,7 +18,7 @@ use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentTarget, AssignmentTargetData, Ast, Expr, ExprData,
     LabelIdentifier, MemberExpression, NodeId, NodeKind, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt, StmtData, SubRange,
-    WalkAction, WalkFilter,
+    WalkFilter,
 };
 
 use super::{booleans::RemovedReads, value::skip_parentheses};
@@ -391,7 +391,7 @@ pub(super) fn record_removed_stmt_range_reads(
     }
 }
 
-const READS: WalkFilter = WalkFilter::values(&[NodeKind::IdentifierReference]);
+const READS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::IdentifierReference]);
 
 fn record_removed_reads(
     ast: &Ast<'_>,
@@ -399,22 +399,16 @@ fn record_removed_reads(
     flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
-    ast.walk(node, &READS, &mut |id| {
+    ast.for_each_node(node, &READS, |node| {
+        let id = node.node_id();
         if flags.is_local_ref(id) {
             removed.push(id);
         }
-        WalkAction::Continue
     });
 }
 
 /// Whether `expr` reads a function binding with two uses, which moves to the
 /// remaining use only on the next pass when a rewrite removes one.
 pub(super) fn reads_two_use_func(ast: &Ast<'_>, expr: Expr, flags: &NodeFlags) -> bool {
-    ast.walk(expr.node_id(), &READS, &mut |id| {
-        if flags.is_two_use_func(id) {
-            WalkAction::Stop
-        } else {
-            WalkAction::Continue
-        }
-    })
+    ast.any_node(expr, &READS, |node| flags.is_two_use_func(node.node_id()))
 }

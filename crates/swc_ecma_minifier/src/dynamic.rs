@@ -11,7 +11,7 @@
 
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, NodeKind, NodeKindData, ScopeId,
-    SymbolId, WalkAction, WalkFilter,
+    SymbolId, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Semantic,
@@ -71,9 +71,9 @@ impl DynamicScopes {
     #[inline(never)]
     pub(crate) fn collect_eval_calls(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) -> bool {
         let mut found = false;
-        const CALLS: WalkFilter = WalkFilter::values(&[NodeKind::CallExpression]);
-        ast.walk(ast.root_program().node_id(), &CALLS, &mut |node| {
-            if let NodeKindData::CallExpression(call) = ast.kind_data(node)
+        const CALLS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::CallExpression]);
+        ast.for_each_node(ast.root_program(), &CALLS, |node| {
+            if let NodeKindData::CallExpression(call) = node
                 && let Some(callee) = direct_eval(ast, call)
                 && let Some(id) = semantic.reference_of(callee.node_id())
             {
@@ -85,7 +85,6 @@ impl DynamicScopes {
                 self.mark(semantic, scope_id, hoist_target);
                 found = true;
             }
-            WalkAction::Continue
         });
         if found {
             self.propagate_shadowed(semantic);

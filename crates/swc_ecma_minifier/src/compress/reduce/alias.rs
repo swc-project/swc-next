@@ -28,7 +28,7 @@
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
     MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
-    WalkAction, WalkFilter,
+    WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -1087,14 +1087,8 @@ fn class_expr_initialized_at(
 }
 
 fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
-    const READS: WalkFilter = WalkFilter::values(&[NodeKind::IdentifierReference]);
-    ast.walk(expr.node_id(), &READS, &mut |node| {
-        if node == target {
-            WalkAction::Stop
-        } else {
-            WalkAction::Continue
-        }
-    })
+    const READS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::IdentifierReference]);
+    ast.any_node(expr, &READS, |node| node.node_id() == target)
 }
 
 /// Whether `scope` is in a derived class constructor, or in an arrow

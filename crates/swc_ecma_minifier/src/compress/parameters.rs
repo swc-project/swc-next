@@ -17,7 +17,7 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingPatternData,
     CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterKind,
     FormalParameterPatternData, FormalParameters, FunctionBody, FunctionType, NodeId, NodeKind,
-    NodeKindData, SymbolId, WalkAction, WalkFilter,
+    NodeKindData, SymbolId, WalkFilter,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic};
 
@@ -158,17 +158,12 @@ fn overwritten_first(
         return false;
     }
     const REFERENCES: WalkFilter =
-        WalkFilter::values(&[NodeKind::IdentifierReference, NodeKind::JsxIdentifier]);
+        WalkFilter::js_kinds(&[NodeKind::IdentifierReference, NodeKind::JsxIdentifier]);
     let refers = |node: NodeId| {
-        ast.walk(node, &REFERENCES, &mut |node| {
-            if semantic
-                .reference_of(node)
+        ast.any_node(node, &REFERENCES, |node| {
+            semantic
+                .reference_of(node.node_id())
                 .is_some_and(|id| semantic.reference(id).symbol == Some(var))
-            {
-                WalkAction::Stop
-            } else {
-                WalkAction::Continue
-            }
         })
     };
     for id in body.body(ast).iter() {
@@ -865,7 +860,7 @@ impl Context<'_, '_> {
         }
         let extent = self.order.extent(function);
         if (extent.end - extent.start) as usize * 8 < ast.node_count() {
-            const PROPERTIES: WalkFilter = WalkFilter::values(&[NodeKind::ObjectProperty]);
+            const PROPERTIES: WalkFilter = WalkFilter::js_kinds(&[NodeKind::ObjectProperty]);
             if !matches!(
                 ast.node_kind(function),
                 NodeKind::Function | NodeKind::ArrowFunctionExpression
@@ -873,15 +868,14 @@ impl Context<'_, '_> {
                 return 0;
             }
             let mut count = 0;
-            ast.walk(function, &PROPERTIES, &mut |node| {
-                if let NodeKindData::ObjectProperty(property) = ast.kind_data(node)
+            ast.for_each_node(function, &PROPERTIES, |node| {
+                if let NodeKindData::ObjectProperty(property) = node
                     && property.shorthand(ast)
                 {
                     let value = property.value(ast).node_id();
                     count +=
                         usize::from(uses.iter().any(|&id| semantic.reference(id).node == value));
                 }
-                WalkAction::Continue
             });
             return count * (name + 1);
         }

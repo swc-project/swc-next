@@ -18,7 +18,7 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData, FormalParameters,
     Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
-    WalkAction, WalkFilter,
+    WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -2174,21 +2174,16 @@ fn params_have_await(
     if !complex {
         return false;
     }
-    const FILTER: WalkFilter = WalkFilter::values(&[
+    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
         NodeKind::BindingIdentifier,
         NodeKind::IdentifierReference,
         NodeKind::JsxIdentifier,
     ]);
-    ast.walk(formal.node_id(), &FILTER, &mut |node| {
-        let prints_as_await = if ast.node_kind(node) == NodeKind::BindingIdentifier {
-            binding_prints_as_await(ast, semantic, renames, await_slot, node)
+    ast.any_node(formal, &FILTER, |node| {
+        if node.kind() == NodeKind::BindingIdentifier {
+            binding_prints_as_await(ast, semantic, renames, await_slot, node.node_id())
         } else {
-            reference_prints_as_await(ast, semantic, renames, await_slot, node)
-        };
-        if prints_as_await {
-            WalkAction::Stop
-        } else {
-            WalkAction::Continue
+            reference_prints_as_await(ast, semantic, renames, await_slot, node.node_id())
         }
     })
 }
