@@ -296,7 +296,33 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         "export const {name} = ({PIFE_START} function {name}(buffer, src, options) {{"
     )
     .unwrap();
-    output.push_str(DECODE_ENTRY_BODY);
+    output.push_str(
+        &DECODE_ENTRY_BODY
+            .replace(
+                "__READ_BINDING_ENDS__",
+                if is_ts {
+                    "  const bindingEndMeta = options?.metadata?.bindingEnds;\n"
+                } else {
+                    ""
+                },
+            )
+            .replace(
+                "__SET_BINDING_ENDS__",
+                if is_ts {
+                    "    bindingEnds = bindingEndMeta;\n    if (bindingEndMeta !== undefined) {\n      bindingEndMeta.index = undefined;\n      bindingEndMeta.data = undefined;\n    }\n"
+                } else {
+                    ""
+                },
+            )
+            .replace(
+                "__CLEAR_BINDING_ENDS__",
+                if is_ts {
+                    "      bindingEnds = undefined;\n"
+                } else {
+                    ""
+                },
+            ),
+    );
     writeln!(output, "}} {PIFE_END});").unwrap();
 
     // Assign indices from the same filtered table used to emit the 1D enum arrays.
@@ -847,7 +873,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
       if (f_initializer === null) {
         f_pattern.optional = f_optional;
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
+        setPatternEnd(f_pattern, end);
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
         if (semParentIds !== undefined) {
           const patternId = _i32[payloadI32];
@@ -862,9 +888,9 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         left.optional = f_optional;
         if (f_typeAnnotation !== null) {
           left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
+          setPatternEnd(left, f_typeAnnotation.end);
         } else if (f_optional) {
-          left.end += 1;
+          setPatternEnd(left, left.end + 1);
         }
         result = {
           type: "AssignmentPattern", start: left.start, end,
@@ -949,7 +975,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 writeln!(
                     output,
                     r#"      f_name.start = start;
-      f_name.end = end;
+      setPatternEnd(f_name, end);
       f_name.typeAnnotation = f_typeAnnotation;
       if (semParentIds !== undefined) {{
         semParent = prevParent;
@@ -1647,9 +1673,24 @@ const formalParameters = index => {
 };
 "#;
 
-const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId) {
+// Save the Rust pattern end before extending the ESTree range to include `?` or a type annotation.
+const TS_ATTACH_TYPE_HELPER: &str = r#"let bindingEnds;
+function setPatternEnd(pattern, end) {
+  if (bindingEnds !== undefined && pattern.end < end && pattern.start < pattern.end) {
+    let index = bindingEnds.index;
+    let data = bindingEnds.data;
+    if (index === undefined) {
+      index = bindingEnds.index = new Map();
+      data = bindingEnds.data = [];
+    }
+    index.set(pattern.start, data.length);
+    data.push(end, pattern.end);
+  }
+  pattern.end = end;
+}
+function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId) {
   target.typeAnnotation = typeAnnotation;
-  target.end = typeAnnotation.end;
+  setPatternEnd(target, typeAnnotation.end);
   if (semParentIds !== undefined) semParentIds[typeAnnotationId] = targetId;
 }
 "#;
@@ -1767,7 +1808,7 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
 const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
   const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
-  const pureCallSet = options?.metadata?.pureCalls;
+__READ_BINDING_ENDS__  const pureCallSet = options?.metadata?.pureCalls;
   const semMeta = options?.metadata?.semantic;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
@@ -1810,7 +1851,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     fromTransform = transformed;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
-    pureCalls = pureCallSet;
+__SET_BINDING_ENDS__    pureCalls = pureCallSet;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
@@ -1848,7 +1889,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
-      pureCalls = undefined;
+__CLEAR_BINDING_ENDS__      pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;
       semNodeNames = undefined;

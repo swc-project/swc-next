@@ -49,6 +49,7 @@ let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
 let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
+let bindingEndsIndex, bindingEndsData;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -76,6 +77,7 @@ function clearState() {
   // Uncached buffers must not remain reachable through the module state.
   spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
   paramSpans = pureCallSet = asciiSource = undefined;
+  bindingEndsIndex = bindingEndsData = undefined;
   baseOffset = 0;
   hasExternalSource = false;
 }
@@ -98,6 +100,15 @@ function ensureNodes() {
   new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
   payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
 }
+
+function bindingEnd(node) {
+  if (bindingEndsIndex === undefined) return node.end;
+  const slot = bindingEndsIndex.get(node.start);
+  return slot !== undefined && bindingEndsData[slot] === node.end
+    ? bindingEndsData[slot + 1]
+    : node.end;
+}
+
 function allocNode(kind, start, end) {
   ensureNodes();
   const index = nodeCount++;
@@ -447,7 +458,7 @@ function encPrivateIdentifier(n) {
 
 function encBindingIdentifier(n) {
   const v_0 = n.name;
-  const index = allocNode(13, n.start, n.end);
+  const index = allocNode(13, n.start, bindingEnd(n));
   encStr(v_0, payload, index * 8 + 0);
   return index;
 }
@@ -497,7 +508,7 @@ function encArrayPattern(n, context = 0) {
   const v_0 = _itemsStart;
   const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, context);
   const extraId = allocExtra(2);
-  const index = allocNode(18, n.start, n.end);
+  const index = allocNode(18, n.start, bindingEnd(n));
   setPayloadU32(index, 4, extraId);
   writeRange(v_0, _itemCount, extra, (extraId + 0) * 4);
   setPayloadU32(index, 0, v_1);
@@ -528,7 +539,7 @@ function encObjectPattern(n, context = 0) {
   const v_0 = _itemsStart;
   const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, context);
   const extraId = allocExtra(2);
-  const index = allocNode(19, n.start, n.end);
+  const index = allocNode(19, n.start, bindingEnd(n));
   setPayloadU32(index, 4, extraId);
   writeRange(v_0, _itemCount, extra, (extraId + 0) * 4);
   setPayloadU32(index, 0, v_1);
@@ -1060,6 +1071,13 @@ function encFormalParameter(n) {
   const _hasInitializer = n.type === "AssignmentPattern";
   const _pattern = _hasInitializer ? n.left : n;
   const _initializer = _hasInitializer ? n.right : null;
+  const _firstDecorator = n.decorators?.[0];
+  const _start =
+    _firstDecorator != null &&
+    _firstDecorator.start < _firstDecorator.end &&
+    _firstDecorator.start < n.start
+      ? _firstDecorator.start
+      : n.start;
   const v_0 = encArray(n.decorators, encDecorator, false);
   const v_1 = encFormalParameterPattern(_pattern);
   const v_2 = _pattern.typeAnnotation == null ? NULL : encTsTypeAnnotation(_pattern.typeAnnotation);
@@ -1068,11 +1086,12 @@ function encFormalParameter(n) {
   isTs |= (n.decorators?.length ?? 0) | v_4;
   if (v_4 && v_2 === NULL && v_3 !== NULL) {
     const span = v_1 * 2;
-    // Undo the decoder's optional-marker extension without underflowing empty spans.
-    spans[span + 1] -= spans[span + 1] > spans[span];
+    if (spans[span + 1] === (_pattern.end >>> 0)) {
+      spans[span + 1] -= spans[span + 1] > spans[span];
+    }
   }
   const extraId = allocExtra(4);
-  const index = allocNode(59, n.start, n.end);
+  const index = allocNode(59, _start, n.end);
   setPayloadU32(index, 4, extraId);
   writeArrayRange(v_0, n.decorators, extra, (extraId + 0) * 4);
   setPayloadU32(index, 0, v_1);
@@ -3004,6 +3023,9 @@ function _encode(program, options) {
       : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
+  const bindingEndMeta = metadata?.bindingEnds;
+  bindingEndsIndex = bindingEndMeta?.index;
+  bindingEndsData = bindingEndMeta?.data;
   pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.

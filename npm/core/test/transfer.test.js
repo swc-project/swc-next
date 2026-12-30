@@ -4,6 +4,8 @@ import { decode } from "@swc-next/protocol/ast/decode";
 import { encode } from "@swc-next/protocol/ast/encode";
 import { createRoundtripMetadata } from "../../../packages/protocol/ast/roundtrip.js";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
+import { encodeParserConfig } from "@swc-next/protocol/parser";
+import { encodeSource } from "@swc-next/protocol/source";
 import { generateSync as generateStandalone } from "@swc-next/generator";
 import * as binding from "../dist/binding.js";
 import { parseSync, generateSync } from "@swc-next/core";
@@ -118,4 +120,128 @@ test("codec round-trip preserves external source offsets, parameter spans, and p
   assert.equal(decodedMetadata.pureCalls.has(decodedCall), true);
   assert.equal(decodedFn.id.name, "f");
   assert.equal(decodedCall.callee.name, "g");
+});
+
+test("codec round-trip preserves typed binding and decorated parameter spans", () => {
+  const source = [
+    "const value: number = 1;",
+    "function f(original?: string, defaulted: number = 1, ab? = 1, edited?: boolean) {}",
+    "const { a }: { a: number } = obj;",
+    "const [x]: number[] = arr;",
+    "type Dict = { [key: string]: number };",
+    "class C { m(@dec decorated: number) {} }",
+  ].join("\n");
+  const sourceBytes = encodeSource(source);
+  const buffer = binding.parseSync(
+    sourceBytes,
+    source.length,
+    encodeParserConfig({ lang: "ts" }),
+  );
+  // bindingEnds works independently of parameterSpans.
+  const metadata = createRoundtripMetadata({ bindingEnds: true });
+  const { program } = decode(buffer, source, { sourceBytes, metadata });
+
+  const decl = program.body[0].declarations[0];
+  const [originalParam, defaultedParam, optionalDefaultParam, editedParam] = program.body[1].params;
+  const objPattern = program.body[2].declarations[0].id;
+  const arrPattern = program.body[3].declarations[0].id;
+  const indexParam = program.body[4].typeAnnotation.members[0].parameters[0];
+  const decoratedParam = program.body[5].body.body[0].value.params[0];
+  const spanOf = (text) => {
+    const start = source.indexOf(text);
+    return [start, start + text.length];
+  };
+
+  assert.deepEqual([decl.id.start, decl.id.end], spanOf("value: number"));
+  assert.deepEqual([originalParam.start, originalParam.end], spanOf("original?: string"));
+  assert.deepEqual(
+    [defaultedParam.left.start, defaultedParam.left.end],
+    spanOf("defaulted: number"),
+  );
+  assert.deepEqual([optionalDefaultParam.left.start, optionalDefaultParam.left.end], spanOf("ab?"));
+  assert.deepEqual([objPattern.start, objPattern.end], spanOf("{ a }: { a: number }"));
+  assert.deepEqual([arrPattern.start, arrPattern.end], spanOf("[x]: number[]"));
+  assert.deepEqual([indexParam.start, indexParam.end], spanOf("key: string"));
+
+  // Clone and rename a typed binding, and explicitly edit another binding's range.
+  decl.id = { ...decl.id, name: "v" };
+  editedParam.end = editedParam.start + 2;
+
+  const [, spans, kinds] = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
+  const spanView = new DataView(spans.buffer, spans.byteOffset, spans.byteLength);
+  const spanOfKindAt = (kind, start) => {
+    for (let i = 0; i < kinds.length; i++) {
+      if (kinds[i] === kind && spanView.getUint32(i * 8, true) === start) {
+        return [start, spanView.getUint32(i * 8 + 4, true)];
+      }
+    }
+    return null;
+  };
+  const bindingSpanAt = (start) => spanOfKindAt(13, start);
+
+  assert.deepEqual(bindingSpanAt(decl.id.start), spanOf("value"));
+  assert.deepEqual(bindingSpanAt(originalParam.start), spanOf("original"));
+  assert.deepEqual(bindingSpanAt(defaultedParam.left.start), spanOf("defaulted"));
+  assert.deepEqual(bindingSpanAt(optionalDefaultParam.left.start), spanOf("ab"));
+  assert.deepEqual(bindingSpanAt(editedParam.start), [editedParam.start, editedParam.start + 2]);
+  assert.deepEqual(spanOfKindAt(19, objPattern.start), spanOf("{ a }"));
+  assert.deepEqual(spanOfKindAt(18, arrPattern.start), spanOf("[x]"));
+  assert.deepEqual(bindingSpanAt(indexParam.start), spanOf("key"));
+  assert.deepEqual(bindingSpanAt(decoratedParam.start), spanOf("decorated"));
+  assert.deepEqual(spanOfKindAt(59, source.indexOf("@dec")), spanOf("@dec decorated: number"));
+
+  // Reusing the same metadata across another decode clears stale bindingEnds entries.
+  const secondSource = "const longerValueName = 1;";
+  const secondBytes = encodeSource(secondSource);
+  const secondBuffer = binding.parseSync(
+    secondBytes,
+    secondSource.length,
+    encodeParserConfig({ lang: "ts" }),
+  );
+  const second = decode(secondBuffer, secondSource, { sourceBytes: secondBytes, metadata });
+  const secondProgram = second.program;
+  assert.equal(metadata.bindingEnds.index, undefined);
+  assert.equal(metadata.bindingEnds.data, undefined);
+  const [, secondSpans, secondKinds] = encode(secondProgram, {
+    sourceByteLength: secondBytes.byteLength,
+    metadata,
+  });
+  const secondView = new DataView(secondSpans.buffer, secondSpans.byteOffset, secondSpans.byteLength);
+  const secondStart = secondSource.indexOf("longerValueName");
+  let secondSpan = null;
+  for (let i = 0; i < secondKinds.length; i++) {
+    if (secondKinds[i] === 13 && secondView.getUint32(i * 8, true) === secondStart) {
+      secondSpan = [secondStart, secondView.getUint32(i * 8 + 4, true)];
+    }
+  }
+  assert.deepEqual(secondSpan, [secondStart, secondStart + "longerValueName".length]);
+});
+
+test("typed binding spans survive annotation edits and respect explicit range changes", () => {
+  const source = "const value: { n: number } = obj;";
+  const sourceBytes = encodeSource(source);
+  const buffer = binding.parseSync(sourceBytes, source.length, encodeParserConfig({ lang: "ts" }));
+  const metadata = createRoundtripMetadata({ bindingEnds: true });
+  const { program } = decode(buffer, source, { metadata });
+  const decl = program.body[0].declarations[0];
+  const { id } = decl;
+
+  function encodedRange(binding) {
+    decl.id = binding;
+    const [, spans, kinds] = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
+    const view = new DataView(spans.buffer, spans.byteOffset, spans.byteLength);
+    const offset = kinds.indexOf(13) * 8; // BindingIdentifier
+    return [view.getUint32(offset, true), view.getUint32(offset + 4, true)];
+  }
+
+  const shifted = { ...id, start: id.start + 1 };
+  assert.deepEqual(encodedRange(shifted), [shifted.start, shifted.end]);
+
+  const annotation = { ...id.typeAnnotation, start: source.lastIndexOf(":") };
+  const replaced = { ...id, typeAnnotation: annotation };
+  assert.deepEqual(encodedRange(replaced), [id.start, source.indexOf(":")]);
+
+  const removed = { ...id, name: "v" };
+  delete removed.typeAnnotation;
+  assert.deepEqual(encodedRange(removed), [id.start, source.indexOf(":")]);
 });

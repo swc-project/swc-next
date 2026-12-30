@@ -134,9 +134,23 @@ const nodeArrayHolesRest = (start, end, restIndex) => {
   if (restIndex !== NULL) result[len] = node(restIndex);
   return result;
 };
+let bindingEnds;
+function setPatternEnd(pattern, end) {
+  if (bindingEnds !== undefined && pattern.end < end && pattern.start < pattern.end) {
+    let index = bindingEnds.index;
+    let data = bindingEnds.data;
+    if (index === undefined) {
+      index = bindingEnds.index = new Map();
+      data = bindingEnds.data = [];
+    }
+    index.set(pattern.start, data.length);
+    data.push(end, pattern.end);
+  }
+  pattern.end = end;
+}
 function attachTypeAnnotation(target, typeAnnotation, targetId, typeAnnotationId) {
   target.typeAnnotation = typeAnnotation;
-  target.end = typeAnnotation.end;
+  setPatternEnd(target, typeAnnotation.end);
   if (semParentIds !== undefined) semParentIds[typeAnnotationId] = targetId;
 }
 function formalParameter(index) {
@@ -154,7 +168,7 @@ function formalParameter(index) {
       if (f_initializer === null) {
         f_pattern.optional = f_optional;
         if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-        f_pattern.end = end;
+        setPatternEnd(f_pattern, end);
         if (pDecorators !== null) f_pattern.decorators = pDecorators;
         if (semParentIds !== undefined) {
           const patternId = _i32[payloadI32];
@@ -169,9 +183,9 @@ function formalParameter(index) {
         left.optional = f_optional;
         if (f_typeAnnotation !== null) {
           left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation.end;
+          setPatternEnd(left, f_typeAnnotation.end);
         } else if (f_optional) {
-          left.end += 1;
+          setPatternEnd(left, left.end + 1);
         }
         result = {
           type: "AssignmentPattern", start: left.start, end,
@@ -1920,7 +1934,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index, typeOverri
       const f_name = node(_i32[payloadI32]);
       const f_typeAnnotation = node(_i32[payloadI32 + 1]);
       f_name.start = start;
-      f_name.end = end;
+      setPatternEnd(f_name, end);
       f_name.typeAnnotation = f_typeAnnotation;
       if (semParentIds !== undefined) {
         semParent = prevParent;
@@ -2023,6 +2037,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
   const srcBytes = options?.sourceBytes;
   const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
+  const bindingEndMeta = options?.metadata?.bindingEnds;
   const pureCallSet = options?.metadata?.pureCalls;
   const semMeta = options?.metadata?.semantic;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
@@ -2066,6 +2081,11 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
     fromTransform = transformed;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
+    bindingEnds = bindingEndMeta;
+    if (bindingEndMeta !== undefined) {
+      bindingEndMeta.index = undefined;
+      bindingEndMeta.data = undefined;
+    }
     pureCalls = pureCallSet;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
@@ -2104,6 +2124,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, sr
       fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
+      bindingEnds = undefined;
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;

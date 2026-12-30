@@ -487,6 +487,76 @@ test("sourceMap tracks moved Unicode nodes and leaves inserted code unmapped", a
   }
 });
 
+test("sourceMap preserves original names when a plugin renames typed bindings", async () => {
+  const source = "const value: number = 1;\nexport function f(original?: string) { return original; }\n";
+  for (const [, transformSync] of transforms) {
+    const { code, map } = transformSync(source, {
+      filename: "typed.ts",
+      sourceMap: true,
+      plugins: [
+        {
+          name: "rename-typed-bindings",
+          visitor: {
+            VariableDeclarator(node) {
+              if (node.id.type === "Identifier" && node.id.name === "value") {
+                node.id = { ...node.id, name: "v" };
+              }
+            },
+            FunctionDeclaration(node) {
+              if (node.params[0]?.type === "Identifier" && node.params[0].name === "original") {
+                node.params[0] = { ...node.params[0], name: "o" };
+              }
+            },
+          },
+        },
+      ],
+    });
+
+    assert.ok(map);
+    const lines = code.split("\n");
+    await SourceMapConsumer.with(map, null, (consumer) => {
+      const vCol = lines[0].indexOf("const v") + "const ".length;
+      const oCol = lines[1].indexOf("function f(o)") + "function f(".length;
+      assert.deepEqual(consumer.originalPositionFor({ line: 1, column: vCol }), {
+        source: "typed.ts",
+        line: 1,
+        column: 6,
+        name: "value",
+      });
+      assert.deepEqual(consumer.originalPositionFor({ line: 2, column: oCol }), {
+        source: "typed.ts",
+        line: 2,
+        column: 18,
+        name: "original",
+      });
+    });
+  }
+});
+
+test("sourceMap preserves typed binding names through beforeCodegen when types are retained", () => {
+  const source = "const value: number = 1;";
+  const options = { filename: "typed.ts", sourceMap: true, transformer: { typescript: false } };
+  const rename = {
+    name: "rename",
+    visitor: {
+      VariableDeclarator(node) {
+        node.id.name = "v";
+      },
+    },
+  };
+  const noop = { name: "noop", stage: "beforeCodegen", visitor: {} };
+
+  for (const [, transformSync] of transforms) {
+    const late = transformSync(source, { ...options, plugins: [{ ...rename, stage: "beforeCodegen" }] });
+    assert.equal(late.code, "const v: number = 1;\n");
+    assert.deepEqual(late.map.names, ["value"]);
+
+    const both = transformSync(source, { ...options, plugins: [rename, noop] });
+    assert.equal(both.code, late.code);
+    assert.deepEqual(both.map.names, ["value"]);
+  }
+});
+
 test("JSX text entities, literals in beforeCodegen, nested calls, and error propagation", () => {
   for (const [, transformSync] of transforms) {
     // JSX text entity edit in afterParse.
@@ -581,6 +651,77 @@ test("plugin validation, cross-realm objects, and inherited options", () => {
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", stage: "bad", visitor: {} }] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", semantic: "yes", visitor: {} }] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", extra: 1, visitor: {} }] }), TypeError);
+  }
+});
+
+test("a semantic afterParse pass sees renamed bindings and references", () => {
+  for (const [, transformSync] of transforms) {
+    function checkRename(source, filename, original) {
+      const seen = [];
+      const { code, map } = transformSync(source, {
+        filename,
+        sourceMap: true,
+        plugins: [
+          {
+            name: "rename",
+            visitor: {
+              Identifier(node) {
+                if (node.name === original) node.name = "foo";
+              },
+            },
+          },
+          {
+            name: "inspect",
+            semantic: true,
+            visitor: {
+              Identifier(node, ctx) {
+                seen.push(node.name);
+                assert.ok(ctx.scope.hasBinding("foo"));
+              },
+            },
+          },
+        ],
+      });
+      assert.deepEqual(seen, ["foo", "foo"]);
+      assert.equal(code, "const foo = 1;\nexport default foo;\n");
+      assert.deepEqual(map.names, [original]);
+    }
+
+    checkRename("const _foo: number = 1; export default _foo;", "input.ts", "_foo");
+    checkRename("const _foo = 1; export default _foo;", "input.js", "_foo");
+    checkRename("const _foo_: number = 1; export default _foo_;", "input.ts", "_foo_");
+  }
+});
+
+test("a semantic afterParse pass reads edited literal and JSX text", () => {
+  for (const [, transformSync] of transforms) {
+    const seen = [];
+    transformSync('const el = <p>old{"old"}{`old`}</p>;', {
+      filename: "input.tsx",
+      plugins: [
+        {
+          name: "edit",
+          visitor: {
+            JSXText(node) { node.value = "new"; },
+            Literal(node) {
+              node.value = "new";
+              node.raw = '"new"';
+            },
+            TemplateElement(node) { node.value = { raw: "new", cooked: "new" }; },
+          },
+        },
+        {
+          name: "inspect",
+          semantic: true,
+          visitor: {
+            JSXText(node) { seen.push(node.value); },
+            Literal(node) { seen.push(node.value, node.raw); },
+            TemplateElement(node) { seen.push(node.value.cooked, node.value.raw); },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(seen, ["new", "new", '"new"', "new", "new"]);
   }
 });
 

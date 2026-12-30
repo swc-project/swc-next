@@ -194,12 +194,36 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         writeln!(enums, "  [{}], // {name}", values.join(", ")).unwrap();
     }
     enums.push_str("]);\n");
-    let mut output = PREAMBLE.replace("__ENUMS__", &enums);
+    let mut output = PREAMBLE.replace("__ENUMS__", &enums).replace(
+        "__TS_STATE__",
+        if is_ts {
+            "\nlet bindingEndsIndex, bindingEndsData;"
+        } else {
+            ""
+        },
+    );
     output.push_str("const CTX_ASSIGNMENT = 1 << 0;\n");
     if is_ts {
         output.push_str("const CTX_NAMESPACE = 1 << 1;\nconst CTX_IMPORT_TYPE = 1 << 2;\n");
     }
-    let mut helpers = String::from(HELPERS);
+    let mut helpers = HELPERS
+        .replace(
+            "__TS_CLEAR_STATE__",
+            if is_ts {
+                "\n    bindingEndsIndex = bindingEndsData = undefined;"
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "__TS_BINDING_END_HELPER__",
+            // Match both offsets so clones retain their spans and explicit range edits win.
+            if is_ts {
+                "\n  function bindingEnd(node) {\n    if (bindingEndsIndex === undefined) return node.end;\n    const slot = bindingEndsIndex.get(node.start);\n    return slot !== undefined && bindingEndsData[slot] === node.end\n      ? bindingEndsData[slot + 1]\n      : node.end;\n  }\n\n"
+            } else {
+                ""
+            },
+        );
     let dispatch = EncoderDispatch::new(schema, is_ts);
     for (kind, ast) in schema
         .types
@@ -219,7 +243,18 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     for line in helpers.lines() {
         writeln!(output, "{}", line.strip_prefix("  ").unwrap_or(line)).unwrap();
     }
-    output.push_str(&ENCODE_START.replace("function encode(", &format!("function {name}(")));
+    output.push_str(
+        &ENCODE_START
+            .replace("function encode(", &format!("function {name}("))
+            .replace(
+                "__TS_LOAD_BINDING_ENDS__",
+                if is_ts {
+                    "  const bindingEndMeta = metadata?.bindingEnds;\n  bindingEndsIndex = bindingEndMeta?.index;\n  bindingEndsData = bindingEndMeta?.data;\n"
+                } else {
+                    ""
+                },
+            ),
+    );
     output.push_str(&POSTAMBLE.replace("export { encode };", &format!("export {{ {name} }};")));
     // Assign indices from the same table used to emit the enum arrays.
     for (index, (name, _)) in encoder_enums.iter().enumerate() {
@@ -378,9 +413,10 @@ fn write_struct_encoder(
             .2
     };
     if name == "FormalParameter" && dispatch.is_ts {
+        // Remove `?` only if bindingEnd did not already restore the original end.
         writeln!(
             output,
-            "    if ({optional} && {annotation} === NULL && {initializer} !== NULL) {{\n      const span = {pattern} * 2;\n      // Undo the decoder's optional-marker extension without underflowing empty spans.\n      spans[span + 1] -= spans[span + 1] > spans[span];\n    }}",
+            "    if ({optional} && {annotation} === NULL && {initializer} !== NULL) {{\n      const span = {pattern} * 2;\n      if (spans[span + 1] === (_pattern.end >>> 0)) {{\n        spans[span + 1] -= spans[span + 1] > spans[span];\n      }}\n    }}",
             optional = value("optional"),
             annotation = value("type_annotation"),
             initializer = value("initializer"),
@@ -397,7 +433,7 @@ fn write_struct_encoder(
         )
         .unwrap();
     }
-    let (start, end) = span_expression(name);
+    let (start, end) = span_expression(name, dispatch.is_ts);
     writeln!(
         output,
         "    const index = allocNode({kind}, {start}, {end});"
@@ -843,9 +879,13 @@ fn is_ts_field(node: &str, field: &str, ty: &AstType, schema: &Schema) -> bool {
     )
 }
 
-fn span_expression(node: &str) -> (&'static str, &'static str) {
+fn span_expression(node: &str, is_ts: bool) -> (&'static str, &'static str) {
     if node == "FormalParameters" {
         ("_start", "_end")
+    } else if is_ts && node == "FormalParameter" {
+        ("_start", "n.end")
+    } else if is_ts && matches!(node, "BindingIdentifier" | "ObjectPattern" | "ArrayPattern") {
+        ("n.start", "bindingEnd(n)")
     } else {
         // Keep span loads local to each node shape; allocNode converts them to u32.
         ("n.start", "n.end")
@@ -895,6 +935,19 @@ fn write_special_prelude(output: &mut String, name: &str, is_ts: bool) {
         argument: { ...n, value: absolute, bigint: String(absolute), raw: null },
       });
     }
+"#,
+        ),
+        "FormalParameter" if is_ts => output.push_str(
+            r#"    const _hasInitializer = n.type === "AssignmentPattern";
+    const _pattern = _hasInitializer ? n.left : n;
+    const _initializer = _hasInitializer ? n.right : null;
+    const _firstDecorator = n.decorators?.[0];
+    const _start =
+      _firstDecorator != null &&
+      _firstDecorator.start < _firstDecorator.end &&
+      _firstDecorator.start < n.start
+        ? _firstDecorator.start
+        : n.start;
 "#,
         ),
         "FormalParameter" => output.push_str(
@@ -1587,7 +1640,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
-let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;__TS_STATE__
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -1613,7 +1666,7 @@ function createBuffers(sizeHint) {
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
     spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
-    paramSpans = pureCallSet = asciiSource = undefined;
+    paramSpans = pureCallSet = asciiSource = undefined;__TS_CLEAR_STATE__
     baseOffset = 0;
     hasExternalSource = false;
   }
@@ -1636,7 +1689,7 @@ const HELPERS: &str = r#"  function clearState() {
     new Uint8Array(nextPayload).set(new Uint8Array(payloadBuffer));
     payloadBuffer = nextPayload; payload = new DataView(payloadBuffer);
   }
-  function allocNode(kind, start, end) {
+__TS_BINDING_END_HELPER__  function allocNode(kind, start, end) {
     ensureNodes();
     const index = nodeCount++;
     spans[index * 2] = start >>> 0;
@@ -1865,7 +1918,7 @@ function _encode(program, options) {
       : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
-  pureCallSet = metadata?.pureCalls;
+__TS_LOAD_BINDING_ENDS__  pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.
   new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 8);

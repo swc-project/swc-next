@@ -8,6 +8,8 @@ export interface AstRoundtripMetadata {
 export interface RoundtripMetadataOptions {
   /** Preserve `FormalParameters` spans across round-trips. */
   parameterSpans?: boolean;
+  /** Preserve exact TypeScript binding pattern ends across round-trips. */
+  bindingEnds?: boolean;
   /** Preserve `CallExpression.pure` and `NewExpression.pure` flags across round-trips. */
   pureCalls?: boolean;
 }
