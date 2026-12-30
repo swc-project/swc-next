@@ -43,7 +43,7 @@ pub fn format_markup_doc_buffer_sync(
             include_embeds.then_some(&mut slot),
         )
         .map_err(|error| error.to_string())?;
-    crate::encode_with_front_matter(&input.session, &source, writer, slot)
+    crate::embedded::encode_with_front_matter(&source, writer, slot)
 }
 
 #[bridge(

@@ -43,6 +43,24 @@ fn line(source: &str) -> (&str, &str) {
 }
 
 impl<'a> FrontMatter<'a> {
+    /// Borrow a header from lines already matched by a parser. `opening` is
+    /// the complete opening line, `closing` is just the closing marker, and
+    /// `raw` includes both markers. The body is never scanned.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the first three bytes of `opening` are not a valid string slice.
+    pub fn from_parts(raw: &'a str, opening: &'a str, body: &'a str, closing: &'a str) -> Self {
+        let (delimiter, tag) = opening_parts(opening);
+        Self {
+            raw,
+            delimiter,
+            tag,
+            body,
+            closing,
+        }
+    }
+
     /// Check the prefix before preparing an embedded host or removing a margin.
     #[inline]
     pub fn has_prefix(source: &str) -> bool {
@@ -82,6 +100,15 @@ impl<'a> FrontMatter<'a> {
         language(self.delimiter, self.tag)
     }
 
+    /// The opening marker and its explicit tag without surrounding whitespace.
+    pub fn opening(&self) -> Cow<'a, str> {
+        if self.tag.is_empty() {
+            Cow::Borrowed(self.delimiter)
+        } else {
+            Cow::Owned(format!("{}{}", self.delimiter, self.tag))
+        }
+    }
+
     /// Test one physical line, without its line ending.
     pub fn closes(&self, line: &str) -> bool {
         is_closing_line(line, self.delimiter, self.tag)
@@ -112,11 +139,15 @@ pub fn opener(line: &str) -> Option<(&str, &str)> {
     if !FrontMatter::has_prefix(line) {
         return None;
     }
-    let (delimiter, remainder) = line.split_at(3);
-    let tag = remainder.trim();
+    let (delimiter, tag) = opening_parts(line);
     tag.bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         .then_some((delimiter, tag))
+}
+
+fn opening_parts(line: &str) -> (&str, &str) {
+    let (delimiter, remainder) = line.split_at(3);
+    (delimiter, remainder.trim())
 }
 
 /// An explicit language takes precedence over the delimiter's default.

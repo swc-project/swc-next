@@ -5,6 +5,7 @@
 //! UTF-16. Printing and applying the edit belong to the host.
 
 pub mod css;
+mod embedded;
 pub mod graphql;
 pub mod javascript;
 pub mod json;
@@ -15,30 +16,8 @@ pub mod yaml;
 use swc_next_formatter::bridge::{FormatDocOutput, utf8_range, utf16_range_record};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
-    FormatContext, FormatRangeError, FormatSession, FrontMatterSlot, RangeDocument,
-    RangeDocumentProducer,
+    FormatContext, FormatRangeError, RangeDocument, RangeDocumentProducer,
 };
-
-/// Complete CSS and HTML inputs can have one deferred header at the root.
-fn encode_with_front_matter<'a>(
-    session: &'a FormatSession,
-    source: &str,
-    writer: Writer<'a>,
-    slot: FrontMatterSlot<'a>,
-) -> Result<FormatDocOutput, String> {
-    let start = if source.starts_with('\u{feff}') { 3 } else { 0 };
-    let block = swc_next_formatter_markdown::bridge::deferred_front_matter(slot, start)
-        .map_err(|error| error.to_string())?;
-    writer.with_doc(|doc| {
-        let Some(block) = block else {
-            return Ok(FormatDocOutput::Document(doc.encode()));
-        };
-        let record = markdown::encode_block(block, session)?;
-        doc.encode_with_label_data(&[record])
-            .map(FormatDocOutput::Document)
-            .map_err(|error| error.to_string())
-    })
-}
 
 fn format_range<P, E: std::fmt::Display>(
     context: FormatContext<'_, '_>,

@@ -13,6 +13,8 @@ use swc_next_formatter_markdown::{
     bridge::{DeferredBlock, FenceBlankLines, deferred_source_range, deferred_writer},
 };
 
+use crate::embedded::{FrontMatterRecord, block_record, write_word};
+
 #[bridge(
     ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, includeEmbeds: boolean, mdx: boolean",
     ts_return_type = "Uint8Array"
@@ -123,7 +125,7 @@ fn markdown_options(
     })
 }
 
-pub(crate) fn encode_block<'a>(
+fn encode_block<'a>(
     request: DeferredBlock<'a>,
     session: &'a FormatSession,
 ) -> Result<Vec<u8>, String> {
@@ -152,7 +154,15 @@ pub(crate) fn encode_block<'a>(
             opening,
             closing,
             body,
-        } => block_record(1, start, end, &[&language, &body, &opening, &closing]),
+        } => FrontMatterRecord {
+            start,
+            end,
+            language: &language,
+            body: &body,
+            opening: &opening,
+            closing: &closing,
+        }
+        .encode(),
     }?;
     if let Some(layout) = request.fence {
         let blank_lines: u32 = match layout.blank_lines {
@@ -169,27 +179,4 @@ pub(crate) fn encode_block<'a>(
         record.extend(bytes);
     }
     Ok(record)
-}
-
-fn block_record(kind: u32, start: u32, end: u32, fields: &[&str]) -> Result<Vec<u8>, String> {
-    let mut record = Vec::new();
-    record.extend(kind.to_le_bytes());
-    record.extend(start.to_le_bytes());
-    record.extend(end.to_le_bytes());
-    for field in fields {
-        write_text(&mut record, field)?;
-    }
-    Ok(record)
-}
-
-fn write_text(output: &mut Vec<u8>, text: &str) -> Result<(), String> {
-    write_word(output, text.len())?;
-    output.extend_from_slice(text.as_bytes());
-    Ok(())
-}
-
-fn write_word(output: &mut Vec<u8>, value: usize) -> Result<(), String> {
-    let value = u32::try_from(value).map_err(|_| "Markdown document exceeds bridge size limit")?;
-    output.extend(value.to_le_bytes());
-    Ok(())
 }
