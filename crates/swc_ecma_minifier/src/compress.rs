@@ -22,7 +22,6 @@
 
 use std::cell::{Cell, RefCell};
 
-use rustc_hash::FxHashSet;
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayExpression, ArrayPattern, ArrowFunctionBody,
@@ -49,6 +48,7 @@ use swc_next_ecma_ast::{
 
 use crate::{
     CompressOptions, MangleOptions,
+    id_map::IdMap,
     id_set::{IdSet, SmallNodeSet},
     node_flags::{BIND_CONSTANT, BIND_KEPT_CONST, BIND_UNUSED},
 };
@@ -221,7 +221,7 @@ pub(super) fn compress(
         var_loop_heads: Vec::new(),
         extracted: SmallNodeSet::default(),
         extracted_len: 0,
-        trailing: FxHashSet::default(),
+        trailing: IdMap::default(),
         converted_arrows: SmallNodeSet::default(),
         arrow_track: ARROW_TRACK_OFF,
         last_clean_arrow_fn: None,
@@ -252,7 +252,7 @@ const ARROW_TRACK_BLOCKED: u8 = 2;
 
 /// Fixed-size 512-bit (one cache line) blocked Bloom filter over `NodeId`s.
 ///
-/// Gates rare `FxHashMap<NodeId, _>` probes (`trimmed_args`, `wrapper_calls`,
+/// Gates rare `IdMap<NodeId, _>` probes (`trimmed_args`, `wrapper_calls`,
 /// `parameters`) with a single L1-resident word load and zero heap allocation.
 #[derive(Default)]
 struct NodeFilter {
@@ -358,7 +358,7 @@ struct Compressor {
     /// that keeps other declarators. When the statement list that holds the
     /// declaration is compressed, their side effects move into a statement
     /// after it; see `split_trailing`.
-    trailing: FxHashSet<NodeId>,
+    trailing: IdMap<NodeId, ()>,
     /// Arrow functions created from IIFEs during this traversal, which are
     /// already verified free of function-context references (`this`,
     /// `arguments`, `super`, `new.target`, direct `eval`, `await`, `yield`).
@@ -2798,7 +2798,7 @@ impl Compressor {
             let decl = ast.get_node_in_sub_range(slot);
             let decl_id = decl.node_id();
             let is_extracted = has_extracted && self.extracted.contains(decl_id);
-            let is_trailing = has_trailing && self.trailing.contains(&decl_id);
+            let is_trailing = has_trailing && self.trailing.contains_key(&decl_id);
             let id = decl.id(ast);
             let is_ident =
                 if let NodeKindData::BindingIdentifier(binding) = ast.kind_data(id.node_id()) {

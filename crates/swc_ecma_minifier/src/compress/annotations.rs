@@ -18,12 +18,14 @@
 //! }
 //! ```
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
     Ast, Comment, ExprData, NodeId, NodeKind, NodeKindData, NodeVisitor, Span, WalkAction,
     WalkFilter,
 };
+
+use crate::id_set::IdSet;
 
 #[inline]
 fn is_pure_or_no_side_effects(comment: &Comment, source: &str) -> bool {
@@ -50,7 +52,7 @@ pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a
     let mut calls = PureCandidates {
         ast,
         candidates: FxHashMap::default(),
-        chained: FxHashSet::default(),
+        chained: IdSet::default(),
     };
     ast.walk(
         ast.root_program().node_id(),
@@ -87,7 +89,7 @@ pub(super) fn bind_pure_annotations<'a>(ast: &mut Ast<'a>) -> Option<ArenaVec<'a
 struct PureCandidates<'a, 'b> {
     ast: &'b Ast<'a>,
     candidates: FxHashMap<u32, NodeId>,
-    chained: FxHashSet<NodeId>,
+    chained: IdSet<NodeId>,
 }
 
 impl PureCandidates<'_, '_> {
@@ -168,7 +170,9 @@ impl NodeVisitor for PureCandidates<'_, '_> {
                         _ => break,
                     };
                     if optional {
-                        self.chained.extend(calls.drain(..));
+                        for call in calls.drain(..) {
+                            self.chained.insert(call);
+                        }
                     }
                     expr = inner;
                     if let ExprData::CallExpression(call) = ast.expr_data(expr) {
@@ -177,7 +181,7 @@ impl NodeVisitor for PureCandidates<'_, '_> {
                 }
                 return WalkAction::Continue;
             }
-            NodeKindData::CallExpression(_) if !self.chained.contains(&node) => {}
+            NodeKindData::CallExpression(_) if !self.chained.contains(node) => {}
             NodeKindData::TaggedTemplateExpression(_) | NodeKindData::NewExpression(_) => {}
             _ => return WalkAction::Continue,
         }

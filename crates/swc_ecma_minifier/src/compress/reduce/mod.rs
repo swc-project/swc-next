@@ -34,7 +34,6 @@ mod wrappers;
 
 use std::cell::RefCell;
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BinaryOperator, CallExpression, Expr, ExprData, FormalParameters, NodeId,
     NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind, WalkAction, WalkFilter,
@@ -69,6 +68,7 @@ use super::{
 use crate::{
     CompressOptions,
     dynamic::DynamicScopes,
+    id_map::IdMap,
     id_set::{IdSet, SmallNodeSet},
     mangle::Renames,
     node_flags::NodeFlags,
@@ -96,28 +96,28 @@ impl Constant {
     }
 }
 
-type ReducedReturns = FxHashMap<NodeId, (FormalParameters, Option<Expr>)>;
+type ReducedReturns = IdMap<NodeId, (FormalParameters, Option<Expr>)>;
 
 #[derive(Default)]
 pub(super) struct Reduction {
     /// The parameters that each function keeps, by function node.
-    pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
+    pub(super) parameters: IdMap<NodeId, parameters::Kept>,
     /// The arguments that each call keeps after dropping unused trailing pure
     /// arguments and middle IIFE arguments, by call node.
-    pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    pub(super) trimmed_args: IdMap<NodeId, parameters::TrimmedArgs>,
     /// Direct calls to trivial local wrapper functions to inline,
     /// by call node.
-    pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
+    pub(super) wrapper_calls: IdMap<NodeId, WrapperBody>,
     /// The arguments that wrapper calls keep when trailing arguments were
     /// dropped before the wrapper was accepted, by call node. They are
     /// merged into `trimmed_args` at the end, because the later trimming
     /// rounds skip wrapper calls.
-    wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    wrapper_trimmed_args: IdMap<NodeId, parameters::TrimmedArgs>,
     /// Wrappers that can still become eligible for inlining.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
     /// restricted to wrapper candidates' callee uses.
-    wrapper_callee_calls: FxHashMap<NodeId, CallExpression>,
+    wrapper_callee_calls: IdMap<NodeId, CallExpression>,
     /// Whether `wrapper_callee_calls` has been populated for the surviving
     /// wrapper candidates.
     wrapper_callee_calls_built: bool,
@@ -147,7 +147,7 @@ pub(super) struct Reduction {
     /// moving it does not change how a repeated pass treats its reads.
     pub(super) removable: IdSet<SymbolId>,
     /// The constant that replaces each read of an inlined binding.
-    pub(super) inlined: FxHashMap<NodeId, Constant>,
+    pub(super) inlined: IdMap<NodeId, Constant>,
     /// The nodes in `inlined`, in the order they were added, so that the
     /// group search checks only the declarations around new ones.
     inlined_order: Vec<NodeId>,
@@ -165,18 +165,18 @@ pub(super) struct Reduction {
     pub(super) constant_bindings: IdSet<NodeId>,
     /// The only read of each binding whose declarator `collapse_vars` can
     /// move into the read, by binding.
-    pub(super) collapse_reads: FxHashMap<NodeId, NodeId>,
+    pub(super) collapse_reads: IdMap<NodeId, NodeId>,
     /// The two reads of each binding whose declarator `collapse_vars` can
     /// move into the first read once the traversal removed the second, by
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
-    pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    pub(super) collapse_pairs: IdMap<NodeId, (NodeId, NodeId)>,
     /// The reads of each binding initialized with an object literal whose
     /// declarator `collapse_vars` can move into the last remaining read once
     /// the traversal removed the others, by binding. The removed reads are
     /// the objects of property assignments that the statement-list rewrite
     /// moves into the literal; see `statements::join_object_assignments`.
-    pub(super) collapse_groups: FxHashMap<NodeId, Box<[NodeId]>>,
+    pub(super) collapse_groups: IdMap<NodeId, Box<[NodeId]>>,
     /// Uninitialized local `var`/`let` bindings with one live read and only
     /// plain assignments, whose final assignment and declarator can drop
     /// together once conditional hoisting merges all writes into one.
@@ -197,7 +197,7 @@ pub(super) struct Reduction {
     /// Target symbols that had at least one alias redirected to them.
     pub(super) alias_targets: IdSet<SymbolId>,
     /// Redirected reads per alias target symbol.
-    pub(super) alias_target_reads: FxHashMap<SymbolId, Vec<ReferenceId>>,
+    pub(super) alias_target_reads: IdMap<SymbolId, Vec<ReferenceId>>,
     /// Initializer references removed with eliminated alias declarators.
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of eliminated `this` aliases (`var self = this`) that become
@@ -212,7 +212,7 @@ pub(super) struct Reduction {
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
-    writes: FxHashMap<NodeId, Write>,
+    writes: IdMap<NodeId, Write>,
     pub(super) removed_symbols: IdSet<SymbolId>,
     inlined_symbols: IdSet<SymbolId>,
     /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
@@ -279,7 +279,7 @@ pub(super) struct Reduction {
     /// Reads that an equality comparison with a constant holds, as `a` in
     /// `a === "b"`, with the operator and the constant. Inlining a constant
     /// that folds the comparison there costs nothing; see `inline`.
-    compared_reads: FxHashMap<NodeId, (BinaryOperator, Expr)>,
+    compared_reads: IdMap<NodeId, (BinaryOperator, Expr)>,
     /// Whether `compared_reads` has been lazily computed.
     compared_reads_computed: bool,
     /// Single-use functions that move to their use.
@@ -288,7 +288,7 @@ pub(super) struct Reduction {
     /// or `for` statement, or the conditional or logical expression, with
     /// whether the traversal keeps the first branch: the consequent, the
     /// loop body, or the left operand.
-    pub(super) branches: FxHashMap<NodeId, bool>,
+    pub(super) branches: IdMap<NodeId, bool>,
     /// Keys of `branches`, tested before hashing in `always_jumps` and rechecks.
     branches_set: IdSet<NodeId>,
     /// The `if` statements and conditional expressions in `branches` whose
@@ -352,7 +352,7 @@ pub(super) enum GlobalsFilter<'a> {
 }
 
 impl<'a> GlobalsFilter<'a> {
-    pub(super) fn new(globals: &FxHashMap<NodeId, Constant>, flags: &'a NodeFlags) -> Self {
+    pub(super) fn new(globals: &IdMap<NodeId, Constant>, flags: &'a NodeFlags) -> Self {
         if globals.is_empty() {
             Self::Empty
         } else if globals.len() <= 32 {
@@ -391,7 +391,7 @@ pub(super) struct Context<'s, 'a> {
     /// declarations stay.
     pub(super) exposed_consts: &'s [SymbolId],
     /// Constants of global reads and property chains.
-    pub(super) globals: &'s FxHashMap<NodeId, Constant>,
+    pub(super) globals: &'s IdMap<NodeId, Constant>,
     /// Fast filter for keys of `globals`, tested before hashing during constant evaluation.
     pub(super) globals_filter: GlobalsFilter<'s>,
     /// The printed length of each binding's name.
@@ -628,7 +628,7 @@ impl Reduction {
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
-                let mut iife_trimmed = FxHashMap::default();
+                let mut iife_trimmed = IdMap::default();
                 let (kept, undefined) = parameters::trailing_parameters(
                     ast,
                     Some(parameters::Calls {
@@ -659,7 +659,7 @@ impl Reduction {
                         };
                 }
             }
-            let mut call_trimmed = FxHashMap::default();
+            let mut call_trimmed = IdMap::default();
             if let Some(state) = trim_state.as_mut() {
                 reduction.trim_call_arguments(
                     ast,
@@ -711,10 +711,10 @@ impl Reduction {
         loop {
             let inlined = reduction.inlined.len();
             let removed_before = reduction.removed_count;
-            let mut trimmed_args = FxHashMap::default();
+            let mut trimmed_args = IdMap::default();
             let mut dropped_args = Vec::new();
             reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
-                PrelimIife::Empty if moved_calls.is_empty() => FxHashMap::default(),
+                PrelimIife::Empty if moved_calls.is_empty() => IdMap::default(),
                 PrelimIife::Empty => reduction.apply_prelim_iife(
                     ast,
                     context,
@@ -827,7 +827,7 @@ impl Reduction {
                 if new_removed || reduction.removed_count != removed {
                     // Recompute final parameter/argument trimming with updated
                     // live uses if `reduce()` removed more code.
-                    let mut trimmed_args = FxHashMap::default();
+                    let mut trimmed_args = IdMap::default();
                     let mut dropped_args = Vec::new();
                     reduction.parameters = reduction.trailing_parameters(
                         ast,
@@ -907,7 +907,7 @@ impl Reduction {
 
     #[inline]
     pub(super) fn reduced_returns_len(&self) -> usize {
-        self.reduced_returns.as_deref().map_or(0, FxHashMap::len)
+        self.reduced_returns.as_deref().map_or(0, IdMap::len)
     }
 
     /// Removes unused declarations, decides branches and moves, and

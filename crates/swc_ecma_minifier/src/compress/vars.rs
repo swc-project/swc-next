@@ -15,7 +15,6 @@
 //! b(), c = 2;
 //! ```
 
-use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, BindingIdentifier, BindingPatternData, Expr, ForStatement,
     ForStatementInitData, ForStatementLeft, ForStatementLeftData, FunctionBody, GetSpan, NodeId,
@@ -23,6 +22,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::dead_code;
+use crate::id_map::IdMap;
 
 /// The `var` names of an open function that move to one declaration.
 ///
@@ -257,11 +257,11 @@ pub(super) fn declare(
     }
     // A binding can be both moved and in removed code. Distinct declarations
     // of a name are kept: analyses count them.
-    let mut seen = FxHashSet::default();
+    let mut seen = IdMap::default();
     let mut write = names_start;
     for read in names_start..all_names.len() {
         let binding = all_names[read];
-        if seen.insert(binding.node_id()) {
+        if seen.insert(binding.node_id(), ()).is_none() {
             all_names[write] = binding;
             write += 1;
         }

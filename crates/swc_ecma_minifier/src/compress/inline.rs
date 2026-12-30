@@ -32,7 +32,7 @@ use super::{
     reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
 };
-use crate::{id_set::IdSet, mangle::Renames, node_flags::NodeFlags};
+use crate::{id_map::IdMap, id_set::IdSet, mangle::Renames, node_flags::NodeFlags};
 
 /// The uses of a binding outside removed code.
 #[derive(Clone, Copy)]
@@ -69,13 +69,13 @@ struct MovedFunctionsInner {
     /// Incremented whenever `uses` or `recursive` is rebuilt by `decide`.
     revision: u32,
     /// The function that replaces each moved reference.
-    uses: FxHashMap<NodeId, Expr>,
+    uses: IdMap<NodeId, Expr>,
     /// The keys of `targets`.
     functions: IdSet<NodeId>,
     /// The only use of each function that may move, by function node. Only
     /// that use can call such a function, so its code runs after the use is
     /// evaluated, whether or not the function moves.
-    targets: FxHashMap<NodeId, ReferenceId>,
+    targets: IdMap<NodeId, ReferenceId>,
     /// Bindings that keep a function from moving because they shadow one of
     /// its free names, by binding. `collapse_vars` keeps them, so a repeated
     /// pass makes the same decision.
@@ -96,7 +96,7 @@ struct MovedFunctionsInner {
     has_recursive_candidates: bool,
     /// Eligible single-use variable-declared functions indexed by their only
     /// use reference; see `candidate_function`.
-    candidate_functions: FxHashMap<ReferenceId, Expr>,
+    candidate_functions: IdMap<ReferenceId, Expr>,
     /// Symbols currently in `pending` or `candidate_functions` that could
     /// still yield an eligible `candidate_function`.
     may_move: IdSet<SymbolId>,
@@ -174,7 +174,7 @@ impl MovedFunctions {
 
     /// The set and map of moved uses when non-empty.
     #[inline]
-    pub(super) fn moved_uses(&self) -> Option<(&IdSet<NodeId>, &FxHashMap<NodeId, Expr>)> {
+    pub(super) fn moved_uses(&self) -> Option<(&IdSet<NodeId>, &IdMap<NodeId, Expr>)> {
         self.inner
             .as_deref()
             .filter(|inner| !inner.uses.is_empty())
@@ -271,9 +271,7 @@ impl MovedFunctions {
 
     /// Lookup tables for functions that may move and their target uses.
     #[inline]
-    pub(super) fn targets_lookup(
-        &self,
-    ) -> Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)> {
+    pub(super) fn targets_lookup(&self) -> Option<(&IdSet<NodeId>, &IdMap<NodeId, ReferenceId>)> {
         self.inner
             .as_deref()
             .filter(|inner| !inner.targets.is_empty())
@@ -568,7 +566,8 @@ impl MovedFunctionsInner {
         if candidate.source.is_some() {
             self.targets.insert(function, candidate.use_id);
         } else {
-            self.targets.entry(function).or_insert(candidate.use_id);
+            self.targets
+                .get_or_insert_with(function, || candidate.use_id);
         }
         self.functions.insert(function);
         if candidate.recursive_symbol.is_some() {
@@ -1113,15 +1112,14 @@ fn without_moved_await_operators(
     if !candidates.iter().any(|candidate| candidate.await_params) {
         return candidates;
     }
-    let mut arrows: FxHashMap<NodeId, Vec<usize>> = FxHashMap::default();
+    let mut arrows: IdMap<NodeId, Vec<usize>> = IdMap::default();
     for (index, candidate) in candidates.iter().enumerate() {
         if matches!(
             ast.expr_data(candidate.function),
             ExprData::ArrowFunctionExpression(_)
         ) {
             arrows
-                .entry(candidate.function.node_id())
-                .or_default()
+                .get_or_insert_with(candidate.function.node_id(), Vec::new)
                 .push(index);
         }
     }
@@ -1159,7 +1157,7 @@ fn moved_awaits(
     context: &Context<'_, '_>,
     between_scopes: &[ScopeId],
     candidates: &[Candidate],
-    arrows: &FxHashMap<NodeId, Vec<usize>>,
+    arrows: &IdMap<NodeId, Vec<usize>>,
     results: &[Cell<Option<bool>>],
     index: usize,
     depth: u32,
@@ -1271,13 +1269,14 @@ fn without_deep_moves(
     let Some(fallback_start) = fallback_start else {
         return candidates;
     };
-    let mut functions: FxHashMap<NodeId, Holders> =
-        FxHashMap::with_capacity_and_hasher(candidates.len(), Default::default());
+    let mut functions: IdMap<NodeId, Holders> = IdMap::with_capacity(candidates.len());
     for (index, candidate) in candidates.iter().enumerate() {
-        functions
-            .entry(candidate.function.node_id())
-            .and_modify(|holders| holders.push(index))
-            .or_insert(Holders::One(index));
+        let function = candidate.function.node_id();
+        if let Some(holders) = functions.get_mut(&function) {
+            holders.push(index);
+        } else {
+            functions.insert(function, Holders::One(index));
+        }
     }
     // The functions that enclose each use, once found (`DEPTH_UNCOMPUTED` before
     // visiting, `DEPTH_FINDING` while on the active DFS path). Candidates
@@ -1353,7 +1352,7 @@ fn use_depth(
     semantic: &Semantic<'_>,
     candidate: &Candidate,
     candidate_functions: &IdSet<NodeId>,
-    functions: &FxHashMap<NodeId, Holders>,
+    functions: &IdMap<NodeId, Holders>,
     depths: &[u32],
     stack: &mut Vec<usize>,
 ) -> Option<u32> {

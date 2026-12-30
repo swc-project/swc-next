@@ -15,10 +15,9 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, BreakStatement, Class, ContinueStatement,
-    DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement, Function, GetSpan,
-    LogicalOperator, NodeKind, NodeKindData, Stmt, SwitchStatement, VariableDeclaration,
-    VariableKind, Visit, VisitWith, WalkAction, WalkFilter, WhileStatement,
+    Ast, BindingIdentifier, BlockStatement, DoWhileStatement, Expr, ForStatement, GetSpan,
+    LogicalOperator, NodeId, NodeKind, NodeKindData, NodeKindSet, NodeVisitor, Stmt,
+    VariableDeclaration, VariableKind, Visit, VisitWith, WalkAction, WalkFilter,
 };
 
 use super::{
@@ -389,85 +388,69 @@ pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> b
 /// with `breaks`, a `break` does. A labeled jump is assumed to target the
 /// loop: a labeled `do` loop whose body breaks to its label stays a loop.
 fn jumps_out(ast: &Ast<'_>, statement: Stmt, breaks: bool) -> bool {
-    let mut finder = Jumps {
-        ast,
-        breaks,
-        loops: 0,
-        switches: 0,
-        found: false,
-    };
-    statement.visit_with(&mut finder);
-    finder.found
+    ast.walk(
+        statement.node_id(),
+        &JUMPS,
+        &mut Jumps {
+            ast,
+            breaks,
+            loops: 0,
+            switches: 0,
+        },
+    )
 }
 
-/// Finds jumps out of a statement. Expressions are skipped: only the
-/// functions and classes in them contain statements, and jumps cannot leave
-/// those.
+/// Expressions are skipped: only the functions and classes in them contain
+/// statements, and jumps cannot leave those.
+const JUMPS: WalkFilter = WalkFilter {
+    enter: NodeKindSet::of(&[
+        NodeKind::BreakStatement,
+        NodeKind::ContinueStatement,
+        NodeKind::SwitchStatement,
+        NodeKind::WhileStatement,
+        NodeKind::DoWhileStatement,
+        NodeKind::ForStatement,
+        NodeKind::ForInStatement,
+        NodeKind::ForOfStatement,
+    ]),
+    skip: NodeKindSet::TS_TYPES
+        .union(NodeKindSet::EXPRS)
+        .union(NodeKindSet::of(&[NodeKind::Function, NodeKind::Class])),
+};
+
+/// Stops the walk at a jump out of the statement.
 struct Jumps<'a, 'b> {
     ast: &'b Ast<'a>,
     breaks: bool,
     loops: u32,
     switches: u32,
-    found: bool,
 }
 
-impl Jumps<'_, '_> {
-    fn nested_loop(&mut self, visit: impl FnOnce(&mut Self)) {
-        self.loops += 1;
-        visit(self);
-        self.loops -= 1;
-    }
-}
-
-impl<'a> Visit<'a> for Jumps<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_expr(&mut self, _node: Expr) {}
-
-    fn visit_function(&mut self, _node: Function) {}
-
-    fn visit_class(&mut self, _node: Class) {}
-
-    fn visit_break_statement(&mut self, node: BreakStatement) {
-        if self.breaks && (node.label(self.ast).is_some() || self.loops == 0 && self.switches == 0)
-        {
-            self.found = true;
+impl NodeVisitor for Jumps<'_, '_> {
+    fn enter(&mut self, node: NodeId) -> WalkAction {
+        let ast = self.ast;
+        let found = match ast.kind_data(node) {
+            NodeKindData::BreakStatement(jump) => {
+                self.breaks && (jump.label(ast).is_some() || self.loops == 0 && self.switches == 0)
+            }
+            NodeKindData::ContinueStatement(jump) => jump.label(ast).is_some() || self.loops == 0,
+            NodeKindData::SwitchStatement(_) => {
+                self.switches += 1;
+                let found = ast.walk_children(node, &JUMPS, self);
+                self.switches -= 1;
+                found
+            }
+            _ => {
+                self.loops += 1;
+                let found = ast.walk_children(node, &JUMPS, self);
+                self.loops -= 1;
+                found
+            }
+        };
+        if found {
+            WalkAction::Stop
+        } else {
+            WalkAction::Skip
         }
-    }
-
-    fn visit_continue_statement(&mut self, node: ContinueStatement) {
-        if node.label(self.ast).is_some() || self.loops == 0 {
-            self.found = true;
-        }
-    }
-
-    fn visit_switch_statement(&mut self, node: SwitchStatement) {
-        self.switches += 1;
-        node.visit_children_with(self);
-        self.switches -= 1;
-    }
-
-    fn visit_while_statement(&mut self, node: WhileStatement) {
-        self.nested_loop(|this| node.visit_children_with(this));
-    }
-
-    fn visit_do_while_statement(&mut self, node: DoWhileStatement) {
-        self.nested_loop(|this| node.visit_children_with(this));
-    }
-
-    fn visit_for_statement(&mut self, node: ForStatement) {
-        self.nested_loop(|this| node.visit_children_with(this));
-    }
-
-    fn visit_for_in_statement(&mut self, node: ForInStatement) {
-        self.nested_loop(|this| node.visit_children_with(this));
-    }
-
-    fn visit_for_of_statement(&mut self, node: ForOfStatement) {
-        self.nested_loop(|this| node.visit_children_with(this));
     }
 }

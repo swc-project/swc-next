@@ -16,7 +16,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, Expr, ExprData, Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
     VariableDeclarator, VariableKind,
@@ -36,6 +35,7 @@ use crate::{
         order::Extent,
         value::{Value, skip_parentheses},
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -914,7 +914,7 @@ impl VisitedFunctions {
 pub(in crate::compress) fn reads_follow(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
+    targets: Option<(&IdSet<NodeId>, &IdMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     uses: &[ReferenceId],
     symbol: SymbolId,
@@ -947,7 +947,7 @@ pub(in crate::compress) fn reads_follow(
 fn reference_follows(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
+    targets: Option<(&IdSet<NodeId>, &IdMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     node: NodeId,
     scope: ScopeId,
@@ -1034,7 +1034,7 @@ fn reference_follows(
 fn hoisted_function_follows_root(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
+    targets: Option<(&IdSet<NodeId>, &IdMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     function: Function,
     parent: ScopeId,
@@ -1061,7 +1061,7 @@ fn hoisted_function_follows_root(
 fn hoisted_function_follows(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
+    targets: Option<(&IdSet<NodeId>, &IdMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     function: Function,
     parent: ScopeId,

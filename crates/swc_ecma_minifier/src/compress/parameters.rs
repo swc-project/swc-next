@@ -13,7 +13,6 @@
 //! (function (a) { return a === void 0; })(x);
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingPatternData,
     CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterKind,
@@ -27,7 +26,7 @@ use super::{
     reduce::{self, Constant},
     value::{has_spread, skip_parentheses},
 };
-use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet};
+use crate::{CompressOptions, dynamic::DynamicScopes, id_map::IdMap, id_set::IdSet};
 
 /// The parameters that a function keeps: the number of trailing items kept,
 /// whether it keeps its rest parameter, and a bitmask of unused middle
@@ -443,7 +442,7 @@ impl Iife {
 /// Outputs updated when `trailing_parameters` replaces unpassed parameter reads
 /// with `undefined`.
 pub(super) struct InlinedOutput<'a> {
-    pub(super) values: &'a mut FxHashMap<NodeId, Constant>,
+    pub(super) values: &'a mut IdMap<NodeId, Constant>,
     pub(super) nodes: &'a mut IdSet<NodeId>,
     /// The nodes added to `nodes`, in order.
     pub(super) order: &'a mut Vec<NodeId>,
@@ -486,13 +485,13 @@ pub(super) fn trailing_parameters(
     context: &reduce::Context<'_, '_>,
     is_used: &dyn Fn(SymbolId) -> bool,
     is_pure_expr: &dyn Fn(Expr) -> bool,
-    trimmed_args: &mut FxHashMap<NodeId, TrimmedArgs>,
+    trimmed_args: &mut IdMap<NodeId, TrimmedArgs>,
     dropped_args: &mut Vec<Expr>,
     shorthand_values: &mut Option<IdSet<NodeId>>,
-) -> (FxHashMap<NodeId, Kept>, Vec<(NodeId, SymbolId)>) {
+) -> (IdMap<NodeId, Kept>, Vec<(NodeId, SymbolId)>) {
     let options = context.options;
     if !options.iife_params && options.keep_fargs {
-        return (FxHashMap::default(), Vec::new());
+        return (IdMap::default(), Vec::new());
     }
     let mut context = Context {
         ast,
@@ -506,7 +505,7 @@ pub(super) fn trailing_parameters(
         is_pure_expr,
         shorthand_values,
         undefined: Vec::new(),
-        decisions: FxHashMap::default(),
+        decisions: IdMap::default(),
         trimmed_args,
         dropped_args,
         symbols: Vec::new(),
@@ -583,8 +582,8 @@ struct Context<'s, 'a> {
     /// Removed parameters whose reads are `undefined`, with their function node.
     undefined: Vec<(NodeId, SymbolId)>,
     /// The parameters that each function keeps, by function node.
-    decisions: FxHashMap<NodeId, Kept>,
-    trimmed_args: &'s mut FxHashMap<NodeId, TrimmedArgs>,
+    decisions: IdMap<NodeId, Kept>,
+    trimmed_args: &'s mut IdMap<NodeId, TrimmedArgs>,
     dropped_args: &'s mut Vec<Expr>,
     /// The parameters of the function that `visit` decides.
     symbols: Vec<u32>,
@@ -658,12 +657,11 @@ impl Context<'_, '_> {
             self.decisions.insert(iife.function, kept);
             if arg_mask != 0 {
                 self.trimmed_args
-                    .entry(iife.call.node_id())
-                    .and_modify(|existing| existing.dropped_mask |= arg_mask)
-                    .or_insert(TrimmedArgs {
+                    .get_or_insert_with(iife.call.node_id(), || TrimmedArgs {
                         len: iife.arguments as usize,
-                        dropped_mask: arg_mask,
-                    });
+                        dropped_mask: 0,
+                    })
+                    .dropped_mask |= arg_mask;
             }
         }
     }

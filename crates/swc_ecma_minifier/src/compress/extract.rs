@@ -162,7 +162,7 @@ impl Compressor {
                 if followed {
                     self.insert_extracted(declarator.node_id());
                 } else {
-                    self.trailing.insert(declarator.node_id());
+                    self.trailing.insert(declarator.node_id(), ());
                 }
             } else if !self.removable(ast, *declarator) {
                 match declarator.init(ast) {
@@ -195,7 +195,7 @@ impl Compressor {
                 };
                 declaration.declarators(ast).iter().any(|declarator_id| {
                     self.trailing
-                        .contains(&ast.get_node_in_sub_range(declarator_id).node_id())
+                        .contains_key(&ast.get_node_in_sub_range(declarator_id).node_id())
                 })
             })
         {
@@ -238,7 +238,7 @@ impl Compressor {
         let range = declaration.declarators(ast);
         if !range.iter().any(|id| {
             self.trailing
-                .contains(&ast.get_node_in_sub_range(id).node_id())
+                .contains_key(&ast.get_node_in_sub_range(id).node_id())
         }) {
             return None;
         }
@@ -255,7 +255,7 @@ impl Compressor {
         let mut reused = false;
         for declarator in declarators.into_iter().map(Some).chain([None]) {
             if let Some(declarator) = declarator
-                && self.trailing.remove(&declarator.node_id())
+                && self.trailing.remove(&declarator.node_id()).is_some()
             {
                 let init = declarator.init(ast).unwrap();
                 let init = if self.options.side_effects {
@@ -326,7 +326,7 @@ impl Compressor {
         if !range.iter().any(|id| {
             let id = ast.get_node_in_sub_range(id).node_id();
             (self.extracted_len != 0 && self.extracted.contains(id))
-                || (!self.trailing.is_empty() && self.trailing.contains(&id))
+                || (!self.trailing.is_empty() && self.trailing.contains_key(&id))
         }) {
             return None;
         }
@@ -356,7 +356,7 @@ impl Compressor {
                     effects.clear();
                 } else if is_let
                     && self.options.side_effects
-                    && !self.trailing.contains(&declarator.node_id())
+                    && !self.trailing.contains_key(&declarator.node_id())
                     && ast.node_kind(declarator.id(ast).node_id()) == NodeKind::BindingIdentifier
                     && Value::is_undefined(ast, init)
                 {

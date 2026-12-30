@@ -1,6 +1,6 @@
 //! Program declaration tables and per-symbol lookup indexes for reduction.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
     CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
@@ -16,6 +16,7 @@ use crate::{
         parameters,
         value::skip_parentheses,
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -156,7 +157,7 @@ pub(in crate::compress) struct Declarations {
     /// The block that directly holds each `var` declaration outside
     /// `top_level`, by declaration. A read that follows the declaration in
     /// the block runs after it; see `Reduction::try_push_inline_candidate`.
-    pub(super) var_blocks: FxHashMap<NodeId, NodeId>,
+    pub(super) var_blocks: IdMap<NodeId, NodeId>,
     /// Globals from `collapse::stable_global_index` written through a member
     /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`,
     /// and `collapse::CONSOLE_PATCHED` for `console` read as a value through
@@ -191,9 +192,9 @@ pub(in crate::compress) struct Declarations {
     /// Single-symbol class declarations, referenced by `symbol_decls`.
     pub(super) class_list: Vec<(NodeId, Class)>,
     /// Fallback for redeclared symbols or bindings without a symbol.
-    pub(super) overflow_declarators: FxHashMap<NodeId, Option<Declarator>>,
-    pub(super) overflow_functions: FxHashMap<NodeId, Option<Function>>,
-    pub(super) overflow_classes: FxHashMap<NodeId, Option<Class>>,
+    pub(super) overflow_declarators: IdMap<NodeId, Option<Declarator>>,
+    pub(super) overflow_functions: IdMap<NodeId, Option<Function>>,
+    pub(super) overflow_classes: IdMap<NodeId, Option<Class>>,
     /// Calls with `/* #__PURE__ */` annotations whose values expression
     /// statements leave unused. The traversal keeps only their arguments.
     pub(super) unused_calls: Vec<Expr>,
@@ -320,18 +321,15 @@ pub(in crate::compress) struct Declarator {
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.
-pub(super) fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
-    map: &mut FxHashMap<K, Option<V>>,
-    key: K,
+pub(super) fn record<V: Copy + PartialEq>(
+    map: &mut IdMap<NodeId, Option<V>>,
+    key: NodeId,
     value: V,
 ) {
-    map.entry(key)
-        .and_modify(|entry| {
-            if *entry != Some(value) {
-                *entry = None;
-            }
-        })
-        .or_insert(Some(value));
+    let entry = map.get_or_insert_with(key, || Some(value));
+    if *entry != Some(value) {
+        *entry = None;
+    }
 }
 
 impl Declarations {
@@ -872,7 +870,7 @@ impl Declarations {
         &mut self,
         ast: &Ast<'_>,
         statement: Stmt,
-        branches: &FxHashMap<NodeId, bool>,
+        branches: &IdMap<NodeId, bool>,
     ) -> bool {
         match ast.kind_data(statement.node_id()) {
             NodeKindData::VariableDeclaration(declaration)

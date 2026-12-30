@@ -34,12 +34,12 @@ pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     expr: Expr,
     replaced: &R,
 ) -> bool {
-    may_have_side_effects_impl::<false, true, _, _>(ast, expr, replaced, &|_| false)
+    may_have_side_effects_impl(ast, expr, true, &replaced, &|_| false)
 }
 
 /// Like `may_have_side_effects`, but ignores purity annotations.
 pub(super) fn may_run_code(ast: &Ast<'_>, expr: Expr) -> bool {
-    may_have_side_effects_impl::<false, false, _, _>(ast, expr, &|_| false, &|_| false)
+    may_have_side_effects_impl(ast, expr, false, &|_| false, &|_| false)
 }
 
 /// Like `may_have_side_effects_with`, and a call or `new` expression that
@@ -55,27 +55,18 @@ pub(super) fn may_have_side_effects_with_calls<
     replaced: &R,
     pure_call: &C,
 ) -> bool {
-    if side_effects {
-        may_have_side_effects_impl::<true, true, _, _>(ast, expr, replaced, pure_call)
-    } else {
-        may_have_side_effects_impl::<true, false, _, _>(ast, expr, replaced, pure_call)
-    }
+    may_have_side_effects_impl(ast, expr, side_effects, &replaced, &pure_call)
 }
 
-fn may_have_side_effects_impl<
-    const CHECK_CALLS: bool,
-    const ANNOTATIONS: bool,
-    R: Fn(NodeId) -> bool + ?Sized,
-    C: Fn(Expr) -> bool + ?Sized,
->(
+fn may_have_side_effects_impl(
     ast: &Ast<'_>,
     expr: Expr,
-    replaced: &R,
-    pure_call: &C,
+    annotations: bool,
+    replaced: &dyn Fn(NodeId) -> bool,
+    pure_call: &dyn Fn(Expr) -> bool,
 ) -> bool {
-    let effects = |expr: Expr| {
-        may_have_side_effects_impl::<CHECK_CALLS, ANNOTATIONS, R, C>(ast, expr, replaced, pure_call)
-    };
+    let effects =
+        |expr: Expr| may_have_side_effects_impl(ast, expr, annotations, replaced, pure_call);
     let arguments_effects = |arguments: SubRange<Argument>| {
         arguments.iter().any(
             |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
@@ -104,7 +95,7 @@ fn may_have_side_effects_impl<
                 || class_members(ast, class, &effects)
         }
         ExprData::CallExpression(call) => {
-            if ANNOTATIONS && let Some(arguments) = pure_arguments(ast, expr) {
+            if annotations && let Some(arguments) = pure_arguments(ast, expr) {
                 arguments.iter().any(|id| {
                     let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
                     else {
@@ -112,14 +103,14 @@ fn may_have_side_effects_impl<
                     };
                     effects(e)
                 })
-            } else if CHECK_CALLS && pure_call(expr) {
+            } else if pure_call(expr) {
                 arguments_effects(call.arguments(ast))
             } else {
                 true
             }
         }
         ExprData::NewExpression(new) => {
-            if ANNOTATIONS && let Some(arguments) = pure_arguments(ast, expr) {
+            if annotations && let Some(arguments) = pure_arguments(ast, expr) {
                 arguments.iter().any(|id| {
                     let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
                     else {
@@ -127,14 +118,14 @@ fn may_have_side_effects_impl<
                     };
                     effects(e)
                 })
-            } else if CHECK_CALLS && pure_call(expr) {
+            } else if pure_call(expr) {
                 arguments_effects(new.arguments(ast))
             } else {
                 true
             }
         }
         // Tagged substitutions are arguments; unlike a plain template they do not run ToString.
-        ExprData::TaggedTemplateExpression(tagged) if ANNOTATIONS && tagged.pure(ast) => tagged
+        ExprData::TaggedTemplateExpression(tagged) if annotations && tagged.pure(ast) => tagged
             .quasi(ast)
             .expressions(ast)
             .iter()

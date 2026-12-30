@@ -31,6 +31,7 @@ use swc_next_ecma_ast::{AstCtx, SourceType};
 mod compress;
 mod define;
 mod dynamic;
+mod id_map;
 mod id_set;
 mod mangle;
 mod mangle_private;

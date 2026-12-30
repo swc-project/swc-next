@@ -16,16 +16,18 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{Ast, Expr, ExprData, NodeId, NodeKind, SymbolId, VariableKind};
 use swc_next_ecma_semantic::{Reference, SymbolFlags};
 
 #[cfg(debug_assertions)]
 use super::in_nested_code;
 use super::{Context, Declarations, Reduction};
-use crate::compress::{
-    inline::folded,
-    value::{Value, skip_parentheses},
+use crate::{
+    compress::{
+        inline::folded,
+        value::{Value, skip_parentheses},
+    },
+    id_map::IdMap,
 };
 
 impl Reduction {
@@ -70,7 +72,7 @@ impl Reduction {
         let has_live_uses = !self.live_uses.is_empty();
         let mut srw_candidates: Vec<(SymbolId, NodeId, NodeId, usize, usize)> = Vec::new();
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
-        let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
+        let mut needed_writes = IdMap::default();
         let mut needed_bloom1 = 0u64;
         let mut needed_bloom2 = 0u64;
         let mut writes_scratch: Vec<NodeId> = Vec::new();
@@ -361,7 +363,7 @@ impl Reduction {
                         let h = (node.index() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
                         needed_bloom1 |= 1u64 << (h & 63);
                         needed_bloom2 |= 1u64 << ((h >> 6) & 63);
-                        needed_writes.insert(node);
+                        needed_writes.insert(node, ());
                     }
                     srw_candidates.push((
                         symbol,
@@ -381,7 +383,7 @@ impl Reduction {
                 let h = (node.index() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
                 if (needed_bloom1 & (1u64 << (h & 63))) != 0
                     && (needed_bloom2 & (1u64 << ((h >> 6) & 63))) != 0
-                    && needed_writes.remove(&node)
+                    && needed_writes.remove(&node).is_some()
                     && needed_writes.is_empty()
                 {
                     break;
@@ -390,7 +392,7 @@ impl Reduction {
             for (symbol, declarator, read, start, end) in srw_candidates {
                 let writes = &srw_write_nodes[start..end];
                 if needed_writes.is_empty()
-                    || writes.iter().all(|node| !needed_writes.contains(node))
+                    || writes.iter().all(|node| !needed_writes.contains_key(node))
                 {
                     self.single_writes.insert(symbol, declarator, read, writes);
                 }

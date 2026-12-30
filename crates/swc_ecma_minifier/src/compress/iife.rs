@@ -13,7 +13,6 @@
 //! c.b;
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayPattern, ArrowFunctionBody, ArrowFunctionBodyData,
     ArrowFunctionExpression, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
@@ -38,7 +37,7 @@ use super::{
     undefined,
     value::{Value, skip_parentheses},
 };
-use crate::{id_set::IdSet, node_flags::EXPR_CLONE_MOVABLE};
+use crate::{id_map::IdMap, id_set::IdSet, node_flags::EXPR_CLONE_MOVABLE};
 
 /// Precomputed state for `inline` that cannot be derived locally at a call
 /// site: kept IIFE initializers and reads blocked from moving out of their
@@ -56,7 +55,7 @@ pub(super) struct Inline {
     blocked: IdSet<NodeId>,
     /// Enclosing execution container of each `blocked` read's declaration, or
     /// `None` when the read is unconditionally blocked.
-    blocked_containers: FxHashMap<NodeId, Option<NodeId>>,
+    blocked_containers: IdMap<NodeId, Option<NodeId>>,
     /// Whether `blocked` contains at least one read.
     has_blocked: bool,
 }
@@ -85,15 +84,12 @@ impl Inline {
             inline.blocked_containers.reserve(blocked_len);
             for &(node, container) in reduction.nested_collapse_reads.iter().chain(moved_nested) {
                 inline.blocked.insert(node);
-                inline
+                let existing = inline
                     .blocked_containers
-                    .entry(node)
-                    .and_modify(|existing| {
-                        if *existing != container {
-                            *existing = None;
-                        }
-                    })
-                    .or_insert(container);
+                    .get_or_insert_with(node, || container);
+                if *existing != container {
+                    *existing = None;
+                }
             }
         }
         inline.has_blocked = !inline.blocked.is_empty();
@@ -778,7 +774,7 @@ struct AnalyzeInline<'a, 'b> {
     has_nested_read: bool,
     check_blocked: bool,
     blocked: &'b IdSet<NodeId>,
-    containers: &'b FxHashMap<NodeId, Option<NodeId>>,
+    containers: &'b IdMap<NodeId, Option<NodeId>>,
     pure_calls: &'b IdSet<NodeId>,
     nesting: &'b [NodeId],
     inner_nesting: Vec<NodeId>,
@@ -1884,13 +1880,13 @@ impl<'a> Visit<'a> for AnalyzeInline<'a, '_> {
 }
 
 /// Replacement map for `Substitute` that stays inline on the stack for the
-/// common case of at most 4 parameter reads, falling back to `FxHashMap`.
+/// common case of at most 4 parameter reads, falling back to `IdMap`.
 enum Replacements {
     Inline {
         len: usize,
         entries: [Option<(NodeId, Expr)>; 4],
     },
-    Map(FxHashMap<NodeId, Expr>),
+    Map(IdMap<NodeId, Expr>),
 }
 
 impl Replacements {
@@ -1902,7 +1898,7 @@ impl Replacements {
                 entries: [None; 4],
             }
         } else {
-            Self::Map(FxHashMap::with_capacity_and_hasher(cap, Default::default()))
+            Self::Map(IdMap::with_capacity(cap))
         }
     }
 
