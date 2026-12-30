@@ -5,7 +5,8 @@ publish = false
 version = "0.0.0"
 
 [features]
-growth = []
+allocations = ["swc_next_allocator/track_allocations"]
+growth      = []
 
 [dev-dependencies]
 swc_next_allocator        = { workspace = true }
@@ -30,6 +31,13 @@ criterion  = { workspace = true }
 gungraun   = { workspace = true }
 mimalloc   = { workspace = true }
 self_cell  = { workspace = true }
+serde      = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[[example]]
+name              = "allocations"
+required-features = ["allocations"]
+test              = true
 
 [[bench]]
 harness = false

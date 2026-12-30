@@ -64,6 +64,18 @@ The job summary and the `paired-walltime-<arch>` artifact contain the results. A
 `-f targets=all` or `-f rounds=<even number>` to change the targets or the number of
 rounds. The workflow must exist on the default branch before it can be dispatched.
 
+## Memory allocations
+
+`cargo allocs` runs the [same cases](src/workloads.rs) as Gungraun and writes
+JSON to standard output. Each case runs in a fresh process without Valgrind.
+Only the benchmark thread is measured. Argument setup and destruction of
+the returned value are outside the measurement.
+
+```sh
+cargo allocs
+cargo allocs -- parser::bench_javascript::three
+```
+
 ## Instructions and profiles
 
 On Linux with Valgrind and the `gungraun-runner` version matching the workspace's

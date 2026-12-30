@@ -1,2 +1,5 @@
+[alias]
+allocs = "run --locked -p benchmark --features allocations --example allocations --profile allocations"
+
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"custom\""]

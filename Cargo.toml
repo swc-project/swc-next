@@ -161,6 +161,12 @@ strip         = "symbols"
 inherits = "release"
 strip    = "symbols"
 
+[profile.allocations]
+codegen-units = 16
+inherits      = "release"
+lto           = false
+panic         = "unwind"
+
 [profile.conformance]
 codegen-units    = 256
 debug-assertions = true
