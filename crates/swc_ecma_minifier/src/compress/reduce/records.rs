@@ -19,17 +19,13 @@
 //! }
 //! ```
 
-use std::{borrow::Cow, cmp::Reverse};
+use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Ast, BlockStatement, CatchClause, Class, ClassBody, Decorator,
-    ExportDefaultDeclaration, ExprData, ForInStatement, ForOfStatement, ForStatement,
-    FormalParameters, Function, FunctionBody, IdentifierReference, MemberExpression, NodeId,
-    NodeKind, NodeKindData, ObjectExpression, ObjectProperty, ObjectPropertyKindData,
-    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
-    StaticBlock, SwitchStatement, SymbolId, UnaryExpression, UnaryOperator, VariableDeclarator,
-    Visit, VisitWith, WithStatement,
+    Ast, ExprData, MemberExpression, NodeId, NodeKind, NodeKindData, NodeKindSet, NodeVisitor,
+    ObjectExpression, ObjectProperty, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
+    ScopeId, SymbolId, UnaryOperator, VariableDeclarator, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
@@ -612,7 +608,9 @@ impl Reduction {
             target_positions.sort_unstable();
             target_positions.dedup();
         }
-        scopes.sort_unstable_by_key(|&(extent, _)| (extent.start, Reverse(extent.end)));
+        // Sort by start, then outer scopes first.
+        crate::compress::sort_by_u32_key(&mut scopes, |&(extent, _)| !extent.end);
+        crate::compress::sort_by_u32_key(&mut scopes, |&(extent, _)| extent.start);
 
         let mut visitor = RecordUseVisitor {
             ast,
@@ -636,7 +634,7 @@ impl Reduction {
             } else {
                 covered = Some(extent);
             }
-            visit_scope_node(ast, scope_node, &mut visitor);
+            visitor.walk(scope_node);
         }
         let rejected = visitor.rejected;
         let all_reads = visitor.reads;
@@ -918,179 +916,165 @@ impl RecordUseVisitor<'_, '_> {
     }
 }
 
-impl<'a> Visit<'a> for RecordUseVisitor<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
+/// Nodes that are walked only when they contain a target.
+const PRUNED: NodeKindSet = NodeKindSet::of(&[
+    NodeKind::Function,
+    NodeKind::ArrowFunctionExpression,
+    NodeKind::FunctionBody,
+    NodeKind::BlockStatement,
+    NodeKind::StaticBlock,
+    NodeKind::Class,
+    NodeKind::ClassBody,
+    NodeKind::ForStatement,
+    NodeKind::ForInStatement,
+    NodeKind::ForOfStatement,
+    NodeKind::SwitchStatement,
+    NodeKind::WithStatement,
+    NodeKind::CatchClause,
+    NodeKind::FormalParameters,
+    NodeKind::Decorator,
+    NodeKind::ExportDefaultDeclaration,
+]);
 
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
+const RECORD_USES: WalkFilter = WalkFilter {
+    enter: PRUNED.union(NodeKindSet::of(&[
+        NodeKind::MemberExpression,
+        NodeKind::IdentifierReference,
+        NodeKind::UnaryExpression,
+        // The parents of assignment targets, see `target`.
+        NodeKind::AssignmentExpression,
+        NodeKind::UpdateExpression,
+        NodeKind::AssignmentPattern,
+        NodeKind::BindingRestElement,
+        NodeKind::ArrayPattern,
+        NodeKind::ObjectPattern,
+        NodeKind::BindingProperty,
+    ])),
+    skip: NodeKindSet::TS_TYPES,
+};
+
+impl RecordUseVisitor<'_, '_> {
+    fn walk(&mut self, node: NodeId) {
+        self.ast.walk(node, &RECORD_USES, self);
     }
 
-    #[inline]
-    fn visit_function(&mut self, node: Function) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
+    /// Walks a node that is written. Assignment, update, destructuring, and
+    /// `for..in`/`for..of` targets and `delete o.x` mutate the property, so
+    /// `o.x` is not accepted as a read-only member access.
+    fn target(&mut self, node: NodeId) {
+        if self.ast.node_kind(node) == NodeKind::MemberExpression {
+            self.ast.walk_children(node, &RECORD_USES, self);
+        } else {
+            self.walk(node);
         }
     }
 
-    #[inline]
-    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
+    /// Accepts `member` when its object is a target.
+    fn accept_member(&mut self, member: MemberExpression) -> bool {
+        let ast = self.ast;
+        if member.optional(ast) {
+            return false;
         }
-    }
-
-    #[inline]
-    fn visit_function_body(&mut self, node: FunctionBody) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
+        let object = skip_parentheses(ast, member.object(ast)).node_id();
+        if ast.node_kind(object) != NodeKind::IdentifierReference
+            || !self.record_candidate_reads.contains(object)
+        {
+            return false;
         }
-    }
-
-    #[inline]
-    fn visit_block_statement(&mut self, node: BlockStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
+        let Some(&(idx, ref_id)) = self.target_refs.get(&object) else {
+            return false;
+        };
+        if self.rejected[idx].is_none() {
+            self.reads[idx].push((member, ref_id));
         }
+        true
     }
+}
 
-    #[inline]
-    fn visit_static_block(&mut self, node: StaticBlock) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
+impl NodeVisitor for RecordUseVisitor<'_, '_> {
+    fn enter(&mut self, node: NodeId) -> WalkAction {
+        let ast = self.ast;
+        if PRUNED.contains(ast.node_kind(node)) && !self.has_target_in(node) {
+            return WalkAction::Skip;
         }
-    }
-
-    #[inline]
-    fn visit_class(&mut self, node: Class) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_class_body(&mut self, node: ClassBody) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_for_statement(&mut self, node: ForStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_for_in_statement(&mut self, node: ForInStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_for_of_statement(&mut self, node: ForOfStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_switch_statement(&mut self, node: SwitchStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_with_statement(&mut self, node: WithStatement) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_catch_clause(&mut self, node: CatchClause) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_formal_parameters(&mut self, node: FormalParameters) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_decorator(&mut self, node: Decorator) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_export_default_declaration(&mut self, node: ExportDefaultDeclaration) {
-        if self.has_target_in(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_member_expression(&mut self, member: MemberExpression) {
-        if !member.optional(self.ast) {
-            let object = skip_parentheses(self.ast, member.object(self.ast));
-            if let ExprData::IdentifierReference(_) = self.ast.expr_data(object) {
-                let obj_id = object.node_id();
-                if self.record_candidate_reads.contains(obj_id)
-                    && let Some(&(idx, ref_id)) = self.target_refs.get(&obj_id)
-                {
-                    if self.rejected[idx].is_none() {
-                        self.reads[idx].push((member, ref_id));
-                    }
-                    if member.computed(self.ast) {
-                        member.property(self.ast).visit_with(self);
-                    }
-                    return;
+        match ast.kind_data(node) {
+            NodeKindData::MemberExpression(member) => {
+                if !self.accept_member(member) {
+                    return WalkAction::Continue;
+                }
+                if member.computed(ast) {
+                    self.walk(member.property(ast).node_id());
                 }
             }
-        }
-        member.visit_children_with(self);
-    }
-
-    fn visit_simple_assignment_target(&mut self, node: SimpleAssignmentTarget) {
-        match self.ast.simple_assignment_target_data(node) {
-            // Assignment, update, destructuring, and `for..in`/`for..of` targets
-            // mutate the property; visit children directly so `o.x` is not
-            // accepted as a read-only member access.
-            SimpleAssignmentTargetData::MemberExpression(member) => {
-                member.visit_children_with(self);
+            NodeKindData::IdentifierReference(_) => {
+                if self.record_candidate_reads.contains(node)
+                    && let Some(&(idx, ref_id)) = self.target_refs.get(&node)
+                {
+                    self.rejected[idx].get_or_insert(ref_id);
+                }
             }
-            _ => node.visit_children_with(self),
+            NodeKindData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Delete =>
+            {
+                self.target(skip_parentheses(ast, unary.argument(ast)).node_id());
+            }
+            NodeKindData::AssignmentExpression(assignment) => {
+                self.target(assignment.left(ast).node_id());
+                self.walk(assignment.right(ast).node_id());
+            }
+            NodeKindData::UpdateExpression(update) => {
+                self.target(update.argument(ast).node_id());
+            }
+            NodeKindData::ForInStatement(statement) => {
+                self.target(statement.left(ast).node_id());
+                self.walk(statement.right(ast).node_id());
+                self.walk(statement.body(ast).node_id());
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                self.target(statement.left(ast).node_id());
+                self.walk(statement.right(ast).node_id());
+                self.walk(statement.body(ast).node_id());
+            }
+            NodeKindData::AssignmentPattern(pattern) => {
+                self.target(pattern.left(ast).node_id());
+                self.walk(pattern.right(ast).node_id());
+            }
+            NodeKindData::BindingRestElement(rest) => self.target(rest.argument(ast).node_id()),
+            // `Ast::walk` would walk the rest element of the next three nodes
+            // first, but the reads are recorded in source order.
+            NodeKindData::ArrayPattern(array) => {
+                for id in array.elements(ast).iter() {
+                    if let Some(element) = ast.get_node_in_sub_range(id) {
+                        self.target(element.node_id());
+                    }
+                }
+                if let Some(rest) = array.rest(ast) {
+                    self.walk(rest.node_id());
+                }
+            }
+            NodeKindData::ObjectPattern(object) => {
+                for id in object.properties(ast).iter() {
+                    self.walk(ast.get_node_in_sub_range(id).node_id());
+                }
+                if let Some(rest) = object.rest(ast) {
+                    self.walk(rest.node_id());
+                }
+            }
+            NodeKindData::FormalParameters(parameters) => {
+                for id in parameters.items(ast).iter() {
+                    self.walk(ast.get_node_in_sub_range(id).node_id());
+                }
+                if let Some(rest) = parameters.rest(ast) {
+                    self.walk(rest.node_id());
+                }
+            }
+            NodeKindData::BindingProperty(property) => {
+                self.walk(property.key(ast).node_id());
+                self.target(property.value(ast).node_id());
+            }
+            _ => return WalkAction::Continue,
         }
-    }
-
-    fn visit_unary_expression(&mut self, node: UnaryExpression) {
-        if node.operator(self.ast) == UnaryOperator::Delete
-            && let ExprData::MemberExpression(member) = self
-                .ast
-                .expr_data(skip_parentheses(self.ast, node.argument(self.ast)))
-        {
-            // `delete o.x` mutates the object; do not accept `o.x` as a read.
-            member.visit_children_with(self);
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        let id = node.node_id();
-        if self.record_candidate_reads.contains(id)
-            && let Some(&(idx, ref_id)) = self.target_refs.get(&id)
-        {
-            self.rejected[idx].get_or_insert(ref_id);
-        }
+        WalkAction::Skip
     }
 }
 
@@ -1118,26 +1102,6 @@ fn scope_walk_node(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -
             return Some(node);
         }
         scope = info.parent?;
-    }
-}
-
-fn visit_scope_node<'a>(ast: &Ast<'a>, scope_node: NodeId, visitor: &mut RecordUseVisitor<'a, '_>) {
-    match ast.kind_data(scope_node) {
-        NodeKindData::Program(node) => node.visit_with(visitor),
-        NodeKindData::Function(node) => node.visit_with(visitor),
-        NodeKindData::FunctionBody(node) => node.visit_with(visitor),
-        NodeKindData::ArrowFunctionExpression(node) => node.visit_with(visitor),
-        NodeKindData::BlockStatement(node) => node.visit_with(visitor),
-        NodeKindData::StaticBlock(node) => node.visit_with(visitor),
-        NodeKindData::CatchClause(node) => node.visit_with(visitor),
-        NodeKindData::ForStatement(node) => node.visit_with(visitor),
-        NodeKindData::ForInStatement(node) => node.visit_with(visitor),
-        NodeKindData::ForOfStatement(node) => node.visit_with(visitor),
-        NodeKindData::SwitchStatement(node) => node.visit_with(visitor),
-        NodeKindData::WithStatement(node) => node.visit_with(visitor),
-        NodeKindData::Class(node) => node.visit_with(visitor),
-        NodeKindData::ClassBody(node) => node.visit_with(visitor),
-        _ => {}
     }
 }
 

@@ -2961,9 +2961,8 @@ impl Declarations {
         }
         debug_assert!(declarations.private_names.is_sorted());
         // A key is recorded after the keys of the classes in it.
-        declarations
-            .class_keys
-            .sort_unstable_by_key(|&(body, key)| (body, key.start));
+        crate::compress::sort_by_u32_key(&mut declarations.class_keys, |&(_, key)| key.start);
+        crate::compress::sort_by_u32_key(&mut declarations.class_keys, |&(body, _)| body);
         debug_assert!(
             declarations
                 .loops
