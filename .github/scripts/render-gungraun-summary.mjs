@@ -4,6 +4,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const changeThresholdPercent = 1;
 const countFormatter = new Intl.NumberFormat("en-US");
 const changeFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 3,
@@ -88,7 +89,20 @@ function metricComparison(metrics, event, name, benchmark) {
   throw new Error(`Unsupported ${name} values for ${benchmark}`);
 }
 
-function summaryRows(summary) {
+function allocationMetrics(snapshot, key, part, side) {
+  if (!snapshot) return null;
+  const sample = snapshot[key];
+  const metrics = part == null ? sample?.total : sample?.parts?.[part - 1];
+  if (!metrics) {
+    throw new Error(`Missing ${side} allocation metrics for ${key}`);
+  }
+  for (const name of ["heap_allocs", "arena_allocs", "heap_peak_growth"]) {
+    integerMetricValue(metrics[name], name, side, key);
+  }
+  return metrics;
+}
+
+function summaryRows(summary, allocations) {
   if (String(summary.version) !== "7") {
     throw new Error(
       `Unsupported Gungraun summary schema version: ${summary.version}`,
@@ -108,7 +122,8 @@ function summaryRows(summary) {
   }
 
   const caseName = summary.id ?? summary.details ?? "default";
-  const row = (label, metrics) => {
+  const key = `${benchmark}::${caseName}`;
+  const row = (label, metrics, part) => {
     const instructions = metricComparison(
       metrics,
       "Ir",
@@ -122,6 +137,14 @@ function summaryRows(summary) {
       baseInstructions: instructions.baseValue,
       comparison: instructions.comparison,
       change: instructions.change,
+      head:
+        instructions.comparison === "removed"
+          ? null
+          : allocationMetrics(allocations.head, key, part, "compare"),
+      base:
+        instructions.comparison === "new"
+          ? null
+          : allocationMetrics(allocations.base, key, part, "base"),
     };
   };
   const total = profile.total?.metrics;
@@ -131,13 +154,13 @@ function summaryRows(summary) {
 
   const parts = profile.parts.map((part) => {
     const info = part.tool_run.new ?? part.tool_run.old;
-    return row(`Part ${info.part}`, part.metrics);
+    return row(`Part ${info.part}`, part.metrics, info.part);
   });
   parts.push(row("Total", total));
   return parts;
 }
 
-function compareRows(left, right) {
+function compareNames(left, right) {
   const leftKey = `${left.benchmark}\0${left.caseName}`;
   const rightKey = `${right.benchmark}\0${right.caseName}`;
   if (leftKey < rightKey) {
@@ -157,7 +180,7 @@ function benchmarkGroup(row) {
 function benchmarkLabel(row, includeBenchmark) {
   const segments = row.benchmark.split("::");
   const functionName = segments.at(-1).replace(/^bench_/, "");
-  if (includeBenchmark) {
+  if (includeBenchmark && functionName !== benchmarkGroup(row)) {
     return `${functionName}/${row.caseName}`;
   }
   return row.caseName;
@@ -211,6 +234,84 @@ function formatPair(left, right, formatter) {
   return `${formatter(left)} / ${formatter(right)}`;
 }
 
+function formatCount(value) {
+  return value == null ? "—" : countFormatter.format(value);
+}
+
+function allocationChange(row, metric) {
+  if (!row.head || !row.base) return null;
+  const head = row.head[metric];
+  const base = row.base[metric];
+  if (head === base) return 0;
+  // Treat an increase from zero like an infinite instruction count change.
+  return base === 0 ? Infinity : ((head - base) / base) * 100;
+}
+
+function formatAllocations(row, metric) {
+  const head = row.head?.[metric];
+  const base = row.base?.[metric];
+  if (head === base) return formatCount(head);
+  const pair = formatPair(head, base, formatCount);
+  const percent = allocationChange(row, metric);
+  if (!Number.isFinite(percent)) return pair;
+  if (changeFormatter.format(Math.abs(percent)) === "0") return pair;
+  return `${pair} (${formatSignedShort(percent)}%)`;
+}
+
+function renderPeaks(rows, hasBaseline) {
+  const changes = [];
+  for (const row of rows) {
+    const head = row.head?.heap_peak_growth;
+    const base = row.base?.heap_peak_growth;
+    if (head == null || head === base || (hasBaseline && base == null)) continue;
+    if (!hasBaseline && head === 0) continue;
+    const name = `${benchmarkGroup(row)}/${benchmarkLabel(row, true)}`;
+    const delta = base == null ? null : head - base;
+    changes.push({ name, head, base, delta });
+  }
+  const lines = [
+    "### Peak heap growth",
+    "",
+    "Peak live heap bytes above the start of each measurement, excluding arena backing chunks.",
+    "",
+  ];
+  if (!hasBaseline) {
+    lines.push(
+      "No allocation baseline is available. Showing nonzero compare values.",
+      "",
+    );
+  }
+  if (!changes.length) {
+    lines.push(
+      hasBaseline ? "No peak changes in matched cases." : "All measured peaks were zero.",
+    );
+    return lines.join("\n");
+  }
+
+  changes.sort(
+    (a, b) => Math.abs(b.delta ?? b.head) - Math.abs(a.delta ?? a.head),
+  );
+  // Keep the combined PR comment short even when most cases change.
+  const limit = 20;
+  lines.push(
+    "| Benchmark | Compare (B) | Base (B) | Δ (B) |",
+    "| --- | ---: | ---: | ---: |",
+  );
+  for (const { name, head, base, delta } of changes.slice(0, limit)) {
+    const change = delta == null ? "—" : formatSignedShort(delta);
+    lines.push(
+      `| \`${escapeTableCell(name)}\` | ${formatCount(head)} | ${formatCount(base)} | ${change} |`,
+    );
+  }
+  if (changes.length > limit) {
+    lines.push(
+      "",
+      `Showing ${limit} of ${changes.length} rows. Full measurements are in the artifact.`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function groupRows(rows) {
   const groups = new Map();
   for (const row of rows) {
@@ -222,27 +323,76 @@ function groupRows(rows) {
   return groups;
 }
 
+function absoluteInstructionDelta(row) {
+  if (row.comparison !== "both") return 0;
+  return Math.abs(row.compareInstructions - row.baseInstructions);
+}
+
+function belowThreshold(row) {
+  // New and removed cases have no percentage to compare with the threshold.
+  if (row.comparison !== "both") return false;
+  return (
+    Math.abs(row.change) < changeThresholdPercent &&
+    Math.abs(allocationChange(row, "heap_allocs") ?? 0) < changeThresholdPercent &&
+    Math.abs(allocationChange(row, "arena_allocs") ?? 0) < changeThresholdPercent
+  );
+}
+
 export function renderGroupTable(group, rows) {
   const benchmarkCount = new Set(rows.map((row) => row.benchmark)).size;
   const includeBenchmark = benchmarkCount > 1;
-  const lines = [
-    `##### ${groupTitle(group)}`,
-    "",
-    "| Benchmark | Ir (K) | Change |",
-    "| --- | ---: | ---: |",
+  const allocations = rows.some((row) => row.head || row.base);
+  const columns = ["Benchmark", "Ir (K)", "Change"];
+  if (allocations) columns.push("Heap allocs", "Arena allocs");
+  const header = [
+    `| ${columns.join(" | ")} |`,
+    `| --- |${" ---: |".repeat(columns.length - 1)}`,
   ];
-  for (const row of rows) {
+
+  const main = [];
+  const folded = [];
+  const sorted = [...rows].sort(
+    (a, b) =>
+      absoluteInstructionDelta(b) - absoluteInstructionDelta(a) ||
+      compareNames(a, b),
+  );
+  for (const row of sorted) {
     const label = escapeTableCell(benchmarkLabel(row, includeBenchmark));
     const instructions = formatPair(
       row.compareInstructions,
       row.baseInstructions,
       formatInstructionCount,
     );
+    let line = `| \`${label}\` | ${instructions} | ${formatChange(row)} |`;
+    if (allocations) {
+      line += ` ${formatAllocations(row, "heap_allocs")} | ${formatAllocations(row, "arena_allocs")} |`;
+    }
+    if (belowThreshold(row)) {
+      folded.push(line);
+    } else {
+      main.push(line);
+    }
+  }
+
+  const lines = [`##### ${groupTitle(group)}`, ""];
+  if (main.length) {
+    lines.push(...header, ...main);
+    if (folded.length) lines.push(`|${" ... |".repeat(columns.length)}`);
+    lines.push("");
+  }
+  if (folded.length) {
+    const count = `${folded.length} ${folded.length === 1 ? "row" : "rows"}`;
     lines.push(
-      `| \`${label}\` | ${instructions} | ${formatChange(row)} |`,
+      "<details>",
+      `<summary>${count} below ${changeThresholdPercent}%</summary>`,
+      "",
+      ...header,
+      ...folded,
+      "",
+      "</details>",
+      "",
     );
   }
-  lines.push("");
   return lines.join("\n");
 }
 
@@ -305,8 +455,10 @@ export async function loadSummaries(inputPath) {
   return summaries;
 }
 
-export function renderSummary(summaries) {
-  const rows = summaries.flatMap(summaryRows).sort(compareRows);
+export function renderSummary(summaries, allocations = {}) {
+  const rows = summaries
+    .flatMap((summary) => summaryRows(summary, allocations))
+    .sort(compareNames);
   if (rows.length === 0) {
     throw new Error("No Callgrind comparisons to summarize");
   }
@@ -317,11 +469,18 @@ export function renderSummary(summaries) {
   ).join("\n");
 
   return [
-    "### Callgrind metric changes",
+    "### Benchmark changes",
     "",
-    "Callgrind instruction counts (Ir) for the compare and base revisions. Values are shown as compare / base in K (1,000), truncated to whole thousands. Multi-part profiles use the part numbers from Gungraun and include an aggregated Total. New and Removed identify benchmarks that exist on only one side; the missing value is shown as a dash. Percentages are rounded to at most three decimal places. Lower is better: 🟢 improvement, 🔴 regression, ⚪ unchanged.",
+    `Each table is sorted by absolute instruction count difference, largest first. Rows are collapsed when all available count changes are below ${changeThresholdPercent}%.`,
     "",
+    "Callgrind instructions (Ir) are truncated to whole thousands. Change shows the instruction difference. Multi-part profiles include a Total. A dash marks a missing measurement. 🟢 improvement, 🔴 regression, ⚪ unchanged.",
+    "",
+    ...(allocations.head ? [
+      "Allocation counts exclude reallocations. Heap counts also exclude arena backing chunks. Unchanged counts are shown once.",
+      "",
+    ] : []),
     tables,
+    ...(allocations.head ? [renderPeaks(rows, Boolean(allocations.base)), ""] : []),
   ].join("\n");
 }
 
@@ -332,24 +491,38 @@ export function renderFailureSummary(message) {
     .trim();
   const detail = safeMessage ? ` Renderer error: ${safeMessage}` : "";
   return [
-    "### Callgrind metric changes",
+    "### Benchmark changes",
     "",
     `⚠️ **The comparison summary could not be generated.** See the workflow log.${detail}`,
     "",
   ].join("\n");
 }
 
+async function loadSnapshot(directory, revision) {
+  try {
+    const path = join(directory, `allocations-${revision}.json`);
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 async function main() {
-  const inputPath = process.argv[2];
+  const [, , inputPath, allocationDir] = process.argv;
   if (!inputPath) {
-    throw new Error("Usage: render-gungraun-summary.mjs <summary path>");
+    throw new Error(
+      "Usage: render-gungraun-summary.mjs <summary path> [allocation directory]",
+    );
   }
 
   const summaries = await loadSummaries(inputPath);
   if (summaries.length === 0) {
     throw new Error("No Gungraun summary files found");
   }
-  process.stdout.write(renderSummary(summaries));
+  const head = allocationDir && await loadSnapshot(allocationDir, "head");
+  const base = head && await loadSnapshot(allocationDir, "base");
+  process.stdout.write(renderSummary(summaries, { head, base }));
 }
 
 const entryPoint = process.argv[1]

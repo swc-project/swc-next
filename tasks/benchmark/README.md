@@ -76,6 +76,29 @@ cargo allocs
 cargo allocs -- parser::bench_javascript::three
 ```
 
+The [Profile Performance workflow](../../.github/workflows/profile-perf.yml)
+caches measurements for each `main` commit. The job summary and PR comment
+show heap and arena allocation counts beside instruction counts. Both counts
+exclude reallocations. A zero means no allocations were observed. A dash
+marks an unavailable measurement, including a revision that predates the
+allocation runner.
+
+Within each group, a change of at least 1% in instructions, heap allocations
+or arena allocations keeps the row visible. Smaller changes and unchanged
+rows are collapsed. Both tables sort by the absolute difference in raw
+instruction counts (Ir), largest first. If every row is below 1%, the
+whole table is collapsed. New and removed cases stay visible.
+
+The peak table compares the largest increase in live heap bytes above the
+start of each case or part, even when its counts are unchanged. It lists up
+to 20 changes by absolute byte difference. Heap metrics exclude arena
+backing chunks. Process RSS and allocations on other threads are outside
+the measurement.
+
+Metric changes do not fail CI. The artifact retains both revisions' JSON
+for 90 days, including reallocation counts, heap bytes allocated (including
+growth) and arena bytes in use at reset or drop.
+
 ## Instructions and profiles
 
 On Linux with Valgrind and the `gungraun-runner` version matching the workspace's
