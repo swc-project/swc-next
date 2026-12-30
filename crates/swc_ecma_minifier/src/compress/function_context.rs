@@ -69,7 +69,7 @@ impl<'b> ContextCheck<'b> {
     }
 }
 
-const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+const FILTER: WalkFilter = WalkFilter::js(&[
     NodeKind::Function,
     NodeKind::ArrowFunctionExpression,
     NodeKind::Class,

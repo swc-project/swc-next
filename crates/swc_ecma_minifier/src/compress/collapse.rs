@@ -3116,7 +3116,7 @@ fn suspends(ast: &Ast<'_>, expr: Expr) -> bool {
         return false;
     }
     const SUSPENSIONS: WalkFilter =
-        WalkFilter::js_kinds(&[NodeKind::AwaitExpression, NodeKind::YieldExpression])
+        WalkFilter::js(&[NodeKind::AwaitExpression, NodeKind::YieldExpression])
             .skip(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
     ast.has_node(expr, &SUSPENSIONS)
 }

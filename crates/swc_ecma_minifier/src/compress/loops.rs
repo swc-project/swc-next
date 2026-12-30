@@ -363,7 +363,7 @@ pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> b
         return false;
     }
     const FILTER: WalkFilter =
-        WalkFilter::js_kinds(&[NodeKind::CallExpression, NodeKind::IdentifierReference]);
+        WalkFilter::js(&[NodeKind::CallExpression, NodeKind::IdentifierReference]);
     expressions.iter().any(|&expression| {
         ast.any_node(expression, &FILTER, |node| match node {
             NodeKindData::CallExpression(call) => crate::dynamic::direct_eval(ast, call).is_some(),
@@ -394,7 +394,7 @@ fn jumps_out(ast: &Ast<'_>, statement: Stmt, breaks: bool) -> bool {
 
 /// Expressions are skipped: only the functions and classes in them contain
 /// statements, and jumps cannot leave those.
-const JUMPS: WalkFilter = WalkFilter::js_kinds(&[
+const JUMPS: WalkFilter = WalkFilter::js(&[
     NodeKind::BreakStatement,
     NodeKind::ContinueStatement,
     NodeKind::SwitchStatement,

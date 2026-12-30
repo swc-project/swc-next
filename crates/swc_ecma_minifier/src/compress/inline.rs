@@ -2174,7 +2174,7 @@ fn params_have_await(
     if !complex {
         return false;
     }
-    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::BindingIdentifier,
         NodeKind::IdentifierReference,
         NodeKind::JsxIdentifier,

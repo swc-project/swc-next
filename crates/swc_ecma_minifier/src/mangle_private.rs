@@ -147,7 +147,7 @@ struct Collector<'a, 'b> {
 }
 
 impl Collector<'_, '_> {
-    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::ClassBody,
         NodeKind::PrivateIdentifier,
         NodeKind::CallExpression,

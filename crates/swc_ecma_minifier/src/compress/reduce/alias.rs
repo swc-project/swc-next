@@ -1087,7 +1087,7 @@ fn class_expr_initialized_at(
 }
 
 fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
-    const READS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::IdentifierReference]);
+    const READS: WalkFilter = WalkFilter::js(&[NodeKind::IdentifierReference]);
     ast.any_node(expr, &READS, |node| node.node_id() == target)
 }
 

@@ -956,7 +956,7 @@ pub(in crate::compress) fn keeps_class(
     // Whether `part` reads the name of the class, one of its private names
     // with `private_names`, or either in a direct `eval`.
     let reads_class = |part: Expr, private_names: bool| {
-        const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+        const FILTER: WalkFilter = WalkFilter::js(&[
             NodeKind::CallExpression,
             NodeKind::IdentifierReference,
             NodeKind::JsxIdentifier,

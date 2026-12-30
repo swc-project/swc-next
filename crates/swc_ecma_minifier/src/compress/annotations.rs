@@ -89,7 +89,7 @@ struct PureCandidates<'a, 'b> {
 }
 
 impl PureCandidates<'_, '_> {
-    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::ChainExpression,
         NodeKind::CallExpression,
         NodeKind::NewExpression,

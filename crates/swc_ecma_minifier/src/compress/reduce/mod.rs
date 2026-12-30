@@ -1152,7 +1152,7 @@ pub(super) struct References<'a, 'b> {
 impl References<'_, '_> {
     /// Adds the references in `node`.
     pub(super) fn visit(&mut self, node: NodeId) {
-        const REFERENCES: WalkFilter = WalkFilter::js_kinds(&[
+        const REFERENCES: WalkFilter = WalkFilter::js(&[
             NodeKind::IdentifierReference,
             NodeKind::JsxIdentifier,
             NodeKind::ExportSpecifier,

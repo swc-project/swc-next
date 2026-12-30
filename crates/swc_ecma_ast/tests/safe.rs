@@ -271,10 +271,10 @@ fn constant_folding() {
 #[test]
 fn walk() {
     const IDENTIFIERS: WalkFilter =
-        WalkFilter::js_kinds(&[NodeKind::BindingIdentifier, NodeKind::IdentifierReference]);
+        WalkFilter::js(&[NodeKind::BindingIdentifier, NodeKind::IdentifierReference]);
     const WITHOUT_ARRAYS: WalkFilter = IDENTIFIERS.skip(&[NodeKind::ArrayExpression]);
-    const TYPES_SKIPPED: WalkFilter = WalkFilter::js_kinds(&[NodeKind::TsAnyKeyword]);
-    const TYPES_INCLUDED: WalkFilter = WalkFilter::kinds(&[NodeKind::TsAnyKeyword]);
+    const TYPES_SKIPPED: WalkFilter = WalkFilter::js(&[NodeKind::TsAnyKeyword]);
+    const TYPES_INCLUDED: WalkFilter = WalkFilter::enter(&[NodeKind::TsAnyKeyword]);
 
     let allocator = Allocator::new();
     let mut ctx = AstCtx::new("", &allocator);
@@ -344,7 +344,7 @@ fn walk() {
         });
         assert_eq!(all_names, ["x", "rest", "f", "a", "b", "c"]);
 
-        let calls = WalkFilter::js_kinds(&[NodeKind::CallExpression]);
+        let calls = WalkFilter::js(&[NodeKind::CallExpression]);
         assert!(ast.has_node(call, &calls));
 
         struct StopVisitor;
@@ -390,7 +390,7 @@ fn walk() {
             }
         }
         const TRACE: WalkFilter =
-            WalkFilter::js_kinds(&[NodeKind::CallExpression, NodeKind::IdentifierReference])
+            WalkFilter::js(&[NodeKind::CallExpression, NodeKind::IdentifierReference])
                 .leave(&[NodeKind::CallExpression]);
         let mut trace = Trace {
             ast,

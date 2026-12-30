@@ -449,13 +449,15 @@ mod walk {
         }
 
         /// Enters the nodes of `kinds`, without skipping any subtree.
-        pub const fn kinds(kinds: &[NodeKind]) -> Self {
+        pub const fn enter(kinds: &[NodeKind]) -> Self {
             Self::new(NodeKindSet::of(kinds))
         }
 
         /// Enters the nodes of `kinds` and skips pure TypeScript type subtrees.
-        pub const fn js_kinds(kinds: &[NodeKind]) -> Self {
-            Self::kinds(kinds).skip_ts_types()
+        ///
+        /// Shorthand for `WalkFilter::enter(kinds).skip_ts_types()`.
+        pub const fn js(kinds: &[NodeKind]) -> Self {
+            Self::enter(kinds).skip_ts_types()
         }
 
         /// Returns this filter with pure TypeScript type subtrees also skipped.

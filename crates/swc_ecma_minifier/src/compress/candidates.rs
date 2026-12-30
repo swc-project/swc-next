@@ -2857,7 +2857,7 @@ fn redeclares_catch_param(
 ) -> bool {
     /// A `var` declaration in a nested function or class declares its own
     /// binding.
-    const DECLARATIONS: WalkFilter = WalkFilter::js_kinds(&[
+    const DECLARATIONS: WalkFilter = WalkFilter::js(&[
         NodeKind::VariableDeclaration,
         NodeKind::ForInStatement,
         NodeKind::ForOfStatement,
@@ -2867,7 +2867,7 @@ fn redeclares_catch_param(
         NodeKind::ArrowFunctionExpression,
         NodeKind::Class,
     ]);
-    const BINDINGS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::BindingIdentifier]);
+    const BINDINGS: WalkFilter = WalkFilter::js(&[NodeKind::BindingIdentifier]);
 
     let clause = semantic.scope(scope).node;
     let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {

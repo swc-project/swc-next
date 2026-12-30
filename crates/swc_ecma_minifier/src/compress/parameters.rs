@@ -158,7 +158,7 @@ fn overwritten_first(
         return false;
     }
     const REFERENCES: WalkFilter =
-        WalkFilter::js_kinds(&[NodeKind::IdentifierReference, NodeKind::JsxIdentifier]);
+        WalkFilter::js(&[NodeKind::IdentifierReference, NodeKind::JsxIdentifier]);
     let refers = |node: NodeId| {
         ast.any_node(node, &REFERENCES, |node| {
             semantic
@@ -860,7 +860,7 @@ impl Context<'_, '_> {
         }
         let extent = self.order.extent(function);
         if (extent.end - extent.start) as usize * 8 < ast.node_count() {
-            const PROPERTIES: WalkFilter = WalkFilter::js_kinds(&[NodeKind::ObjectProperty]);
+            const PROPERTIES: WalkFilter = WalkFilter::js(&[NodeKind::ObjectProperty]);
             if !matches!(
                 ast.node_kind(function),
                 NodeKind::Function | NodeKind::ArrowFunctionExpression

@@ -71,7 +71,7 @@ impl DynamicScopes {
     #[inline(never)]
     pub(crate) fn collect_eval_calls(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) -> bool {
         let mut found = false;
-        const CALLS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::CallExpression]);
+        const CALLS: WalkFilter = WalkFilter::js(&[NodeKind::CallExpression]);
         ast.for_each_node(ast.root_program(), &CALLS, |node| {
             if let NodeKindData::CallExpression(call) = node
                 && let Some(callee) = direct_eval(ast, call)

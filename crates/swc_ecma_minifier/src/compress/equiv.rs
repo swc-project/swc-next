@@ -391,7 +391,7 @@ pub(super) fn record_removed_stmt_range_reads(
     }
 }
 
-const READS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::IdentifierReference]);
+const READS: WalkFilter = WalkFilter::js(&[NodeKind::IdentifierReference]);
 
 fn record_removed_reads(
     ast: &Ast<'_>,

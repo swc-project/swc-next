@@ -1260,7 +1260,7 @@ fn is_proto_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
 /// but its callee runs when the value moves, and can read `name` before
 /// the literal is assigned to it.
 fn reads_name(ast: &Ast<'_>, expr: Expr, name: &str) -> bool {
-    const FILTER: WalkFilter = WalkFilter::js_kinds(&[
+    const FILTER: WalkFilter = WalkFilter::js(&[
         NodeKind::IdentifierReference,
         NodeKind::CallExpression,
         NodeKind::NewExpression,

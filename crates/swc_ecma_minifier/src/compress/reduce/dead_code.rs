@@ -1837,7 +1837,7 @@ fn declares_used_outside(
     statement: Stmt,
     removed: &IdSet<NodeId>,
 ) -> bool {
-    const BINDINGS: WalkFilter = WalkFilter::js_kinds(&[NodeKind::BindingIdentifier]);
+    const BINDINGS: WalkFilter = WalkFilter::js(&[NodeKind::BindingIdentifier]);
     let semantic = context.semantic;
     ast.any_node(statement, &BINDINGS, |binding| {
         let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
