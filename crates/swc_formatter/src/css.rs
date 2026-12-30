@@ -1,4 +1,14 @@
-//! Standalone stylesheet formatting with native front matter support.
+//! Format stylesheets with built-in YAML front matter support. To handle
+//! TOML headers, supply a host through [`format_with_dispatcher`].
+//!
+//! ```
+//! use swc_next_formatter::css::{self, Dialect, FormatOptions};
+//!
+//! let mut options = FormatOptions::default();
+//! options.syntax.dialect = Dialect::Scss;
+//! assert_eq!(css::format("$x:1;", options)?, "$x: 1;\n");
+//! # Ok::<(), css::Error>(())
+//! ```
 
 use std::range::Range;
 

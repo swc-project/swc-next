@@ -1,7 +1,8 @@
-//! Native and Wasm printing for language-independent formatting documents.
+//! Print encoded formatting documents in native and Wasm hosts.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! The JavaScript wrapper supplies print settings and any source context
+//! needed for a replacement. The binary protocol is internal to matching
+//! wrappers and bindings.
 
 use swc_next_bridge::bridge;
 use swc_next_formatter::PrintConfig;

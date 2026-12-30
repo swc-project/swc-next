@@ -49,7 +49,8 @@ impl<'a> FrontMatter<'a> {
         source.starts_with("---") || source.starts_with("+++")
     }
 
-    /// Split a complete header at byte zero. The caller strips any leading BOM.
+    /// Split a complete header at byte zero, after the caller strips any BOM.
+    /// An absent or unterminated header leaves the entire input in the remainder.
     pub fn split(source: &'a str) -> (Option<Self>, &'a str) {
         if !Self::has_prefix(source) {
             return (None, source);
@@ -86,7 +87,8 @@ impl<'a> FrontMatter<'a> {
         is_closing_line(line, self.delimiter, self.tag)
     }
 
-    /// The guest receives one complete document with logical line endings.
+    /// Normalize the body to LF for the embedded parser, borrowing it when
+    /// no carriage returns need conversion.
     pub fn document(&self) -> Cow<'a, str> {
         if memchr(b'\r', self.body.as_bytes()).is_none() {
             return Cow::Borrowed(self.body);

@@ -4,12 +4,14 @@
 use super::*;
 use md::{BlockEvent as B, Sink};
 
-/// Parse a Markdown document for formatting.
+/// Parse with the formatter's default Markdown grammar. For MDX or
+/// customized extensions use [`crate::SyntaxOptions::parse`].
 pub fn parse_document(source: &str) -> Document<'_> {
     crate::SyntaxOptions::default().parse(source)
 }
 
-/// Build a formatter document from the parser's finalized events.
+/// Use the supplied parser settings directly, including resource limits.
+/// [`ParseOptions::default`] selects the parser's plain Markdown grammar.
 pub fn parse_document_with_options(source: &str, options: ParseOptions) -> Document<'_> {
     let mut builder = Builder::default();
     md::parse(source, options, &mut builder);

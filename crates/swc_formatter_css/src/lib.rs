@@ -1,8 +1,9 @@
-//! Format CSS, SCSS or Less as text or a layout document.
-//! The document describes legal layouts independently of print width and indentation settings.
+//! Format CSS, SCSS and Less as text with [`format()`] or produce a layout
+//! document with [`CssDocumentProducer`].
 //!
-//! The parser reports recoverable syntax errors to event consumers. Formatting
-//! fails on the first diagnostic so a caller can keep the original source.
+//! Unknown at-rules and opaque custom values preserve their source spelling.
+//! The first syntax diagnostic stops formatting. A successful result does
+//! not establish browser support for a selector or property.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -24,7 +25,8 @@ use swc_next_formatter_host::{
 /// CSS-specific choices independent of the shared printer.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
-    /// Select the grammar explicitly. Defaults to standard CSS.
+    /// The default [`Dialect::Css`] accepts PostCSS extensions during
+    /// formatting, as does [`Dialect::PostCss`].
     pub dialect: Dialect,
     /// Prefer single quotes when both styles need the same number of escapes.
     pub single_quote: bool,
@@ -66,7 +68,8 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Format a complete stylesheet, preserving the optional leading UTF-8 BOM.
+/// Format a complete stylesheet, preserving its leading BOM and front matter.
+/// Use [`format_with_dispatcher`] to format the header as well.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, Error> {
     format_standalone(source, options, None)
 }
@@ -200,6 +203,8 @@ impl CssDocumentProducer {
 
     /// Format a CSS-in-JS template using SCSS syntax. The host reserves
     /// U+E000 and U+E001 for inline and standalone substitutions.
+    /// Interpolations can introduce quotes at runtime, so the original
+    /// string delimiters matter even when the literal parts look safe.
     pub fn write_template<'a>(
         &self,
         context: FormatContext<'a, '_>,

@@ -87,7 +87,9 @@ impl FormatEdit {
 pub trait RangeDocumentProducer: DocumentProducer {
     type RangeError;
 
-    /// Select complete syntax for a half-open UTF-8 byte range.
+    /// Select complete syntax for a half-open UTF-8 byte range in the
+    /// full source. The resulting [`RangeDocument`] can include surrounding
+    /// syntax. Its replacement may print identically to the original.
     fn produce_range<'a>(
         &self,
         context: FormatContext<'a, '_>,
@@ -152,6 +154,7 @@ impl<'a> RangeDocument<'a> {
         Self::new(range, prefix, indent, document)
     }
 
+    /// The actual half-open UTF-8 byte range to replace after syntax expansion.
     pub fn source_range(&self) -> Range<u32> {
         self.source_range
     }

@@ -1,11 +1,18 @@
 //! Layout options shared by all language printers.
 
-/// Shared layout configuration for document construction and printing.
+/// Layout settings for the printer. Only the target line ending can affect
+/// how a language producer represents a literal newline.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct PrintOptions {
+    /// Target width in columns. Unbreakable text can exceed it.
     pub line_width: u16,
+    /// How to emit indentation levels. Literal spaces requested by a
+    /// language, such as YAML indentation, remain spaces in tab mode.
     pub indent_style: IndentStyle,
+    /// Columns per indentation level, including tab stops in leading indentation.
     pub indent_width: IndentWidth,
+    /// Match the producer's line ending when literal newlines carry
+    /// meaning, as in a quoted JSX attribute.
     pub line_ending: LineEnding,
 }
 
@@ -27,7 +34,8 @@ pub enum IndentStyle {
     Space,
 }
 
-/// A validated indentation width in the inclusive range `0..=64`.
+/// A validated indentation width in columns. Use [`Self::try_from`] to
+/// reject values above [`Self::MAX`]. Zero is allowed.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct IndentWidth(u8);
 

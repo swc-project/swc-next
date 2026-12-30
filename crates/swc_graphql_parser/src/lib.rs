@@ -1,17 +1,8 @@
-//! Parse GraphQL operations, fragments and schema definitions as syntax events.
+//! Parse GraphQL operations, fragments and schema definitions.
 //!
-//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
-//! Tokens preserve the original spelling, including comments and commas.
-//! Whitespace and byte order marks between tokens remain in the source.
-//! [`Owner`] distinguishes names such as fields and aliases without a syntax tree.
-//! The parser also accepts experimental fragment arguments.
-//!
-//! Syntax errors are events. The parser closes incomplete regions and tries
-//! to resume at the next definition. The parser tracks up to 128 nested
-//! selection sets, list types and composite values. Beyond that limit it scans
-//! for the closing delimiter without tracking inner roles.
-//! String tokens retain their original spelling. Use [`decode_escape`] to read
-//! individual escapes. The parser does not resolve names or validate a schema.
+//! Use [`events`] with [`parse`] to inspect individual tokens. For a stateful
+//! [`Sink`], [`Owner`] distinguishes aliases from field names without requiring
+//! the consumer to reconstruct a syntax tree.
 //!
 //! ```
 //! use swc_next_graphql_parser::{Event, EventKind, Sink, Span, SyntaxKind, parse, span_text};
@@ -75,7 +66,10 @@ pub enum EventKind {
     /// After the last token, including the closing delimiter and any trailing
     /// non-null marker on a list type. Incomplete regions also receive an end.
     End(Region),
-    /// A source token and its grammatical context.
+    /// `kind` identifies the token, including comments and commas. `owner`
+    /// gives its grammatical role, such as a field name or its alias.
+    /// Whitespace and byte order marks between tokens remain in the source.
+    /// Use [`decode_escape`] to interpret an escape in a quoted string.
     Token { kind: SyntaxKind, owner: Owner },
     /// Covers the offending token or the empty insertion point for missing
     /// syntax. If parsing continues, the parser still emits tokens as usual.

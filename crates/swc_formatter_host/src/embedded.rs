@@ -168,21 +168,27 @@ pub struct TemplateDocument<'a> {
 
 /// Application-provided routing between language producers.
 ///
+/// The parent identifies the embedded language. The dispatcher resolves
+/// aliases and selects a parser and syntax options. Implement either path
+/// or both. The default methods decline the request.
+///
+/// | Parent calls | Dispatcher receives | Formatted result |
+/// | --- | --- | --- |
+/// | [`FormatContext::embed_text`] | [`Self::dispatch_text`] with a [`TextRequest`] | [`Doc`] for the body |
+/// | [`FormatContext::embed_template`] | [`Self::dispatch_template`] with a [`TemplateRequest`] | [`TemplateDocument`] with delimiters and interpolation slots |
+///
 /// The host supplies a child context with shared storage and services, the output
 /// line ending and one additional depth level. Invoke child producers through that
 /// context. Use [`FormatContext::embed_text`] or [`FormatContext::embed_template`]
 /// for further embedded calls.
-/// Returning Docs permits structural composition before the final print; use
-/// [`Writer::import_doc`](swc_next_formatter_core::Writer::import_doc) or
-/// [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc) to remap their
-/// independent named-group scopes. No Rust Doc crosses a runtime-binding boundary.
+/// Return an unprinted document so the parent can compose it before layout.
 /// Use [`Writer::literal_text`] for verbatim source so its line endings become
 /// structural lines before the parent adds its own delimiters.
 ///
-/// Language recognition, alias resolution, parser selection, syntax options and
-/// expected source failures belong to this application/language boundary. Return
-/// `Fallback` for deliberate refusal and `Err` for execution failures.
-/// Provider errors propagate to the caller.
+/// Return [`DispatchOutcome::Fallback`] to decline an input, including a
+/// parse failure that the parent can preserve. Return `Err` for failures
+/// that must reach the caller. An empty formatted document replaces the
+/// input with empty output.
 ///
 /// ```
 /// use swc_next_formatter_core::{Doc, Writer};
@@ -211,9 +217,10 @@ pub struct TemplateDocument<'a> {
 /// let dispatcher = TextDispatcher;
 /// let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
 /// let outcome = context.embed_text("text", InputKind::Fragment, String::from("embedded λ"))?;
-/// if let DispatchOutcome::Formatted(document) = outcome {
-///     assert_eq!(document.print(session.print_options()), "embedded λ");
-/// }
+/// let DispatchOutcome::Formatted(document) = outcome else {
+///     panic!("expected the text guest to handle this fragment");
+/// };
+/// assert_eq!(document.print(session.print_options()), "embedded λ");
 /// # Ok::<(), EmbeddedError>(())
 /// ```
 pub trait EmbeddedDispatcher {
@@ -270,6 +277,7 @@ impl EmbeddedError {
         Self::from(source)
     }
 
+    /// Distinguish a depth limit from a failure reported by the provider.
     pub fn kind(&self) -> EmbeddedErrorKind {
         match self.cause {
             ErrorCause::DepthLimit { max_depth } => EmbeddedErrorKind::DepthLimit { max_depth },

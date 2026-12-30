@@ -84,6 +84,7 @@ impl Default for SourceLines {
 }
 
 impl SourceLines {
+    /// Lines in source order after any enclosing container prefixes were identified.
     #[inline]
     pub fn as_slice(&self) -> &[SourceLine] {
         match &self.0 {
@@ -339,6 +340,7 @@ impl SourceLine {
         (self.content.end - self.content.start) as usize
     }
 
+    /// The whole physical line, including container prefixes and its line ending.
     pub fn physical(self) -> Span {
         Span::from(self.raw.start..self.ending().end)
     }
@@ -347,9 +349,12 @@ impl SourceLine {
     pub fn prefix(self) -> Span {
         Span::from(self.raw.start..self.start())
     }
+    /// Source bytes for the content, including a tab shared with the prefix.
+    /// Use [`Self::append`] to materialize only the logical part of that tab.
     pub fn raw_content(self) -> Span {
         Span::from(self.start()..self.content.end)
     }
+    /// Append the logical content without its prefix or line ending.
     pub fn append(&self, source: &str, output: &mut String) {
         if self.virtual_spaces != 0 {
             output.extend(std::iter::repeat_n(' ', self.virtual_spaces as usize));
@@ -416,6 +421,7 @@ impl SourceLine {
         self.advance(columns);
         self
     }
+    /// Restrict content and line ending to the intersecting bytes, if any.
     pub fn clipped(&self, span: Span) -> Option<Self> {
         if span.end <= self.start() || self.ending().end <= span.start {
             return None;

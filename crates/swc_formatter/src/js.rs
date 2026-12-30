@@ -1,11 +1,8 @@
-//! JavaScript and TypeScript source formatting, configuration, and document transport.
+//! Format JavaScript, JSX, TypeScript and TSX from source or a program AST.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
-//!
-//! Enable `serde` for camelCase configuration deserialization. Omitted fields
-//! use the Rust formatter's defaults, including tabs and a 120-column line width.
-//! The `bridge` feature enables the internal binary transport helpers.
+//! [`format()`] configures the parser to retain annotations. Use [`format_ast`]
+//! when the program already satisfies its source and comment requirements.
+//! [`FormatOptions::prettier`] selects Prettier-style layout defaults.
 
 mod range;
 
@@ -87,7 +84,9 @@ pub fn format(
     )
 }
 
-/// Parse JS/TS and resolve template guests through the supplied native host.
+/// Let a custom host format embedded templates. The guest supplies the
+/// layout between interpolations. JavaScript formats each expression and
+/// uses the ordinary template layout if the host declines the request.
 pub fn format_with_dispatcher(
     source: &str,
     parser_options: ParserOptions,
@@ -108,12 +107,10 @@ pub fn format_with_dispatcher(
 /// [`swc_next_ecma_parser::Parser::parse`]. Expression and statement fragment roots
 /// are not supported.
 ///
-/// The caller must provide an AST parsed with
-/// [`swc_next_ecma_parser::CommentMode::Flat`] and `preserve_parens: true`,
-/// retaining its original source and complete comment
-/// list. These prerequisites are not checked; missing comments or parentheses
-/// can lose annotations or change which expression they apply to.
-/// Use [`format()`] to enable both parsing requirements automatically.
+/// Keep the original source and all comments. Parse with
+/// [`swc_next_ecma_parser::CommentMode::Flat`] and `preserve_parens: true`.
+/// The formatter trusts this input. Missing comments or parentheses can
+/// remove an annotation or change its target.
 ///
 /// # Panics
 ///
@@ -403,6 +400,7 @@ impl From<JsOperatorPosition> for formatter::OperatorPosition {
     }
 }
 
+/// Internal document transport for JavaScript and TypeScript bindings.
 #[cfg(feature = "bridge")]
 pub mod bridge {
     use std::range::Range;

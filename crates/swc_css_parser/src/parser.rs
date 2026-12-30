@@ -12,9 +12,10 @@ use crate::{
 
 pub(super) const MAX_DEPTH: usize = 128;
 
-/// Parse a stylesheet in source order. At more than 128 nested blocks
-/// or component values the parser emits a diagnostic and continues emitting
-/// tokens without assigning more nested roles until the group closes.
+/// Parse a stylesheet in source order. On completion all regions are balanced,
+/// even after syntax errors. At the nesting limit, the parser reports an error
+/// and emits tokens without deeper roles until the group closes.
+/// Unknown at-rule bodies and preprocessor expressions are component values.
 ///
 /// # Panics
 ///

@@ -1,14 +1,13 @@
-//! Language-independent formatting sessions and document production.
+//! Connect language producers to the document printer.
 //!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! Use [`FormatSession::produce`] for a whole document or
+//! [`FormatSession::produce_range`] for a replacement in the original source.
+//! The session owns the storage. Each [`DocumentProducer`] chooses legal
+//! breaks and the printer resolves them.
 //!
-//! A [`FormatSession`] owns storage and shared layout options for one formatting
-//! operation. Language producers retain their own parser configuration, syntax
-//! options and errors. Produced and decoded documents can be composed with
-//! [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc) before printing.
-//! Applications supply an [`EmbeddedDispatcher`]; the host controls nested calls
-//! through [`FormatContext`] without recognizing language syntax.
+//! To format embedded languages, install an [`EmbeddedDispatcher`] with
+//! [`FormatSession::context_with_dispatcher`]. The parent identifies embedded
+//! input and supplies its delimiters. The dispatcher selects the child producer.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -35,24 +34,16 @@ pub use range::{
 };
 pub use swc_next_front_matter::FrontMatter;
 
-/// A language-specific source-to-document implementation.
+/// Build a document from source and language-specific syntax options.
 ///
-/// Describe legal layouts from the input and syntax options. Changing the
-/// print width, indentation width, or indentation style must leave the Doc
-/// unchanged. The printer resolves line breaks and indentation.
+/// Changing print width, indentation width or indentation style must leave
+/// the document unchanged. Use [`FormatContext::line_ending`] when a change
+/// of line ending could alter a literal value.
 ///
-/// The output may borrow the source and session storage. It must remain usable
-/// after the producer, its syntax options and the context's dispatcher are
-/// dropped. Temporary parsed state must either live in the session or be
-/// released after copying the document's borrowed data into session storage.
-///
-/// Each returned document has an independent named-group scope. Compose it
-/// through [`Writer::import_doc`](swc_next_formatter_core::Writer::import_doc)
-/// or [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc), which
-/// remap group IDs. Label IDs remain caller-owned.
-///
-/// This contract operates on Rust documents; the serialized document protocol
-/// remains the boundary between separately loaded runtime bindings.
+/// The document can borrow the source and session storage. It must remain
+/// valid after the producer, options, temporary parse state and dispatcher
+/// are dropped. [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc)
+/// remaps group IDs when composing documents. Label IDs belong to the caller.
 pub trait DocumentProducer {
     /// Language-specific document construction options, excluding shared layout.
     type Options: ?Sized;
@@ -68,18 +59,17 @@ pub trait DocumentProducer {
     ) -> Result<Doc<'a>, Self::Error>;
 }
 
-/// Storage and layout configuration shared by documents in one operation.
+/// Storage and print settings for one formatting operation.
 ///
-/// Documents borrow this session and their input text or encoded buffers. Print
-/// or encode them before dropping those inputs or the session. The session does
-/// not retain producer instances, load plugins, or infer a source language.
-/// Debug output displays layout options without inspecting arena contents.
+/// Print or encode documents while the session and their source text or
+/// encoded buffers are still alive.
 pub struct FormatSession {
     allocator: Allocator,
     print_options: PrintOptions,
 }
 
 impl FormatSession {
+    /// Create a session with the settings to use for the final print.
     pub fn new(print_options: PrintOptions) -> Self {
         Self {
             allocator: Allocator::new(),
@@ -87,8 +77,8 @@ impl FormatSession {
         }
     }
 
-    /// Creates a session for a host that prints the document separately.
-    /// Producers only need the target line ending to protect significant newlines.
+    /// Create a session for an external printer. Supply the same line ending
+    /// here and when printing so escaped newlines preserve their values.
     pub fn for_document(line_ending: LineEnding) -> Self {
         Self::new(PrintOptions {
             line_ending,

@@ -1,9 +1,8 @@
-//! Source-ordered, lossless syntax events for markup and component templates.
+//! Parse HTML, XML and component templates in source order.
 //!
-//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`]. Use
-//! [parse_fragment] for template contents outside their file envelope.
-//! The parser reports source structure, including omitted end tags, without
-//! constructing a browser DOM, expanding entities or loading external resources.
+//! Choose a [`Dialect`] for the file, then call [`parse`] with [`events`] or a
+//! custom [`Sink`]. Use [`parse_fragment`] when the input is already inside
+//! a component's template. Expressions retain their original whitespace.
 //!
 //! ```
 //! use swc_next_markup_parser::{EventKind, ParseOptions, TokenKind, events, parse, span_text};
@@ -79,6 +78,8 @@ impl Dialect {
     }
 }
 
+/// Select a template grammar. Embedded SVG and MathML can change the active
+/// [`Namespace`] while keeping the surrounding template syntax.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ParseOptions {
     pub dialect: Dialect,
@@ -116,6 +117,7 @@ pub fn span_text(source: &str, span: impl Into<Span>) -> &str {
 
 swc_next_event_parser::define_sink!(Event);
 
+/// An event in the original source. Omitted end tags have no token text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub kind: EventKind,
@@ -123,6 +125,7 @@ pub struct Event {
     pub span: Span,
 }
 
+/// Region boundaries, source tokens and recovery diagnostics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EventKind {
     Start(SyntaxKind),

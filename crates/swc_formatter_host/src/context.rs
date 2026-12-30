@@ -9,14 +9,11 @@ use crate::{
     RangeDocumentProducer, TemplateDocument, TemplateRequest, TextRequest,
 };
 
-/// Per-input view of a formatting session and its embedded-language services.
+/// The input, storage and services available to a producer.
 ///
-/// The storage lifetime is independent of the borrowed dispatcher lifetime.
-/// Copies share the arena, output line ending and services.
-/// Embedded dispatch derives a child context. Producing a document on that
-/// child retains its depth.
-/// Debug output displays effective configuration and depth, omitting arena and
-/// dispatcher internals.
+/// Pass the supplied context to nested producers to preserve the dispatch
+/// depth. Copies share storage and services. Only the session lifetime
+/// constrains the resulting document.
 #[derive(Clone, Copy)]
 pub struct FormatContext<'a, 'services> {
     session: &'a FormatSession,

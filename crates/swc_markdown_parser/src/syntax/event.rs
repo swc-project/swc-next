@@ -110,7 +110,31 @@ pub enum BlockEvent {
 }
 
 /// Select syntax events and retained inline groups independently. Disable both
-/// to skip inline parsing and consume only block data.
+/// to skip inline parsing and consume only block data. The [`events`] adapter
+/// uses the default flags and forwards only [`Sink::event`].
+///
+/// A highlighter can request entity boundaries without changing the grammar.
+///
+/// ```
+/// use swc_next_markdown_parser::{Event, EventKind, ParseOptions, Sink, SyntaxKind, parse};
+///
+/// #[derive(Default)]
+/// struct Entities(usize);
+///
+/// impl Sink for Entities {
+///     const ENTITY_EVENTS: bool = true;
+///
+///     fn event(&mut self, event: Event<'_>) {
+///         if event.kind == EventKind::Token(SyntaxKind::Entity) {
+///             self.0 += 1;
+///         }
+///     }
+/// }
+///
+/// let mut entities = Entities::default();
+/// parse("tea &amp; `&amp;`", ParseOptions::default(), &mut entities);
+/// assert_eq!(entities.0, 1);
+/// ```
 pub trait Sink<R: Response = ()> {
     /// Send block and inline syntax to [`Sink::event`] in source order.
     const SYNTAX_EVENTS: bool = true;
@@ -121,7 +145,8 @@ pub trait Sink<R: Response = ()> {
     const ENTITY_EVENTS: bool = false;
 
     /// Retain inline groups for [`Sink::inlines`] and deliver their storage
-    /// to [`Sink::finish`].
+    /// to [`Sink::finish`]. Otherwise temporary inline data is released
+    /// after each paragraph, heading, term or table cell.
     const INLINE_GROUPS: bool = false;
 
     /// A source-ordered syntax event.
@@ -210,12 +235,9 @@ impl<R: Response, S: Sink<R> + ?Sized> Sink<R> for &mut S {
 
 swc_next_event_parser::define_events!(Sink, Event<'_>);
 
-/// Parse Markdown with [`events`] or a custom [`Sink`]. Block metadata and
-/// definitions are buffered for forward references before the first callback.
-/// Stopping skips the remaining callbacks and further inline parsing.
-/// Unless [`Sink::INLINE_GROUPS`] is set, the parser reuses inline storage
-/// after each paragraph, heading, term or cell. Only a custom sink with
-/// [`Sink::ENTITY_EVENTS`] enabled receives entity tokens.
+/// Parse Markdown with [`events`] or a custom [`Sink`]. Resolving forward
+/// references requires scanning blocks and definitions before the first
+/// callback. Early exit skips later callbacks and remaining inline work.
 ///
 /// # Panics
 ///

@@ -1,9 +1,27 @@
-//! Parse Markdown with [`parse`], passing [`events`] or a custom [`Sink`].
-//! Extensions are opt-in. Start with [`Extensions::GFM`] or enable individual fields.
-//! Set [`Syntax::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
-//! The parser buffers block boundaries for forward references and commits one inline group at a time.
-//! Use [`mod@syntax`] for individual grammar queries and [`syntax::rewrite`] to
-//! check how a proposed edit affects parsing.
+//! Parse Markdown into source-backed events. [`ParseOptions`] selects the
+//! grammar and recovery limits. The [`Sink`] independently chooses which
+//! syntax events and inline groups it needs.
+//!
+//! Call [`parse`] with [`events`] for the syntax stream. A reference can
+//! resolve to a definition later in the document, even on early exit.
+//!
+//! ```
+//! use std::ops::ControlFlow::{Break, Continue};
+//! use swc_next_markdown_parser::{EventKind, ParseOptions, SyntaxKind, events, parse, span_text};
+//!
+//! let source = "[guide][docs]\n\n[docs]: /start";
+//! let target = parse(source, ParseOptions::default(), events(|event| {
+//!     if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+//!         let entry = event.reference_definition().unwrap();
+//!         return Break(span_text(source, entry.definition.destination));
+//!     }
+//!     Continue(())
+//! }));
+//! assert_eq!(target, Break("/start"));
+//! ```
+//!
+//! Use [`parse_selected`] for a range of blocks and [`syntax::rewrite`] to
+//! check whether an edit could change the surrounding structure.
 
 mod block;
 mod code;
@@ -38,6 +56,7 @@ use std::{
     sync::Arc,
 };
 
+/// Why part of the source was left as a recovery region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryReason {
     Nesting,

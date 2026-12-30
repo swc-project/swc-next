@@ -1,7 +1,5 @@
-//! Native and Wasm Markdown formatting document production.
-//!
-//! Experimental and unstable. APIs, document formats, and formatting output may
-//! change without notice.
+//! Build Markdown and MDX documents with labeled fallbacks for blocks
+//! the host can format separately. Selection records follow the block data.
 
 use swc_next_bridge::bridge;
 use swc_next_formatter::{

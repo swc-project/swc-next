@@ -5,11 +5,13 @@ pub use swc_next_formatter_core::{IndentStyle, IndentWidth, InvalidIndentWidth, 
 
 /// JavaScript and TypeScript formatting options.
 ///
-/// Native defaults use tabs and a 120-column line width.
-/// [`FormatOptions::prettier`] selects Prettier's defaults independently.
+/// Use [`Self::prettier`] for Prettier-style defaults or [`SyntaxOptions`]
+/// when a host supplies the layout.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct FormatOptions {
+    /// Target width in columns. Defaults to 120.
     pub line_width: u16,
+    /// Indentation for nested lines. Defaults to tabs.
     pub indent_style: IndentStyle,
     pub indent_width: IndentWidth,
     pub line_ending: LineEnding,
@@ -29,7 +31,7 @@ pub struct FormatOptions {
 }
 
 impl FormatOptions {
-    /// Options matching Prettier's defaults.
+    /// Prettier-style defaults with an 80-column target and space indentation.
     pub const fn prettier() -> Self {
         Self::from_parts(
             PrintOptions {
@@ -77,8 +79,8 @@ impl Default for FormatOptions {
 
 /// JavaScript and TypeScript document construction options.
 ///
-/// Layout comes from the host's [`PrintOptions`]. Defaults match Prettier's
-/// syntax choices; [`FormatOptions`] remains the combined convenience API.
+/// Layout comes from the host's [`PrintOptions`]. Use [`FormatOptions`]
+/// to specify syntax and layout together.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
     pub semicolons: Semicolons,
@@ -122,6 +124,11 @@ impl Default for SyntaxOptions {
     }
 }
 
+/// Controls terminators owned by a statement list or class. Required
+/// separators remain even with [`Self::AsNeeded`].
+///
+/// `prettier-ignore` preserves punctuation inside the ignored syntax.
+/// An enclosing export can still supply a terminator for a type alias.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum Semicolons {
     Always,

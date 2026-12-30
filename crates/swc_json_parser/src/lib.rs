@@ -1,10 +1,22 @@
-//! A single-pass JSON and JSONC parser. Events borrow their spelling from the
-//! original source through byte spans. Parsing needs only a stack of open
-//! containers, even when keys repeat or numbers exceed machine precision.
+//! Read JSON or JSONC tokens and diagnostics directly from source.
 //!
-//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
-//! A sink receives syntax errors alongside tokens. Returning `()` continues
-//! parsing after a diagnostic. A custom sink can also observe string escapes.
+//! With [`events`], [`parse`] can return a slice of the original number
+//! without converting it to a machine integer. Implement [`Sink::escape`]
+//! to inspect escapes inside keys and string values.
+//!
+//! ```
+//! use std::ops::ControlFlow::{Break, Continue};
+//! use swc_next_json_parser::{EventKind, ParseOptions, events, parse, span_text};
+//!
+//! let source = r#"{"count": 9007199254740993}"#;
+//! let first = parse(source, ParseOptions::JSON, events(|event| {
+//!     if event.kind == EventKind::Integer {
+//!         return Break(span_text(source, event.span));
+//!     }
+//!     Continue(())
+//! }));
+//! assert_eq!(first, Break("9007199254740993"));
+//! ```
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -16,7 +28,9 @@ use std::fmt;
 
 pub use swc_next_event_parser::Response;
 
-/// Independent extensions to JSON. Both modes tolerate one file-leading UTF-8 BOM.
+/// [`Self::JSONC`] enables comments and trailing commas. Start with
+/// [`Self::JSON`] to enable either extension independently. Both accept
+/// one file-leading UTF-8 BOM.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ParseOptions {
     pub allow_comments: bool,
@@ -173,7 +187,7 @@ swc_next_event_parser::define_events!(Sink, Event);
 /// unchecked. Inputs longer than [`u32::MAX`] bytes produce only a
 /// [`SourceTooLarge`](ErrorKind::SourceTooLarge) diagnostic at byte zero.
 ///
-/// ~~~
+/// ```
 /// use swc_next_json_parser::{events, parse, Error, EventKind, ParseOptions};
 ///
 /// let result = parse("[1,]", ParseOptions::JSON, events(|event| match event.kind {
@@ -181,7 +195,7 @@ swc_next_event_parser::define_events!(Sink, Event);
 ///     _ => Ok(()),
 /// }));
 /// assert_eq!(result.unwrap_err().span, (2..3).into());
-/// ~~~
+/// ```
 pub fn parse<R: Response>(source: &str, options: ParseOptions, mut sink: impl Sink<R>) -> R {
     if source.len() > u32::MAX as usize {
         return sink.event(Event {

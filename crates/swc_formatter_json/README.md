@@ -1,9 +1,14 @@
-# swc_formatter_json
+# swc_next_formatter_json
 
-Build layout documents from JSON and JSONC source for SWC Next formatting sessions.
+Format JSON and JSONC or apply strict JSON layout to a package manifest.
+The [formatting API](src/lib.rs) accepts a complete file or a selection.
 
-Use the [JSON formatting API](../swc_formatter/README.md) for a complete
-file or a selection. In a custom host, pass a `JsonDocumentProducer` to
-`FormatSession::produce` or `FormatSession::produce_range`.
+Choose the source kind from the filename when formatting a manifest.
+Field sorting is opt-in because reordering export conditions can affect
+module resolution.
 
-Run `cargo test -p swc_next_formatter --test api json` to test JSON formatting.
+## Testing
+
+```sh
+cargo test --locked -p swc_next_formatter --test api json
+```

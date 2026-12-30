@@ -1,15 +1,14 @@
-# swc_formatter_yaml
+# swc_next_formatter_yaml
 
-Format YAML streams using the SWC Next event parser and shared layout printer.
-The formatter preserves document markers, tags, anchors, aliases, comments
-and block scalar content. It supports Prettier's quote, flow collection,
-prose wrapping and ignore options.
+Format YAML streams while preserving document markers, comments, tags,
+anchors and aliases. Use the [formatting API](src/lib.rs) for a whole
+stream or a selection of mapping pairs or sequence items.
 
-Use the [YAML formatting API](../swc_formatter/README.md) for a complete file
-or a UTF-8 byte range. In a custom host, pass `YamlDocumentProducer` to
-`FormatSession::produce` or `FormatSession::produce_range`.
-The producer rejects incomplete structures it cannot print safely. The parser
-does not perform full YAML validation.
+The [parser](../swc_yaml_parser) tolerates incomplete input. The formatter
+rejects structures it cannot print safely.
 
-Run the [Prettier conformance suite](../../tasks/testsuite/README.md) with
-`cargo run --locked -p testsuite --bin formatter -- --yaml`.
+## Testing
+
+```sh
+cargo test --locked -p swc_next_formatter --test api yaml
+```

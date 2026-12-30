@@ -23,8 +23,9 @@ use foreign::ChildNamespace;
 use stack::{Context, Open};
 use tags::{Content, Element, TagSyntax};
 
-/// Parse a file. Completed streams have balanced regions even after
-/// errors. At 256 nested regions the remaining input is one invalid token.
+/// Parse a complete file. Errors do not prevent open regions from closing
+/// on completion. At the nesting limit one invalid token covers the remaining
+/// input. Script and style bodies retain their source text.
 ///
 /// # Panics
 ///

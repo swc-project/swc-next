@@ -1,24 +1,24 @@
-//! Parse CSS, SCSS or Less into balanced regions and a lossless token stream.
-//! Pass a closure wrapped in [`events`] or a custom [`Sink`] to [`parse`].
-//! [ParseOptions] selects the grammar independently of the input.
+//! Parse CSS, PostCSS, SCSS and Less into source tokens and balanced regions.
 //!
-//! Tokens partition the input, including whitespace, comments and an optional
-//! leading BOM. Start and end events surround their delimiters. Errors are
-//! best effort. They do not stop parsing or imply browser-level validation.
+//! Use [`parse`] for a stylesheet or [`parse_style_block`] for the contents of a
+//! rule. Pass [`events`] or a custom [`Sink`]. To recover a declaration including
+//! its internal whitespace, slice between the two boundary events.
 //!
-//! ~~~
+//! ```
 //! use swc_next_css_parser::{EventKind, ParseOptions, SyntaxKind, events, parse, span_text};
 //!
 //! let source = ".card { color: #abc }";
+//! let mut declaration = None;
 //! let mut start = 0;
 //! parse(source, ParseOptions::CSS, events(|event| match event.kind {
 //!     EventKind::Start(SyntaxKind::Declaration) => start = event.span.start,
 //!     EventKind::End(SyntaxKind::Declaration) => {
-//!         assert_eq!(span_text(source, start..event.span.end), "color: #abc ");
+//!         declaration = Some(span_text(source, start..event.span.end));
 //!     }
 //!     _ => {}
 //! }));
-//! ~~~
+//! assert_eq!(declaration, Some("color: #abc "));
+//! ```
 
 #![forbid(unsafe_code)]
 
@@ -31,7 +31,9 @@ pub use parser::{parse, parse_style_block};
 pub use swc_next_event_parser::Response;
 pub use syntax::{AtRuleKind, SyntaxKind, TokenKind};
 
-/// Grammar of a standalone stylesheet. CSS never infers a dialect from its contents.
+/// Select the grammar explicitly or use [`Dialect::from_extension`].
+/// In SCSS and Less, interpolation inside a string or an unquoted URL
+/// stays in the enclosing token.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Dialect {
     #[default]
@@ -88,6 +90,7 @@ pub fn span_text(source: &str, span: impl Into<Span>) -> &str {
 
 swc_next_event_parser::define_sink!(Event);
 
+/// A boundary, token or diagnostic in the original stylesheet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Event {
     pub kind: EventKind,
@@ -95,6 +98,8 @@ pub struct Event {
     pub span: Span,
 }
 
+/// Tokens partition the entire source, including a leading BOM and malformed
+/// input. Region boundaries surround their delimiters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EventKind {
     Start(SyntaxKind),

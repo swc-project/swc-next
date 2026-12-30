@@ -1,44 +1,54 @@
 # @swc-next/formatter
 
-Document encoding and printing for SWC Next, with native and WebAssembly bindings for Node.js. Supports Prettier Docs, layout options, and cursor positions.
+Encode Prettier documents and print them with SWC's native or WebAssembly
+bindings for Node.js. For source files, start with the
+[language plugins](../formatter-prettier-plugin).
 
-**Experimental and unstable.** APIs, document formats, and output may change.
+## Printing a document
 
-## Usage
+The [encoder](src-js/document.d.ts) works without loading a binding.
+Use a matching [printer](src-js/index.d.ts) for the resulting buffer.
+The API and binary format are experimental. Keep package versions in sync.
 
 ```js
-import { encodeDoc } from "@swc-next/formatter/document";
 import { printDocBufferSync } from "@swc-next/formatter";
+import { encodeDoc } from "@swc-next/formatter/document";
 
 const { buffer } = encodeDoc(["hello", { type: "line", hard: true }, "world"]);
-console.log(printDocBufferSync(buffer));
+const text = printDocBufferSync(buffer);
+// "hello\nworld"
 ```
 
-Document buffers require matching package versions. The document encoder can be used without loading a native or WebAssembly binding. See the [printing API](src-js/index.d.ts) and [encoder API](src-js/document.d.ts).
+Use `printDocBufferWithCursorSync` when the document contains cursor
+markers and you need their positions in UTF-16 code units.
 
-### Range formatting
+## Range formatting
 
-Pass the complete source and a half-open UTF-16 selection to the language plugin. It returns the actual replacement bounds and an unprinted SWCD buffer. Pass that result and the same source to `printRange` to obtain a text edit. Set line width and indentation on `printRange`. When JavaScript, markup, or Markdown can contain JSX, pass the same `lineEnding` to both calls to preserve literal newlines in attributes.
+Pass the complete source to both calls. The language plugin expands a
+half-open UTF-16 selection to complete syntax. The printer uses the
+original line prefix to place the replacement.
 
 ```js
 import { formatRange } from "@swc-next/formatter-prettier-plugin/javascript/native";
 import { printRange } from "@swc-next/formatter";
 
 const source = "const xs=get();\n[0].forEach(log);";
-const layout = { lineWidth: 80, indentWidth: 2 };
 const document = formatRange(source, { start: 6, end: 8 }, {
   semicolons: "as-needed",
 });
-const edit = printRange(source, document, layout);
-// { start: 0, end: 15, replacement: "const xs = get();" }
+const edit = printRange(source, document, { lineWidth: 80, indentWidth: 2 });
+const result = edit
+  ? source.slice(0, edit.start) + edit.replacement + source.slice(edit.end)
+  : source;
+// "const xs = get();\n[0].forEach(log);"
 ```
 
-`printRange` returns `null` for an empty, ignored, or unchanged selection. Apply a returned edit to the original source using its `start` and `end`. The host accepts the same document shape from other language plugins.
-
-For Markdown, import `formatRange` from `@swc-next/formatter-prettier-plugin/markdown/native` and pass the resulting block range to the same `printRange` function.
+Apply the returned bounds, which can include a separator needed by the
+next statement. `printRange` returns `null` when no edit is needed.
+Set width and indentation on the printer. If the input can contain JSX,
+pass the same `lineEnding` to both calls to preserve attribute values.
 
 ## Testing
 
-API tests cover document encoding, layout options, string handling, errors, and cursor positions.
-
-From the workspace root, run `pnpm --filter @swc-next/formatter test` for native API tests, or `pnpm --filter @swc-next/formatter test:wasm` with WebAssembly bindings built.
+Build the bindings, then run `pnpm --filter @swc-next/formatter test`
+from the workspace root. Use `test:wasm` to exercise WebAssembly.

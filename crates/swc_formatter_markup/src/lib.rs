@@ -1,5 +1,9 @@
-//! Source-backed markup layout for HTML, XML and component templates.
-//! This producer delegates embedded languages through the current host.
+//! Build layouts for HTML, XML and component templates.
+//!
+//! Use [`MarkupDocumentProducer`] with the dialect from [`SyntaxOptions`].
+//! The host can supply formatters for scripts, styles and template expressions.
+//! Unsupported expressions, mixed XML content and regions affected by parser
+//! recovery keep their source spelling.
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -54,6 +58,8 @@ pub struct SyntaxOptions {
     /// Grammar for the document and its template fragments.
     pub dialect: Dialect,
     /// Controls whether a line break can introduce a space between children.
+    /// Under the default policy, text next to scripts and processing
+    /// instructions stays adjacent when a space would be visible.
     pub html_whitespace_sensitivity: HtmlWhitespaceSensitivity,
     /// Keep the closing angle bracket on the line of the last attribute.
     pub bracket_same_line: bool,
@@ -65,7 +71,11 @@ pub struct SyntaxOptions {
     pub vue_indent_script_and_style: bool,
 }
 
-/// Builds a Doc that borrows the session and source, never the temporary index.
+/// Builds a document borrowing the session and source.
+///
+/// Within SVG, `xml:space="preserve"` applies to descendants until reset
+/// with `xml:space="default"`. A script or style without a guest keeps
+/// its original indentation when reindenting could change a literal.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MarkupDocumentProducer;
 
@@ -110,6 +120,8 @@ impl MarkupDocumentProducer {
     /// These are legal string data but cannot masquerade as JS identifiers.
     /// A script using a slot as code therefore takes the normal guest fallback.
     /// The host owns surrounding whitespace and indentation of multiple roots.
+    /// Static `style` and `class` values can be formatted. Interpolations
+    /// protect the containing attribute value from normalization.
     pub fn write_template<'a>(
         &self,
         context: FormatContext<'a, '_>,

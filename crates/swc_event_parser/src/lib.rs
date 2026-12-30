@@ -1,18 +1,25 @@
-//! Shared control flow for synchronous event parsers.
+//! Callback control flow shared by SWC's event parsers.
+//!
+//! Use the language crate's `events` adapter for a closure or implement its
+//! `Sink` trait for a stateful consumer. Both paths return the same [`Response`]
+//! type from `parse`. Syntax diagnostics arrive through the language's event
+//! stream. The consumer decides whether to stop.
 
 #![forbid(unsafe_code)]
 #![no_std]
 
 use core::{convert::Infallible, ops::ControlFlow};
 
-/// What a consumer returns after each callback.
+/// How a consumer continues or stops a synchronous parse.
 ///
-/// - `()` consumes the entire stream.
-/// - [`ControlFlow<B>`](ControlFlow) can stop with a value, such as the first match.
-/// - [`Result<(), E>`](Result) can stop with a consumer error.
+/// | Callback result | On completion | On early exit |
+/// | --- | --- | --- |
+/// | `()` | `()` | Always continues |
+/// | [`ControlFlow<B>`](ControlFlow) | `Continue(())` | `Break(value)` |
+/// | [`Result<(), E>`](Result) | `Ok(())` | `Err(error)` |
 ///
-/// Stopping returns the first break or error immediately. The parser issues
-/// no further callbacks, including closing events for open regions.
+/// The first early exit ends all callbacks, including closing events for open
+/// regions. A consumer that stops early may therefore hold a partial tree.
 pub trait Response: private::Sealed + Sized {
     /// The value returned on early termination. Uninhabited for `()`.
     type Break;
@@ -92,9 +99,12 @@ impl<E> Response for Result<(), E> {
 #[macro_export]
 macro_rules! define_sink {
     ($event:ty) => {
-        /// Receives events synchronously in source order. The default [`Response`]
-        /// consumes the complete stream.
+        /// Receives events synchronously in source order.
+        ///
+        /// Pass `&mut sink` to `parse` to inspect its state afterwards. Use
+        /// [`events`] for a closure. The default [`Response`] consumes all events.
         pub trait Sink<R: $crate::Response = ()> {
+            /// Return a [`Response`] to continue or end the stream at this event.
             fn event(&mut self, event: $event) -> R;
         }
 
@@ -124,9 +134,9 @@ macro_rules! define_sink {
 #[macro_export]
 macro_rules! define_events {
     ($sink:ident, $event:ty) => {
-        /// Wrap a closure as a [`Sink`]. Return `()` to keep parsing,
-        /// `ControlFlow::Break(value)` to stop with a value, or `Err(error)`
-        /// to propagate a consumer error. See [`Response`].
+        /// Adapt a closure to [`Sink::event`], leaving other hooks at their defaults.
+        ///
+        /// The closure's [`Response`] determines the return type of [`parse`].
         #[inline]
         pub fn events<R: $crate::Response>(emit: impl FnMut($event) -> R) -> impl $sink<R> {
             struct Callback<F>(F);
