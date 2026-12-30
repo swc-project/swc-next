@@ -347,8 +347,14 @@ fn tokens() {
     assert_eq!(parsed.tokens[0].0, K::Bom);
     assert!(parsed.tokens.contains(&(K::Ident, "x\u{feff}y")));
 
-    let parsed = inspect_dialect("\u{feff}---\ntitle: page\n---\na{}", Dialect::Scss);
-    assert_eq!(parsed.errors[0], (ErrorKind::Unexpected, (3..6).into()));
+    for dialect in [Dialect::Css, Dialect::PostCss, Dialect::Scss, Dialect::Less] {
+        let parsed = inspect_dialect("\u{feff}}", dialect);
+        assert_eq!(parsed.errors, [(ErrorKind::Unexpected, (3..4).into())]);
+
+        let parsed = stylesheet("---\n.card{}", dialect);
+        assert_eq!(parsed.tokens[0], (K::Ident, "---"));
+        assert!(parsed.regions.contains(&(S::Selector, "---\n.card")));
+    }
 
     let parsed = valid(".col-2_图:hover{color:#09af}");
     assert!(parsed.tokens.contains(&(K::Ident, "col-2_图")));
