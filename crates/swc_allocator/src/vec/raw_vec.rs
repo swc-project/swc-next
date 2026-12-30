@@ -112,7 +112,6 @@ impl<'a, T> RawVec<'a, T> {
             let align = mem::align_of::<T>();
             let layout = Layout::from_size_align(alloc_size, align).unwrap();
             let ptr = a
-                .arena
                 .try_alloc_layout(layout)
                 .unwrap_or_else(|_| handle_alloc_error(layout));
             if zeroed {
@@ -637,7 +636,6 @@ impl<'a, T> RawVec<'a, T> {
                 }
                 None => self
                     .a
-                    .arena
                     .try_alloc_layout(new_layout)
                     .map_err(|_| CollectionAllocErr::AllocErr),
             };
@@ -661,6 +659,8 @@ impl<'a, T> RawVec<'a, T> {
     ) -> Result<NonNull<u8>, CollectionAllocErr> {
         let new_layout =
             Layout::from_size_align(new_size, old_layout.align()).map_err(|_| CapacityOverflow)?;
+        #[cfg(feature = "track_allocations")]
+        let _op = crate::tracking::resize();
         let new_ptr = self
             .a
             .arena
