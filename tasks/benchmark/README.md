@@ -32,13 +32,15 @@ The [Markdown benchmark](benches/markdown.rs) measures entity callbacks and
 prose wrapping separately. Compare `parse/entities` with `parse` on the
 same file. Use `format/prose-wrap` to measure width-based paragraph
 wrapping. The [markup benchmark](benches/markup.rs) includes embedded
-languages for each template dialect.
+languages for each template dialect. The [TOML benchmark](benches/toml.rs)
+covers Cargo and Python manifests and a git-cliff configuration with a
+multiline template.
 
 ### Running in CI
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
 `parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `css`, `graphql`, `json`,
-`markdown`, `markup`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
+`markdown`, `markup`, `toml`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
 benchmarks, so the Macro Runners only run them. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner

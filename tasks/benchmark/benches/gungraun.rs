@@ -112,6 +112,9 @@ const ANGULAR_SEARCH_HISTORY: &str =
 const ANGULAR_HOME: &str = include_str!("../fixtures/markup/angular-home.component.html");
 const ANGULAR_NAVIGATION: &str =
     include_str!("../fixtures/markup/angular-navigation.component.html");
+const RUFF_CARGO: &str = include_str!("../fixtures/toml/ruff-cargo.toml");
+const RUFF_PYPROJECT: &str = include_str!("../fixtures/toml/ruff-pyproject.toml");
+const SWC_NEXT_CLIFF: &str = include_str!("../fixtures/toml/swc-next-cliff.toml");
 const BIOME_PULL_REQUEST_JS: &str = include_str!("../fixtures/yaml/biome-pull-request-js.yml");
 const CSI_HOSTPATH_PLUGIN: &str = include_str!("../fixtures/yaml/csi-hostpath-plugin.yaml");
 const VSCODE_PR: &str = include_str!("../fixtures/yaml/vscode-pr.yml");
@@ -279,6 +282,25 @@ mod parser_benches {
         }
     }
 
+    #[inline(never)]
+    fn parse_toml(source: &str) {
+        swc_next_toml_parser::parse(
+            source,
+            Default::default(),
+            swc_next_toml_parser::events(|event| {
+                black_box(event);
+            }),
+        );
+    }
+
+    #[library_benchmark]
+    #[bench::ruff_cargo(RUFF_CARGO)]
+    #[bench::ruff_pyproject(RUFF_PYPROJECT)]
+    #[bench::swc_next_cliff(SWC_NEXT_CLIFF)]
+    pub fn bench_toml(source: &str) {
+        parse_toml(black_box(source));
+    }
+
     // Callgrind toggles collection at bench_yaml. Keep the parser out of
     // that function so its internal calls cannot toggle collection again.
     #[inline(never)]
@@ -309,6 +331,7 @@ mod parser_benches {
             bench_jsonc,
             bench_markdown,
             bench_markup,
+            bench_toml,
             bench_yaml
         ]
     );
