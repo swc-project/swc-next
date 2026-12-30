@@ -176,10 +176,14 @@ impl<'a> Formatter<'a> {
                     comment(w, text, self.options.comment_style);
                 });
             } else {
-                self.before(previous, token.lines_before);
+                match (previous, token.kind) {
+                    (Some(K::Key { .. }), K::Key { .. }) => self.writer.text("."),
+                    (Some(K::Key { .. }), K::HeaderClose) => {}
+                    (Some(K::Key { .. }), _) => self.writer.text(" = "),
+                    _ => self.before(previous, token.lines_before),
+                }
                 match token.kind {
                     K::LBracket | K::LBrace => self.open(token, text),
-                    K::Equals => self.writer.text(" = "),
                     K::Key {
                         style: KeyStyle::Basic | KeyStyle::Literal,
                         ..

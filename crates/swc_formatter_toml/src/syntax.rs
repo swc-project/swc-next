@@ -93,6 +93,9 @@ impl<'a, 'src> Index<'a, 'src> {
 }
 
 impl Sink<Result<(), (ErrorKind, Span)>> for Index<'_, '_> {
+    // Most parser call sites know the event kind. Inlining lets the compiler
+    // fold this match and eliminate calls for whitespace and ignored boundaries.
+    #[inline(always)]
     fn event(&mut self, event: Event) -> Result<(), (ErrorKind, Span)> {
         let span = event.span;
         match event.kind {
@@ -110,7 +113,8 @@ impl Sink<Result<(), (ErrorKind, Span)>> for Index<'_, '_> {
             EventKind::End(S::Document) => self.flush(span.end),
             EventKind::Start(_) | EventKind::End(_) => {}
             EventKind::Token(K::Bom) => self.line_start = span.end,
-            EventKind::Token(K::Whitespace) => {}
+            // The formatter reconstructs key separators from the next token.
+            EventKind::Token(K::Whitespace | K::Dot | K::Equals) => {}
             EventKind::Token(K::Comma) => {
                 // A comment may occur between the value and its comma.
                 let value = self.open.last().unwrap().last_value.unwrap();

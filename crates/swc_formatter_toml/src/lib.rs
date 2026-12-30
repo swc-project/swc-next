@@ -217,7 +217,12 @@ fn build<'a>(
         Target::V1_0 => Version::V1_0,
         Target::Preserve | Target::V1_1 => Version::V1_1,
     };
-    let writer = Writer::new(context.allocator());
+    let mut writer = Writer::new(context.allocator());
+    if requested.is_none() {
+        // Cap the estimate for files dominated by long strings or comments.
+        // A range may emit only one entry, regardless of the file size.
+        writer.reserve_instructions((source.len() / 8).min(4096));
+    }
     let mut formatter = layout::Formatter::new(writer, source, options, requested);
     let mut index = syntax::Index::new(&mut formatter);
     parse(source, ParseOptions { version }, &mut index).map_err(|(kind, span)| Error {
