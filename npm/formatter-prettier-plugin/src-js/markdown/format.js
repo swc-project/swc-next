@@ -1,10 +1,8 @@
-import { utf16Cursor } from "../positions.js";
+import { decodeBlocks, invalidBlock } from "../embedded-records.js";
 
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
 const fenceBlankLines = ["unindented", "trim", "preserve"];
-const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
 export function formatMarkdownDocBuffer(
   binding,
@@ -48,54 +46,21 @@ export function formatMarkdownDocBuffer(
 }
 
 export function decodeEmbeddedBlocks(records, source) {
-  // Blocks arrive in source order. Convert their UTF-8 ranges in one pass.
-  const position = utf16Cursor(source);
-  const sourcePosition = (byte) => {
-    const offset = position(byte);
-    if (offset === undefined) throw invalidBlock();
-    return offset;
-  };
+  return decodeBlocks(records, source, readMarkdownBlock);
+}
 
-  return records.map((bytes) => {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let offset = 0;
-    const take = (length) => {
-      const start = offset;
-      offset += length;
-      if (offset > bytes.length) throw invalidBlock();
-      return start;
-    };
-    const word = () => view.getUint32(take(4), true);
-    const text = () => {
-      const start = take(word());
-      return utf8.decode(bytes.subarray(start, offset));
-    };
-
-    const kind = word();
-    const block = {
-      start: sourcePosition(word()),
-      end: sourcePosition(word()),
-      language: text(),
-      body: text(),
-    };
-    if (kind === 0) {
-      block.meta = text() || undefined;
-      const sourceInfo = text();
-      if (sourceInfo) block.sourceInfo = sourceInfo;
-      block.blankLines = fenceBlankLines[word()];
-      if (!block.blankLines) throw invalidBlock();
-      const start = take(word());
-      if (start === offset) throw invalidBlock();
-      block.template = bytes.subarray(start, offset);
-    } else if (kind === 1) {
-      block.opening = text();
-      block.closing = text();
-    } else if (kind === 2) {
-      if (!["mdx-jsx", "mdx-jsx-text", "mdx-esm"].includes(block.language))
-        throw invalidBlock();
-      block.mdx = true;
-    } else throw invalidBlock();
-    if (offset !== bytes.length) throw invalidBlock();
-    return block;
-  });
+function readMarkdownBlock(kind, block, reader) {
+  if (kind === 0) {
+    block.meta = reader.text() || undefined;
+    const sourceInfo = reader.text();
+    if (sourceInfo) block.sourceInfo = sourceInfo;
+    block.blankLines = fenceBlankLines[reader.word()];
+    if (!block.blankLines) throw invalidBlock();
+    block.template = reader.data();
+    if (!block.template.length) throw invalidBlock();
+  } else if (kind === 2) {
+    if (!["mdx-jsx", "mdx-jsx-text", "mdx-esm"].includes(block.language))
+      throw invalidBlock();
+    block.mdx = true;
+  } else throw invalidBlock();
 }

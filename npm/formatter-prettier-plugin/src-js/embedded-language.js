@@ -1,3 +1,14 @@
+import { requestedRange } from "./range.js";
+
+// A guest formats its own source independently of the host selection.
+export function guestOptions(options, child) {
+  return {
+    ...child,
+    [requestedRange]: undefined,
+    __swcEmbedDepth: (options.__swcEmbedDepth ?? 0) + 1,
+  };
+}
+
 export function resolveEmbeddedLanguage(language, plugins) {
   const registered = findLanguage(language, plugins);
   if (registered) return registered;
@@ -18,7 +29,7 @@ function findLanguage(name, plugins) {
   for (let index = plugins.length - 1; index >= 0; index--) {
     const plugin = plugins[index];
     for (const candidate of plugin.languages ?? []) {
-      // Prefer SWC only when it registers this language and fence name.
+      // Prefer SWC only when it registers this language and name.
       // Unrelated aliases can share a parser without sharing a grammar.
       if (fallback && candidate.name !== fallback.name) continue;
       const extension = candidate.extensions?.find((ext) => ext === `.${name}`);

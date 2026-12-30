@@ -1,6 +1,6 @@
 import { builders, utils } from "prettier/doc";
 import { requestedRange } from "../range.js";
-import { frontMatterCloser } from "../markdown/front-matter.js";
+import { frontMatterCloser } from "../front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
