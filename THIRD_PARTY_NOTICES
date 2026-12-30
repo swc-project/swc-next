@@ -366,6 +366,16 @@ The fixtures in `tasks/benchmark/fixtures/markup` include the following files.
 - `angular-navigation.component.html` comes from
   [Angular’s documentation site](https://github.com/angular/angular/blob/cf127efb76688ca3491503572f1d92bb8de19eda/adev/src/app/core/layout/navigation/navigation.component.html).
 
+## TOML benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/toml` include the following files.
+
+- `ruff-cargo.toml` and `ruff-pyproject.toml` come from Ruff's
+  [Cargo.toml](https://github.com/astral-sh/ruff/blob/45bbb4cbffe73cf925d4579c2e3eb413e0539390/Cargo.toml)
+  and [pyproject.toml](https://github.com/astral-sh/ruff/blob/45bbb4cbffe73cf925d4579c2e3eb413e0539390/pyproject.toml).
+- `swc-next-cliff.toml` comes from [SWC Next](https://github.com/swc-project/swc-next/blob/43f0f84f5ae3e81cde78e319d20c7c9e870fa9b0/cliff.toml).
+  Licensed under [Apache-2.0](LICENSE).
+
 ## YAML benchmark fixtures
 
 The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
@@ -390,8 +400,8 @@ The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
 The following license covers these Prettier rules and all the CSS, SCSS,
 Less and markup fixtures listed above. It also covers the GraphQL fixtures
 from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
-and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
-from Biome, Prettier, and nix.
+and YAML fixtures from Biome and Visual Studio Code, the TOML fixtures from
+Ruff, and the Markdown fixtures from Biome, Prettier, and nix.
 
 ```text
 MIT License
@@ -421,6 +431,7 @@ Copyright (c) 2021 Fred K. Schott
 Copyright (c) 2023 onWidget
 Copyright (c) 2022 Flowbite Svelte (created by Shinichi Okada)
 Copyright (c) 2010-2026 Google LLC. https://angular.dev/license
+Copyright (c) 2022 Charles Marsh
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

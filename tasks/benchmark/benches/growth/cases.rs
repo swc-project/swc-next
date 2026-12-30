@@ -24,6 +24,7 @@ macro_rules! workloads {
             markup_parse => MARKUP_PARSE,
             markup_format => MARKUP_FORMAT,
             markup_recovery => MARKUP_RECOVERY,
+            toml_parse => TOML_PARSE,
             yaml_parse => YAML_PARSE,
             yaml_format => YAML_FORMAT,
             js_format => JS_FORMAT,
@@ -72,6 +73,11 @@ fn markdown_links(n: usize) -> String {
 fn html_elements(n: usize) -> String {
     let rows = "<li class=\"card\"><a href=\"/docs\">Read more</a></li>\n".repeat(n);
     format!("<ul>\n{rows}</ul>\n")
+}
+
+fn toml_packages(n: usize) -> String {
+    "[[package]]\nname = \"docs\"\ndeps = [{ name = \"core\", features = [\"a\", \"b\"] }]\n"
+        .repeat(n)
 }
 
 fn yaml_sequence(n: usize) -> String {
@@ -202,6 +208,17 @@ pub const MARKUP_RECOVERY: Case = Case {
             source,
             swc_next_markup_parser::ParseOptions::VUE,
             swc_next_markup_parser::events(consume),
+        )
+    },
+};
+
+pub const TOML_PARSE: Case = Case {
+    input: toml_packages,
+    run: |source| {
+        swc_next_toml_parser::parse(
+            source,
+            Default::default(),
+            swc_next_toml_parser::events(consume),
         )
     },
 };

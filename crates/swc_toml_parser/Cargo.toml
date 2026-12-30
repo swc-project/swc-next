@@ -1,0 +1,13 @@
+[package]
+description          = "Event-based TOML parser with source spans and error recovery"
+edition              = "2024"
+homepage.workspace   = true
+keywords             = ["toml", "parser"]
+license.workspace    = true
+name                 = "swc_next_toml_parser"
+repository.workspace = true
+version              = "0.13.0"
+
+[dependencies]
+smallvec              = { workspace = true }
+swc_next_event_parser = { workspace = true }

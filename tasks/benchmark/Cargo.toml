@@ -22,6 +22,7 @@ swc_next_graphql_parser   = { workspace = true }
 swc_next_json_parser      = { workspace = true }
 swc_next_markdown_parser  = { workspace = true }
 swc_next_markup_parser    = { workspace = true }
+swc_next_toml_parser      = { workspace = true }
 swc_next_type_strip       = { workspace = true, features = ["benchmarking"] }
 swc_next_yaml_parser      = { workspace = true }
 
@@ -81,6 +82,10 @@ name    = "markdown"
 [[bench]]
 harness = false
 name    = "markup"
+
+[[bench]]
+harness = false
+name    = "toml"
 
 [[bench]]
 harness = false
