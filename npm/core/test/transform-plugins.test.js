@@ -865,7 +865,19 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
             semantic: true,
             visitor: {
               Program(_node, ctx) {
-                info.formatDeclCount = ctx.scope.getBinding("format")?.declarations.length;
+                const format = ctx.scope.getBinding("format");
+                info.formatDeclCount = format?.declarations.length;
+                info.formatDecls = format?.declarations.map((d) => {
+                  const decl = ctx.declarationOf(d);
+                  return [
+                    decl?.node === d,
+                    decl?.kind,
+                    decl?.isValue,
+                    decl?.isType,
+                    decl?.isNamespace,
+                    decl?.isAmbient,
+                  ];
+                });
                 info.enumKind = ctx.scope.getBinding("E")?.kind;
                 info.nsKind = ctx.scope.getBinding("N")?.kind;
               },
@@ -876,10 +888,23 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
               Identifier(node, ctx) {
                 if (node.name === "__DEV__") {
                   const ref = ctx.referenceOf(node);
-                  info.devRefs.push(ref ? [ref.binding === null, ref.isRead, ref.isWrite, ref.isType] : null);
+                  info.devRefs.push(
+                    ref
+                      ? [ref.binding === null, ref.declarations.length, ref.isRead, ref.isWrite, ref.isType]
+                      : null,
+                  );
                 } else if (node.name === "helper") {
                   const ref = ctx.referenceOf(node);
-                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead, ref.space]);
+                  if (ref) {
+                    assert.equal(ctx.declarationOf(node), null);
+                    info.helperRefs.push([
+                      ref.binding?.name,
+                      ref.declarations.length,
+                      ref.isType,
+                      ref.isRead,
+                      ref.space,
+                    ]);
+                  }
                 }
               },
             },
@@ -889,16 +914,20 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
     );
 
     assert.equal(info.formatDeclCount, 2);
+    assert.deepEqual(info.formatDecls, [
+      [true, "function", true, false, false, true],
+      [true, "function", true, false, false, false],
+    ]);
     assert.equal(info.enumKind, "enum");
     assert.equal(info.nsKind, "namespace");
     assert.equal(info.rootSameAsParent, true);
     assert.equal(info.rootKind, "global");
     // `{ __DEV__: 1 }` -> null, `obj.__DEV__` -> null, `__DEV__` -> global read ref
-    assert.deepEqual(info.devRefs, [null, null, [true, true, false, false]]);
+    assert.deepEqual(info.devRefs, [null, null, [true, 0, true, false, false]]);
     // `typeof helper` -> type-only value-space ref, `helper()` -> runtime value read ref
     assert.deepEqual(info.helperRefs, [
-      ["helper", true, false, "value"],
-      ["helper", false, true, "value"],
+      ["helper", 1, true, false, "value"],
+      ["helper", 1, false, true, "value"],
     ]);
   }
 });

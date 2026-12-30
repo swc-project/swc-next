@@ -26,6 +26,28 @@ export type BindingKind =
 /** Target declaration space accessed by an identifier reference. */
 export type ReferenceSpace = "value" | "type" | "namespace" | "any";
 
+/** Per-declaration metadata for a single declaration site of a binding. */
+export interface BindingDeclaration<TNode = Node> {
+  /** Declaration AST node (same object as the corresponding entry in `Binding.declarations`). */
+  readonly node: TNode;
+  /** Coarse declaration kind of this specific declaration site. */
+  readonly kind: BindingKind;
+  /** Whether this declaration is visible in value space (including ambient declarations such as `declare const`). */
+  readonly isValue: boolean;
+  /** Whether this declaration is visible in TypeScript type space. */
+  readonly isType: boolean;
+  /** Whether this declaration is visible in TypeScript namespace space. */
+  readonly isNamespace: boolean;
+  /**
+   * Whether this declaration is ambient or declaration-only in the semantic model.
+   *
+   * True for declarations inside `declare` blocks / `.d.ts` files and for
+   * bodyless TypeScript function overload signatures (`TSDeclareFunction`,
+   * even without an explicit `declare` keyword).
+   */
+  readonly isAmbient: boolean;
+}
+
 /** A single identifier reference site in the semantic model. */
 export interface Reference<TNode = Node> {
   /** Referencing `Identifier` / `JSXIdentifier` AST node. */
@@ -34,6 +56,8 @@ export interface Reference<TNode = Node> {
   readonly scope: Scope<TNode>;
   /** Resolved binding, or `null` when unresolved (e.g. a global reference). */
   readonly binding: Binding<TNode> | null;
+  /** Declaration AST nodes of `binding` targeted by this reference in source order (empty when unresolved). */
+  readonly declarations: readonly TNode[];
   /** Whether evaluating this reference reads the binding. */
   readonly isRead: boolean;
   /** Whether evaluating this reference writes to the binding. */
@@ -117,6 +141,8 @@ export interface Semantic<TNode = Node> {
   referenceOf(node: TNode): Reference<TNode> | null;
   /** Binding declared or referenced by `node`, or `null` if unresolved or unrelated. */
   bindingOf(node: TNode): Binding<TNode> | null;
+  /** Per-declaration metadata for a declaration AST node, or `null` for non-declarations or unrelated nodes. */
+  declarationOf(node: TNode): BindingDeclaration<TNode> | null;
   /** All lexical scopes in the file (lazily materialized). */
   readonly scopes: readonly Scope<TNode>[];
   /** All declared bindings in the file (lazily materialized). */

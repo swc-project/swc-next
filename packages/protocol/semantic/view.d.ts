@@ -1,5 +1,5 @@
 import type { Identifier, Node } from "@swc-next/types";
-import type { Binding, Reference, Scope, Semantic } from "@swc-next/types/semantic";
+import type { Binding, BindingDeclaration, Reference, Scope, Semantic } from "@swc-next/types/semantic";
 import type { SemanticBuffer } from "./decode.js";
 
 export class SemanticView<TNode extends object = Node> implements Semantic<TNode> {
@@ -18,6 +18,7 @@ export class SemanticView<TNode extends object = Node> implements Semantic<TNode
   scopeOf(node: TNode): Scope<TNode> | null;
   ownScopeOf(node: TNode): Scope<TNode> | null;
   bindingOf(node: TNode): Binding<TNode> | null;
+  declarationOf(node: TNode): BindingDeclaration<TNode> | null;
   referenceOf(node: TNode): Reference<TNode> | null;
   generateUid(name?: string): string;
   generateUidIdentifier(name?: string): Identifier;

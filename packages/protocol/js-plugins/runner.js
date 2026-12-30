@@ -224,6 +224,10 @@ class SemanticWalkContext {
     return this.#semantic.bindingOf(node);
   }
 
+  declarationOf(node) {
+    return this.#semantic.declarationOf(node);
+  }
+
   ancestors() {
     return this.#base.ancestors();
   }

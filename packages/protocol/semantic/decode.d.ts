@@ -151,6 +151,10 @@ export class SemanticBuffer {
   declSymbol(declId: number): number;
   declScope(declId: number): number;
   declFlags(declId: number): number;
+  declKind(declId: number): BindingKindValue;
+  isDeclAmbient(declId: number): boolean;
+  declVisibleIn(declId: number, space: ReferenceSpaceValue): boolean;
+  declarationOfNode(nodeId: number): number;
   symbolDeclNode(symbolId: number): number;
   symbolScope(symbolId: number): number;
   bindingKind(symbolId: number): BindingKindValue;

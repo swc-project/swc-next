@@ -853,3 +853,181 @@ test("parseSync semantic captures enum member binding names", () => {
     assert.equal(semantic.bindingOf(members[0])?.name, "A");
   }
 });
+
+test("parseSync semantic reference.declarations disambiguates merged declarations by space", () => {
+  const source = [
+    "const Shape = 1; type Shape = string; namespace Shape { export type Point = 1; }",
+    "f(Shape);",
+    "let a: Shape;",
+    "let b: Shape.Point;",
+    "let c: typeof Shape;",
+    "export { Shape };",
+    "export type { Shape as ShapeType };",
+    "namespace N { export const x = 1; } namespace N { export type T = 1; }",
+    "f(N);",
+    "let t: N.T;",
+    "class C {} interface C {}",
+    "new C();",
+    "let ci: C;",
+    "function ov(x: string): void; function ov(x: unknown) {}",
+    'ov("a");',
+    'import type { Foo } from "x";',
+    "type TFoo = typeof Foo;",
+    "namespace M { export const v = 1; }",
+    "import Alias = M.v;",
+    "import type TypeAlias = M.v;",
+    "f(Alias);",
+    "type U = typeof TypeAlias;",
+    "const single = 1;",
+    "f(single);",
+  ].join("\n");
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { semantic } = parse(source, { lang: "ts", sourceType: "module", semantic: true });
+    const byName = (name) => semantic.bindings.find((b) => b.name === name);
+
+    const shape = byName("Shape");
+    assert.equal(shape?.declarations.length, 3);
+    assert.deepEqual(
+      shape?.references.map((r) => r.declarations),
+      [
+        [shape.declarations[0]],
+        [shape.declarations[1]],
+        [shape.declarations[2]],
+        [shape.declarations[0]],
+        shape.declarations,
+        shape.declarations,
+      ],
+    );
+    assert.strictEqual(shape.references[4].declarations, shape.declarations);
+    assert.strictEqual(shape.references[5].declarations, shape.declarations);
+
+    const ns = byName("N");
+    assert.equal(ns?.declarations.length, 2);
+    assert.deepEqual(
+      ns?.references.map((r) => r.declarations),
+      [[ns.declarations[0]], ns.declarations],
+    );
+
+    const cls = byName("C");
+    assert.equal(cls?.declarations.length, 2);
+    assert.deepEqual(
+      cls?.references.map((r) => r.declarations),
+      [[cls.declarations[0]], cls.declarations],
+    );
+
+    const ov = byName("ov");
+    assert.equal(ov?.declarations.length, 2);
+    assert.deepEqual(ov?.references[0].declarations, ov.declarations);
+
+    const foo = byName("Foo");
+    assert.deepEqual(foo?.references[0].declarations, foo?.declarations);
+
+    const alias = byName("Alias");
+    assert.deepEqual(alias?.references[0].declarations, alias?.declarations);
+
+    const typeAlias = byName("TypeAlias");
+    assert.deepEqual(typeAlias?.references[0].declarations, typeAlias?.declarations);
+
+    const single = byName("single");
+    assert.strictEqual(single?.references[0].declarations, single?.declarations);
+
+    const unresolvedRef = semantic.references.find((r) => r.binding === null);
+    assert.ok(unresolvedRef);
+    assert.deepEqual(unresolvedRef.declarations, []);
+    assert.equal(Object.isFrozen(unresolvedRef.declarations), true);
+  }
+});
+
+test("parseSync semantic declarationOf returns per-declaration metadata", () => {
+  const source = [
+    "const Shape = 1; type Shape = string; namespace Shape { export type Point = 1; }",
+    "declare const Config: any; type Config = any;",
+    "declare var y: number; var y = 1;",
+    "function ov(x: string): void; function ov(x: unknown) {}",
+    "declare namespace AmbNs { export const k: number; }",
+    "declare enum AmbEn { AmbMember = 1 }",
+    "declare global { const g: number; }",
+    'import a, { type b } from "mod";',
+    "namespace M { export const v = 1; }",
+    "import Alias = M.v;",
+    "import type TypeAlias = M.v;",
+    "class Cls {}",
+    "enum En { A }",
+    "function fn(p: number) { try {} catch (err) {} }",
+    "f(Shape);",
+  ].join("\n");
+
+  for (const parse of [parseSync, parseStandalone]) {
+    const { program, semantic } = parse(source, {
+      lang: "ts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const byName = (name) => semantic.bindings.find((b) => b.name === name);
+    const declsOf = (name) =>
+      byName(name)?.declarations.map((node) => {
+        const decl = semantic.declarationOf(node);
+        assert.ok(decl);
+        assert.strictEqual(decl.node, node);
+        assert.strictEqual(semantic.declarationOf(node), decl);
+        return [decl.kind, decl.isValue, decl.isType, decl.isNamespace, decl.isAmbient];
+      });
+
+    assert.deepEqual(declsOf("Shape"), [
+      ["const", true, false, false, false],
+      ["type", false, true, false, false],
+      ["namespace", false, false, true, false],
+    ]);
+    assert.deepEqual(declsOf("Config"), [
+      ["const", true, false, false, true],
+      ["type", false, true, false, false],
+    ]);
+    assert.deepEqual(declsOf("y"), [
+      ["var", true, false, false, true],
+      ["var", true, false, false, false],
+    ]);
+    assert.deepEqual(declsOf("ov"), [
+      ["function", true, false, false, true],
+      ["function", true, false, false, false],
+    ]);
+    assert.deepEqual(declsOf("AmbNs"), [["namespace", true, false, true, true]]);
+    assert.deepEqual(declsOf("AmbEn"), [["enum", true, true, true, true]]);
+    assert.deepEqual(declsOf("AmbMember"), [["enum", true, true, false, true]]);
+    assert.deepEqual(declsOf("k"), [["const", true, false, false, true]]);
+    assert.deepEqual(declsOf("g"), [["const", true, false, false, true]]);
+    assert.deepEqual(declsOf("a"), [["import", true, true, true, false]]);
+    assert.deepEqual(declsOf("b"), [["import", false, true, true, false]]);
+    assert.deepEqual(declsOf("M"), [["namespace", true, false, true, false]]);
+    assert.deepEqual(declsOf("Alias"), [["import", true, false, false, false]]);
+    assert.deepEqual(declsOf("TypeAlias"), [["import", false, false, false, false]]);
+    assert.deepEqual(declsOf("Cls"), [["class", true, true, false, false]]);
+    assert.deepEqual(declsOf("En"), [["enum", true, true, true, false]]);
+    assert.deepEqual(declsOf("A"), [["enum", true, true, false, false]]);
+    assert.deepEqual(declsOf("p"), [["param", true, false, false, false]]);
+    assert.deepEqual(declsOf("err"), [["catch", true, false, false, false]]);
+
+    // Non-declaration nodes return null.
+    const refNode = byName("Shape")?.references[0].node;
+    assert.equal(semantic.declarationOf(refNode), null);
+    assert.equal(semantic.declarationOf(program), null);
+    assert.equal(semantic.declarationOf(null), null);
+    assert.equal(semantic.declarationOf({ type: "Identifier", name: "x" }), null);
+
+    // Ambient .d.ts declarations all carry isAmbient: true.
+    const dts = parse("export const dx: number; export function df(): void; export type DT = string;", {
+      lang: "dts",
+      sourceType: "module",
+      semantic: true,
+    });
+    const dtsDecl = (name) => {
+      const node = dts.semantic.bindings.find((b) => b.name === name)?.declarations[0];
+      const decl = dts.semantic.declarationOf(node);
+      return [decl?.kind, decl?.isValue, decl?.isType, decl?.isNamespace, decl?.isAmbient];
+    };
+    assert.deepEqual(dtsDecl("dx"), ["const", true, false, false, true]);
+    assert.deepEqual(dtsDecl("df"), ["function", true, false, false, true]);
+    assert.deepEqual(dtsDecl("DT"), ["type", false, true, false, true]);
+    assert.equal(semantic.declarationOf(dts.semantic.bindings[0].declarations[0]), null);
+  }
+});

@@ -1940,7 +1940,7 @@ impl<'a> SymbolTracker<'a> {
             .ts_enum_owner_stack
             .last()
             .expect("an enum member has an owner");
-        let flags = SymbolFlags::ENUM_MEMBER.with(SymbolFlags::AMBIENT, self.ambient);
+        let flags = SymbolFlags::ENUM_MEMBER.with(SymbolFlags::AMBIENT, self.in_ambient_context());
         let name_text = tree.get_wtf8(name).as_bytes();
         let shared = self.ts_container_member(owner, name_text);
         let local = self.own_binding(current_scope, name_text);

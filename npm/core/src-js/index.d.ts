@@ -1,5 +1,5 @@
 import type { MergedWalkHooks, WalkContext, WalkHooks } from "@swc-next/walker";
-import type { Binding, Reference, Scope, Semantic } from "@swc-next/types/semantic";
+import type { Binding, BindingDeclaration, Reference, Scope, Semantic } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
 export type * from "@swc-next/types/semantic";
@@ -106,7 +106,7 @@ export declare function transformSync(
   options?: TransformApiOptions | undefined | null,
 ): JsOutput;
 
-/** Traversal context for `semantic: true` plugins, exposing `scope`, `referenceOf`, and `bindingOf`. */
+/** Traversal context for `semantic: true` plugins, exposing `scope`, `referenceOf`, `bindingOf`, and `declarationOf`. */
 export interface PluginContext extends WalkContext<unknown, Node> {
   /** Enclosing lexical scope of the current node. */
   readonly scope: Scope<Node>;
@@ -122,6 +122,12 @@ export interface PluginContext extends WalkContext<unknown, Node> {
    * property names, or newly created nodes.
    */
   bindingOf(node: Node): Binding<Node> | null;
+  /**
+   * Look up per-declaration metadata for a declaration AST node (e.g. an entry
+   * of `binding.declarations` or `ref.declarations`). Returns `null` for
+   * reference sites, non-declarations, or newly created nodes.
+   */
+  declarationOf(node: Node): BindingDeclaration<Node> | null;
 }
 
 /** Non-semantic synchronous AST plugin. */
@@ -133,7 +139,7 @@ export interface PlainJsPlugin {
   visitor: WalkHooks<unknown, Node> | MergedWalkHooks<unknown>;
 }
 
-/** Semantic synchronous AST plugin with `ctx.scope`, `ctx.referenceOf`, and `ctx.bindingOf`. */
+/** Semantic synchronous AST plugin with `ctx.scope`, `ctx.referenceOf`, `ctx.bindingOf`, and `ctx.declarationOf`. */
 export interface SemanticJsPlugin {
   name: string;
   /** Run before built-in transforms (default) or after them, just before printing. */

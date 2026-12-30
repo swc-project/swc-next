@@ -5,14 +5,14 @@ description: Read-only scopes, bindings, references, and UID generation shared b
 
 # Semantic
 
-The semantic API exposes read-only scope, declaration, and reference information for JavaScript and TypeScript ASTs. Its types (`Semantic`, `Scope`, `Binding`, `Reference`, `ScopeKind`, `BindingKind`) are re-exported by `@swc-next/core`, `@swc-next/parser`, `@swc-next/transformer`, their WebAssembly packages, and `@swc-next/types/semantic`.
+The semantic API exposes read-only scope, declaration, and reference information for JavaScript and TypeScript ASTs. Its types (`Semantic`, `Scope`, `Binding`, `BindingDeclaration`, `Reference`, `ScopeKind`, `BindingKind`, `ReferenceSpace`) are re-exported by `@swc-next/core`, `@swc-next/parser`, `@swc-next/transformer`, their WebAssembly packages, and `@swc-next/types/semantic`.
 
 ## Obtaining semantic data
 
 Semantic analysis is opt-in and available from two entry points:
 
 - **[`parseSync`](/api/javascript/parser#semantic)**: pass `{ semantic: true }` to receive a `Semantic` snapshot on `result.semantic`.
-- **[JavaScript plugins](/guide/plugins/javascript#scope-aware-transforms-semantic-true)**: set `semantic: true` on a plugin to access `ctx.scope`, `ctx.bindingOf(node)`, and `ctx.referenceOf(node)` on `PluginContext`.
+- **[JavaScript plugins](/guide/plugins/javascript#scope-aware-transforms-semantic-true)**: set `semantic: true` on a plugin to access `ctx.scope`, `ctx.bindingOf(node)`, `ctx.declarationOf(node)`, and `ctx.referenceOf(node)` on `PluginContext`.
 
 ```js
 import { parseSync } from "@swc-next/core";
@@ -34,7 +34,7 @@ const globals = semantic.references
 ## Snapshot semantics
 
 - **Read-only and lazy**: scopes, bindings, references, and scope-binding maps are computed lazily on first access.
-- **Frozen at capture time**: mutating the AST (for example, inside a plugin pass) does not update the snapshot mid-pass, and newly constructed AST nodes return `null` from `scopeOf`, `bindingOf`, and `referenceOf`.
+- **Frozen at capture time**: mutating the AST (for example, inside a plugin pass) does not update the snapshot mid-pass, and newly constructed AST nodes return `null` from `parentOf`, `scopeOf`, `bindingOf`, `declarationOf`, and `referenceOf`.
 
 ## Semantic
 
@@ -43,9 +43,11 @@ Returned as `result.semantic` by `parseSync(source, { semantic: true })`:
 ```ts
 interface Semantic<TNode = Node> {
   readonly rootScope: Scope<TNode>;
+  parentOf(node: TNode): TNode | null;
   scopeOf(node: TNode): Scope<TNode> | null;
   referenceOf(node: TNode): Reference<TNode> | null;
   bindingOf(node: TNode): Binding<TNode> | null;
+  declarationOf(node: TNode): BindingDeclaration<TNode> | null;
   readonly scopes: readonly Scope<TNode>[];
   readonly bindings: readonly Binding<TNode>[];
   readonly references: readonly Reference<TNode>[];
@@ -55,8 +57,10 @@ interface Semantic<TNode = Node> {
 | Member | Behavior |
 | --- | --- |
 | `rootScope` | Top-level program `Scope`. |
+| `parentOf(node)` | Returns the parent AST node containing `node`, or `null` for the root program or unrelated nodes. |
 | `scopeOf(node)` | Returns the `Scope` created directly by `node`, or `null` if `node` does not create a scope. |
 | `bindingOf(node)` | Returns the `Binding` declared or referenced by an `Identifier` / `JSXIdentifier`, or `null` for unresolved globals, property names, or newly created nodes. |
+| `declarationOf(node)` | Returns per-declaration metadata (`BindingDeclaration`) for a declaration AST node (such as an entry of `binding.declarations` or `ref.declarations`), or `null` for reference sites, non-declarations, or newly created nodes. |
 | `referenceOf(node)` | Returns the `Reference` for a reference `Identifier` / `JSXIdentifier`, or `null` for declarations, property names, labels, or newly created nodes. |
 | `scopes`, `bindings`, `references` | Lazily materialized arrays of all scopes, bindings, and references in the file. |
 
@@ -151,6 +155,7 @@ interface Binding<TNode = Node> {
   readonly isConstant: boolean;
   readonly isValue: boolean;
   readonly isType: boolean;
+  readonly isNamespace: boolean;
 }
 ```
 
@@ -164,8 +169,9 @@ interface Binding<TNode = Node> {
 | `references` | All resolved references targeting this binding in source order. |
 | `isReferenced` | `true` when `references.length > 0`. |
 | `isConstant` | `true` when the binding has no write references and at most one runtime value declaration. |
-| `isValue` | `true` when visible in runtime value space. |
+| `isValue` | `true` when visible in value space (including ambient declarations such as `declare const`). |
 | `isType` | `true` when visible in TypeScript type space. |
+| `isNamespace` | `true` when visible in TypeScript namespace space. |
 
 ```js
 import { parseSync } from "@swc-next/core";
@@ -191,18 +197,65 @@ idType.isValue; // false
 idType.isType; // true
 ```
 
+## BindingDeclaration
+
+Represents per-declaration metadata for a single declaration site (returned by `semantic.declarationOf(node)` or `ctx.declarationOf(node)`). Useful when a binding has merged TypeScript declarations or overloads whose individual declarations differ in `kind`, space visibility, or ambient status:
+
+```ts
+interface BindingDeclaration<TNode = Node> {
+  readonly node: TNode;
+  readonly kind: BindingKind;
+  readonly isValue: boolean;
+  readonly isType: boolean;
+  readonly isNamespace: boolean;
+  readonly isAmbient: boolean;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `node` | Declaration AST node (identical to the corresponding entry in `binding.declarations`). |
+| `kind` | Coarse declaration kind of this specific declaration site. |
+| `isValue` | `true` when this declaration is visible in value space (including ambient declarations such as `declare const`). |
+| `isType` | `true` when this declaration is visible in TypeScript type space. |
+| `isNamespace` | `true` when this declaration is visible in TypeScript namespace space. |
+| `isAmbient` | `true` when this declaration is ambient or declaration-only in the semantic model: declarations inside `declare` / `.d.ts` contexts and bodyless TypeScript function overload signatures (`TSDeclareFunction`, even without an explicit `declare` keyword). |
+
+```js
+import { parseSync } from "@swc-next/core";
+
+const { semantic } = parseSync(
+  "function format(x: string): void; function format(x: unknown) {}",
+  { lang: "ts", semantic: true },
+);
+
+const binding = semantic.rootScope.getOwnBinding("format");
+binding.declarations.map((node) => {
+  const decl = semantic.declarationOf(node);
+  return { kind: decl.kind, isValue: decl.isValue, isAmbient: decl.isAmbient };
+});
+// [
+//   { kind: "function", isValue: true, isAmbient: true  },
+//   { kind: "function", isValue: true, isAmbient: false },
+// ]
+```
+
 ## Reference
 
 Represents a single identifier reference site:
 
 ```ts
+type ReferenceSpace = "value" | "type" | "namespace" | "any";
+
 interface Reference<TNode = Node> {
   readonly node: TNode | undefined;
   readonly scope: Scope<TNode>;
   readonly binding: Binding<TNode> | null;
+  readonly declarations: readonly TNode[];
   readonly isRead: boolean;
   readonly isWrite: boolean;
   readonly isType: boolean;
+  readonly space: ReferenceSpace;
 }
 ```
 
@@ -211,9 +264,11 @@ interface Reference<TNode = Node> {
 | `node` | Referencing `Identifier` / `JSXIdentifier` AST node. |
 | `scope` | Enclosing lexical scope of the reference. |
 | `binding` | Resolved `Binding`, or `null` when unresolved (such as a global reference). |
+| `declarations` | Declaration AST nodes of `binding` targeted by this reference in source order (empty when unresolved). Disambiguates merged TypeScript declarations by the reference's target space. |
 | `isRead` | `true` when evaluating this reference reads the binding. |
 | `isWrite` | `true` when evaluating this reference writes to the binding. |
-| `isType` | `true` when this reference occurs in a TypeScript type position. |
+| `isType` | `true` when this reference is type-only (erased with TypeScript types, such as `: T`, `typeof x`, or `export type { x }`). |
+| `space` | Target declaration space accessed by this reference (`"value"`, `"type"`, `"namespace"`, or `"any"`), orthogonal to `isType` and `isRead`/`isWrite`. |
 
 ```js
 import { parseSync } from "@swc-next/core";

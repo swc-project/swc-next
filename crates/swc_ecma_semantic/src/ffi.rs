@@ -810,6 +810,16 @@ mod tests {
         assert_eq!(dotted.scope_parent(2), Some(1));
         assert_eq!(dotted.scope_parent(3), Some(2));
         assert_eq!(dotted.scope_kind(2), ScopeKind::TsModule as u8);
+
+        let ambient_enum = serialize("declare enum E { A = 1 }", ts_module);
+        assert!(
+            SymbolFlags::from_bits_retain(ambient_enum.declarations[0][3])
+                .contains(SymbolFlags::REGULAR_ENUM | SymbolFlags::AMBIENT)
+        );
+        assert!(
+            SymbolFlags::from_bits_retain(ambient_enum.declarations[1][3])
+                .contains(SymbolFlags::ENUM_MEMBER | SymbolFlags::AMBIENT)
+        );
     }
 
     #[test]

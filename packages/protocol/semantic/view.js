@@ -47,6 +47,8 @@ const REFERENCE_SPACE_NAMES = [
   "any",       // Any (4)
 ];
 
+const EMPTY_DECLARATIONS = Object.freeze([]);
+
 function scopeKindName(kind) {
   return SCOPE_KIND_NAMES[kind] ?? "block";
 }
@@ -64,6 +66,40 @@ function toIdentifierBase(name) {
     .replace(/[^a-zA-Z0-9_$]/g, "_")
     .replace(/^[_0-9]+/, "");
   return sanitized.length > 0 ? sanitized : "temp";
+}
+
+class DeclarationView {
+  #semantic;
+  #id;
+
+  constructor(semantic, id) {
+    this.#semantic = semantic;
+    this.#id = id;
+  }
+
+  get node() {
+    return this.#semantic.nodesById[this.#semantic.raw.declNode(this.#id)];
+  }
+
+  get kind() {
+    return bindingKindName(this.#semantic.raw.declKind(this.#id));
+  }
+
+  get isValue() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Value);
+  }
+
+  get isType() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Type);
+  }
+
+  get isNamespace() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Namespace);
+  }
+
+  get isAmbient() {
+    return this.#semantic.raw.isDeclAmbient(this.#id);
+  }
 }
 
 class ReferenceView {
@@ -86,6 +122,17 @@ class ReferenceView {
   get binding() {
     const symId = this.#semantic.raw.refSymbol(this.#id);
     return symId === -1 ? null : this.#semantic.getBinding(symId);
+  }
+
+  get declarations() {
+    const raw = this.#semantic.raw;
+    const symId = raw.refSymbol(this.#id);
+    if (symId === -1) return EMPTY_DECLARATIONS;
+    const space = raw.refSpace(this.#id);
+    if (!raw.isRedeclared(symId) || space === ReferenceSpace.Any) {
+      return this.#semantic.getBinding(symId).declarations;
+    }
+    return this.#semantic.getRedeclaredSpaceDeclarations(symId, space);
   }
 
   get isRead() {
@@ -135,13 +182,18 @@ class BindingView {
     if (this.#declarations === null) {
       const raw = this.#semantic.raw;
       const nodesById = this.#semantic.nodesById;
-      const declIds = raw.symbolAllDeclarations(this.#id);
-      const list = [];
-      for (let i = 0; i < declIds.length; i++) {
-        const node = nodesById[raw.declNode(declIds[i])];
-        if (node !== undefined) list.push(node);
+      if (!raw.isRedeclared(this.#id)) {
+        const node = nodesById[raw.declNode(raw.symbolPrimaryDeclaration(this.#id))];
+        this.#declarations = node !== undefined ? [node] : EMPTY_DECLARATIONS;
+      } else {
+        const declIds = raw.symbolAllDeclarations(this.#id);
+        const list = [];
+        for (let i = 0; i < declIds.length; i++) {
+          const node = nodesById[raw.declNode(declIds[i])];
+          if (node !== undefined) list.push(node);
+        }
+        this.#declarations = list;
       }
-      this.#declarations = list;
     }
     return this.#declarations;
   }
@@ -270,7 +322,9 @@ class ScopeView {
 export class SemanticView {
   #scopes = null;
   #bindings = null;
+  #declarations = null;
   #references = null;
+  #redeclaredSpaceDecls = null;
   #scopesFilled = false;
   #bindingsFilled = false;
   #referencesFilled = false;
@@ -420,6 +474,13 @@ export class SemanticView {
     return null;
   }
 
+  declarationOf(node) {
+    const nodeId = this.#idOf(node);
+    if (nodeId === -1) return null;
+    const declId = this.raw.declarationOfNode(nodeId);
+    return declId === -1 ? null : this.getDeclaration(declId);
+  }
+
   referenceOf(node) {
     const nodeId = this.#idOf(node);
     if (nodeId === -1) return null;
@@ -484,6 +545,44 @@ export class SemanticView {
       bindings[symbolId] = binding;
     }
     return binding;
+  }
+
+  getDeclaration(declId) {
+    let declarations = this.#declarations;
+    if (declarations === null) {
+      declarations = new Array(this.raw.declarationCount);
+      this.#declarations = declarations;
+    }
+    let decl = declarations[declId];
+    if (decl === undefined) {
+      decl = new DeclarationView(this, declId);
+      declarations[declId] = decl;
+    }
+    return decl;
+  }
+
+  getRedeclaredSpaceDeclarations(symbolId, space) {
+    let cache = this.#redeclaredSpaceDecls;
+    if (cache === null) {
+      cache = new Map();
+      this.#redeclaredSpaceDecls = cache;
+    }
+    const key = symbolId * 4 + space;
+    let list = cache.get(key);
+    if (list === undefined) {
+      const raw = this.raw;
+      const nodesById = this.nodesById;
+      const declIds = raw.symbolAllDeclarations(symbolId);
+      list = [];
+      for (let i = 0; i < declIds.length; i++) {
+        const declId = declIds[i];
+        if (!raw.declVisibleIn(declId, space)) continue;
+        const node = nodesById[raw.declNode(declId)];
+        if (node !== undefined) list.push(node);
+      }
+      cache.set(key, list);
+    }
+    return list;
   }
 
   getReference(refId) {
