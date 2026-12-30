@@ -1,0 +1,15 @@
+formatter * prettier-plugin-toml 4.1.0 * toml
+========================================
+Fixture revision: c382200f479ac6a26000928d8ae519d198e6e4a9
+Scope: whole-document Vitest snapshots
+Passed: 3/3 (100.00%)
+Snapshot matched: 3/3
+Mismatched: 0/3
+Parse errors: 0/3
+Not idempotent: 0/3
+Migration from Prettier: 0/3 changed (0.00%)
+Excluded: 1
+
+# Excluded
+
+- toml/invalid.toml (syntax error (position verified))

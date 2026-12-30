@@ -33,6 +33,7 @@ below is a subpath of `@swc-next/formatter-prettier-plugin`.
 | `graphql` | `swc-graphql` | Top-level definitions |
 | `markdown` | `swc-markdown`, `swc-mdx` | Top-level blocks, including complete lists and fences |
 | `markup` | `swc-html`, `swc-vue`, `swc-angular`, `swc-astro`, `swc-svelte`, `swc-xml` | Complete markup nodes |
+| `toml` | `swc-toml` | Top-level entries with trailing comments |
 | `yaml` | `swc-yaml` | Mapping pairs or sequence items |
 
 ## Range formatting
@@ -57,6 +58,7 @@ through the language hooks. These operate on the file. A local
 
 - JSON always satisfies `requirePragma`. JSONC uses JavaScript docblocks.
   The stringify parser never inserts a pragma into a manifest.
+- TOML and YAML use leading `#` comments for file pragmas.
 - Stylesheets keep a leading `@charset` first. Markdown and MDX place an
   inserted pragma after front matter.
 - HTML, Vue and Angular use the HTML hooks. Svelte checks a leading HTML
@@ -106,9 +108,9 @@ files use XML.
 ### Front matter
 
 Stylesheets, HTML, Markdown and MDX recognize YAML (`---`) and TOML (`+++`)
-headers. YAML also accepts `...` as a closing marker. Register `yaml` to
-use `swc-yaml` in place of Prettier's YAML parser. TOML requires a separate
-plugin. The parent keeps the original header when no guest is
+headers. YAML also accepts `...` as a closing marker. Register the `yaml`
+or `toml` entry alongside the host to use `swc-yaml` or `swc-toml` for
+headers and Markdown fences. The parent keeps the original header when no guest is
 available, formatting fails or the result could introduce a closing
 marker, even inside a string.
 
@@ -123,6 +125,10 @@ marker, even inside a string.
 - `swc-css` can infer SCSS or Less from the filename. Indented Sass is
   unsupported. Interpolated strings can keep their original quotes even
   with `singleQuote` enabled.
+- `swc-toml` keeps keys and tables in source order. It uses `singleQuote`
+  for quoted keys and strings where changing delimiters requires no escapes,
+  and `bracketSpacing` for inline tables. It keeps single-line inline tables
+  compatible with TOML 1.0 and accepts TOML 1.1 syntax.
 - YAML uses spaces for indentation even with `useTabs` enabled. For
   `.prettierrc`, `.stylelintrc` and `.lintstagedrc` the plugin tries JSON
   first when embedding is enabled.

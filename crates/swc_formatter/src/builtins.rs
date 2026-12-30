@@ -29,14 +29,14 @@ use swc_next_formatter_markdown::{
 use swc_next_formatter_markup::{
     Dialect as MarkupDialect, MarkupDocumentProducer, SyntaxOptions as MarkupSyntaxOptions,
 };
+use swc_next_formatter_toml::{SyntaxOptions as TomlSyntaxOptions, TomlDocumentProducer};
 use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
 /// Routes embedded documents and templates to native producers.
 ///
 /// The parent identifies the embedded language. This dispatcher chooses
-/// the producer and its syntax settings. YAML headers and YAML code fences
-/// share the same options. An unsupported language, such as TOML, leaves
-/// the parent in charge of preserving the original content.
+/// the producer and its syntax settings. Front matter and code fences of
+/// the same language share options. The host preserves unsupported content.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
@@ -52,6 +52,8 @@ pub struct BuiltinFormatters {
     pub markdown: MarkdownSyntaxOptions,
     /// Markup options for embedded documents and templates.
     pub markup: MarkupSyntaxOptions,
+    /// Options used for TOML fences and front matter.
+    pub toml: TomlSyntaxOptions,
     /// Options used for YAML fences and front matter.
     pub yaml: YamlSyntaxOptions,
 }
@@ -174,6 +176,11 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 let producer = JsonDocumentProducer::new(kind);
                 return Ok(context
                     .produce(&producer, request.source, &self.json)
+                    .map_or(unsupported, DispatchOutcome::Formatted));
+            }
+            "toml" => {
+                return Ok(context
+                    .produce(&TomlDocumentProducer, request.source, &self.toml)
                     .map_or(unsupported, DispatchOutcome::Formatted));
             }
             "yaml" | "yml" => {

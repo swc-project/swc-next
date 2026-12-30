@@ -1,6 +1,10 @@
 import { builders, utils } from "prettier/doc";
 import { decodeDoc } from "../decode.js";
-import { guestOptions, resolveEmbeddedLanguage } from "../embedded-language.js";
+import {
+  guestOptions,
+  printsCompleteDocument,
+  resolveEmbeddedLanguage,
+} from "../embedded-language.js";
 import { longestRun } from "../marker-run.js";
 
 function validateModule({ program }) {
@@ -69,9 +73,8 @@ export async function embedBlock(block, options, textToDoc) {
   if (!child) return;
 
   try {
-    // SWC YAML formats a complete document. Prettier fence parsers expect
-    // the Markdown AST value without its last physical line terminator.
-    const complete = child.parser === "swc-yaml";
+    // Fragment parsers expect the Markdown AST value without its last LF.
+    const complete = printsCompleteDocument(child.parser);
     const source = complete ? block.body : block.body.replace(/\n$/u, "");
     const doc = await textToDoc(source, guestOptions(options, child));
     // The first label is the opening delimiter. Its default text supplies
@@ -121,7 +124,7 @@ function prepareFence(doc, minimum, block, complete) {
     body = preserveBlankLines(body);
   } else if (block.blankLines === "trim" && !complete) {
     // The template closes with a literal line. Trim the last row of
-    // Prettier fragments, but keep significant whitespace in complete YAML.
+    // Prettier fragments, but keep significant whitespace in complete documents.
     body = [body, builders.trim];
   }
   return {

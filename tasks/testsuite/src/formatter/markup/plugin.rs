@@ -1,13 +1,19 @@
 //! Checked-in whole-file expectations from the Astro and Svelte plugins.
-use std::{env, fs, path::Path};
+use std::{env, path::Path};
 
 use jwalk::WalkDir;
 use swc_next_formatter::markup::Dialect;
 
 use super::configure;
 use crate::{
-    formatter::{OptionSet, options::take_file_pragma, report_path, snapshot::Results},
-    util::{crate_root, read_optional, workspace_root},
+    formatter::{
+        OptionSet,
+        options::take_file_pragma,
+        plugin::{fixture_revision, read_document},
+        report_path,
+        snapshot::Results,
+    },
+    util::{crate_root, read_optional},
 };
 
 struct Plugin {
@@ -124,11 +130,6 @@ pub(super) fn run(language: &str) -> Result<Option<String>, String> {
         .map(Some)
 }
 
-fn read_document(path: &Path) -> Result<String, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(text.replace("\r\n", "\n"))
-}
-
 fn exclusion<'a>(
     dialect: Dialect,
     id: &str,
@@ -148,30 +149,4 @@ fn exclusion<'a>(
         .keys()
         .map(String::as_str)
         .find(|key| key.starts_with("astro") || key.starts_with("svelte"))
-}
-
-fn fixture_revision(root: &Path, package: &str, version: &str) -> Result<String, String> {
-    let path = root.join("package.json");
-    let manifest: serde_json::Value = serde_json::from_str(&read_document(&path)?)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    if manifest["name"] != package || manifest["version"] != version {
-        return Err(format!(
-            "expected {package} {version} in {}",
-            path.display()
-        ));
-    }
-    let path = workspace_root()
-        .map_err(|e| e.to_string())?
-        .join("scripts/fixture-revisions.txt");
-    let pins = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    pins.lines()
-        .find_map(|line| {
-            let mut fields = line.split_whitespace();
-            if fields.next()? != package {
-                return None;
-            }
-            fields.nth(1)
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| format!("missing {package} revision in {}", path.display()))
 }

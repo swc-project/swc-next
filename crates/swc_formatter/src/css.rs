@@ -1,5 +1,4 @@
-//! Format stylesheets with built-in YAML front matter support. To handle
-//! TOML headers, supply a host through [`format_with_dispatcher`].
+//! Format stylesheets with built-in YAML and TOML front matter support.
 //!
 //! ```
 //! use swc_next_formatter::css::{self, Dialect, FormatOptions};

@@ -9,6 +9,11 @@ export function guestOptions(options, child) {
   };
 }
 
+// These SWC printers own the final layout line of a full document.
+export function printsCompleteDocument(parser) {
+  return parser === "swc-yaml" || parser === "swc-toml";
+}
+
 export function resolveEmbeddedLanguage(language, plugins) {
   const registered = findLanguage(language, plugins);
   if (registered) return registered;

@@ -46,6 +46,7 @@ impl From<formatter::SyntaxOptions> for BuiltinFormatters {
                 trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
                 ..Default::default()
             },
+            toml: Default::default(),
             yaml: crate::yaml::SyntaxOptions {
                 bracket_spacing: options.bracket_spacing,
                 single_quote: options.quote_style == formatter::QuoteStyle::Single,

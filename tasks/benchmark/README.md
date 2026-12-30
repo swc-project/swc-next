@@ -18,7 +18,7 @@ parsed JS/TS programs with the Prettier options.
 
 ### Event parsers and formatters
 
-Use `css`, `graphql`, `json`, `markdown`, `markup` or `yaml` to compare event
+Use `css`, `graphql`, `json`, `markdown`, `markup`, `toml` or `yaml` to compare event
 parsing with full source formatting on the same [fixtures](fixtures).
 The parser benchmark consumes events without retaining a tree. Full source
 formatting includes parsing and printing. The [CSS example](css.md) also

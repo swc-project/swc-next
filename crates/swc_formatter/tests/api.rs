@@ -4128,7 +4128,7 @@ fn css_front_matter() {
     let output = format(toml, options).unwrap();
     assert_eq!(
         output,
-        "\u{feff}+++\ntitle  = '图'\n+++\n\na {\n  color: red;\n}\n"
+        "\u{feff}+++\ntitle = '图'\n+++\n\na {\n  color: red;\n}\n"
     );
     assert_eq!(format(&output, options).unwrap(), output);
 
@@ -4690,6 +4690,267 @@ fn markdown_graphql() {
 
     let source = "```graphql\nquery{  a\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
+}
+
+fn format_toml(source: &str, options: swc_next_formatter::toml::FormatOptions) -> String {
+    use swc_next_formatter::toml::format;
+
+    let output = format(source, options).unwrap();
+    assert_eq!(format(&output, options).unwrap(), output);
+    output
+}
+
+#[test]
+fn toml_documents() {
+    use swc_next_formatter::toml::{FormatOptions, SyntaxOptions, TomlDocumentProducer, format};
+
+    let mut options = FormatOptions::default();
+    let source = "\u{feff}[[ pkg . 'a.b' ]] # item\n\n\nn=0xFF_00\nd=1979-05-27 07:30Z";
+    let output = format_toml(source, options);
+    assert_eq!(
+        output,
+        "\u{feff}[[pkg.'a.b']] # item\n\nn = 0xFF_00\nd = 1979-05-27 07:30Z\n"
+    );
+
+    let source = "items=['first','second']";
+    let syntax = SyntaxOptions::default();
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&TomlDocumentProducer, source, &syntax)
+            .unwrap()
+            .encode()
+    };
+    let bytes = encode(options.layout);
+    let compact = PrintOptions {
+        line_width: 12,
+        indent_style: IndentStyle::Tab,
+        indent_width: 4.try_into().unwrap(),
+        ..Default::default()
+    };
+    assert_eq!(bytes, encode(compact));
+    let session = FormatSession::default();
+    let output = session.decode(&bytes).unwrap().print(compact);
+    assert_eq!(output, "items = [\n\t'first',\n\t'second',\n]\n");
+
+    let output = format_toml("# prettier-ignore\nraw= [ 1,2 ]\na=2", options);
+    assert_eq!(output, "# prettier-ignore\nraw= [ 1,2 ]\na = 2\n");
+
+    options.layout.line_ending = LineEnding::CrLf;
+    let output = format_toml("a=[\"\"\"\n  text  \nmore\"\"\"]", options);
+    assert_eq!(
+        output,
+        "a = [\r\n  \"\"\"\r\n  text  \r\nmore\"\"\",\r\n]\r\n"
+    );
+
+    options.layout.line_ending = LineEnding::Cr;
+    assert!(format("x=1", options).is_err());
+}
+
+#[test]
+fn toml_collections() {
+    use swc_next_formatter::toml::{FormatOptions, Target, format};
+
+    let mut options = FormatOptions::default();
+    let output = format_toml(
+        "dep={features=[\"a\" # keep\n,\"b\"],optional=true}",
+        options,
+    );
+    assert_eq!(
+        output,
+        "dep = { features = [\n  \"a\", # keep\n  \"b\",\n], optional = true }\n"
+    );
+
+    let output = format_toml(
+        "dep={features=[\"a\",\"b\"], # keep\noptional=true}",
+        options,
+    );
+    assert_eq!(
+        output,
+        "dep = {\n  features = [\"a\", \"b\"], # keep\n  optional = true,\n}\n"
+    );
+
+    let output = format_toml("x=[1 # A\n, # B\n2]", options);
+    assert_eq!(output, "x = [\n  1, # A\n  # B\n  2,\n]\n");
+
+    let output = format_toml("x=[ # start\n1,\n\n2 # end\n]", options);
+    assert_eq!(output, "x = [ # start\n  1,\n\n  2, # end\n]\n");
+
+    let output = format_toml("x=[\n# empty\n]", options);
+    assert_eq!(output, "x = [\n  # empty\n]\n");
+
+    let source = "x={first=1,second=2}";
+    options.layout.line_width = 12;
+    let output = format_toml(source, options);
+    assert_eq!(output, "x = { first = 1, second = 2 }\n");
+
+    options.syntax.target = Target::V1_1;
+    let output = format_toml(source, options);
+    assert_eq!(output, "x = {\n  first = 1,\n  second = 2,\n}\n");
+
+    options.syntax.target = Target::V1_0;
+    assert!(format(&output, options).is_err());
+
+    let output = format_toml("x=[{first=1,second=2}]", options);
+    assert_eq!(output, "x = [\n  { first = 1, second = 2 },\n]\n");
+}
+
+#[test]
+fn toml_syntax_options() {
+    use swc_next_formatter::toml::{
+        CollectionLayout, CommentStyle, DateTimeDelimiter, FormatOptions, QuoteStyle,
+    };
+
+    let mut options = FormatOptions::default();
+    let source = "k=['text','C:\\new','say \"hi\"']";
+    let output = format_toml(source, options);
+    assert_eq!(output, "k = ['text', 'C:\\new', 'say \"hi\"']\n");
+
+    options.syntax.quote_style = QuoteStyle::Double;
+    let output = format_toml(source, options);
+    assert_eq!(output, "k = [\"text\", 'C:\\new', 'say \"hi\"']\n");
+
+    options.syntax.quote_style = QuoteStyle::Single;
+    let output = format_toml("\"k\"=[\"text\",\"line\\nbreak\",\"I'm\"]", options);
+    assert_eq!(output, "'k' = ['text', \"line\\nbreak\", \"I'm\"]\n");
+
+    options.syntax.collection_layout = CollectionLayout::Auto;
+    options.syntax.bracket_spacing = false;
+    let output = format_toml("x=[\n{a=1,b=2},\n3\n]", options);
+    assert_eq!(output, "x = [{a = 1, b = 2}, 3]\n");
+
+    let output = format_toml("x=[[1,2],]", options);
+    assert_eq!(output, "x = [\n  [1, 2],\n]\n");
+
+    options.syntax.comment_style = CommentStyle::Spaced;
+    options.syntax.trailing_comment_spaces = 2;
+    let output = format_toml("#:schema example\nx=[1,#one\n2]", options);
+    assert_eq!(output, "#:schema example\nx = [\n  1,  # one\n  2\n]\n");
+
+    options.syntax.date_time_delimiter = DateTimeDelimiter::T;
+    let output = format_toml("d=1979-05-27 07:32:00.12-07:00", options);
+    assert_eq!(output, "d = 1979-05-27T07:32:00.12-07:00\n");
+
+    options.syntax.separate_tables = true;
+    let output = format_toml("[a]\n[a.b]\n['a.b']\n# title\n[b]", options);
+    assert_eq!(output, "[a]\n[a.b]\n\n['a.b']\n\n# title\n[b]\n");
+}
+
+#[test]
+fn toml_table_comments() {
+    use swc_next_formatter::toml::FormatOptions;
+
+    let mut options = FormatOptions::default();
+    let source = "x=1\n# first\n  # second\n[[items]]";
+    let output = format_toml(source, options);
+    assert_eq!(output, "x = 1\n# first\n# second\n[[items]]\n");
+
+    options.syntax.separate_tables = true;
+    let output = format_toml(source, options);
+    assert_eq!(output, "x = 1\n\n# first\n# second\n[[items]]\n");
+
+    let output = format_toml("[a]\n# child\n[a.b]", options);
+    assert_eq!(output, "[a]\n\n# child\n[a.b]\n");
+
+    let output = format_toml("x=1\n# previous\n\n[b]", options);
+    assert_eq!(output, "x = 1\n# previous\n\n[b]\n");
+
+    let output = format_toml("# title\n[a]\n# key\nx=1\n# end", options);
+    assert_eq!(output, "# title\n[a]\n# key\nx = 1\n# end\n");
+
+    let output = format_toml("x=1\n# prettier-ignore\n[ raw ]", options);
+    assert_eq!(output, "x = 1\n\n# prettier-ignore\n[ raw ]\n");
+}
+
+#[test]
+fn toml_ranges() {
+    use swc_next_formatter::toml::{FormatOptions, format_range};
+
+    let mut options = FormatOptions::default();
+    let source = "[ pkg ]\n  name={key='图'} # tail\nnext=1";
+    let edit = format_range(source, text_range(source, "图"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.original_text(source), "  name={key='图'} # tail");
+    assert_eq!(
+        apply_edit(source, edit),
+        "[ pkg ]\nname = { key = '图' } # tail\nnext=1"
+    );
+
+    let at = text_range(source, "图").start;
+    assert!(format_range(source, at..at + 1, options).is_err());
+    assert!(format_range(source, at..at, options).unwrap().is_none());
+
+    let source = "x=1\n\nz=3";
+    let edit = format_range(source, 3..5, options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "a=2\ntext='''a\n  b'''\nz=3";
+    let edit = format_range(source, text_range(source, "  "), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, "text = '''a\n  b'''");
+
+    let source = "\u{feff}a=1\nb=2";
+    let edit = format_range(source, 0..source.len() as u32, options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.replacement, format_toml(source, options));
+
+    options.syntax.separate_tables = true;
+    let source = "x=1\n  # title\n[ pkg ]\ny=2";
+    let range = text_range(source, "x=1\n  # title\n[ pkg ]");
+    let edit = format_range(source, range, options).unwrap().unwrap();
+    assert_eq!(apply_edit(source, edit), "x = 1\n\n# title\n[pkg]\ny=2");
+
+    let range = text_range(source, "# title");
+    let edit = format_range(source, range, options).unwrap().unwrap();
+    assert_eq!(edit.original_text(source), "  # title");
+    assert_eq!(apply_edit(source, edit), "x=1\n# title\n[ pkg ]\ny=2");
+}
+
+#[test]
+fn toml_errors() {
+    use swc_next_formatter::toml::{FormatOptions, format, format_range};
+
+    let options = FormatOptions::default();
+    let source = "ok=1\nbad=[1 2]";
+    let error = format(source, options).unwrap_err();
+    let at = text_range(source, "2").start;
+    assert_eq!(error.span, (at..at).into());
+    assert!(format_range(source, 0..2, options).is_err());
+
+    let error = format("k=\"\\q\"", options).unwrap_err();
+    assert_eq!(error.span, (3..5).into());
+
+    let error = format("x=[1", options).unwrap_err();
+    assert_eq!(error.span, (4..4).into());
+
+    let output = format_toml("a=1\n\"a\"=2", options);
+    assert_eq!(output, "a = 1\n\"a\" = 2\n");
+}
+
+#[test]
+fn embedded_toml() {
+    use swc_next_formatter::{markdown, markup};
+
+    let mut options = markdown::FormatOptions::default();
+    let source = "+++\ntitle='Home'\n+++\n\n```toml\nx=[1,2] # tail\n```\n";
+    let output = markdown::format(source, options).unwrap();
+    assert_eq!(
+        output,
+        "+++\ntitle = 'Home'\n+++\n\n```toml\nx = [1, 2] # tail\n```\n"
+    );
+
+    options.embedded.enabled = false;
+    assert_eq!(markdown::format(source, options).unwrap(), source);
+
+    let source = "```toml\nx= [\n```\n";
+    let output = markdown::format(source, Default::default()).unwrap();
+    assert_eq!(output, source);
+
+    let source = "+++\ntitle='Home'\n+++\n<p>x</p>";
+    let output = markup::format(source, Default::default()).unwrap();
+    assert_eq!(output, "+++\ntitle = 'Home'\n+++\n\n<p>x</p>\n");
 }
 
 fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -> String {

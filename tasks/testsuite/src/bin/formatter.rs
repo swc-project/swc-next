@@ -5,7 +5,7 @@ use testsuite::{
     formatter::{
         ConformanceOutput, JAVASCRIPT, TYPESCRIPT, run_conformance, run_graphql_conformance,
         run_json_conformance, run_markdown_conformance, run_markup_conformance,
-        run_yaml_conformance,
+        run_toml_conformance, run_yaml_conformance,
     },
     util::crate_root,
 };
@@ -46,6 +46,9 @@ struct Args {
     /// Run both the formatting and printer suites from prettier-plugin-svelte.
     #[arg(long)]
     svelte: bool,
+    /// Compare whole documents with prettier-plugin-toml.
+    #[arg(long)]
+    toml: bool,
     /// Run the YAML conformance suite.
     #[arg(long)]
     yaml: bool,
@@ -86,6 +89,9 @@ fn main() -> ExitCode {
         if all || args.markup || enabled {
             failed |= update_report(language, run_markup_conformance(language));
         }
+    }
+    if all || args.toml {
+        failed |= update_report("toml", run_toml_conformance());
     }
     if all || args.yaml {
         failed |= update_report("yaml", run_yaml_conformance());

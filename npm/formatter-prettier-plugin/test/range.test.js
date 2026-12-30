@@ -7,6 +7,7 @@ import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as json from "@swc-next/formatter-prettier-plugin/json";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
 import * as markup from "@swc-next/formatter-prettier-plugin/markup";
+import * as toml from "@swc-next/formatter-prettier-plugin/toml";
 import * as yaml from "@swc-next/formatter-prettier-plugin/yaml";
 
 test("all parsers synchronously wrap the source for both full and partial input", () => {
@@ -18,6 +19,7 @@ test("all parsers synchronously wrap the source for both full and partial input"
     json,
     markdown,
     markup,
+    toml,
     yaml,
   ]) {
     for (const parser of Object.values(plugin.parsers)) {
@@ -89,5 +91,6 @@ test("native document producers leave width and indentation to the printer", asy
   await check("json", "[1,2]");
   await check("markdown", "#  Hello");
   await check("markup", "<p>hello</p>");
+  await check("toml", "x=1");
   await check("yaml", "x:   1");
 });

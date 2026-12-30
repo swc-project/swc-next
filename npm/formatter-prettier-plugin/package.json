@@ -40,6 +40,14 @@
       "types": "./dist/json/native.d.ts",
       "import": "./dist/json/native.js"
     },
+    "./toml": {
+      "types": "./dist/toml/index.d.ts",
+      "import": "./dist/toml/index.js"
+    },
+    "./toml/native": {
+      "types": "./dist/toml/native.d.ts",
+      "import": "./dist/toml/native.js"
+    },
     "./yaml": {
       "types": "./dist/yaml/index.d.ts",
       "import": "./dist/yaml/index.js"
@@ -84,6 +92,8 @@
     "dist/markdown/index.js",
     "dist/markup/index.d.ts",
     "dist/markup/native.d.ts",
+    "dist/toml/index.d.ts",
+    "dist/toml/native.d.ts",
     "dist/yaml/index.d.ts",
     "dist/yaml/native.d.ts"
   ],
@@ -96,7 +106,7 @@
       "optional": true
     }
   },
-  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, YAML, HTML, Vue, Angular, Astro, Svelte, and XML formatting through SWC and Prettier",
+  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, CSS, SCSS, Less, GraphQL, Markdown, MDX, TOML, YAML, HTML, Vue, Angular, Astro, Svelte, and XML formatting through SWC and Prettier",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swc-project/swc-next.git",

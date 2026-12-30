@@ -124,6 +124,12 @@ export declare function formatMarkupDocBufferSync(source: string, dialect: numbe
 /** Produces a selected markup document with its actual UTF-16 bounds. */
 export declare function formatMarkupRangeDocBufferSync(source: string, dialect: number, whitespace: number, indentBlocks: boolean, includeEmbeds: boolean, options: Uint8Array, start: number, end: number): Uint8Array
 
+/** Produces a TOML document in source order. */
+export declare function formatTomlDocBufferSync(source: string, singleQuote: boolean, bracketSpacing: boolean): Uint8Array
+
+/** Produces a TOML selection with its actual UTF-16 bounds. */
+export declare function formatTomlRangeDocBufferSync(source: string, singleQuote: boolean, bracketSpacing: boolean, start: number, end: number): Uint8Array
+
 /** Produces a YAML document with space-only indentation. */
 export declare function formatYamlDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array
 

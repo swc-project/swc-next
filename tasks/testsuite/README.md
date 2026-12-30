@@ -43,6 +43,7 @@ suites below. Append `--` followed by one or more flags to restrict the run.
 | `--graphql` | GraphQL files, snippets and selections |
 | `--markdown` | Markdown and MDX, including embedded code |
 | `--markup` | All markup suites, also available as `--html`, `--vue`, `--angular`, `--astro` and `--svelte` |
+| `--toml` | TOML documents from `prettier-plugin-toml` |
 | `--yaml` | YAML streams and snippets |
 
 ### Reading a report
@@ -74,6 +75,7 @@ exercise these hooks in the Prettier host.
 | [Markdown and MDX](snapshots/formatter_prettier_markdown.snap) | Markdown uses Prettier guests for other languages and SWC for nested Markdown. MDX uses SWC for modules, JSX and fences. |
 | HTML, Vue and Angular | Prettier snapshots with SWC's built-in formatters for embedded code. |
 | Astro and Svelte | Input and output pairs from the upstream plugins. The [Svelte printer suite](snapshots/formatter_prettier_svelte-printer.snap) also checks already formatted files. |
+| [TOML](snapshots/formatter_prettier_toml.snap) | Vitest snapshots from `prettier-plugin-toml` with the plugin's layout and quote preferences. The runner checks rejection of the malformed document separately. |
 
 When replacing the Prettier fixtures, run
 `node tasks/testsuite/scripts/prettier-stable.mjs` with the matching
