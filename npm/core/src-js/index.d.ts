@@ -117,15 +117,14 @@ export interface PluginContext extends WalkContext<unknown, Node> {
    */
   referenceOf(node: Node): Reference<Node> | null;
   /**
-   * Look up the binding for a declaration `Identifier` or resolved reference
-   * `Identifier` / `JSXIdentifier`. Returns `null` for unresolved globals,
-   * property names, or newly created nodes.
+   * Look up the binding for a declaration node (`Identifier` / `TSEnumMember`)
+   * or resolved reference (`Identifier` / `JSXIdentifier`). Returns `null` for
+   * unresolved globals, property names, or newly created nodes.
    */
   bindingOf(node: Node): Binding<Node> | null;
   /**
-   * Look up per-declaration metadata for a declaration AST node (e.g. an entry
-   * of `binding.declarations` or `ref.declarations`). Returns `null` for
-   * reference sites, non-declarations, or newly created nodes.
+   * Look up per-declaration metadata for a declaration node (e.g. an entry of
+   * `binding.declarations` or `ref.declarations`), or `null` otherwise.
    */
   declarationOf(node: Node): BindingDeclaration<Node> | null;
 }
@@ -179,7 +178,7 @@ export declare class LoadedWasmPlugin {
  */
 export declare function loadWasmPlugins(plugins: readonly WasmPlugin[]): Promise<LoadedWasmPlugin[]>;
 
-/** Synchronous AST plugin. Each JS plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+/** Synchronous AST plugin. Each JS plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with semantic helpers on `ctx`. */
 export type JsPlugin = PlainJsPlugin | SemanticJsPlugin | LoadedWasmPlugin;
 
 /**
