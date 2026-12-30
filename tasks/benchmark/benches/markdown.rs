@@ -56,16 +56,12 @@ fn bench_documents(c: &mut Criterion) {
         }
 
         c.bench_function(&format!("{name}/markdown/format/{ARCH}"), |b| {
-            b.iter_with_large_drop(|| {
-                let ast = markdown::parse_document(black_box(source));
-                markdown::format_ast(&ast, default_options).unwrap()
-            })
+            b.iter_with_large_drop(|| markdown::format(black_box(source), default_options).unwrap())
         });
         if name == "nix-changelog" {
             c.bench_function(&format!("{name}/markdown/format/prose-wrap/{ARCH}"), |b| {
                 b.iter_with_large_drop(|| {
-                    let ast = markdown::parse_document(black_box(source));
-                    markdown::format_ast(&ast, wrap_options).unwrap()
+                    markdown::format(black_box(source), wrap_options).unwrap()
                 })
             });
         }

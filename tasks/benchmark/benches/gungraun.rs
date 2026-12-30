@@ -42,7 +42,6 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::markdown::{Document, parse_document};
 use swc_next_formatter::{css, graphql, json, markdown, markup, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser as markdown_parser;
@@ -503,16 +502,12 @@ mod formatter_benches {
         graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
     }
 
-    #[library_benchmark(setup = parse_document)]
+    #[library_benchmark]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]
-    pub fn bench_markdown(ast: Document<'static>) -> (Document<'static>, String) {
-        let mut options = markdown::FormatOptions::default();
-        options.embedded.enabled = false;
-        let output = markdown::format_ast(black_box(&ast), options).unwrap();
-        // Let the harness drop the parsed document outside the measurement.
-        (ast, output)
+    pub fn bench_markdown(source: &str) -> String {
+        markdown::format(black_box(source), markdown::FormatOptions::default()).unwrap()
     }
 
     markup_benchmark! {
