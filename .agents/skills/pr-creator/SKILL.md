@@ -41,15 +41,16 @@ description: Use when asked to create a pull request for this repository. Follow
 
 ## Writing the PR description
 
-Write for a human reviewer scanning the PR before reading the diff. Both humans and agents can read the diff directly — explain the problem, the behavior change, and key design decisions rather than narrating the code.
+Write for a human reviewer scanning the PR before reading the diff. Both humans and agents can read the diff directly — explain the problem and show the observable behavior change rather than narrating the code.
 
 - **`Motivation`**: 1–3 short sentences stating the concrete user-facing problem, compatibility constraint, or maintenance goal. Lead with the observable symptom before mentioning the high-level root cause.
-- **`Changes`**: 2–5 short, scannable bullets summarizing what changed at the behavior or design level. Prioritize public API changes, behavior changes, breaking changes, migration notes, and non-obvious trade-offs or limitations.
-- **Show small code examples when they clarify behavior**: For parser, transformer, minifier, formatter, or public API changes, include a minimal, self-contained snippet (typically <= 10 lines) showing the input and before/after output or API usage whenever it makes the change clearer than prose. Include only the options needed to reproduce the behavior.
+- **`Changes`**: Prefer illustrating the behavior change with a minimal, self-contained example (typically <= 10 lines) showing the input and before/after output, diagnostic, or public API usage (include only the options needed to reproduce the behavior). Do not restate what is already obvious from the diff.
+  - Add brief notes below the example only for high-signal context the example and diff do not show — such as breaking changes, migration notes, non-obvious trade-offs/limitations, or verification results CI does not convey (for example, benchmark numbers or conformance pass-count deltas).
+  - If the change is hard to illustrate with a concrete example (such as an internal refactor, performance optimization, CI/tooling update, or docs/config change), fall back to 2–5 short bullets summarizing the high-level changes, design decisions, or impact.
 - **Leave out diff clutter**:
   - Do not list file paths, internal struct/function/field names, or AST node inventories unless they are part of the public API or a non-obvious architectural boundary.
   - Do not enumerate added test files or test cases.
-  - Do not list routine CI commands (`cargo fmt`, `cargo clippy`, `cargo test`). Only mention verification when it adds information CI does not convey — such as benchmark numbers, conformance pass-count deltas, or material limitations.
+  - Do not list routine CI commands (`cargo fmt`, `cargo clippy`, `cargo test`).
   - Do not add extra sections (`Summary`, `Test plan`, `Validation`, etc.) unless the repository template requires them.
 
 Example:
@@ -57,9 +58,12 @@ Example:
 ````markdown
 ## Motivation
 
-With `isolatedModules`, re-exporting a value that is also shadowed by a local type alias was mistakenly stripped as type-only:
+With `isolatedModules`, re-exporting a value that is also shadowed by a local type alias was mistakenly stripped as type-only because import/export elision did not distinguish value and type bindings.
+
+## Changes
 
 ```ts
+// Input (isolatedModules: true)
 export { Foo } from "./foo";
 type Foo = number;
 ```
@@ -69,10 +73,7 @@ type Foo = number;
 // After:  export { Foo } from "./foo";
 ```
 
-## Changes
-
-- Track value and type bindings separately during TypeScript import/export elision so a local type alias does not hide a value re-export.
-- Conformance: `ts_elision` passes `142/150` -> `143/150`.
+Conformance: `ts_elision` passes `142/150` -> `143/150`.
 ````
 
 ## Reference policy
