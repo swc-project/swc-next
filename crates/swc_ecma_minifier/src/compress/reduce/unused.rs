@@ -22,7 +22,6 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, Class, ClassElementData, Expr, ExprData, Function, NodeId, NodeKind,
     NodeKindData, ObjectPropertyKindData, PropertyKeyData, PropertyKind, ScopeId, SymbolId,
@@ -55,6 +54,7 @@ use crate::{
         parameters_end,
         value::skip_parentheses,
     },
+    id_map::IdMap,
     id_set::IdSet,
     mangle_private::has_private_member,
 };
@@ -414,7 +414,7 @@ impl Reduction {
     ) {
         let semantic = context.semantic;
         let mut candidates = IdSet::default();
-        let mut by_receiver = FxHashMap::default();
+        let mut by_receiver = IdMap::default();
         for &(node, assignment) in &declarations.property_writes {
             if let Some(id) = semantic.reference_of(node) {
                 let mut matched = false;

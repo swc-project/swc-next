@@ -30,7 +30,7 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes};
+use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes, id_set::IdSet};
 
 /// Sentinel for a node or symbol that keeps its name, and for an empty list.
 const KEPT: u32 = u32::MAX;
@@ -713,7 +713,7 @@ impl Renames {
         options: &MangleOptions,
         scope_cap: usize,
         alias_reads: Vec<(ScopeId, SymbolId)>,
-        kept: &FxHashSet<SymbolId>,
+        kept: &IdSet<SymbolId>,
     ) -> Self {
         let program = ast.root_program().node_id();
         let mut reserved = Reserved::default();
@@ -1146,7 +1146,7 @@ fn apply_module_references(
 fn local_exports(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
-    kept: &mut FxHashSet<SymbolId>,
+    kept: &mut IdSet<SymbolId>,
 ) -> Vec<(ExportSpecifier, SymbolId)> {
     let mut exports = Vec::new();
     if ast.source_type() != SourceType::Module || ast.is_ts() {
@@ -1630,7 +1630,7 @@ fn collect_and_assign_u16(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
-    kept: &FxHashSet<SymbolId>,
+    kept: &IdSet<SymbolId>,
     mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     is_ts: bool,
@@ -1799,7 +1799,7 @@ fn collect_and_assign_u16(
                 is_kept = true;
             }
         }
-        if !is_kept && has_kept && kept.contains(&id) {
+        if !is_kept && has_kept && kept.contains(id) {
             is_kept = true;
         }
         if !is_kept {
@@ -2363,7 +2363,7 @@ fn collect_and_assign_u32(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
-    kept: &FxHashSet<SymbolId>,
+    kept: &IdSet<SymbolId>,
     mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     reserved: &mut Reserved<'_>,
@@ -3609,7 +3609,7 @@ fn keeps_name(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &MangleOptions,
-    kept: &FxHashSet<SymbolId>,
+    kept: &IdSet<SymbolId>,
     has_kept: bool,
     top_level: bool,
     id: SymbolId,
@@ -3649,7 +3649,7 @@ fn keeps_name(
         .union(SymbolFlags::CATCH_VAR)
         .union(SymbolFlags::PARAMETER)
         .union(SymbolFlags::FUNCTION);
-    (has_kept && kept.contains(&id))
+    (has_kept && kept.contains(id))
         // Linked symbols share one name across scopes.
         || (flags.intersects(LINKABLE_FLAGS) && semantic.linked_symbols(id).nth(1).is_some())
 }
@@ -3661,8 +3661,8 @@ fn named_bindings(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     options: &MangleOptions,
-) -> FxHashSet<SymbolId> {
-    let mut named = FxHashSet::default();
+) -> IdSet<SymbolId> {
+    let mut named = IdSet::default();
     if !options.keep_fn_names && !options.keep_class_names {
         return named;
     }
@@ -3706,7 +3706,9 @@ fn named_bindings(
                 .and_then(|reference| semantic.reference(reference).symbol),
             _ => None,
         };
-        named.extend(symbol);
+        if let Some(symbol) = symbol {
+            named.insert(symbol);
+        }
     }
     named
 }
