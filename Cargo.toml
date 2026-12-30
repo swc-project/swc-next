@@ -157,6 +157,11 @@ opt-level     = 3
 panic         = "abort"
 strip         = "symbols"
 
+# Optimize dependencies outside of hot paths for size.
+[profile.release.package]
+napi       = { opt-level = "s" }
+regex-lite = { opt-level = "s" }
+
 [profile.wasm-release]
 inherits = "release"
 strip    = "symbols"
