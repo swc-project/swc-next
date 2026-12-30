@@ -10,6 +10,9 @@ mod generated {
     mod ast_property;
 }
 mod string_pool;
+mod walk;
+
+pub use walk::{NodeKindSet, NodeVisitor, WalkAction, WalkFilter};
 
 use std::marker::PhantomData;
 

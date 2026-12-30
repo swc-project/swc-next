@@ -11,7 +11,7 @@ use swc_next_ecma_ast::{
     ModuleExportNameData, NodeId, NodeKind, NodeKindData, PropertyKeyData, SetSpan, Span, Stmt,
     StmtData, StringLiteral, SubRange, Traverse, TraverseAction, TraverseCtx, TraverseMut,
     TraverseMutCtx, TraverseMutWith, TraverseWith, VariableDeclarator, VariableKind, Visit,
-    VisitMut, VisitMutWith, VisitWith,
+    VisitMut, VisitMutWith, VisitWith, WalkAction, WalkFilter,
     brand::guard,
     ffi::ast::{BorrowedAst, buffer_size, deserialize_from, serialize_into},
 };
@@ -233,6 +233,65 @@ fn constant_folding() {
         let es = stmt.as_expression_statement(ast).unwrap();
         let num = es.expression(ast).as_numeric_literal(ast).unwrap();
         assert_eq!(num.value(ast), 6.0);
+    });
+}
+
+/// Verifies the entered nodes, skipped subtrees, and early exit of `Ast::walk`.
+///
+/// Represents:
+/// ```js
+/// let x: any = (f(a, [, b]), c);
+/// ```
+#[test]
+fn walk() {
+    const IDENTIFIERS: WalkFilter =
+        WalkFilter::values(&[NodeKind::BindingIdentifier, NodeKind::IdentifierReference]);
+    const WITHOUT_ARRAYS: WalkFilter = IDENTIFIERS.skipping(&[NodeKind::ArrayExpression]);
+    const TYPES: WalkFilter = WalkFilter::values(&[NodeKind::TsAnyKeyword]);
+
+    let allocator = Allocator::new();
+    let mut ctx = AstCtx::new("", &allocator);
+    ctx.with_mut(|ast| {
+        let [f, a, b, c] = ["f", "a", "b", "c"].map(|name| ident_expr(ast, name));
+        let elements = ast.add_sub_range([None, Some(Argument::Expr(b))]);
+        let array = ast.expr_array_expression(DUMMY_SP, elements);
+        let arguments = ast.add_sub_range([Argument::Expr(a), Argument::Expr(array)]);
+        let call = ast.expr_call_expression(DUMMY_SP, f, None, arguments, false);
+        let expressions = ast.add_sub_range([call, c]);
+        let init = ast.expr_sequence_expression(DUMMY_SP, expressions);
+        let name = ast.add_utf8("x");
+        let id = ast.binding_pattern_binding_identifier(DUMMY_SP, name);
+        let any = ast.ts_type_ts_any_keyword(DUMMY_SP);
+        let any = ast.ts_type_annotation(DUMMY_SP, any);
+        let declarator = ast.variable_declarator(DUMMY_SP, id, Some(any), Some(init), false);
+
+        let names = |filter: &WalkFilter, last: &str| {
+            let mut names = Vec::new();
+            let stopped = ast.walk(declarator.node_id(), filter, &mut |node| {
+                let name = match ast.kind_data(node) {
+                    NodeKindData::BindingIdentifier(binding) => binding.name(ast),
+                    NodeKindData::IdentifierReference(reference) => reference.name(ast),
+                    _ => unreachable!(),
+                };
+                names.push(ast.get_utf8(name));
+                if names.last() == Some(&last) {
+                    WalkAction::Stop
+                } else {
+                    WalkAction::Continue
+                }
+            });
+            (names.join(" "), stopped)
+        };
+        assert_eq!(names(&IDENTIFIERS, ""), ("x f a b c".into(), false));
+        assert_eq!(names(&IDENTIFIERS, "a"), ("x f a".into(), true));
+        assert_eq!(names(&WITHOUT_ARRAYS, ""), ("x f a c".into(), false));
+
+        assert!(!ast.walk(declarator.node_id(), &TYPES, &mut |_| WalkAction::Stop));
+
+        let call = call.node_id();
+        let calls = WalkFilter::values(&[NodeKind::CallExpression]);
+        assert!(ast.walk(call, &calls, &mut |_| WalkAction::Stop));
+        assert!(!ast.walk_children(call, &calls, &mut |_| WalkAction::Stop));
     });
 }
 
