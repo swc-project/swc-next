@@ -252,7 +252,7 @@ const ARROW_TRACK_BLOCKED: u8 = 2;
 
 /// Fixed-size 512-bit (one cache line) blocked Bloom filter over `NodeId`s.
 ///
-/// Gates rare `FxHashMap<NodeId, _>` probes (`trimmed_args`, `wrapper_calls`,
+/// Gates rare `IdMap<NodeId, _>` probes (`trimmed_args`, `wrapper_calls`,
 /// `parameters`) with a single L1-resident word load and zero heap allocation.
 #[derive(Default)]
 struct NodeFilter {

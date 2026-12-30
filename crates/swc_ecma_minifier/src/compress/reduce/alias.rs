@@ -25,7 +25,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
     MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
@@ -45,6 +44,7 @@ use crate::{
         parameters_end,
         value::skip_parentheses,
     },
+    id_map::IdMap,
     id_set::IdSet,
     mangle::Renames,
 };
@@ -293,8 +293,8 @@ impl Reduction {
         // Process downstream aliases before upstream aliases (reverse tree order
         // is guaranteed topological because every valid hop requires `reads_follow`).
         crate::compress::sort_by_u32_key(&mut candidates, |a| !a.declarator.extent.start);
-        let mut candidate_by_symbol: FxHashMap<SymbolId, usize> =
-            FxHashMap::with_capacity_and_hasher(candidates.len(), Default::default());
+        let mut candidate_by_symbol: IdMap<SymbolId, usize> =
+            IdMap::with_capacity(candidates.len());
         for (index, cand) in candidates.iter().enumerate() {
             candidate_by_symbol.insert(cand.symbol, index);
         }
@@ -309,7 +309,7 @@ impl Reduction {
         }
 
         let mut resolved_through = IdSet::default();
-        let mut target_read_only: FxHashMap<SymbolId, bool> = FxHashMap::default();
+        let mut target_read_only: IdMap<SymbolId, bool> = IdMap::default();
         let mut surviving_uses: Vec<ReferenceId> = Vec::new();
         let mut hops: Vec<(SymbolId, ReferenceId)> = Vec::with_capacity(MAX_ALIAS_CHAIN);
         let mut bypassed: Vec<SymbolId> = Vec::with_capacity(MAX_ALIAS_CHAIN + 1);
@@ -435,7 +435,7 @@ impl Reduction {
                 for &intermediate in &bypassed[1..=hop_pos] {
                     resolved_through.insert(intermediate);
                 }
-                let entry = self.alias_target_reads.entry(target).or_default();
+                let entry = self.alias_target_reads.get_or_insert_with(target, Vec::new);
                 entry.reserve(surviving_uses.len());
                 self.alias_reads.reserve(surviving_uses.len());
                 for &use_id in &surviving_uses {
@@ -505,7 +505,7 @@ impl Reduction {
         let mut uses: Vec<ReferenceId> = Vec::new();
         let mut aliased: Vec<ReferenceId> = Vec::new();
         let mut inlined_arguments: Option<IdSet<NodeId>> = None;
-        let mut constructors: FxHashMap<NodeId, Option<NodeId>> = FxHashMap::default();
+        let mut constructors: IdMap<NodeId, Option<NodeId>> = IdMap::default();
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             let Some(init) = declarator.init else {
                 continue;
@@ -680,7 +680,7 @@ impl Reduction {
         declarations: &Declarations,
         remaining_inline: &IdSet<SymbolId>,
         wrappers: &IdSet<SymbolId>,
-        target_read_only: &mut FxHashMap<SymbolId, bool>,
+        target_read_only: &mut IdMap<SymbolId, bool>,
         target: SymbolId,
         init_ref: ReferenceId,
         surviving_uses: &[ReferenceId],
@@ -716,7 +716,7 @@ impl Reduction {
         // Check never reassigned across all live uses (cached per target symbol
         // because `resolve_aliases` never modifies `removed_references`).
         if context.not_read_only.contains(target) {
-            let read_only = *target_read_only.entry(target).or_insert_with(|| {
+            let read_only = *target_read_only.get_or_insert_with(target, || {
                 self.live_uses(semantic, target)
                     .all(|id| semantic.reference(id).flags.is_read_only())
             });
@@ -1105,7 +1105,7 @@ fn in_derived_constructor(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     mut scope: ScopeId,
-    constructors: &mut FxHashMap<NodeId, Option<NodeId>>,
+    constructors: &mut IdMap<NodeId, Option<NodeId>>,
 ) -> bool {
     loop {
         let info = semantic.scope(scope);
@@ -1137,7 +1137,7 @@ fn in_derived_constructor(
     if class.super_class(ast).is_none() {
         return false;
     }
-    let constructor = *constructors.entry(class.node_id()).or_insert_with(|| {
+    let constructor = *constructors.get_or_insert_with(class.node_id(), || {
         class.body(ast).body(ast).iter().find_map(|id| {
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method)

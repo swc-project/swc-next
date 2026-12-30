@@ -15,7 +15,7 @@
 
 use std::cell::RefCell;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
     AstUtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
@@ -40,6 +40,7 @@ use super::{
 };
 use crate::{
     dynamic::DynamicScopes,
+    id_map::IdMap,
     id_set::IdSet,
     node_flags::{BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, NodeFlags},
 };
@@ -50,14 +51,14 @@ use crate::{
 pub(super) struct Collapse {
     /// The only read of each binding whose initializer can move into it, by
     /// binding.
-    reads: FxHashMap<NodeId, NodeId>,
+    reads: IdMap<NodeId, NodeId>,
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
-    pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    pairs: IdMap<NodeId, (NodeId, NodeId)>,
     /// The reads of each binding initialized with an object literal whose
     /// initializer can move into the last remaining read once the traversal
     /// removed the others, by binding.
-    groups: FxHashMap<NodeId, Box<[NodeId]>>,
+    groups: IdMap<NodeId, Box<[NodeId]>>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -93,9 +94,9 @@ struct SingleReadWrite {
 /// `collapse_vars`.
 #[derive(Default)]
 pub(super) struct SingleWrites {
-    bindings: FxHashMap<SymbolId, SingleReadWrite>,
-    refs: FxHashMap<NodeId, SymbolId>,
-    reads: FxHashMap<NodeId, SymbolId>,
+    bindings: IdMap<SymbolId, SingleReadWrite>,
+    refs: IdMap<NodeId, SymbolId>,
+    reads: IdMap<NodeId, SymbolId>,
     declarators: IdSet<NodeId>,
 }
 
@@ -264,9 +265,9 @@ impl Collapse {
     /// uninitialized single-read bindings whose final assignment can drop.
     pub(super) fn set_reads(
         &mut self,
-        reads: FxHashMap<NodeId, NodeId>,
-        pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
-        groups: FxHashMap<NodeId, Box<[NodeId]>>,
+        reads: IdMap<NodeId, NodeId>,
+        pairs: IdMap<NodeId, (NodeId, NodeId)>,
+        groups: IdMap<NodeId, Box<[NodeId]>>,
         single_writes: SingleWrites,
         flags: &mut NodeFlags,
     ) {
@@ -479,7 +480,7 @@ enum Target {
 /// always runs it, so one walk finds them all.
 #[derive(Default)]
 pub(super) struct PureReads {
-    reads: FxHashMap<NodeId, (Search, usize)>,
+    reads: IdMap<NodeId, (Search, usize)>,
     /// The indices in `Buffers::pure` of the values that moved.
     moved: Vec<usize>,
 }
@@ -553,7 +554,7 @@ pub(super) struct Buffers {
     exposed_block: bool,
     /// Item indices of uninitialized declarators tracked by `single_writes`
     /// that appeared earlier in this statement list, by declarator node id.
-    uninitialized: FxHashMap<NodeId, usize>,
+    uninitialized: IdMap<NodeId, usize>,
 }
 
 impl Buffers {

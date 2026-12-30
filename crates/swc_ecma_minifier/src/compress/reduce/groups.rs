@@ -19,7 +19,6 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId};
 use swc_next_ecma_semantic::ReferenceId;
 
@@ -27,7 +26,10 @@ use super::{
     Context, Declarations, Reduction, References,
     unused::{Container, UnusedState, members_without_keys},
 };
-use crate::compress::{order::Extent, value::skip_parentheses};
+use crate::{
+    compress::{order::Extent, value::skip_parentheses},
+    id_map::IdMap,
+};
 
 /// No member, edge, or index.
 const NONE: u32 = u32::MAX;
@@ -111,7 +113,7 @@ pub(super) struct GroupSearch {
     pending_deferred_uses: Vec<(u32, ReferenceId, u32)>,
     /// The index in `forward` of the last entry of each use. Built by the
     /// first update, as only updates read it.
-    uses: Option<FxHashMap<ReferenceId, u32>>,
+    uses: Option<IdMap<ReferenceId, u32>>,
     liveness: Liveness,
     /// The variables that may need a scan.
     variables: Vec<u32>,
@@ -492,7 +494,7 @@ impl GroupSearch {
             self.cursors = self.ranges.iter().map(|&(start, _)| start).collect();
         }
         if self.uses.is_none() {
-            let mut uses = FxHashMap::default();
+            let mut uses = IdMap::default();
             uses.reserve(self.forward.len());
             for (index, &(_, id)) in self.forward.iter().enumerate() {
                 uses.insert(id, index as u32);

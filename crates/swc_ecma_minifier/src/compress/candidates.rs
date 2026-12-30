@@ -20,7 +20,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, NodeId, NodeKind, NodeKindData, ScopeId,
@@ -44,6 +43,7 @@ use super::{
 use crate::{
     CompressOptions, MangleOptions,
     dynamic::DynamicScopes,
+    id_map::IdMap,
     id_set::IdSet,
     mangle::Renames,
     mangle_props::PropertyRenames,
@@ -592,7 +592,7 @@ impl TypeofBindings {
 struct TypeofAliases<'a> {
     removed_symbols: &'a IdSet<SymbolId>,
     alias_removed_refs: &'a IdSet<swc_next_ecma_semantic::ReferenceId>,
-    alias_target_reads: &'a FxHashMap<SymbolId, Vec<swc_next_ecma_semantic::ReferenceId>>,
+    alias_target_reads: &'a IdMap<SymbolId, Vec<swc_next_ecma_semantic::ReferenceId>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -768,10 +768,10 @@ pub(super) struct Candidates {
     /// throwing `TypeError` (excludes `const`, `import`, class names, and
     /// named function expressions).
     pub(super) writable_bindings: IdSet<SymbolId>,
-    pub(super) nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
+    pub(super) nullish_rewrites: IdMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
-    pub(super) globals: FxHashMap<NodeId, Constant>,
+    pub(super) globals: IdMap<NodeId, Constant>,
     pub(super) typeofs: TypeofBindings,
     /// Packed per-node analysis flags consolidated into one byte per node.
     pub(super) flags: NodeFlags,
@@ -812,7 +812,7 @@ pub(super) struct Candidates {
     /// Classes that their heritage or computed keys keep; see `reduce::keeps_class`.
     pub(super) kept_classes: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
-    pub(super) inlined: FxHashMap<NodeId, Constant>,
+    pub(super) inlined: IdMap<NodeId, Constant>,
     /// Reads of eliminated `this` aliases that become `this`.
     pub(super) this_reads: IdSet<NodeId>,
     /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from
@@ -820,13 +820,13 @@ pub(super) struct Candidates {
     /// probes in the common case.
     pub(super) has_replaced_members: bool,
     /// The parameters that each function keeps, by function node.
-    pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
+    pub(super) parameters: IdMap<NodeId, parameters::Kept>,
     /// The arguments that each call keeps after trimming unused pure trailing
     /// arguments and middle IIFE arguments, by call node.
-    pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    pub(super) trimmed_args: IdMap<NodeId, parameters::TrimmedArgs>,
     /// Direct calls to trivial local wrapper functions to inline,
     /// by call node.
-    pub(super) wrapper_calls: FxHashMap<NodeId, reduce::WrapperBody>,
+    pub(super) wrapper_calls: IdMap<NodeId, reduce::WrapperBody>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
     /// Local references that write a value which the binding may not hold
@@ -838,7 +838,7 @@ pub(super) struct Candidates {
     /// first branch is kept; see `Reduction::branches`. The traversal
     /// removes the other branch even when it cannot fold the test itself,
     /// because the analysis already counts the reads there as removed.
-    pub(super) branches: FxHashMap<NodeId, bool>,
+    pub(super) branches: IdMap<NodeId, bool>,
     /// Keys of `branches` whose tests have side effects to keep; see
     /// `Reduction::kept_tests`.
     pub(super) kept_tests: IdSet<NodeId>,
@@ -2165,7 +2165,7 @@ impl Candidates {
                 stamp_and_rename_no_order(ast, &semantic, &renames, &scope_info, sym_rules, slice)
             };
             if collect_pure && !reduction.alias_target_reads.is_empty() {
-                for (&sym_id, extra) in &reduction.alias_target_reads {
+                for (&sym_id, extra) in reduction.alias_target_reads.iter() {
                     if sym_rules[sym_id.index()].has_pure() {
                         for &ref_id in extra {
                             slice[semantic.reference(ref_id).node.index()] |= EXPR_PURE_READ;

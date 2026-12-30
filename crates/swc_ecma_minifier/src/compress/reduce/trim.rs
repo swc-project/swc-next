@@ -21,7 +21,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Expr, ExprData, NodeId, NodeKind, SymbolId,
 };
@@ -33,6 +32,7 @@ use crate::{
         effects::may_have_side_effects_with, is_initialized, parameters, parameters_end,
         value::skip_parentheses,
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -76,9 +76,9 @@ struct TrimCall {
 /// Cached preliminary IIFE parameter-trimming results carried from the
 /// pre-move loop into the first post-move iteration when `keep_fargs` is set.
 pub(super) struct PrelimIifeData {
-    pub(super) kept: FxHashMap<NodeId, parameters::Kept>,
+    pub(super) kept: IdMap<NodeId, parameters::Kept>,
     pub(super) undefined: Vec<(NodeId, SymbolId)>,
-    pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    pub(super) trimmed_args: IdMap<NodeId, parameters::TrimmedArgs>,
 }
 
 pub(super) enum PrelimIife {
@@ -462,16 +462,16 @@ impl Reduction {
         declarations: &Declarations,
         prelim: Option<PrelimIifeData>,
         moved_calls: &MovedCalls,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
         shorthand_values: &mut Option<IdSet<NodeId>>,
-    ) -> FxHashMap<NodeId, parameters::Kept> {
+    ) -> IdMap<NodeId, parameters::Kept> {
         let (mut kept, iife_undefined) = match prelim {
             Some(data) => {
                 *trimmed_args = data.trimmed_args;
                 (data.kept, data.undefined)
             }
-            None => (FxHashMap::default(), Vec::new()),
+            None => (IdMap::default(), Vec::new()),
         };
         let moved_undefined = if moved_calls.is_empty() {
             Vec::new()
@@ -526,12 +526,12 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         moved_calls: &MovedCalls,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
         shorthand_values: &mut Option<IdSet<NodeId>>,
-    ) -> FxHashMap<NodeId, parameters::Kept> {
+    ) -> IdMap<NodeId, parameters::Kept> {
         if !context.options.iife_params && context.options.keep_fargs {
-            return FxHashMap::default();
+            return IdMap::default();
         }
         // A function that moves to a call is called immediately.
         let calls = parameters::Calls {
@@ -637,7 +637,7 @@ impl Reduction {
         declarations: &Declarations,
         state: &mut TrimState,
         moved_calls: &MovedCalls,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         let semantic = context.semantic;
@@ -805,7 +805,7 @@ impl Reduction {
         declarations: &Declarations,
         state: &mut TrimState,
         removed_changed: bool,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         let semantic = context.semantic;
@@ -911,7 +911,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         calls: &[parameters::Iife],
         symbols: &[u32],
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         let semantic = context.semantic;
@@ -958,7 +958,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         calls: &MovedCalls,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         self.trim_iifes(
@@ -985,7 +985,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         call: CallExpression,
         needed: usize,
-        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         let call_node = call.node_id();
@@ -1147,7 +1147,7 @@ impl Reduction {
 }
 
 pub(super) fn record_trimmed_len(
-    trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+    trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
     call_node: NodeId,
     kept_len: usize,
 ) {
@@ -1156,21 +1156,17 @@ pub(super) fn record_trimmed_len(
     } else {
         u64::MAX
     };
-    trimmed_args
-        .entry(call_node)
-        .and_modify(|existing| {
-            existing.len = existing.len.min(kept_len);
-            existing.dropped_mask &= mask_limit;
-        })
-        .or_insert(parameters::TrimmedArgs {
-            len: kept_len,
-            dropped_mask: 0,
-        });
+    let trimmed = trimmed_args.get_or_insert_with(call_node, || parameters::TrimmedArgs {
+        len: kept_len,
+        dropped_mask: 0,
+    });
+    trimmed.len = trimmed.len.min(kept_len);
+    trimmed.dropped_mask &= mask_limit;
 }
 
 pub(super) fn merge_trimmed_args(
-    trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
-    prelim: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    trimmed_args: &mut IdMap<NodeId, parameters::TrimmedArgs>,
+    prelim: IdMap<NodeId, parameters::TrimmedArgs>,
 ) {
     for (call_node, entry) in prelim {
         record_trimmed_len(trimmed_args, call_node, entry.len);

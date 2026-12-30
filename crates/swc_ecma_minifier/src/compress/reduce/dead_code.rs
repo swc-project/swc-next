@@ -21,7 +21,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator, CallExpression,
     DeclData, Expr, ExprData, ForStatementInitData, FormalParameterItemData,
@@ -43,6 +42,7 @@ use crate::{
         value::{Value, skip_parentheses},
         values_strict_eq,
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -125,12 +125,12 @@ pub(super) struct BranchCache {
     /// The truthiness of the other logical and conditional expressions and of
     /// the values that functions return, or whether it can still become
     /// constant, so nested groups are not walked again for each operator.
-    truthiness: FxHashMap<NodeId, Result<bool, Undecided>>,
+    truthiness: IdMap<NodeId, Result<bool, Undecided>>,
     /// The functions that return values with no known truthiness.
     unknown_functions: IdSet<SymbolId>,
     /// Non-`Never` results of local functions by symbol, avoiding repeated
     /// `local_function` and `returned_parameter` lookups on repeated calls.
-    known_functions: FxHashMap<SymbolId, CachedFunction>,
+    known_functions: IdMap<SymbolId, CachedFunction>,
     /// Functions currently being inspected in `function_truthiness`, used to
     /// detect recursion without polluting `truthiness`.
     in_progress: [Option<NodeId>; MAX_CALL_CONSTANT_DEPTH as usize],
@@ -297,9 +297,9 @@ impl Reduction {
             never: IdSet::default(),
             mixed: IdSet::default(),
             node_count: ast.node_count(),
-            truthiness: FxHashMap::default(),
+            truthiness: IdMap::default(),
             unknown_functions: IdSet::default(),
-            known_functions: FxHashMap::default(),
+            known_functions: IdMap::default(),
             in_progress: [None; MAX_CALL_CONSTANT_DEPTH as usize],
             call_depth: 0,
             hit_limit: false,
@@ -1734,7 +1734,7 @@ fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
 /// targets it, so it does not count.
 fn always_jumps(
     ast: &Ast<'_>,
-    branches: &FxHashMap<NodeId, bool>,
+    branches: &IdMap<NodeId, bool>,
     branches_set: &IdSet<NodeId>,
     statement: Stmt,
 ) -> bool {

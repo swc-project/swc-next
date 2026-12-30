@@ -18,7 +18,6 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BinaryOperator,
     CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,
@@ -41,6 +40,7 @@ use crate::{
         quoted_length, substitution_length,
         value::{Value, skip_parentheses},
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -58,7 +58,7 @@ pub(super) struct ConstantCalls {
     inlinable_symbols: IdSet<SymbolId>,
     /// Lazily verified `(params, returned_expr)` for symbols in
     /// `inlinable_symbols` that have passed `uses_function_context`.
-    inlinable_functions: FxHashMap<SymbolId, (FormalParameters, Option<Expr>)>,
+    inlinable_functions: IdMap<SymbolId, (FormalParameters, Option<Expr>)>,
     /// Number of `Reduction::record_candidates` already synced into `callees`
     /// and `inlinable_symbols` while `has_record_candidates` is true.
     records_synced: usize,
@@ -818,7 +818,7 @@ impl Reduction {
             ConstantCallsState::Some(Box::new(ConstantCalls {
                 callees,
                 inlinable_symbols,
-                inlinable_functions: FxHashMap::default(),
+                inlinable_functions: IdMap::default(),
                 records_synced,
             }))
         }
@@ -1086,7 +1086,7 @@ impl Reduction {
         params: FormalParameters,
         value: Option<Expr>,
         arg_values: &[Value<'a>],
-        outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        outer: Option<&IdMap<SymbolId, Value<'a>>>,
         depth: u8,
     ) -> Option<Option<Value<'a>>> {
         if params.rest(ast).is_some() {
@@ -1132,7 +1132,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
-        outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        outer: Option<&IdMap<SymbolId, Value<'a>>>,
         depth: u8,
     ) -> Option<Value<'a>> {
         if depth >= MAX_CALL_CONSTANT_DEPTH {
@@ -1151,7 +1151,7 @@ impl Reduction {
         declarations: &Declarations,
         call: CallExpression,
         target: PotentialConstantCall,
-        outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        outer: Option<&IdMap<SymbolId, Value<'a>>>,
         depth: u8,
     ) -> Option<Value<'a>> {
         // Evaluate arguments first so calls with non-constant arguments reject
@@ -1871,7 +1871,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         expr: Expr,
-        params: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        params: Option<&IdMap<SymbolId, Value<'a>>>,
         depth: u8,
     ) -> Option<Value<'a>> {
         let options = context.options;

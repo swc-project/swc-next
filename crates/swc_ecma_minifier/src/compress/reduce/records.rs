@@ -42,6 +42,7 @@ use crate::{
         order::{Extent, TreeOrder},
         value::{Value, skip_parentheses},
     },
+    id_map::IdMap,
     id_set::IdSet,
 };
 
@@ -302,7 +303,7 @@ impl Reduction {
                     );
                 }
                 if !declarations.overflow_declarators.is_empty() {
-                    for (&binding, &declarator) in &declarations.overflow_declarators {
+                    for (&binding, &declarator) in declarations.overflow_declarators.iter() {
                         let Some(declarator) = declarator else {
                             continue;
                         };
@@ -583,7 +584,7 @@ impl Reduction {
 
         // Targeted lazy walk over only the live references' enclosing scopes,
         // pruning subtrees that cannot contain any target reference via `TreeOrder`.
-        let mut target_refs = FxHashMap::default();
+        let mut target_refs = IdMap::default();
         let mut target_positions = Vec::new();
         let mut has_unnumbered = false;
         let mut scopes: Vec<(Extent, NodeId)> = Vec::new();
@@ -892,7 +893,7 @@ struct RecordUseVisitor<'a, 'b> {
     order: &'b TreeOrder,
     record_candidate_reads: &'b IdSet<NodeId>,
     target_positions: &'b [u32],
-    target_refs: &'b FxHashMap<NodeId, (usize, ReferenceId)>,
+    target_refs: &'b IdMap<NodeId, (usize, ReferenceId)>,
     rejected: Vec<Option<ReferenceId>>,
     reads: Vec<Vec<(MemberExpression, ReferenceId)>>,
 }
