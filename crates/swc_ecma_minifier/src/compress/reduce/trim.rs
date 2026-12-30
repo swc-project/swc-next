@@ -23,7 +23,7 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, CallExpression, Expr, ExprData, NodeId, NodeKind, SymbolId, VisitWith,
+    ArgumentData, Ast, CallExpression, Expr, ExprData, NodeId, NodeKind, SymbolId,
 };
 use swc_next_ecma_semantic::{ReferenceId, SymbolFlags};
 
@@ -591,7 +591,7 @@ impl Reduction {
         };
         for &arg in dropped_args {
             if seen_dropped_args.insert(arg.node_id()) {
-                arg.visit_with(&mut finder);
+                finder.visit(arg.node_id());
             }
         }
         if finder.found.is_empty() {

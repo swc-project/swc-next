@@ -15,10 +15,10 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, BreakStatement, CallExpression, Class,
-    ContinueStatement, DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement,
-    Function, GetSpan, IdentifierReference, LogicalOperator, NodeKindData, Stmt, SwitchStatement,
-    VariableDeclaration, VariableKind, Visit, VisitWith, WhileStatement,
+    Ast, BindingIdentifier, BlockStatement, BreakStatement, Class, ContinueStatement,
+    DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement, Function, GetSpan,
+    LogicalOperator, NodeKind, NodeKindData, Stmt, SwitchStatement, VariableDeclaration,
+    VariableKind, Visit, VisitWith, WalkAction, WalkFilter, WhileStatement,
 };
 
 use super::{
@@ -363,44 +363,26 @@ pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> b
     if names.is_empty() {
         return false;
     }
-    let mut finder = Mentions {
-        ast,
-        names,
-        found: false,
-    };
-    for &expression in expressions {
-        expression.visit_with(&mut finder);
-        if finder.found {
-            return true;
-        }
-    }
-    false
-}
-
-struct Mentions<'a, 'b> {
-    ast: &'b Ast<'a>,
-    names: &'b [&'b str],
-    found: bool,
-}
-
-impl<'a> Visit<'a> for Mentions<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        self.found |= crate::dynamic::direct_eval(self.ast, node).is_some();
-        node.visit_children_with(self);
-    }
-
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        let name = self.ast.get_utf8(node.name(self.ast));
-        if self.names.contains(&name) {
-            self.found = true;
-        }
-    }
+    const FILTER: WalkFilter =
+        WalkFilter::values(&[NodeKind::CallExpression, NodeKind::IdentifierReference]);
+    expressions.iter().any(|expression| {
+        ast.walk(expression.node_id(), &FILTER, &mut |node| {
+            let found = match ast.kind_data(node) {
+                NodeKindData::CallExpression(call) => {
+                    crate::dynamic::direct_eval(ast, call).is_some()
+                }
+                NodeKindData::IdentifierReference(reference) => {
+                    names.contains(&ast.get_utf8(reference.name(ast)))
+                }
+                _ => false,
+            };
+            if found {
+                WalkAction::Stop
+            } else {
+                WalkAction::Continue
+            }
+        })
+    })
 }
 
 /// Whether a `continue` in `statement` targets the loop that holds it, or,

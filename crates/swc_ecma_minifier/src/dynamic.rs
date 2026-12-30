@@ -10,7 +10,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
+    Ast, CallExpression, Expr, ExprData, IdentifierReference, NodeKind, NodeKindData, ScopeId,
+    SymbolId, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Semantic,
@@ -70,39 +71,21 @@ impl DynamicScopes {
     #[inline(never)]
     pub(crate) fn collect_eval_calls(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) -> bool {
         let mut found = false;
-        struct EvalVisitor<'a, 'b> {
-            ast: &'b Ast<'a>,
-            semantic: &'b Semantic<'a>,
-            scopes: &'b mut DynamicScopes,
-            found: &'b mut bool,
-        }
-        impl<'a> Visit<'a> for EvalVisitor<'a, '_> {
-            const VISIT_TS_TYPES: bool = false;
-
-            fn ast(&self) -> &Ast<'a> {
-                self.ast
+        const CALLS: WalkFilter = WalkFilter::values(&[NodeKind::CallExpression]);
+        ast.walk(ast.root_program().node_id(), &CALLS, &mut |node| {
+            if let NodeKindData::CallExpression(call) = ast.kind_data(node)
+                && let Some(callee) = direct_eval(ast, call)
+                && let Some(id) = semantic.reference_of(callee.node_id())
+            {
+                let scope_id = semantic.reference(id).scope;
+                let scope = semantic.scope(scope_id);
+                let hoist_target = (!scope.flags.contains(ScopeFlags::STRICT))
+                    .then(|| semantic.scope_hoist_target(scope_id));
+                // Strict eval creates its own environment for declarations.
+                self.mark(semantic, scope_id, hoist_target);
+                found = true;
             }
-
-            fn visit_call_expression(&mut self, call: CallExpression) {
-                if let Some(callee) = direct_eval(self.ast, call)
-                    && let Some(id) = self.semantic.reference_of(callee.node_id())
-                {
-                    let scope_id = self.semantic.reference(id).scope;
-                    let scope = self.semantic.scope(scope_id);
-                    let hoist_target = (!scope.flags.contains(ScopeFlags::STRICT))
-                        .then(|| self.semantic.scope_hoist_target(scope_id));
-                    // Strict eval creates its own environment for declarations.
-                    self.scopes.mark(self.semantic, scope_id, hoist_target);
-                    *self.found = true;
-                }
-                call.visit_children_with(self);
-            }
-        }
-        ast.root_program().visit_with(&mut EvalVisitor {
-            ast,
-            semantic,
-            scopes: self,
-            found: &mut found,
+            WalkAction::Continue
         });
         if found {
             self.propagate_shadowed(semantic);

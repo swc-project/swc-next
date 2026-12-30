@@ -36,9 +36,8 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, ExprData,
-    FormalParameters, IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId,
-    SymbolId, VariableKind, Visit, VisitWith,
+    Ast, AstWtf8, BinaryOperator, CallExpression, Expr, ExprData, FormalParameters, NodeId,
+    NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -573,11 +572,13 @@ impl Reduction {
                 semantic: context.semantic,
                 found: Vec::new(),
             };
-            match ast.kind_data(node) {
-                NodeKindData::IdentifierReference(read) => read.visit_with(&mut finder),
-                NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
-                NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
-                _ => {}
+            if matches!(
+                ast.node_kind(node),
+                NodeKind::IdentifierReference
+                    | NodeKind::CallExpression
+                    | NodeKind::ChainExpression
+            ) {
+                finder.visit(node);
             }
             for id in finder.found {
                 reduction.remove_reference(context, id, &mut ready);
@@ -1148,35 +1149,31 @@ pub(super) struct References<'a, 'b> {
     pub(super) found: Vec<ReferenceId>,
 }
 
-impl<'a> Visit<'a> for References<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
+impl References<'_, '_> {
+    /// Adds the references in `node`.
+    pub(super) fn visit(&mut self, node: NodeId) {
+        const REFERENCES: WalkFilter = WalkFilter::values(&[
+            NodeKind::IdentifierReference,
+            NodeKind::JsxIdentifier,
+            NodeKind::ExportSpecifier,
+        ]);
+        let ast = self.ast;
+        ast.walk(node, &REFERENCES, &mut |node| {
+            self.found.extend(reference_at(ast, self.semantic, node));
+            WalkAction::Skip
+        });
     }
+}
 
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if let Some(id) = self.semantic.reference_of(node.node_id()) {
-            self.found.push(id);
+/// The reference that an identifier or an export specifier makes.
+fn reference_at(ast: &Ast<'_>, semantic: &Semantic<'_>, node: NodeId) -> Option<ReferenceId> {
+    let node = match ast.kind_data(node) {
+        NodeKindData::ExportSpecifier(specifier) => {
+            specifier.local(ast).as_identifier_name(ast)?.node_id()
         }
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        if let Some(id) = self.semantic.reference_of(node.node_id()) {
-            self.found.push(id);
-        }
-    }
-
-    #[inline]
-    fn visit_export_specifier(&mut self, node: ExportSpecifier) {
-        if let Some(local) = node.local(self.ast).as_identifier_name(self.ast)
-            && let Some(id) = self.semantic.reference_of(local.node_id())
-        {
-            self.found.push(id);
-        }
-    }
+        _ => node,
+    };
+    semantic.reference_of(node)
 }
 
 /// Whether `scope` is in a function, a class, or a class static block that

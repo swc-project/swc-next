@@ -18,11 +18,12 @@ use std::cell::RefCell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
-    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    AstUtf8, BinaryOperator, BlockStatement, Class, Expr, ExprData, ForStatementInit,
+    ForStatementInitData, ForStatementLeftData, Function, IdentifierReference, LogicalOperator,
+    MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WalkAction,
+    WalkFilter,
 };
 use swc_next_ecma_semantic::Reference;
 
@@ -3097,40 +3098,10 @@ fn suspends(ast: &Ast<'_>, expr: Expr) -> bool {
     ) {
         return false;
     }
-    let mut finder = Suspends { ast, found: false };
-    expr.visit_with(&mut finder);
-    finder.found
-}
-
-struct Suspends<'a, 'b> {
-    ast: &'b Ast<'a>,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for Suspends<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_function(&mut self, _node: Function) {}
-
-    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
-
-    fn visit_await_expression(&mut self, _node: AwaitExpression) {
-        self.found = true;
-    }
-
-    fn visit_yield_expression(&mut self, _node: YieldExpression) {
-        self.found = true;
-    }
+    const SUSPENSIONS: WalkFilter =
+        WalkFilter::values(&[NodeKind::AwaitExpression, NodeKind::YieldExpression])
+            .skipping(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
+    ast.walk(expr.node_id(), &SUSPENSIONS, &mut |_| WalkAction::Stop)
 }
 
 /// Appends the first `count` statements of `list` to `out`, flattening merged

@@ -24,10 +24,9 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, CallExpression, Class, ClassElementData, Expr, ExprData, Function,
-    IdentifierReference, JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData,
-    PrivateIdentifier, PropertyKeyData, PropertyKind, ScopeId, Stmt, SymbolId, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    ArgumentData, Ast, Class, ClassElementData, Expr, ExprData, Function, NodeId, NodeKind,
+    NodeKindData, ObjectPropertyKindData, PropertyKeyData, PropertyKind, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -566,7 +565,7 @@ impl Reduction {
                 }
                 continue;
             }
-            value.visit_with(&mut finder);
+            finder.visit(value.node_id());
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
                 self.remove_reference(context, id, worklist);
@@ -592,9 +591,9 @@ impl Reduction {
             found: Vec::new(),
         };
         match container {
-            Container::Function(function) => function.visit_with(&mut finder),
+            Container::Function(function) => finder.visit(function.node_id()),
             Container::Declarator(declarator) => {
-                declarator.visit_with(&mut finder);
+                finder.visit(declarator.node_id());
                 // The traversal drops a removed declarator whole, or keeps
                 // the side effects of its initializer without the reads of
                 // local bindings that cannot throw; see `container`.
@@ -623,7 +622,7 @@ impl Reduction {
                     // The traversal drops the keys without side effects.
                     for key in computed_keys(ast, class) {
                         if !may_have_side_effects(ast, key) {
-                            key.visit_with(&mut finder);
+                            finder.visit(key.node_id());
                         }
                     }
                 }
@@ -964,122 +963,62 @@ pub(in crate::compress) fn keeps_class(
     let symbol = class
         .id(ast)
         .and_then(|binding| semantic.symbol_of(binding.node_id()));
-    let mut finder = ClassReads {
-        ast,
-        semantic,
-        symbol,
-        private_names: false,
-        found: false,
+    // Whether `part` reads the name of the class, one of its private names
+    // with `private_names`, or either in a direct `eval`.
+    let reads_class = |part: Expr, private_names: bool| {
+        const FILTER: WalkFilter = WalkFilter::values(&[
+            NodeKind::CallExpression,
+            NodeKind::IdentifierReference,
+            NodeKind::JsxIdentifier,
+            NodeKind::PrivateIdentifier,
+        ]);
+        ast.walk(part.node_id(), &FILTER, &mut |node| {
+            let found = match ast.kind_data(node) {
+                NodeKindData::CallExpression(call) => {
+                    crate::dynamic::direct_eval(ast, call).is_some()
+                }
+                NodeKindData::PrivateIdentifier(_) => private_names,
+                _ => {
+                    symbol.is_some()
+                        && semantic
+                            .reference_of(node)
+                            .is_some_and(|id| semantic.reference(id).symbol == symbol)
+                }
+            };
+            if found {
+                WalkAction::Stop
+            } else {
+                WalkAction::Continue
+            }
+        })
     };
     // The heritage cannot name the private members of the class.
     if symbol.is_some()
         && let Some(heritage) = heritage
+        && reads_class(heritage, false)
     {
-        heritage.visit_with(&mut finder);
+        return true;
     }
     // A key can name only the private members of enclosing classes when the
     // class has none, and these stay in scope.
-    finder.private_names = has_private_member(ast, class.body(ast));
-    for key in computed_keys(ast, class) {
-        key.visit_with(&mut finder);
-    }
-    finder.found
-}
-
-/// Finds the reads in the heritage or the computed keys of a class that
-/// removing the class would leave: of the name of the class, of its private
-/// names with `private_names`, and of either in a direct `eval`.
-struct ClassReads<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    symbol: Option<SymbolId>,
-    private_names: bool,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for ClassReads<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.found {
-            return;
-        }
-        if crate::dynamic::direct_eval(self.ast, node).is_some() {
-            self.found = true;
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found && self.reads_symbol(node.node_id()) {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        if !self.found && self.reads_symbol(node.node_id()) {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_private_identifier(&mut self, _: PrivateIdentifier) {
-        if self.private_names {
-            self.found = true;
-        }
-    }
-}
-
-impl ClassReads<'_, '_> {
-    fn reads_symbol(&self, node: NodeId) -> bool {
-        self.symbol.is_some()
-            && self
-                .semantic
-                .reference_of(node)
-                .is_some_and(|id| self.semantic.reference(id).symbol == self.symbol)
-    }
+    let private_names = has_private_member(ast, class.body(ast));
+    computed_keys(ast, class).any(|key| reads_class(key, private_names))
 }
 
 /// Finds the references in the members of `class`, without the computed
 /// keys, which removing the class keeps; see `effects::computed_keys`.
-pub(super) fn members_without_keys<'a>(
-    ast: &Ast<'a>,
-    class: Class,
-    finder: &mut References<'a, '_>,
-) {
+pub(super) fn members_without_keys(ast: &Ast<'_>, class: Class, finder: &mut References<'_, '_>) {
     for id in class.body(ast).body(ast).iter() {
         match ast.class_element_data(ast.get_node_in_sub_range(id)) {
             ClassElementData::MethodDefinition(method) => {
-                method.value(ast).visit_with(finder);
+                finder.visit(method.value(ast).node_id());
             }
             ClassElementData::PropertyDefinition(property) => {
                 if let Some(value) = property.value(ast) {
-                    value.visit_with(finder);
+                    finder.visit(value.node_id());
                 }
             }
-            ClassElementData::StaticBlock(block) => block.visit_with(finder),
+            ClassElementData::StaticBlock(block) => finder.visit(block.node_id()),
             ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {}
         }
     }
@@ -1103,11 +1042,11 @@ fn unused_listed_object(ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) ->
 ///
 /// With `pure`, the reads that it accepts are dropped too, and are added to
 /// `reads`, so the traversal removes them; see `Reduction::pure_local_read`.
-pub(super) fn dropped_parts<'a>(
-    ast: &Ast<'a>,
+pub(super) fn dropped_parts(
+    ast: &Ast<'_>,
     expr: Expr,
     options: &CompressOptions,
-    finder: &mut References<'a, '_>,
+    finder: &mut References<'_, '_>,
     pure: &dyn Fn(NodeId) -> bool,
     reads: &mut Vec<NodeId>,
 ) {
@@ -1118,7 +1057,9 @@ pub(super) fn dropped_parts<'a>(
                 reads.push(expr.node_id());
             }
         }
-        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
+        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+            finder.visit(expr.node_id())
+        }
         ExprData::Class(class)
             if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
                 && !keeps_class(ast, finder.semantic, class) =>
@@ -1163,7 +1104,7 @@ pub(super) fn dropped_parts<'a>(
                 ExprData::NewExpression(new) => new.callee(ast),
                 _ => unreachable!(),
             };
-            callee.visit_with(finder);
+            finder.visit(callee.node_id());
             for id in arguments.iter() {
                 let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id))
                 else {

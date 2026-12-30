@@ -22,10 +22,9 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, ForStatementLeftData,
-    FormalParameterItemData, FormalParameterPatternData, FormalParameters, NodeId, NodeKind,
-    NodeKindData, ScopeId, SourceType, SymbolId, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, FormalParameterItemData,
+    FormalParameterPatternData, FormalParameters, NodeId, NodeKind, NodeKindData, ScopeId,
+    SourceType, SymbolId, VariableDeclarator, VariableKind, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, Semantic, SymbolFlags, analyze,
@@ -2856,114 +2855,57 @@ fn redeclares_catch_param(
     symbol: SymbolId,
     scope: ScopeId,
 ) -> bool {
-    struct Redeclaration<'a, 'b> {
-        ast: &'b Ast<'a>,
-        name: &'b [u8],
-        /// The functions and classes around the current node, whose `var`
-        /// declarations declare their own bindings.
-        depth: usize,
-        found: bool,
-    }
-    /// Finds a binding of the name, also in a pattern, as `{ a: e }`.
-    struct Binds<'a, 'b> {
-        ast: &'b Ast<'a>,
-        name: &'b [u8],
-        found: bool,
-    }
-    impl<'a> Visit<'a> for Binds<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
-        }
-
-        fn enter_node(&mut self, node: NodeKindData) {
-            if let NodeKindData::BindingIdentifier(binding) = node {
-                self.found |= self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name;
-            }
-        }
-    }
-    impl Redeclaration<'_, '_> {
-        fn declares(&self, declarator: VariableDeclarator) -> bool {
-            let mut binds = Binds {
-                ast: self.ast,
-                name: self.name,
-                found: false,
-            };
-            declarator.id(self.ast).visit_with(&mut binds);
-            binds.found
-        }
-
-        /// Whether `declaration` is a `var` declaration that declares the
-        /// name in a declarator that `writes` accepts.
-        fn declares_in(
-            &self,
-            declaration: VariableDeclaration,
-            writes: impl Fn(VariableDeclarator) -> bool,
-        ) -> bool {
-            self.depth == 0
-                && declaration.kind(self.ast) == VariableKind::Var
-                && declaration.declarators(self.ast).iter().any(|id| {
-                    let declarator = self.ast.get_node_in_sub_range(id);
-                    writes(declarator) && self.declares(declarator)
-                })
-        }
-    }
-    impl<'a> Visit<'a> for Redeclaration<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
-        }
-
-        fn enter_node(&mut self, node: NodeKindData) {
-            let left = match node {
-                NodeKindData::Function(_)
-                | NodeKindData::ArrowFunctionExpression(_)
-                | NodeKindData::Class(_) => {
-                    self.depth += 1;
-                    return;
-                }
-                NodeKindData::VariableDeclaration(declaration) => {
-                    let ast = self.ast;
-                    self.found |=
-                        self.declares_in(declaration, |declarator| declarator.init(ast).is_some());
-                    return;
-                }
-                NodeKindData::ForInStatement(statement) => statement.left(self.ast),
-                NodeKindData::ForOfStatement(statement) => statement.left(self.ast),
-                _ => return,
-            };
-            if let ForStatementLeftData::VariableDeclaration(declaration) =
-                self.ast.for_statement_left_data(left)
-            {
-                self.found |= self.declares_in(declaration, |_| true);
-            }
-        }
-
-        fn leave_node(&mut self, node: NodeKindData) {
-            if matches!(
-                node,
-                NodeKindData::Function(_)
-                    | NodeKindData::ArrowFunctionExpression(_)
-                    | NodeKindData::Class(_)
-            ) {
-                self.depth -= 1;
-            }
-        }
-    }
+    /// A `var` declaration in a nested function or class declares its own
+    /// binding.
+    const DECLARATIONS: WalkFilter = WalkFilter::values(&[
+        NodeKind::VariableDeclaration,
+        NodeKind::ForInStatement,
+        NodeKind::ForOfStatement,
+    ])
+    .skipping(&[
+        NodeKind::Function,
+        NodeKind::ArrowFunctionExpression,
+        NodeKind::Class,
+    ]);
+    const BINDINGS: WalkFilter = WalkFilter::values(&[NodeKind::BindingIdentifier]);
 
     let clause = semantic.scope(scope).node;
     let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {
         return true;
     };
-    let name = ast.get_wtf8(semantic.symbol_name(symbol));
-    let mut finder = Redeclaration {
-        ast,
-        name: name.as_bytes(),
-        depth: 0,
-        found: false,
+    let name = ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes();
+    // Whether `declarator` binds the name, also in a pattern, as `{ a: e }`.
+    let binds = |declarator: VariableDeclarator| {
+        ast.walk(
+            declarator.id(ast).node_id(),
+            &BINDINGS,
+            &mut |node| match ast.kind_data(node) {
+                NodeKindData::BindingIdentifier(binding)
+                    if ast.get_utf8(binding.name(ast)).as_bytes() == name =>
+                {
+                    WalkAction::Stop
+                }
+                _ => WalkAction::Continue,
+            },
+        )
     };
-    clause.body(ast).visit_with(&mut finder);
-    finder.found
+    ast.walk(clause.body(ast).node_id(), &DECLARATIONS, &mut |node| {
+        let left = match ast.kind_data(node) {
+            NodeKindData::ForInStatement(statement) => Some(statement.left(ast)),
+            NodeKindData::ForOfStatement(statement) => Some(statement.left(ast)),
+            _ => None,
+        };
+        // The declaration of a loop writes the name without an initializer.
+        let declaration = left.map_or(node, |left| left.node_id());
+        if let NodeKindData::VariableDeclaration(declaration) = ast.kind_data(declaration)
+            && declaration.kind(ast) == VariableKind::Var
+            && declaration.declarators(ast).iter().any(|id| {
+                let declarator = ast.get_node_in_sub_range(id);
+                (left.is_some() || declarator.init(ast).is_some()) && binds(declarator)
+            })
+        {
+            return WalkAction::Stop;
+        }
+        WalkAction::Continue
+    })
 }

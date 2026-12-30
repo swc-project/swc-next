@@ -17,8 +17,8 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingPatternData,
     CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterKind,
-    FormalParameterPatternData, FormalParameters, FunctionBody, FunctionType, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
+    FormalParameterPatternData, FormalParameters, FunctionBody, FunctionType, NodeId, NodeKind,
+    NodeKindData, SymbolId, WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic};
 
@@ -158,18 +158,25 @@ fn overwritten_first(
     {
         return false;
     }
-    let mut refers = Refers {
-        ast,
-        semantic,
-        symbol: var,
-        found: false,
+    const REFERENCES: WalkFilter =
+        WalkFilter::values(&[NodeKind::IdentifierReference, NodeKind::JsxIdentifier]);
+    let refers = |node: NodeId| {
+        ast.walk(node, &REFERENCES, &mut |node| {
+            if semantic
+                .reference_of(node)
+                .is_some_and(|id| semantic.reference(id).symbol == Some(var))
+            {
+                WalkAction::Stop
+            } else {
+                WalkAction::Continue
+            }
+        })
     };
     for id in body.body(ast).iter() {
         let statement = ast.get_node_in_sub_range(id);
         let NodeKindData::VariableDeclaration(declaration) = ast.kind_data(statement.node_id())
         else {
-            statement.visit_with(&mut refers);
-            if refers.found {
+            if refers(statement.node_id()) {
                 return false;
             }
             continue;
@@ -181,46 +188,14 @@ fn overwritten_first(
                 && semantic.symbol_of(binding.node_id()) == Some(var)
                 && let Some(init) = declarator.init(ast)
             {
-                init.visit_with(&mut refers);
-                return !refers.found;
+                return !refers(init.node_id());
             }
-            declarator.visit_with(&mut refers);
-            if refers.found {
+            if refers(declarator.node_id()) {
                 return false;
             }
         }
     }
     false
-}
-
-/// Finds a reference to `symbol`.
-struct Refers<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    symbol: SymbolId,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for Refers<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
-        self.found |= self
-            .semantic
-            .reference_of(reference.node_id())
-            .is_some_and(|id| self.semantic.reference(id).symbol == Some(self.symbol));
-    }
-
-    fn visit_jsx_identifier(&mut self, reference: JsxIdentifier) {
-        self.found |= self
-            .semantic
-            .reference_of(reference.node_id())
-            .is_some_and(|id| self.semantic.reference(id).symbol == Some(self.symbol));
-    }
 }
 
 /// The symbols of the parameters of a function, read once so that later
@@ -892,46 +867,25 @@ impl Context<'_, '_> {
         }
         let extent = self.order.extent(function);
         if (extent.end - extent.start) as usize * 8 < ast.node_count() {
-            struct ShorthandReads<'a, 'b> {
-                ast: &'b Ast<'a>,
-                semantic: &'b Semantic<'a>,
-                uses: &'b [ReferenceId],
-                count: usize,
+            const PROPERTIES: WalkFilter = WalkFilter::values(&[NodeKind::ObjectProperty]);
+            if !matches!(
+                ast.node_kind(function),
+                NodeKind::Function | NodeKind::ArrowFunctionExpression
+            ) {
+                return 0;
             }
-            impl<'a> Visit<'a> for ShorthandReads<'a, '_> {
-                const VISIT_TS_TYPES: bool = false;
-
-                fn ast(&self) -> &Ast<'a> {
-                    self.ast
+            let mut count = 0;
+            ast.walk(function, &PROPERTIES, &mut |node| {
+                if let NodeKindData::ObjectProperty(property) = ast.kind_data(node)
+                    && property.shorthand(ast)
+                {
+                    let value = property.value(ast).node_id();
+                    count +=
+                        usize::from(uses.iter().any(|&id| semantic.reference(id).node == value));
                 }
-
-                #[inline]
-                fn visit_object_property(&mut self, property: ObjectProperty) {
-                    if property.shorthand(self.ast) {
-                        let value = property.value(self.ast).node_id();
-                        if self
-                            .uses
-                            .iter()
-                            .any(|&id| self.semantic.reference(id).node == value)
-                        {
-                            self.count += 1;
-                        }
-                    }
-                    property.visit_children_with(self);
-                }
-            }
-            let mut finder = ShorthandReads {
-                ast,
-                semantic,
-                uses,
-                count: 0,
-            };
-            match ast.kind_data(function) {
-                NodeKindData::Function(f) => f.visit_with(&mut finder),
-                NodeKindData::ArrowFunctionExpression(a) => a.visit_with(&mut finder),
-                _ => return 0,
-            }
-            return finder.count * (name + 1);
+                WalkAction::Continue
+            });
+            return count * (name + 1);
         }
         // Few huge functions get here, so shorthand properties are found when
         // first needed.

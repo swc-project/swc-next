@@ -21,7 +21,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, Comment, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, Comment, ExprData, NewExpression, NodeId, NodeKind, NodeKindData,
+    NodeVisitor, Span, WalkAction, WalkFilter,
 };
 
 #[inline]
@@ -57,7 +58,11 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         candidates: FxHashMap::default(),
         chained: FxHashSet::default(),
     };
-    calls.visit_program(ast.root_program());
+    ast.walk(
+        ast.root_program().node_id(),
+        &PureCandidates::FILTER,
+        &mut calls,
+    );
     let candidates = calls.candidates;
     let mut marked = Vec::new();
     // An annotation applies to the first code after it, past white space
@@ -178,16 +183,18 @@ struct PureCandidates<'a, 'b> {
     chained: FxHashSet<NodeId>,
 }
 
-impl<'a> Visit<'a> for PureCandidates<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
+impl PureCandidates<'_, '_> {
+    const FILTER: WalkFilter = WalkFilter::values(&[
+        NodeKind::ChainExpression,
+        NodeKind::CallExpression,
+        NodeKind::NewExpression,
+    ]);
+}
 
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
+impl NodeVisitor for PureCandidates<'_, '_> {
+    fn enter(&mut self, node: NodeId) -> WalkAction {
         let ast = self.ast;
-        match node {
+        match ast.kind_data(node) {
             NodeKindData::ChainExpression(chain) => {
                 let mut expr = chain.expression(ast);
                 // The calls that no `?.` comes before yet.
@@ -222,6 +229,7 @@ impl<'a> Visit<'a> for PureCandidates<'a, '_> {
             }
             _ => {}
         }
+        WalkAction::Continue
     }
 }
 
