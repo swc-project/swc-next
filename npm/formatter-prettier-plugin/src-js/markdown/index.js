@@ -4,8 +4,10 @@ import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
 import { getRangeNodes, requestedRange, sourceParser } from "../range.js";
 import { decodeDoc } from "../decode.js";
-import { formatMarkdownDocBuffer } from "./format.js";
+import { embedBlock } from "./fences.js";
+import { decodeEmbeddedBlocks, formatMarkdownDocBuffer } from "./format.js";
 
+const markdownBlocks = { decode: decodeEmbeddedBlocks, embed: embedBlock };
 const astFormat = "SWCFMT_MARKDOWN";
 
 function printMarkdown(node, options, textToDoc) {
@@ -29,7 +31,15 @@ function printMarkdown(node, options, textToDoc) {
   // Range buffers append the bounds after the embed labels.
   const range =
     requested && decodeRangeRecord(labelData.splice(-1), source.length);
-  return printWithEmbeds(doc, labelData, source, options, textToDoc, range);
+  return printWithEmbeds(
+    doc,
+    labelData,
+    source,
+    options,
+    textToDoc,
+    range,
+    markdownBlocks,
+  );
 }
 
 export const languages = [

@@ -1,7 +1,7 @@
 import { utils } from "prettier/doc";
-import { decodeEmbeddedBlocks } from "./markdown/format.js";
-import { embedBlock } from "./markdown/fences.js";
-import { applyRange, requestedRange } from "./range.js";
+import { decodeBlocks } from "./embedded-records.js";
+import { embedFrontMatter } from "./front-matter-printer.js";
+import { applyRange } from "./range.js";
 
 const maxEmbedDepth = 8;
 export function embedsEnabled(options) {
@@ -11,27 +11,6 @@ export function embedsEnabled(options) {
   );
 }
 
-// Only whole files can have a deferred header. Rust validates the complete
-// header and supplies its original text as the label's fallback.
-export function frontMatterPrinter(render) {
-  return {
-    embed({ node }, options) {
-      if (
-        options[requestedRange] ||
-        options.__swcCssTemplate ||
-        options.__swcMarkupTemplate
-      )
-        return;
-      if (!node.source.startsWith("---") && !node.source.startsWith("+++"))
-        return;
-      return (textToDoc) => render(node, options, textToDoc);
-    },
-    print({ node }, options) {
-      return render(node, options);
-    },
-  };
-}
-
 export function printWithEmbeds(
   doc,
   labelData,
@@ -39,21 +18,25 @@ export function printWithEmbeds(
   options,
   textToDoc,
   range,
+  handlers,
 ) {
   if (!textToDoc || !labelData.length) return applyRange(doc, range, options);
+  const decode = handlers?.decode ?? decodeBlocks;
   return substitute(
     doc,
     range,
-    decodeEmbeddedBlocks(labelData, source),
+    decode(labelData, source),
     options,
     textToDoc,
+    handlers?.embed,
   );
 }
 
-async function substitute(doc, range, embeds, options, textToDoc) {
+async function substitute(doc, range, embeds, options, textToDoc, embedBlock) {
   const embedded = [];
   for (const block of embeds) {
-    embedded.push(await embedBlock(block, options, textToDoc));
+    const embed = "opening" in block ? embedFrontMatter : embedBlock;
+    embedded.push(await embed(block, options, textToDoc));
   }
   if (embedded.every((part) => part === undefined))
     return applyRange(doc, range, options);

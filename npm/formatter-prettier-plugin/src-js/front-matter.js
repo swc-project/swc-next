@@ -1,3 +1,14 @@
+export function hasFrontMatterPrefix(source) {
+  return source.startsWith("---") || source.startsWith("+++");
+}
+
+export function acceptsDocumentEnd(delimiter, language) {
+  return (
+    delimiter === "---" &&
+    (!language || language === "yaml" || language === "yml")
+  );
+}
+
 // Mirror the shared front matter delimiters. Only YAML accepts a document end
 // marker in place of a second opening delimiter.
 export function frontMatterCloser(opening) {
@@ -6,7 +17,7 @@ export function frontMatterCloser(opening) {
   if (!/^[\w-]*$/u.test(language)) return;
   if (delimiter === "+++") return /^\+\+\+[ \t]*$/u;
   if (delimiter === "---") {
-    return !language || language === "yaml" || language === "yml"
+    return acceptsDocumentEnd(delimiter, language)
       ? /^(?:---|\.\.\.)[ \t]*$/u
       : /^---[ \t]*$/u;
   }

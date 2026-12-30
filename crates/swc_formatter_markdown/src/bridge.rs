@@ -20,7 +20,7 @@ pub struct DeferredBlock<'a> {
     pub fence: Option<FenceLayout<'a>>,
 }
 
-/// Front matter uses the same block record in Markdown, HTML and CSS.
+/// Adapt the host's front matter request to a deferred Markdown block.
 pub fn deferred_front_matter(
     slot: FrontMatterSlot<'_>,
     start: u32,
@@ -34,7 +34,7 @@ pub fn deferred_front_matter(
             start,
             end,
             language: header.language().to_owned(),
-            opening: format!("{}{}", header.delimiter, header.tag),
+            opening: header.opening().into_owned(),
             closing: header.closing.to_owned(),
             body: header.document().into_owned(),
         },

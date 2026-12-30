@@ -1,12 +1,9 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as htmlOptions } from "prettier/plugins/html";
 import { decodeDoc } from "../decode.js";
-import {
-  embedsEnabled,
-  frontMatterPrinter,
-  printWithEmbeds,
-} from "../embedded.js";
+import { embedsEnabled, printWithEmbeds } from "../embedded.js";
 import { options as jsOptions, toDocConfig } from "../javascript/options.js";
+import { frontMatterPrinter } from "../front-matter-printer.js";
 import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
 import {

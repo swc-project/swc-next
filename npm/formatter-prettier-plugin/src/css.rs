@@ -36,7 +36,7 @@ pub fn format_css_doc_buffer_sync(
         )
     };
     match result {
-        Ok(writer) => crate::encode_with_front_matter(&session, &source, writer, slot),
+        Ok(writer) => crate::embedded::encode_with_front_matter(&source, writer, slot),
         Err(error) => Ok(parse_error(error)),
     }
 }

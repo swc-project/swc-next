@@ -76,18 +76,6 @@ fn stylesheet<const EXTENDED: bool, const POSTCSS: bool, E>(
         condition_checked_until: None,
     };
     parser.start(S::Stylesheet)?;
-    // A front matter header can otherwise be mistaken for a long selector
-    // ending at the first rule block. Leave it to the embedding language.
-    if EXTENDED
-        && source
-            .strip_prefix('\u{feff}')
-            .unwrap_or(source)
-            .strip_prefix("---")
-            .is_some_and(|tail| tail.starts_with(['\n', '\r']))
-    {
-        parser.eat(K::Bom)?;
-        parser.error(Error::Unexpected)?;
-    }
     parser.items(body)?;
     parser.end(S::Stylesheet)
 }

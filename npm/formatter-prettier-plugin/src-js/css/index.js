@@ -1,11 +1,9 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
-import {
-  embedsEnabled,
-  frontMatterPrinter,
-  printWithEmbeds,
-} from "../embedded.js";
+import { embedsEnabled, printWithEmbeds } from "../embedded.js";
+import { frontMatterPrinter } from "../front-matter-printer.js";
+import { frontMatterCloser, hasFrontMatterPrefix } from "../front-matter.js";
 import { getBinding } from "../load-binding.js";
 import { parserPragmas, pragmaInserter } from "../pragma.js";
 import {
@@ -16,7 +14,6 @@ import {
 } from "../range.js";
 import { withLocation } from "../result.js";
 import { formatCssDoc } from "./format.js";
-import { frontMatterCloser } from "../markdown/front-matter.js";
 
 const astFormat = "SWCFMT_CSS";
 
@@ -51,7 +48,7 @@ const insertCssPragma = pragmaInserter("postcss");
 
 // A stylesheet may begin with @charset after its host removes front matter.
 function bodyStart(source) {
-  if (!source.startsWith("---") && !source.startsWith("+++")) return 0;
+  if (!hasFrontMatterPrefix(source)) return 0;
   const end = source.search(/[\r\n]/u);
   if (end < 0) return 0;
   const pattern = frontMatterCloser(source.slice(0, end));

@@ -63,15 +63,12 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let start = block.span().start;
-        let header = FrontMatter {
-            raw: self.text(start..matter.closing.end),
-            delimiter: self.text(matter.opening),
-            tag: self
-                .text(matter.opening.end..block.lines[0].content.end)
-                .trim(),
-            body: self.text(matter.body),
-            closing: self.text(matter.closing),
-        };
+        let header = FrontMatter::from_parts(
+            self.text(start..matter.closing.end),
+            self.text(block.lines[0].content),
+            self.text(matter.body),
+            self.text(matter.closing),
+        );
         let Some(slots) = &mut self.slots else {
             return write_front_matter(writer, self.context, header, None);
         };
