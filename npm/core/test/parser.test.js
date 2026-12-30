@@ -1031,3 +1031,123 @@ test("parseSync semantic declarationOf returns per-declaration metadata", () => 
     assert.equal(semantic.declarationOf(dts.semantic.bindings[0].declarations[0]), null);
   }
 });
+
+test("parseSync module exposes AST nodes for imports, exports, dynamicImports, and importMetas", () => {
+  const source = [
+    'import "side-effect";',
+    'import def, { a, b as c, type T } from "./dep";',
+    'import * as ns from "./ns";',
+    "const helper = 1;",
+    "export const x = 1;",
+    "export function fn() { return import('./dyn-a'); }",
+    "export function fn2(p: string) { return [import(`./dyn-b`), import(p), import.meta.url]; }",
+    "export class Cls { m() { return new.target; } }",
+    "export { helper };",
+    "export {};",
+    'export { p, q as r } from "./re";',
+    'export * from "./star";',
+    'export * as allNs from "./all-ns";',
+    "export default function defaultFn() {}",
+  ].join("\n");
+
+  for (const parse of [parseSync, parseStandalone]) {
+    // Reading `module` before `program` decodes once and shares exact AST nodes.
+    const parsed = parse(source, { lang: "ts", sourceType: "module" });
+    const mod = parsed.module;
+    assert.strictEqual(parsed.module, mod);
+    assert.equal(mod.hasModuleSyntax, true);
+
+    assert.equal(mod.imports.length, 3);
+    assert.strictEqual(mod.imports[0], parsed.program.body[0]);
+    assert.strictEqual(mod.imports[1], parsed.program.body[1]);
+    assert.strictEqual(mod.imports[2], parsed.program.body[2]);
+    assert.deepEqual(
+      mod.imports.map((node) => node.source.value),
+      ["side-effect", "./dep", "./ns"],
+    );
+
+    assert.equal(mod.exports.length, 10);
+    assert.deepEqual(
+      mod.exports.map((node) => node.type),
+      [
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportNamedDeclaration",
+        "ExportAllDeclaration",
+        "ExportAllDeclaration",
+        "ExportDefaultDeclaration",
+      ],
+    );
+    for (let i = 0; i < mod.exports.length; i++) {
+      assert.strictEqual(mod.exports[i], parsed.program.body[i + 4]);
+    }
+
+    assert.equal(mod.dynamicImports.length, 3);
+    assert.deepEqual(
+      mod.dynamicImports.map((node) => [node.type, node.source.type]),
+      [
+        ["ImportExpression", "Literal"],
+        ["ImportExpression", "TemplateLiteral"],
+        ["ImportExpression", "Identifier"],
+      ],
+    );
+    assert.equal(mod.importMetas.length, 1);
+    assert.equal(mod.importMetas[0].type, "MetaProperty");
+    assert.equal(mod.importMetas[0].meta.name, "import");
+    assert.equal(mod.importMetas[0].property.name, "meta");
+  }
+});
+
+test("parseSync module distinguishes hasModuleSyntax and links AST nodes with semantic", () => {
+  for (const parse of [parseSync, parseStandalone]) {
+    // Dynamic import alone does not make a file ESM.
+    const dynOnly = parse('function load() { return import("./a"); }', {
+      lang: "js",
+      sourceType: "script",
+    });
+    assert.equal(dynOnly.module.hasModuleSyntax, false);
+    assert.deepEqual(dynOnly.module.imports, []);
+    assert.deepEqual(dynOnly.module.exports, []);
+    assert.equal(dynOnly.module.dynamicImports.length, 1);
+    assert.equal(dynOnly.module.dynamicImports[0].source.value, "./a");
+
+    // `import.meta` alone counts as module syntax; `new.target` does not.
+    const metaOnly = parse("console.log(import.meta.url);", { lang: "js", sourceType: "module" });
+    assert.equal(metaOnly.module.hasModuleSyntax, true);
+    assert.equal(metaOnly.module.importMetas.length, 1);
+
+    const newTargetOnly = parse("function F() { return new.target; }", {
+      lang: "js",
+      sourceType: "script",
+    });
+    assert.equal(newTargetOnly.module.hasModuleSyntax, false);
+    assert.deepEqual(newTargetOnly.module.importMetas, []);
+
+    // `export {}` still marks the file as having module syntax.
+    const emptyExport = parse("export {};", { lang: "js", sourceType: "module" });
+    assert.equal(emptyExport.module.hasModuleSyntax, true);
+    assert.equal(emptyExport.module.exports.length, 1);
+
+    // Works seamlessly with `semantic: true` in O(1) via shared AST nodes.
+    const withSem = parse(
+      'import { createFn as fn } from "pkg";\nconst v = fn(() => import("./x"));\nexport { v };',
+      { lang: "ts", sourceType: "module", semantic: true },
+    );
+    const impSpec = withSem.module.imports[0].specifiers[0];
+    const impBinding = withSem.semantic.bindingOf(impSpec.local);
+    assert.ok(impBinding);
+    assert.equal(impBinding.name, "fn");
+    assert.equal(impBinding.references.length, 1);
+
+    const expSpec = withSem.module.exports[0].specifiers[0];
+    assert.equal(withSem.semantic.bindingOf(expSpec.local)?.name, "v");
+    assert.equal(
+      withSem.semantic.parentOf(withSem.module.dynamicImports[0])?.type,
+      "ArrowFunctionExpression",
+    );
+  }
+});

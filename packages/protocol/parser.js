@@ -130,6 +130,10 @@ export function decodeWithSemantic(buffer, source, errorRecovery) {
     () => ensureDecoded().diagnostics,
     () => {
       ensureProgramWithSemantic();
+      return decoded.module;
+    },
+    () => {
+      ensureProgramWithSemantic();
       return semantic;
     },
   );

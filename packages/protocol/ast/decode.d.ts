@@ -1,4 +1,5 @@
 import type { Program } from "@swc-next/types";
+import type { ModuleRecord } from "@swc-next/types/module";
 import type { AstRoundtripMetadata } from "./roundtrip.js";
 
 export interface Comment {
@@ -26,6 +27,7 @@ export interface DecodeResult {
   readonly program: Program;
   readonly comments: Comment[];
   readonly diagnostics: Diagnostic[];
+  readonly module: ModuleRecord;
 }
 
 export interface DecodeOptions {

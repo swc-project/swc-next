@@ -1,6 +1,8 @@
 import type { Program } from "@swc-next/types";
+import type { ModuleRecord } from "@swc-next/types/module";
 import type { Semantic } from "@swc-next/types/semantic";
 export type * from "@swc-next/types";
+export type * from "@swc-next/types/module";
 export type * from "@swc-next/types/semantic";
 
 import type { Diagnostic, ParserConfig } from "./binding.js";
@@ -31,6 +33,8 @@ export interface ParseResult {
   readonly comments: Comment[];
   /** Parser diagnostics and, when semanticErrors is enabled, semantic early errors. Decoded lazily. */
   readonly diagnostics: Diagnostic[];
+  /** Syntactic ECMAScript module metadata for the parsed file. Computed lazily. */
+  readonly module: ModuleRecord;
 }
 
 export interface SemanticParseResult extends ParseResult {
