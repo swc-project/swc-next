@@ -23,11 +23,8 @@ export type BindingKind =
   | "namespace"
   | "type";
 
-/** Declaration space a binding or declaration inhabits. */
-export type DeclarationSpace = "value" | "type" | "namespace";
-
 /** Target declaration space accessed by an identifier reference. */
-export type ReferenceSpace = DeclarationSpace | "any";
+export type ReferenceSpace = "value" | "type" | "namespace" | "any";
 
 /** Per-declaration metadata for a single declaration site of a binding. */
 export interface BindingDeclaration<TNode = Node> {
@@ -35,9 +32,19 @@ export interface BindingDeclaration<TNode = Node> {
   readonly node: TNode;
   /** Coarse declaration kind of this specific declaration site. */
   readonly kind: BindingKind;
-  /** Declaration spaces inhabited by this specific declaration site. */
-  readonly spaces: readonly DeclarationSpace[];
-  /** Whether this declaration has no runtime body (ambient `declare` / `.d.ts` declaration, or TypeScript function overload signature). */
+  /** Whether this declaration is visible in value space (including ambient declarations such as `declare const`). */
+  readonly isValue: boolean;
+  /** Whether this declaration is visible in TypeScript type space. */
+  readonly isType: boolean;
+  /** Whether this declaration is visible in TypeScript namespace space. */
+  readonly isNamespace: boolean;
+  /**
+   * Whether this declaration is ambient or declaration-only in the semantic model.
+   *
+   * True for declarations inside `declare` blocks / `.d.ts` files and for
+   * bodyless TypeScript function overload signatures (`TSDeclareFunction`,
+   * even without an explicit `declare` keyword).
+   */
   readonly isAmbient: boolean;
 }
 

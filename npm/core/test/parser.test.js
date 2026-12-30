@@ -971,41 +971,41 @@ test("parseSync semantic declarationOf returns per-declaration metadata", () => 
         assert.ok(decl);
         assert.strictEqual(decl.node, node);
         assert.strictEqual(semantic.declarationOf(node), decl);
-        return [decl.kind, [...decl.spaces], decl.isAmbient];
+        return [decl.kind, decl.isValue, decl.isType, decl.isNamespace, decl.isAmbient];
       });
 
     assert.deepEqual(declsOf("Shape"), [
-      ["const", ["value"], false],
-      ["type", ["type"], false],
-      ["namespace", ["namespace"], false],
+      ["const", true, false, false, false],
+      ["type", false, true, false, false],
+      ["namespace", false, false, true, false],
     ]);
     assert.deepEqual(declsOf("Config"), [
-      ["const", ["value"], true],
-      ["type", ["type"], false],
+      ["const", true, false, false, true],
+      ["type", false, true, false, false],
     ]);
     assert.deepEqual(declsOf("y"), [
-      ["var", ["value"], true],
-      ["var", ["value"], false],
+      ["var", true, false, false, true],
+      ["var", true, false, false, false],
     ]);
     assert.deepEqual(declsOf("ov"), [
-      ["function", ["value"], true],
-      ["function", ["value"], false],
+      ["function", true, false, false, true],
+      ["function", true, false, false, false],
     ]);
-    assert.deepEqual(declsOf("AmbNs"), [["namespace", ["value", "namespace"], true]]);
-    assert.deepEqual(declsOf("AmbEn"), [["enum", ["value", "type", "namespace"], true]]);
-    assert.deepEqual(declsOf("AmbMember"), [["enum", ["value", "type"], true]]);
-    assert.deepEqual(declsOf("k"), [["const", ["value"], true]]);
-    assert.deepEqual(declsOf("g"), [["const", ["value"], true]]);
-    assert.deepEqual(declsOf("a"), [["import", ["value", "type", "namespace"], false]]);
-    assert.deepEqual(declsOf("b"), [["import", ["type", "namespace"], false]]);
-    assert.deepEqual(declsOf("M"), [["namespace", ["value", "namespace"], false]]);
-    assert.deepEqual(declsOf("Alias"), [["import", ["value"], false]]);
-    assert.deepEqual(declsOf("TypeAlias"), [["import", [], false]]);
-    assert.deepEqual(declsOf("Cls"), [["class", ["value", "type"], false]]);
-    assert.deepEqual(declsOf("En"), [["enum", ["value", "type", "namespace"], false]]);
-    assert.deepEqual(declsOf("A"), [["enum", ["value", "type"], false]]);
-    assert.deepEqual(declsOf("p"), [["param", ["value"], false]]);
-    assert.deepEqual(declsOf("err"), [["catch", ["value"], false]]);
+    assert.deepEqual(declsOf("AmbNs"), [["namespace", true, false, true, true]]);
+    assert.deepEqual(declsOf("AmbEn"), [["enum", true, true, true, true]]);
+    assert.deepEqual(declsOf("AmbMember"), [["enum", true, true, false, true]]);
+    assert.deepEqual(declsOf("k"), [["const", true, false, false, true]]);
+    assert.deepEqual(declsOf("g"), [["const", true, false, false, true]]);
+    assert.deepEqual(declsOf("a"), [["import", true, true, true, false]]);
+    assert.deepEqual(declsOf("b"), [["import", false, true, true, false]]);
+    assert.deepEqual(declsOf("M"), [["namespace", true, false, true, false]]);
+    assert.deepEqual(declsOf("Alias"), [["import", true, false, false, false]]);
+    assert.deepEqual(declsOf("TypeAlias"), [["import", false, false, false, false]]);
+    assert.deepEqual(declsOf("Cls"), [["class", true, true, false, false]]);
+    assert.deepEqual(declsOf("En"), [["enum", true, true, true, false]]);
+    assert.deepEqual(declsOf("A"), [["enum", true, true, false, false]]);
+    assert.deepEqual(declsOf("p"), [["param", true, false, false, false]]);
+    assert.deepEqual(declsOf("err"), [["catch", true, false, false, false]]);
 
     // Non-declaration nodes return null.
     const refNode = byName("Shape")?.references[0].node;
@@ -1023,11 +1023,11 @@ test("parseSync semantic declarationOf returns per-declaration metadata", () => 
     const dtsDecl = (name) => {
       const node = dts.semantic.bindings.find((b) => b.name === name)?.declarations[0];
       const decl = dts.semantic.declarationOf(node);
-      return [decl?.kind, [...(decl?.spaces ?? [])], decl?.isAmbient];
+      return [decl?.kind, decl?.isValue, decl?.isType, decl?.isNamespace, decl?.isAmbient];
     };
-    assert.deepEqual(dtsDecl("dx"), ["const", ["value"], true]);
-    assert.deepEqual(dtsDecl("df"), ["function", ["value"], true]);
-    assert.deepEqual(dtsDecl("DT"), ["type", ["type"], true]);
+    assert.deepEqual(dtsDecl("dx"), ["const", true, false, false, true]);
+    assert.deepEqual(dtsDecl("df"), ["function", true, false, false, true]);
+    assert.deepEqual(dtsDecl("DT"), ["type", false, true, false, true]);
     assert.equal(semantic.declarationOf(dts.semantic.bindings[0].declarations[0]), null);
   }
 });

@@ -489,28 +489,6 @@ export class SemanticBuffer {
     return flagsVisibleIn(flags, space);
   }
 
-  /**
-   * Returns a 3-bit space mask for `declId`: bit 0 = value, bit 1 = type, bit 2 = namespace.
-   */
-  declSpaceMask(declId) {
-    const flags = this.declFlags(declId);
-    if (this.tsImportAliasCount !== 0 && (flags & SymbolFlags.IMPORT_EQUALS) !== 0) {
-      const mask = this.tsImportAliasSpaceMask(this.declSymbol(declId));
-      if (mask !== -1) {
-        return (
-          ((mask & TS_SPACE_VALUE) !== 0 ? 1 : 0) |
-          ((mask & TS_SPACE_TYPE) !== 0 ? 2 : 0) |
-          ((mask & TS_SPACE_NAMESPACE) !== 0 ? 4 : 0)
-        );
-      }
-    }
-    return (
-      ((flags & (SymbolFlags.IMPORT | SymbolFlags.VALUE_SPACE)) !== 0 ? 1 : 0) |
-      ((flags & (SymbolFlags.ANY_IMPORT | SymbolFlags.TYPE_SPACE)) !== 0 ? 2 : 0) |
-      ((flags & (SymbolFlags.ANY_IMPORT | SymbolFlags.NAMESPACE_SPACE)) !== 0 ? 4 : 0)
-    );
-  }
-
   declarationOfNode(nodeId) {
     const symbolId = this.symbolOfNode(nodeId);
     if (symbolId === -1) return -1;

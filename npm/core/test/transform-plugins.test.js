@@ -869,7 +869,14 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
                 info.formatDeclCount = format?.declarations.length;
                 info.formatDecls = format?.declarations.map((d) => {
                   const decl = ctx.declarationOf(d);
-                  return [decl?.node === d, decl?.kind, [...(decl?.spaces ?? [])], decl?.isAmbient];
+                  return [
+                    decl?.node === d,
+                    decl?.kind,
+                    decl?.isValue,
+                    decl?.isType,
+                    decl?.isNamespace,
+                    decl?.isAmbient,
+                  ];
                 });
                 info.enumKind = ctx.scope.getBinding("E")?.kind;
                 info.nsKind = ctx.scope.getBinding("N")?.kind;
@@ -908,8 +915,8 @@ test("semantic referenceOf, scope.root, and binding.declarations", () => {
 
     assert.equal(info.formatDeclCount, 2);
     assert.deepEqual(info.formatDecls, [
-      [true, "function", ["value"], true],
-      [true, "function", ["value"], false],
+      [true, "function", true, false, false, true],
+      [true, "function", true, false, false, false],
     ]);
     assert.equal(info.enumKind, "enum");
     assert.equal(info.nsKind, "namespace");

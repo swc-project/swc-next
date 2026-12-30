@@ -49,18 +49,6 @@ const REFERENCE_SPACE_NAMES = [
 
 const EMPTY_DECLARATIONS = Object.freeze([]);
 
-// Indexed by 3-bit space mask: bit 0 = value, bit 1 = type, bit 2 = namespace.
-const DECLARATION_SPACES = [
-  Object.freeze([]),
-  Object.freeze(["value"]),
-  Object.freeze(["type"]),
-  Object.freeze(["value", "type"]),
-  Object.freeze(["namespace"]),
-  Object.freeze(["value", "namespace"]),
-  Object.freeze(["type", "namespace"]),
-  Object.freeze(["value", "type", "namespace"]),
-];
-
 function scopeKindName(kind) {
   return SCOPE_KIND_NAMES[kind] ?? "block";
 }
@@ -97,8 +85,16 @@ class DeclarationView {
     return bindingKindName(this.#semantic.raw.declKind(this.#id));
   }
 
-  get spaces() {
-    return DECLARATION_SPACES[this.#semantic.raw.declSpaceMask(this.#id)];
+  get isValue() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Value);
+  }
+
+  get isType() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Type);
+  }
+
+  get isNamespace() {
+    return this.#semantic.raw.declVisibleIn(this.#id, ReferenceSpace.Namespace);
   }
 
   get isAmbient() {
