@@ -23,8 +23,23 @@ export type BindingKind =
   | "namespace"
   | "type";
 
+/** Declaration space a binding or declaration inhabits. */
+export type DeclarationSpace = "value" | "type" | "namespace";
+
 /** Target declaration space accessed by an identifier reference. */
-export type ReferenceSpace = "value" | "type" | "namespace" | "any";
+export type ReferenceSpace = DeclarationSpace | "any";
+
+/** Per-declaration metadata for a single declaration site of a binding. */
+export interface BindingDeclaration<TNode = Node> {
+  /** Declaration AST node (same object as the corresponding entry in `Binding.declarations`). */
+  readonly node: TNode;
+  /** Coarse declaration kind of this specific declaration site. */
+  readonly kind: BindingKind;
+  /** Declaration spaces inhabited by this specific declaration site. */
+  readonly spaces: readonly DeclarationSpace[];
+  /** Whether this declaration has no runtime body (ambient `declare` / `.d.ts` declaration, or TypeScript function overload signature). */
+  readonly isAmbient: boolean;
+}
 
 /** A single identifier reference site in the semantic model. */
 export interface Reference<TNode = Node> {
@@ -34,6 +49,8 @@ export interface Reference<TNode = Node> {
   readonly scope: Scope<TNode>;
   /** Resolved binding, or `null` when unresolved (e.g. a global reference). */
   readonly binding: Binding<TNode> | null;
+  /** Declaration AST nodes of `binding` targeted by this reference in source order (empty when unresolved). */
+  readonly declarations: readonly TNode[];
   /** Whether evaluating this reference reads the binding. */
   readonly isRead: boolean;
   /** Whether evaluating this reference writes to the binding. */
@@ -117,6 +134,8 @@ export interface Semantic<TNode = Node> {
   referenceOf(node: TNode): Reference<TNode> | null;
   /** Binding declared or referenced by `node`, or `null` if unresolved or unrelated. */
   bindingOf(node: TNode): Binding<TNode> | null;
+  /** Per-declaration metadata for a declaration AST node, or `null` for non-declarations or unrelated nodes. */
+  declarationOf(node: TNode): BindingDeclaration<TNode> | null;
   /** All lexical scopes in the file (lazily materialized). */
   readonly scopes: readonly Scope<TNode>[];
   /** All declared bindings in the file (lazily materialized). */
