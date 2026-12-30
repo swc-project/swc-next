@@ -79,11 +79,12 @@ impl Default for MangleOptions {
 /// exchanged with external code; no name cache is shared across runs.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct PropertyMangleOptions {
-    /// Rust `regex` pattern selecting which property names are mangled (e.g.
-    /// `^_`). An empty or invalid pattern mangles nothing; check
+    /// `regex-lite` pattern selecting which property names are mangled (e.g.
+    /// `^_`). `\w`, `\d`, `\s`, `\b`, and `(?i)` are ASCII-only, and `\p{..}`
+    /// is invalid. An empty or invalid pattern mangles nothing; check
     /// [`Self::regex_error`].
     pub regex: String,
-    /// Optional Rust `regex` pattern excluding property names that also match
+    /// Optional `regex-lite` pattern excluding property names that also match
     /// `regex` (e.g. `^__`). An invalid pattern mangles nothing; check
     /// [`Self::regex_error`].
     pub exclude_regex: Option<String>,
@@ -99,11 +100,11 @@ impl PropertyMangleOptions {
     /// Returns the error message when `regex` or `exclude_regex` does not
     /// compile.
     pub fn regex_error(&self) -> Option<String> {
-        if let Err(error) = regex::Regex::new(&self.regex) {
+        if let Err(error) = regex_lite::Regex::new(&self.regex) {
             return Some(error.to_string());
         }
         if let Some(pattern) = self.exclude_regex.as_deref()
-            && let Err(error) = regex::Regex::new(pattern)
+            && let Err(error) = regex_lite::Regex::new(pattern)
         {
             return Some(error.to_string());
         }

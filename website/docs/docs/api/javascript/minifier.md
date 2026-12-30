@@ -969,8 +969,8 @@ Renames statically referenced property keys matching `regex`. Built-in special n
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| [`regex`](#regex) | `string` | Required | Rust `regex` pattern selecting property names to mangle. |
-| [`excludeRegex`](#excluderegex) | `string` | `undefined` | Rust `regex` pattern excluding matching property names even if they match `regex`. |
+| [`regex`](#regex) | `string` | Required | Rust `regex-lite` pattern selecting property names to mangle. |
+| [`excludeRegex`](#excluderegex) | `string` | `undefined` | Rust `regex-lite` pattern excluding matching property names even if they match `regex`. |
 | [`reserved`](#props-reserved) | `string[]` | `[]` | Property names that are never mangled and never generated. |
 | [`mangleQuoted`](#manglequoted) | `boolean` | `false` | Also mangle quoted property keys and string keys. |
 
@@ -978,7 +978,7 @@ Renames statically referenced property keys matching `regex`. Built-in special n
 
 Type: `string` (required)
 
-Mangles only property names matching this regular expression. Uses Rust `regex` crate syntax without slashes or flags (write `^_`, not `/^_/`). An empty pattern mangles nothing; an invalid pattern throws a `DiagnosticError`.
+Mangles only property names matching this regular expression. Uses Rust [`regex-lite`](https://docs.rs/regex-lite) crate syntax without slashes or flags (write `^_`, not `/^_/`). `\w`, `\d`, `\s`, `\b`, and `(?i)` are ASCII-only, and Unicode classes such as `\p{L}` are invalid. An empty pattern mangles nothing; an invalid pattern throws a `DiagnosticError`.
 
 ```js
 // Before
@@ -994,7 +994,7 @@ console.log(user.a, user.publicName);
 
 Type: `string`
 
-Excludes property names matching this Rust `regex` pattern even when they also match `regex`. An invalid pattern throws a `DiagnosticError`.
+Excludes property names matching this Rust `regex-lite` pattern even when they also match `regex`. An invalid pattern throws a `DiagnosticError`.
 
 ```js
 // Before
