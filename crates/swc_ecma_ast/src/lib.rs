@@ -32,6 +32,7 @@ cfg_select! {
         mod native;
         pub use native::Ast;
         pub use native::ffi;
+        pub use native::{NodeKindSet, NodeVisitor, WalkAction, WalkFilter};
         #[cfg(feature = "internal_ffi2")]
         #[doc(hidden)]
         pub use native::ffi2;

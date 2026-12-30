@@ -21,7 +21,6 @@
 
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, Expr, ExprData, Function, NodeId, SymbolId, UnaryOperator,
-    VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -543,7 +542,7 @@ impl Reduction {
                         };
                         match call_body.argument(position) {
                             WrapperArgument::Returned => {}
-                            WrapperArgument::Dropped => arg.visit_with(&mut finder),
+                            WrapperArgument::Dropped => finder.visit(arg.node_id()),
                             WrapperArgument::Effects => {
                                 if context.options.side_effects {
                                     dropped_parts(

@@ -16,9 +16,9 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentTarget, AssignmentTargetData, Ast, Expr, ExprData,
-    LabelIdentifier, MemberExpression, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    LabelIdentifier, MemberExpression, NodeId, NodeKind, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt, StmtData, SubRange,
-    Visit, VisitWith,
+    WalkAction, WalkFilter,
 };
 
 use super::{annotations::pure_annotation, booleans::RemovedReads, value::skip_parentheses};
@@ -362,12 +362,7 @@ pub(super) fn record_removed_expr_reads(
     flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
-    let mut collector = ReadCollector {
-        ast,
-        flags,
-        removed,
-    };
-    expr.visit_with(&mut collector);
+    record_removed_reads(ast, expr.node_id(), flags, removed);
 }
 
 /// Records all local identifier references inside `stmts` as removed reads.
@@ -377,13 +372,8 @@ pub(super) fn record_removed_stmt_reads(
     flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
-    let mut collector = ReadCollector {
-        ast,
-        flags,
-        removed,
-    };
     for &stmt in stmts {
-        stmt.visit_with(&mut collector);
+        record_removed_reads(ast, stmt.node_id(), flags, removed);
     }
 }
 
@@ -396,65 +386,36 @@ pub(super) fn record_removed_stmt_range_reads(
     flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
-    let mut collector = ReadCollector {
-        ast,
-        flags,
-        removed,
-    };
     for id in stmts.iter().take(len) {
-        ast.get_node_in_sub_range(id).visit_with(&mut collector);
+        let stmt = ast.get_node_in_sub_range(id);
+        record_removed_reads(ast, stmt.node_id(), flags, removed);
     }
 }
 
-struct ReadCollector<'a, 'b> {
-    ast: &'b Ast<'a>,
-    flags: &'b NodeFlags,
-    removed: &'b mut RemovedReads,
-}
+const READS: WalkFilter = WalkFilter::values(&[NodeKind::IdentifierReference]);
 
-impl<'a> Visit<'a> for ReadCollector<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::IdentifierReference(reference) = node {
-            let id = reference.node_id();
-            if self.flags.is_local_ref(id) {
-                self.removed.push(id);
-            }
+fn record_removed_reads(
+    ast: &Ast<'_>,
+    node: NodeId,
+    flags: &NodeFlags,
+    removed: &mut RemovedReads,
+) {
+    ast.walk(node, &READS, &mut |id| {
+        if flags.is_local_ref(id) {
+            removed.push(id);
         }
-    }
+        WalkAction::Continue
+    });
 }
 
 /// Whether `expr` reads a function binding with two uses, which moves to the
 /// remaining use only on the next pass when a rewrite removes one.
 pub(super) fn reads_two_use_func(ast: &Ast<'_>, expr: Expr, flags: &NodeFlags) -> bool {
-    struct Finder<'a, 'b> {
-        ast: &'b Ast<'a>,
-        flags: &'b NodeFlags,
-        found: bool,
-    }
-    impl<'a> Visit<'a> for Finder<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
+    ast.walk(expr.node_id(), &READS, &mut |id| {
+        if flags.is_two_use_func(id) {
+            WalkAction::Stop
+        } else {
+            WalkAction::Continue
         }
-        fn enter_node(&mut self, node: NodeKindData) {
-            if let NodeKindData::IdentifierReference(reference) = node
-                && self.flags.is_two_use_func(reference.node_id())
-            {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        flags,
-        found: false,
-    };
-    expr.visit_with(&mut finder);
-    finder.found
+    })
 }

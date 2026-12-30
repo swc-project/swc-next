@@ -11,10 +11,9 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Argument, ArrowFunctionExpression, AssignmentTarget, Ast, BindingIdentifier, BindingPattern,
-    CallExpression, Class, ClassElement, ClassElementData, Decl, Expr, FormalParameterItem,
-    FormalParameters, Function, IdentifierReference, MetaProperty, ObjectPropertyKind, PropertyKey,
-    Stmt, Super, ThisExpression, Visit, VisitWith,
+    ArrowFunctionExpression, Ast, AstUtf8, Class, ClassElementData, Decorator, Expr,
+    FormalParameters, Function, NodeId, NodeKind, NodeKindData, NodeVisitor, SubRange, WalkAction,
+    WalkFilter,
 };
 
 use crate::id_set::SmallNodeSet;
@@ -37,14 +36,12 @@ impl<'b> ContextCheck<'b> {
     pub(super) fn blocks_function(self, ast: &'b Ast<'_>, function: Function) -> bool {
         let mut finder = self.finder(ast);
         // Only nested functions introduce a new context for this check.
-        function.visit_children_with(&mut finder);
-        finder.found
+        ast.walk_children(function.node_id(), &FILTER, &mut finder)
     }
 
     pub(super) fn blocks_inline_arrow(ast: &'b Ast<'_>, arrow: ArrowFunctionExpression) -> bool {
         let mut finder = Self::InlineArrow.finder(ast);
-        arrow.visit_with(&mut finder);
-        finder.found
+        finder.walk(arrow.node_id())
     }
 
     pub(super) fn blocks_inline_body(
@@ -59,11 +56,7 @@ impl<'b> ContextCheck<'b> {
             Self::InlineFunction
         };
         let mut finder = check.finder(ast);
-        params.visit_with(&mut finder);
-        if !finder.found {
-            value.visit_with(&mut finder);
-        }
-        finder.found
+        finder.walk(params.node_id()) || value.is_some_and(|value| finder.walk(value.node_id()))
     }
 
     fn finder<'a>(self, ast: &'b Ast<'a>) -> FunctionContext<'a, 'b> {
@@ -71,222 +64,135 @@ impl<'b> ContextCheck<'b> {
             ast,
             check: self,
             own_context: !matches!(self, Self::InlineArrow),
-            found: false,
         }
     }
 }
+
+const FILTER: WalkFilter = WalkFilter::values(&[
+    NodeKind::Function,
+    NodeKind::ArrowFunctionExpression,
+    NodeKind::Class,
+    NodeKind::ThisExpression,
+    NodeKind::Super,
+    NodeKind::MetaProperty,
+    NodeKind::CallExpression,
+    NodeKind::IdentifierReference,
+    NodeKind::BindingIdentifier,
+]);
 
 struct FunctionContext<'a, 'b> {
     ast: &'b Ast<'a>,
     check: ContextCheck<'b>,
     own_context: bool,
-    found: bool,
 }
 
+/// The methods return whether they found code that depends on the context.
 impl FunctionContext<'_, '_> {
-    fn nested(&mut self, visit: impl FnOnce(&mut Self)) {
-        if self.found || matches!(self.check, ContextCheck::IifeToArrow(_)) {
-            return;
+    fn walk(&mut self, node: NodeId) -> bool {
+        self.ast.walk(node, &FILTER, self)
+    }
+
+    /// Checks code that has its own function context.
+    fn nested(&mut self, walk: impl FnOnce(&mut Self) -> bool) -> bool {
+        if matches!(self.check, ContextCheck::IifeToArrow(_)) {
+            return false;
         }
         let prev = self.own_context;
         self.own_context = matches!(self.check, ContextCheck::MethodToArrow);
-        visit(self);
+        let found = walk(self);
         self.own_context = prev;
+        found
+    }
+
+    fn decorators(&mut self, decorators: SubRange<Decorator>) -> bool {
+        decorators
+            .iter()
+            .any(|id| self.walk(self.ast.get_node_in_sub_range(id).node_id()))
+    }
+
+    /// Checks the parts of a class that use the surrounding context, such as
+    /// decorators, heritage, and computed keys, apart from the other parts.
+    fn class(&mut self, class: Class) -> bool {
+        let ast = self.ast;
+        if self.decorators(class.decorators(ast))
+            || class
+                .super_class(ast)
+                .is_some_and(|heritage| self.walk(heritage.node_id()))
+        {
+            return true;
+        }
+        class.body(ast).body(ast).iter().any(|id| {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    self.decorators(method.decorators(ast))
+                        || method.computed(ast) && self.walk(method.key(ast).node_id())
+                        || self.walk(method.value(ast).node_id())
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    self.decorators(property.decorators(ast))
+                        || property.computed(ast) && self.walk(property.key(ast).node_id())
+                        || property
+                            .value(ast)
+                            .is_some_and(|value| self.nested(|finder| finder.walk(value.node_id())))
+                }
+                ClassElementData::StaticBlock(block) => {
+                    self.nested(|finder| finder.walk(block.node_id()))
+                }
+                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                    false
+                }
+            }
+        })
     }
 }
 
-impl<'a> Visit<'a> for FunctionContext<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_decl(&mut self, node: Decl) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_binding_pattern(&mut self, node: BindingPattern) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_property_key(&mut self, node: PropertyKey) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_argument(&mut self, node: Argument) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_class_element(&mut self, node: ClassElement) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_function(&mut self, node: Function) {
-        self.nested(|finder| node.visit_children_with(finder));
-    }
-
-    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
-        if self.found {
-            return;
-        }
-        if let ContextCheck::IifeToArrow(converted) = self.check
-            && converted.contains(node.node_id())
-        {
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    fn visit_class(&mut self, node: Class) {
-        if self.found {
-            return;
-        }
-        if matches!(
-            self.check,
-            ContextCheck::MethodToArrow | ContextCheck::InlineArrow
-        ) {
-            node.visit_children_with(self);
-            return;
-        }
-        // Decorators, heritage, and computed keys use the surrounding context.
+impl NodeVisitor for FunctionContext<'_, '_> {
+    fn enter(&mut self, node: NodeId) -> WalkAction {
         let ast = self.ast;
-        node.decorators(ast).visit_with(self);
-        node.super_class(ast).visit_with(self);
-        for id in node.body(ast).body(ast).iter() {
-            if self.found {
-                return;
+        let reserved =
+            |name: AstUtf8| name.len() == 5 && matches!(ast.get_utf8(name), "await" | "yield");
+        let found = match ast.kind_data(node) {
+            NodeKindData::Function(_) => {
+                if !self.nested(|finder| ast.walk_children(node, &FILTER, finder)) {
+                    return WalkAction::Skip;
+                }
+                true
             }
-            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
-                ClassElementData::MethodDefinition(method) => {
-                    method.decorators(ast).visit_with(self);
-                    if method.computed(ast) {
-                        method.key(ast).visit_with(self);
-                    }
-                    method.value(ast).visit_with(self);
+            NodeKindData::ArrowFunctionExpression(_) => {
+                if let ContextCheck::IifeToArrow(converted) = self.check
+                    && converted.contains(node)
+                {
+                    return WalkAction::Skip;
                 }
-                ClassElementData::PropertyDefinition(property) => {
-                    property.decorators(ast).visit_with(self);
-                    if property.computed(ast) {
-                        property.key(ast).visit_with(self);
-                    }
-                    if let Some(value) = property.value(ast) {
-                        self.nested(|finder| value.visit_with(finder));
-                    }
-                }
-                ClassElementData::StaticBlock(block) => {
-                    self.nested(|finder| block.visit_with(finder));
-                }
-                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
-                }
+                false
             }
-        }
-    }
-
-    #[inline]
-    fn visit_this_expression(&mut self, _node: ThisExpression) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_super(&mut self, _node: Super) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_meta_property(&mut self, _node: MetaProperty) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.found {
-            return;
-        }
-        if crate::dynamic::direct_eval(self.ast, node).is_some() {
-            self.found = true;
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if self.found {
-            return;
-        }
-        let name = node.name(self.ast);
-        let len = name.len();
-        if len == 5 && matches!(self.ast.get_utf8(name), "await" | "yield")
-            || self.own_context && len == 9 && self.ast.get_utf8(name) == "arguments"
-        {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if !self.found {
-            let name = node.name(self.ast);
-            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
-                self.found = true;
+            NodeKindData::Class(class)
+                if !matches!(
+                    self.check,
+                    ContextCheck::MethodToArrow | ContextCheck::InlineArrow
+                ) =>
+            {
+                if !self.class(class) {
+                    return WalkAction::Skip;
+                }
+                true
             }
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => self.own_context,
+            NodeKindData::CallExpression(call) => crate::dynamic::direct_eval(ast, call).is_some(),
+            NodeKindData::IdentifierReference(reference) => {
+                let name = reference.name(ast);
+                reserved(name)
+                    || self.own_context && name.len() == 9 && ast.get_utf8(name) == "arguments"
+            }
+            NodeKindData::BindingIdentifier(binding) => reserved(binding.name(ast)),
+            _ => false,
+        };
+        if found {
+            WalkAction::Stop
+        } else {
+            WalkAction::Continue
         }
     }
 }

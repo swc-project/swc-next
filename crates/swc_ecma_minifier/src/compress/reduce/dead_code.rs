@@ -23,17 +23,18 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator, BindingIdentifier,
-    CallExpression, DeclData, ExportSpecifier, Expr, ExprData, ForStatementInitData,
-    FormalParameterItemData, FormalParameterPatternData, FunctionBody, IdentifierReference,
-    JsxIdentifier, LogicalOperator, NodeId, NodeKind, NodeKindData, Stmt, StmtData, SubRange,
-    SymbolId, UnaryOperator, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, ArrowFunctionBodyData, Ast, BinaryExpression, BinaryOperator, CallExpression,
+    DeclData, Expr, ExprData, ForStatementInitData, FormalParameterItemData,
+    FormalParameterPatternData, FunctionBody, LogicalOperator, NodeId, NodeKind, NodeKindData,
+    NodeKindSet, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableKind, WalkAction,
+    WalkFilter,
 };
-use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::SymbolFlags;
 
 use super::{
     Context, Declarations, Reduction, References,
     eval::{Callee, Eval, MAX_CALL_CONSTANT_DEPTH, keeps_left},
+    reference_at,
 };
 use crate::{
     compress::{
@@ -42,7 +43,6 @@ use crate::{
         value::{Value, skip_parentheses},
         values_strict_eq,
     },
-    dynamic::DynamicScopes,
     id_set::IdSet,
 };
 
@@ -1522,7 +1522,7 @@ impl Reduction {
                         semantic,
                         found: Vec::new(),
                     };
-                    statement.visit_with(&mut references);
+                    references.visit(statement.node_id());
                     let nodes = references
                         .found
                         .iter()
@@ -1594,23 +1594,44 @@ impl Reduction {
         ready: &mut Vec<SymbolId>,
     ) {
         self.dead_revision = self.dead_revision.wrapping_add(1);
-        let mut walker = DeadCode {
-            ast,
-            semantic: context.semantic,
-            dead: &mut self.dead,
-            references: Vec::new(),
-        };
-        match skipped {
+        let node = match skipped {
             Skipped::Stmt(statement) => {
                 self.dead_statements = self.dead_statements.wrapping_add(1);
-                walker.visit_stmt(statement);
+                statement.node_id()
             }
             Skipped::Expr(expr) => {
                 self.dead_expressions.push(expr.node_id());
-                walker.visit_expr(expr);
+                expr.node_id()
             }
-        }
-        let references = walker.references;
+        };
+        let mut references = Vec::new();
+        // Records the statements, expressions, and declarators in `dead`.
+        // Code recorded by an earlier walk is not walked again.
+        const DEAD_CODE: WalkFilter = WalkFilter {
+            enter: NodeKindSet::STMTS
+                .union(NodeKindSet::EXPRS)
+                .union(NodeKindSet::of(&[
+                    NodeKind::VariableDeclarator,
+                    NodeKind::JsxIdentifier,
+                    NodeKind::ExportSpecifier,
+                ])),
+            skip: NodeKindSet::TS_TYPES,
+        };
+        ast.walk(node, &DEAD_CODE, &mut |node| match ast.node_kind(node) {
+            NodeKind::JsxIdentifier | NodeKind::ExportSpecifier => {
+                references.extend(reference_at(ast, context.semantic, node));
+                WalkAction::Skip
+            }
+            kind => {
+                if !self.dead.insert(node) {
+                    return WalkAction::Skip;
+                }
+                if kind == NodeKind::IdentifierReference {
+                    references.extend(context.semantic.reference_of(node));
+                }
+                WalkAction::Continue
+            }
+        });
         for id in references {
             self.remove_reference(context, id, ready);
         }
@@ -1702,64 +1723,6 @@ fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
             .iter()
             .any(|id| list(ast.get_node_in_sub_range(id).consequent(ast))),
         _ => false,
-    }
-}
-
-/// Collects the references in skipped code, and records its statements,
-/// expressions, and declarators in `dead`. Code recorded by an earlier walk
-/// is not walked again.
-struct DeadCode<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    dead: &'b mut IdSet<NodeId>,
-    references: Vec<ReferenceId>,
-}
-
-impl<'a> Visit<'a> for DeadCode<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if let Some(id) = self.semantic.reference_of(node.node_id()) {
-            self.references.push(id);
-        }
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        if let Some(id) = self.semantic.reference_of(node.node_id()) {
-            self.references.push(id);
-        }
-    }
-
-    #[inline]
-    fn visit_export_specifier(&mut self, node: ExportSpecifier) {
-        if let Some(local) = node.local(self.ast).as_identifier_name(self.ast)
-            && let Some(id) = self.semantic.reference_of(local.node_id())
-        {
-            self.references.push(id);
-        }
-    }
-
-    fn visit_stmt(&mut self, node: Stmt) {
-        if self.dead.insert(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_expr(&mut self, node: Expr) {
-        if self.dead.insert(node.node_id()) {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_variable_declarator(&mut self, node: VariableDeclarator) {
-        self.dead.insert(node.node_id());
-        node.visit_children_with(self);
     }
 }
 
@@ -1873,67 +1836,27 @@ fn declares_used_outside(
     statement: Stmt,
     removed: &IdSet<NodeId>,
 ) -> bool {
-    struct Bindings<'a, 'b> {
-        ast: &'b Ast<'a>,
-        semantic: &'b Semantic<'a>,
-        declarations: &'b Declarations,
-        dynamic: &'b DynamicScopes,
-        in_function: &'b IdSet<SymbolId>,
-        removed: &'b IdSet<NodeId>,
-        found: bool,
-    }
-    impl<'a> Visit<'a> for Bindings<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
+    const BINDINGS: WalkFilter = WalkFilter::values(&[NodeKind::BindingIdentifier]);
+    let semantic = context.semantic;
+    ast.walk(statement.node_id(), &BINDINGS, &mut |binding| {
+        let Some(symbol) = semantic.symbol_of(binding) else {
+            return WalkAction::Continue;
+        };
+        let flags = semantic.symbol_flags(symbol);
+        let name = semantic.symbol_name(symbol);
+        let blocks_annex_b = !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+            && declarations.blocks_function(ast, name);
+        if blocks_annex_b
+            || context.dynamic.contains(semantic, symbol)
+            || !context.in_function.contains(symbol)
+            || semantic
+                .uses(symbol)
+                .iter()
+                .any(|id| !removed.contains(semantic.reference(*id).node))
+        {
+            WalkAction::Stop
+        } else {
+            WalkAction::Continue
         }
-
-        #[inline]
-        fn visit_stmt(&mut self, node: Stmt) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        #[inline]
-        fn visit_expr(&mut self, node: Expr) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        #[inline]
-        fn visit_binding_identifier(&mut self, binding: BindingIdentifier) {
-            if self.found {
-                return;
-            }
-            let Some(symbol) = self.semantic.symbol_of(binding.node_id()) else {
-                return;
-            };
-            let flags = self.semantic.symbol_flags(symbol);
-            let name = self.semantic.symbol_name(symbol);
-            let blocks_annex_b = !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                && self.declarations.blocks_function(self.ast, name);
-            self.found = blocks_annex_b
-                || self.dynamic.contains(self.semantic, symbol)
-                || !self.in_function.contains(symbol)
-                || self
-                    .semantic
-                    .uses(symbol)
-                    .iter()
-                    .any(|id| !self.removed.contains(self.semantic.reference(*id).node));
-        }
-    }
-    let mut finder = Bindings {
-        ast,
-        semantic: context.semantic,
-        declarations,
-        dynamic: context.dynamic,
-        in_function: context.in_function,
-        removed,
-        found: false,
-    };
-    statement.visit_with(&mut finder);
-    finder.found
+    })
 }

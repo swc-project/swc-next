@@ -28,8 +28,8 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
-    IdentifierReference, MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, Stmt,
-    SymbolId, VariableKind, Visit, VisitWith,
+    MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
+    WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -1087,43 +1087,14 @@ fn class_expr_initialized_at(
 }
 
 fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
-    struct Finder<'a, 'b> {
-        ast: &'b Ast<'a>,
-        target: NodeId,
-        found: bool,
-    }
-    impl<'a> Visit<'a> for Finder<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
+    const READS: WalkFilter = WalkFilter::values(&[NodeKind::IdentifierReference]);
+    ast.walk(expr.node_id(), &READS, &mut |node| {
+        if node == target {
+            WalkAction::Stop
+        } else {
+            WalkAction::Continue
         }
-
-        fn visit_expr(&mut self, node: Expr) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        fn visit_stmt(&mut self, node: Stmt) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-            if node.node_id() == self.target {
-                self.found = true;
-            }
-        }
-    }
-    let mut finder = Finder {
-        ast,
-        target,
-        found: false,
-    };
-    expr.visit_with(&mut finder);
-    finder.found
+    })
 }
 
 /// Whether `scope` is in a derived class constructor, or in an arrow

@@ -781,7 +781,7 @@ impl Reduction {
                         semantic,
                         found: Vec::new(),
                     };
-                    key_expr.visit_with(&mut finder);
+                    finder.visit(key_expr.node_id());
                     for id in finder.found {
                         self.remove_reference(context, id, &mut ready);
                     }

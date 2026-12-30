@@ -22,12 +22,12 @@
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast, BindingIdentifier,
-    BindingPatternData, BlockStatement, Expr, ExprData, ForInStatement, ForStatement,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, GetSpan, IfStatement,
-    NodeKind, NodeKindData, ObjectExpression, ObjectPropertyKind, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt,
-    SubRange, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    AssignmentOperator, AssignmentTargetData, Ast, BindingIdentifier, BindingPatternData,
+    BlockStatement, Expr, ExprData, ForInStatement, ForStatement, ForStatementInit,
+    ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeKind, NodeKindData,
+    ObjectExpression, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
+    PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt, SubRange, VariableDeclaration,
+    VariableDeclarator, VariableKind, WalkAction, WalkFilter,
 };
 
 use super::{
@@ -1260,45 +1260,25 @@ fn is_proto_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
 /// but its callee runs when the value moves, and can read `name` before
 /// the literal is assigned to it.
 fn reads_name(ast: &Ast<'_>, expr: Expr, name: &str) -> bool {
-    let mut finder = NameReads {
-        ast,
-        name,
-        found: false,
-    };
-    expr.visit_with(&mut finder);
-    finder.found
-}
-
-struct NameReads<'a, 'b> {
-    ast: &'b Ast<'a>,
-    name: &'b str,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for NameReads<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
-        match node {
+    const FILTER: WalkFilter = WalkFilter::values(&[
+        NodeKind::IdentifierReference,
+        NodeKind::CallExpression,
+        NodeKind::NewExpression,
+        NodeKind::TaggedTemplateExpression,
+    ])
+    .skipping(&[NodeKind::Function, NodeKind::ArrowFunctionExpression]);
+    ast.walk(
+        expr.node_id(),
+        &FILTER,
+        &mut |node| match ast.kind_data(node) {
             NodeKindData::IdentifierReference(reference)
-                if self.ast.get_utf8(reference.name(self.ast)) == self.name =>
+                if ast.get_utf8(reference.name(ast)) != name =>
             {
-                self.found = true;
+                WalkAction::Continue
             }
-            NodeKindData::CallExpression(_)
-            | NodeKindData::NewExpression(_)
-            | NodeKindData::TaggedTemplateExpression(_) => self.found = true,
-            _ => {}
-        }
-    }
-
-    fn visit_function(&mut self, _node: Function) {}
-
-    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+            _ => WalkAction::Stop,
+        },
+    )
 }
 
 /// Rewrites `if (a) { b; return c; } return d;`, whose block always ends in

@@ -20,7 +20,7 @@
 use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
-use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId, VisitWith};
+use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId};
 use swc_next_ecma_semantic::ReferenceId;
 
 use super::{
@@ -547,8 +547,8 @@ impl GroupSearch {
                 found: Vec::new(),
             };
             match container {
-                Container::Function(function) => function.visit_with(&mut finder),
-                Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+                Container::Function(function) => finder.visit(function.node_id()),
+                Container::Declarator(declarator) => finder.visit(declarator.node_id()),
                 // The traversal keeps the side effects of the computed keys.
                 Container::Class(class) => members_without_keys(ast, class, &mut finder),
                 Container::Effects(_) => {}

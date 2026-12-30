@@ -16,10 +16,9 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPattern, Expr, ExprData, FormalParameterItemData,
-    FormalParameterPatternData, FormalParameters, Function, FunctionType, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit,
-    VisitWith,
+    Ast, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData, FormalParameters,
+    Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
+    WalkAction, WalkFilter,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -2176,95 +2175,23 @@ fn params_have_await(
     if !complex {
         return false;
     }
-    struct AwaitParamFinder<'a, 'b> {
-        ast: &'b Ast<'a>,
-        semantic: &'b Semantic<'a>,
-        renames: &'b Renames,
-        await_slot: Option<usize>,
-        found: bool,
-    }
-    impl<'a> Visit<'a> for AwaitParamFinder<'a, '_> {
-        const VISIT_TS_TYPES: bool = false;
-
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
+    const FILTER: WalkFilter = WalkFilter::values(&[
+        NodeKind::BindingIdentifier,
+        NodeKind::IdentifierReference,
+        NodeKind::JsxIdentifier,
+    ]);
+    ast.walk(formal.node_id(), &FILTER, &mut |node| {
+        let prints_as_await = if ast.node_kind(node) == NodeKind::BindingIdentifier {
+            binding_prints_as_await(ast, semantic, renames, await_slot, node)
+        } else {
+            reference_prints_as_await(ast, semantic, renames, await_slot, node)
+        };
+        if prints_as_await {
+            WalkAction::Stop
+        } else {
+            WalkAction::Continue
         }
-
-        #[inline]
-        fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-            if !self.found
-                && binding_prints_as_await(
-                    self.ast,
-                    self.semantic,
-                    self.renames,
-                    self.await_slot,
-                    node.node_id(),
-                )
-            {
-                self.found = true;
-            }
-        }
-
-        #[inline]
-        fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-            if !self.found
-                && reference_prints_as_await(
-                    self.ast,
-                    self.semantic,
-                    self.renames,
-                    self.await_slot,
-                    node.node_id(),
-                )
-            {
-                self.found = true;
-            }
-        }
-
-        #[inline]
-        fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-            if !self.found
-                && reference_prints_as_await(
-                    self.ast,
-                    self.semantic,
-                    self.renames,
-                    self.await_slot,
-                    node.node_id(),
-                )
-            {
-                self.found = true;
-            }
-        }
-
-        #[inline]
-        fn visit_expr(&mut self, node: Expr) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        #[inline]
-        fn visit_stmt(&mut self, node: Stmt) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-
-        #[inline]
-        fn visit_binding_pattern(&mut self, node: BindingPattern) {
-            if !self.found {
-                node.visit_children_with(self);
-            }
-        }
-    }
-    let mut finder = AwaitParamFinder {
-        ast,
-        semantic,
-        renames,
-        await_slot,
-        found: false,
-    };
-    formal.visit_with(&mut finder);
-    finder.found
+    })
 }
 
 /// The function that a candidate binding resolves to.
