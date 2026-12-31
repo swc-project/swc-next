@@ -7,10 +7,36 @@ mod uscale;
 /// Converts a Number token already validated by the lexer.
 #[inline]
 pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
-    // A one-byte numeric literal is always a decimal digit.
-    if let [digit] = raw.as_bytes() {
-        return f64::from(decimal_digit(*digit));
+    let bytes = raw.as_bytes();
+    // Fast-path 1-to-4-byte decimal integers (the vast majority of numeric literals).
+    match bytes {
+        [d0] => return f64::from(decimal_digit(*d0)),
+        [d0, d1] if tag == TokenTag::NumericLiteral => {
+            if let Some(v) = digit_pair(&[*d0, *d1]) {
+                return v as f64;
+            }
+        }
+        [d0, d1, d2] if tag == TokenTag::NumericLiteral => {
+            if let Some(v0) = digit_pair(&[*d0, *d1])
+                && d2.is_ascii_digit()
+            {
+                return (v0 * 10 + u64::from(decimal_digit(*d2))) as f64;
+            }
+        }
+        [d0, d1, d2, d3] if tag == TokenTag::NumericLiteral => {
+            if let Some(v0) = digit_pair(&[*d0, *d1])
+                && let Some(v1) = digit_pair(&[*d2, *d3])
+            {
+                return (v0 * 100 + v1) as f64;
+            }
+        }
+        _ => {}
     }
+    parse_number_literal_slow(tag, raw)
+}
+
+#[inline(never)]
+fn parse_number_literal_slow(tag: TokenTag, raw: &str) -> f64 {
     match tag {
         TokenTag::NumericLiteral => parse_decimal_literal(raw),
         TokenTag::HexLiteral => parse_hex_literal(raw),
