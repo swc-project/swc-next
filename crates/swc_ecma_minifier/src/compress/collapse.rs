@@ -2713,6 +2713,12 @@ impl Compressor {
         depth: u32,
         extra: impl FnOnce(&Search) -> T,
     ) -> Option<(Expr, T)> {
+        // Recompressing a later pending value can inline a call and
+        // duplicate a read after we queued its initializer.
+        let invalidated = &self.candidates.collapse.invalidated_reads;
+        if !invalidated.is_known_empty() && invalidated.contains(reference.node_id()) {
+            return None;
+        }
         match search.target {
             Target::Read(node) => {
                 if reference.node_id() != node || !fits_nesting(ast, search.value, depth) {
