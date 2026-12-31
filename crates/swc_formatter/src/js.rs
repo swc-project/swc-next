@@ -226,14 +226,18 @@ impl TryFrom<JsFormatterConfig> for FormatOptions {
             line_ending: options.line_ending,
         }
         .resolve(Self::default().into())?;
-        Ok(Self::from_parts(layout, options.syntax()))
+        Ok(Self::from_parts(
+            layout,
+            options.syntax(layout.indent_width),
+        ))
     }
 }
 
 impl JsFormatterConfig {
-    fn syntax(self) -> formatter::SyntaxOptions {
+    fn syntax(self, indent_width: formatter::IndentWidth) -> formatter::SyntaxOptions {
         let defaults = formatter::SyntaxOptions::default();
         formatter::SyntaxOptions {
+            indent_width,
             semicolons: self
                 .semicolons
                 .map(Into::into)
@@ -409,7 +413,7 @@ pub mod bridge {
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
-    use swc_next_formatter_core::{LineEnding, Writer};
+    use swc_next_formatter_core::{LineEnding, PrintOptions, Writer};
     use swc_next_formatter_host::{FormatSession, InputOrigin, TemplateRequest};
     use swc_next_formatter_js::{
         EcmaDocumentProducer, FormatError, FormatErrorKind, FormatRangeError, SyntaxOptions,
@@ -578,6 +582,7 @@ pub mod bridge {
                 _ => return None,
             };
             let (mask, layout) = decode_layout(&bytes[..13], known_mask)?;
+            let layout = PrintOptions::try_from(layout).ok()?;
             let config = JsFormatterConfig {
                 semicolons: field(
                     mask,
@@ -642,8 +647,8 @@ pub mod bridge {
                 ..Default::default()
             };
             Some(Some(Self {
-                syntax: config.syntax(),
-                line_ending: layout.line_ending.map_or(LineEnding::Lf, Into::into),
+                syntax: config.syntax(layout.indent_width),
+                line_ending: layout.line_ending,
             }))
         }
     }

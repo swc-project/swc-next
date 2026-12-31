@@ -864,9 +864,12 @@ fn host_documents() {
     assert_eq!(next.print(layout), "const value = 1;\r\n");
 }
 
-fn assert_layout_independent_document(source: &str) {
+fn assert_chain_document(source: &str, indent_width: IndentWidth) {
     let parser = ParserOptions::default();
-    let standard = FormatOptions::prettier();
+    let standard = FormatOptions {
+        indent_width,
+        ..FormatOptions::prettier()
+    };
     let narrow = FormatOptions {
         line_width: 20,
         ..standard
@@ -875,17 +878,13 @@ fn assert_layout_independent_document(source: &str) {
         line_width: 120,
         ..standard
     };
-    let indented = FormatOptions {
-        indent_width: IndentWidth::try_from(4).unwrap(),
-        ..standard
-    };
     let tabs = FormatOptions {
         indent_style: IndentStyle::Tab,
-        ..indented
+        ..narrow
     };
     let bytes =
         format_to_doc_buffer(source, parser, standard.into(), standard.line_ending).unwrap();
-    for options in [narrow, wide, indented, tabs] {
+    for options in [narrow, wide, tabs] {
         let session = FormatSession::new(options.into());
         let rebuilt = session
             .produce(&EcmaDocumentProducer::new(parser), source, &options.into())
@@ -901,17 +900,24 @@ fn assert_layout_independent_document(source: &str) {
 
 #[test]
 fn chain_documents() {
-    assert_layout_independent_document("app.use(router).configure([{ cache: value }]);");
+    for width in [IndentWidth::DEFAULT, IndentWidth::try_from(4).unwrap()] {
+        assert_chain_document("app.use(router).configure([{ cache: value }]);", width);
 
-    assert_layout_independent_document(
-        "service.get(key).set({ cache: value, retry: retryCount });",
-    );
+        assert_chain_document(
+            "service.get(key).set({ cache: value, retry: retryCount });",
+            width,
+        );
 
-    assert_layout_independent_document(
-        "config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);",
-    );
+        assert_chain_document(
+            "config.plugin(name).use(Plugin, [{ cache: options('use-it') }]);",
+            width,
+        );
 
-    assert_layout_independent_document("config.plugin(name).use({ value: enabled ? on : off });");
+        assert_chain_document(
+            "config.plugin(name).use({ value: enabled ? on : off });",
+            width,
+        );
+    }
 }
 
 struct EcmaDispatcher {

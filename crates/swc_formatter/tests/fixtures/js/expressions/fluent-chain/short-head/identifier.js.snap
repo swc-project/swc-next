@@ -1,0 +1,31 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+查表.locator("#submit-button-long-selector").click({ timeout: 1000, force: true, noWaitAfter: true });
+---------- Options ----------
+{"indentStyle":"space","indentWidth":2,"lineWidth":80}
+---------- Output ----------
+查表.locator("#submit-button-long-selector").click({
+  timeout: 1000,
+  force: true,
+  noWaitAfter: true,
+});
+
+---------- Options ----------
+{"indentStyle":"space","indentWidth":4,"lineWidth":80}
+---------- Output ----------
+查表.locator("#submit-button-long-selector").click({
+    timeout: 1000,
+    force: true,
+    noWaitAfter: true,
+});
+
+---------- Options ----------
+{"indentStyle":"tab","indentWidth":4,"lineWidth":80}
+---------- Output ----------
+查表.locator("#submit-button-long-selector").click({
+	timeout: 1000,
+	force: true,
+	noWaitAfter: true,
+});

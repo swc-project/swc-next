@@ -29,6 +29,7 @@ export function toParserConfig(lang, filepath = "") {
 
 export function toDocConfig(options) {
   return {
+    indentWidth: options.tabWidth,
     lineEnding: options.endOfLine,
     semicolons: options.semi ? "always" : "as-needed",
     quoteStyle: options.singleQuote ? "single" : "double",
