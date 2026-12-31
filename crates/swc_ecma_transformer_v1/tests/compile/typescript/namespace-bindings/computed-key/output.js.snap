@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+const key = "outer";
+(function(N) {
+  N.key = "inner";
+  N.count = 1;
+  const { [N.key]: [value = N.count] } = { inner: [], outer: [99] };
+  console.log(value);
+})(N || (N = {}));
+var N;

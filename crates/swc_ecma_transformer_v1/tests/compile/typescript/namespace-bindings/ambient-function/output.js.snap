@@ -1,0 +1,10 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+(function(N) {
+  (function(API) {
+  })(N.API || (N.API = {}));
+  const [value = N.API] = [];
+  console.log(typeof value);
+})(N || (N = {}));
+var N;

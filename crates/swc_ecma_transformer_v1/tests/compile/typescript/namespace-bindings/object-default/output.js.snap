@@ -1,0 +1,13 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+(function(N) {
+  N.count = 1;
+  const { value = N.count } = {};
+  function read(count) {
+    const { value = count } = {};
+    return value;
+  }
+  console.log(value, read(7));
+})(N || (N = {}));
+var N;

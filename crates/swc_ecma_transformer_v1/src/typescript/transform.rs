@@ -6,7 +6,7 @@ use super::{
     ts_enum::{EnumMembers, EnumValueComputer, EvalCtx, TsEnumRecordValue},
     utils,
 };
-use crate::common::{constructor::inject_after_super, resolver::context::Resolver};
+use crate::common::{build, constructor::inject_after_super, resolver::context::Resolver};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::mem;
 use swc_next_allocator::wtf8::Wtf8;
@@ -21,7 +21,6 @@ pub(super) struct Transform<'a, 'ast> {
     pub(super) in_namespace: bool,
     pub(super) namespace_id: Option<SymbolId>,
     pub(super) is_lhs: bool,
-    pub(super) rewrite: bool,
     pub(super) decl_id_record: FxHashSet<SymbolId>,
     pub(super) var_list: Vec<SymbolId>,
     pub(super) export_var_list: Vec<SymbolId>,
@@ -45,7 +44,6 @@ impl<'a, 'ast> Transform<'a, 'ast> {
             in_namespace: false,
             namespace_id: None,
             is_lhs: false,
-            rewrite: true,
             decl_id_record: FxHashSet::default(),
             var_list: Vec::new(),
             export_var_list: Vec::new(),
@@ -326,19 +324,15 @@ impl<'a, 'ast> Transform<'a, 'ast> {
             DeclData::TsImportEqualsDeclaration(import) if self.in_namespace => {
                 self.namespace_import(import, exported)
             }
-            DeclData::VariableDeclaration(variable) => {
+            DeclData::VariableDeclaration(variable) if exported && self.in_namespace => {
+                // Only namespace exports become assignments. Convert their bindings
+                // to references before visiting defaults, keys and initializers.
                 for slot in variable.declarators(self.ast).iter() {
                     let declarator = self.ast.get_node_in_sub_range(slot);
-                    let old = mem::replace(&mut self.rewrite, exported);
-                    declarator.set_type_annotation(self.ast, None);
-                    declarator.set_definite(self.ast, false);
-                    if let Some(pattern) = declarator.id(self.ast).visit_mut_with(self) {
-                        declarator.set_id(self.ast, pattern);
-                    }
-                    self.rewrite = old;
-                    if let Some(init) = declarator.init(self.ast).visit_mut_with(self) {
-                        declarator.set_init(self.ast, init);
-                    }
+                    let target =
+                        build::assignment_target(self.ast, self.resolver, declarator.id(self.ast));
+                    declarator.set_id(self.ast, build::target_pattern(self.ast, target));
+                    declarator.visit_mut_with(self);
                 }
                 Some(Stmt::Declaration(declaration))
             }
@@ -364,9 +358,6 @@ impl<'a, 'ast> Transform<'a, 'ast> {
     /// SWC `ExportQuery`: ordinary references and write targets use the same query.
     /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L1888>.
     pub(super) fn query_ref(&mut self, node: NodeId, name: AstUtf8) -> Option<Expr> {
-        if !self.rewrite {
-            return None;
-        }
         let id = self.resolver.symbol(node)?;
         let owner = self.semantic.export_namespace(id)?;
         let object = self.resolver.symbol_reference(self.ast, owner);
@@ -394,6 +385,8 @@ impl<'a, 'ast> Transform<'a, 'ast> {
 }
 
 impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
@@ -432,7 +425,7 @@ impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
         Some(self.visit_mut_stmts_impl(statements, false))
     }
 
-    /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L448>.
+    /// SWC: <https://github.com/swc-project/swc/blob/4b196d8720454da249b64b45d1ae7f9e11d86f5c/crates/swc_ecma_transforms_typescript/src/transform.rs#L579-L605>.
     fn visit_mut_expr(&mut self, expression: Expr) -> Option<Expr> {
         let mut expression = expression;
         loop {
@@ -548,21 +541,6 @@ impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
         self.is_lhs = old;
         None
     }
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L440>.
-    fn visit_mut_binding_pattern(&mut self, pattern: BindingPattern) -> Option<BindingPattern> {
-        if let Some(replacement) = pattern.visit_mut_children_with(self) {
-            return Some(replacement);
-        }
-        if let Some(id) = pattern.as_binding_identifier(self.ast)
-            && let Some(replacement) = self.query_ref(id.node_id(), id.name(self.ast))
-        {
-            return Some(BindingPattern::SimpleAssignmentTarget(utils::target(
-                self.ast,
-                replacement,
-            )));
-        }
-        None
-    }
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L421>.
     fn visit_mut_object_property(&mut self, property: ObjectProperty) -> Option<ObjectProperty> {
         property.visit_mut_children_with(self);
@@ -602,22 +580,14 @@ impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
         catch.set_type_annotation(self.ast, None);
         catch.visit_mut_children_with(self)
     }
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L429>.
+    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/4b196d8720454da249b64b45d1ae7f9e11d86f5c/crates/swc_ecma_transforms_typescript/src/transform.rs#L560>.
     fn visit_mut_variable_declarator(
         &mut self,
         declarator: VariableDeclarator,
     ) -> Option<VariableDeclarator> {
         declarator.set_type_annotation(self.ast, None);
         declarator.set_definite(self.ast, false);
-        let old = mem::replace(&mut self.rewrite, false);
-        if let Some(pattern) = declarator.id(self.ast).visit_mut_with(self) {
-            declarator.set_id(self.ast, pattern);
-        }
-        self.rewrite = old;
-        if let Some(init) = declarator.init(self.ast).visit_mut_with(self) {
-            declarator.set_init(self.ast, init);
-        }
-        None
+        declarator.visit_mut_children_with(self)
     }
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L558>.
     fn visit_mut_class(&mut self, class: Class) -> Option<Class> {
@@ -823,10 +793,6 @@ impl<'ast> VisitMut<'ast> for Transform<'_, 'ast> {
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L520>.
     fn visit_mut_jsx_element_name(&mut self, name: JsxElementName) -> Option<JsxElementName> {
         self.query_jsx(name)
-    }
-    /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L110>.
-    fn visit_mut_ts_type(&mut self, _: TsType) -> Option<TsType> {
-        None
     }
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L675>.
     fn visit_mut_ts_import_equals_declaration(
@@ -1080,14 +1046,10 @@ impl Transform<'_, '_> {
     }
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L1393>.
-    fn pattern_target(&mut self, pattern: BindingPattern) -> AssignmentTarget {
+    fn pattern_target(&self, pattern: BindingPattern) -> AssignmentTarget {
         match self.ast.binding_pattern_data(pattern) {
             BindingPatternData::SimpleAssignmentTarget(target) => {
                 AssignmentTarget::SimpleAssignmentTarget(target)
-            }
-            BindingPatternData::BindingIdentifier(id) => {
-                let reference = self.resolver.reference(self.ast, id);
-                AssignmentTarget::SimpleAssignmentTarget(utils::target(self.ast, reference))
             }
             BindingPatternData::ArrayPattern(array) => {
                 AssignmentTarget::ArrayAssignmentTarget(array)
@@ -1275,9 +1237,6 @@ impl Transform<'_, '_> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/75848acc40ea51b8409ac57b97f2d7fbbc2a3bdd/crates/swc_ecma_transforms_typescript/src/transform.rs#L1900>.
     fn query_jsx(&mut self, name: JsxElementName) -> Option<JsxElementName> {
-        if !self.rewrite {
-            return None;
-        }
         match self.ast.jsx_element_name_data(name) {
             JsxElementNameData::JsxIdentifier(id) => {
                 let binding = self.resolver.symbol(id.node_id())?;

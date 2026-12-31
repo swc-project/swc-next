@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+(function(N) {
+  N.count = 1;
+  ({ value: N.value = N.count } = {});
+  for (const [next = ++N.value] of [[]]) {
+    console.log(next);
+  }
+})(N || (N = {}));
+var N;

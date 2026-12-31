@@ -35,11 +35,12 @@ pub(super) fn namespace_body_is_concrete(ast: &Ast<'_>, module: TsModuleDeclarat
     }
 }
 
+/// Ambient values, including bodyless functions, instantiate their namespace
+/// even though the declarations themselves are erased.
+/// SWC: <https://github.com/swc-project/swc/blob/4b196d8720454da249b64b45d1ae7f9e11d86f5c/crates/swc_ecma_transforms_typescript/src/retain.rs#L59-L71>.
 fn concrete_decl(ast: &Ast<'_>, declaration: Decl) -> bool {
     match ast.decl_data(declaration) {
-        DeclData::TsInterfaceDeclaration(_)
-        | DeclData::TsTypeAliasDeclaration(_)
-        | DeclData::TsFunction(_) => false,
+        DeclData::TsInterfaceDeclaration(_) | DeclData::TsTypeAliasDeclaration(_) => false,
         DeclData::TsModuleDeclaration(module) => namespace_body_is_concrete(ast, module),
         DeclData::TsImportEqualsDeclaration(import) => {
             import.import_kind(ast) == ImportOrExportKind::Value
@@ -57,12 +58,10 @@ fn concrete_decl(ast: &Ast<'_>, declaration: Decl) -> bool {
 pub(super) fn is_concrete(ast: &Ast<'_>, statement: Stmt) -> bool {
     match ast.stmt_data(statement) {
         StmtData::Declaration(declaration) => concrete_decl(ast, declaration),
-        StmtData::ExportNamedDeclaration(export) => {
-            export.export_kind(ast) != ImportOrExportKind::Type
-                && export
-                    .declaration(ast)
-                    .is_none_or(|decl| concrete_decl(ast, decl))
-        }
+        StmtData::ExportNamedDeclaration(export) => match export.declaration(ast) {
+            Some(declaration) => concrete_decl(ast, declaration),
+            None => export.export_kind(ast) != ImportOrExportKind::Type,
+        },
         StmtData::ImportDeclaration(import) => import.import_kind(ast) != ImportOrExportKind::Type,
         StmtData::ExportAllDeclaration(export) => {
             export.export_kind(ast) != ImportOrExportKind::Type
