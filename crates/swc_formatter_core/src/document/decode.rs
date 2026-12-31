@@ -60,6 +60,7 @@ enum Op {
         state_count: u32,
     },
     IfBreak(u32),
+    IfMeasuredBreak(Range<u32>),
     IfIndentWidth(IndentRange),
     LineSuffixBoundary,
     Trim,
@@ -151,6 +152,7 @@ struct ParseState {
     // Both dependency traversal and construction consume these edges in
     // wire order within each fragment. Ops only need variable list lengths.
     references: Vec<u32>,
+    measured: Vec<u32>,
     ops: Vec<Op>,
 }
 
@@ -346,6 +348,19 @@ fn parse_fragment(bytes: &[u8], state: &mut ParseState) -> Result<ParsedFragment
                 state.reference(&mut r)?;
                 Op::IfBreak(id)
             }
+            36 => {
+                let count = r.word()? as usize;
+                if count == 0 || count > r.bytes.len() / 4 {
+                    return Err(DocumentBufferError::InvalidDocument);
+                }
+                let start = offset(state.measured.len())?;
+                for _ in 0..count {
+                    state.measured.push(r.word()?);
+                }
+                state.reference(&mut r)?;
+                state.reference(&mut r)?;
+                Op::IfMeasuredBreak(start..offset(state.measured.len())?)
+            }
             _ => return Err(DocumentBufferError::InvalidDocument),
         };
         state.ops.push(op);
@@ -522,7 +537,7 @@ fn offset(n: usize) -> Result<u32> {
 fn make_conditional<'a>(
     allocator: &'a Allocator,
     context: &mut Context<'a>,
-    test: Condition,
+    test: Condition<'a>,
     yes: (Fragment<'a>, bool),
     no: (Fragment<'a>, bool),
 ) -> Result<()> {
@@ -624,6 +639,7 @@ fn pool_string<'a>(pool: &'a [u8], budget: &mut usize, start: u32, len: u32) -> 
 }
 
 struct BuildState<'a> {
+    measured: Vec<u32>,
     ids: HashMap<u32, GroupId>,
     strings: StringCache<'a>,
     frames: Vec<ScopeFrame<'a>>,
@@ -649,6 +665,7 @@ fn build<'a>(
         return next_child();
     }
     let BuildState {
+        measured,
         ids,
         strings,
         frames,
@@ -915,6 +932,20 @@ fn build<'a>(
                     no,
                 )?;
             }
+            Op::IfMeasuredBreak(ref range) => {
+                let source = &measured[range.start as usize..range.end as usize];
+                let mut groups = ArenaVec::with_capacity_in(source.len(), allocator);
+                for &id in source {
+                    groups.push(group(ids, id)?.ok_or(DocumentBufferError::InvalidDocument)?);
+                }
+                make_conditional(
+                    allocator,
+                    &mut context,
+                    Condition::MeasuredBreak(super::thin::ThinSlice::new(groups.into_bump_slice())),
+                    next_child()?,
+                    next_child()?,
+                )?;
+            }
             Op::IfBreak(id) => {
                 let broken = next_child()?;
                 let flat = next_child()?;
@@ -1018,6 +1049,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
         scopes: Vec::new(),
         max_label: None,
         references: Vec::new(),
+        measured: Vec::new(),
         ops: Vec::new(),
     };
     let mut fragments = fragment_table(count)?;
@@ -1044,6 +1076,7 @@ pub(super) fn decode<'a>(allocator: &'a Allocator, bytes: &'a [u8]) -> Result<Do
             .ok_or(DocumentBufferError::LimitExceeded)?,
     };
     let mut state = BuildState {
+        measured: parser.measured,
         ids: HashMap::default(),
         strings,
         frames: Vec::new(),

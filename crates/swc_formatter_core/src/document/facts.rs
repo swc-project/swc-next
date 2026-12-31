@@ -32,6 +32,7 @@ impl Facts {
         | FragmentSummary::SPACE_INDENT
         | FragmentSummary::EXTENDED_PRINT
         | FragmentSummary::HAS_SUFFIX_BOUNDARY
+        | FragmentSummary::MEASURED_BREAKS
         | FragmentSummary::STRUCTURAL;
     const STATE: u16 = Self::LAYOUT | FragmentSummary::CONDITIONAL_LINES;
     const FRAGMENT: u16 =
@@ -125,7 +126,14 @@ impl Facts {
     #[inline(always)]
     pub(super) fn conditional(&mut self, conditional: &Conditional<'_>, flat: bool) {
         self.group_id(conditional.test.is_named());
-        let flags = conditional.yes.summary.0 | conditional.no.summary.0;
+        let mut flags = conditional.yes.summary.0 | conditional.no.summary.0;
+        if matches!(conditional.test, Condition::MeasuredBreak(_)) {
+            // Syntax decisions see the original layout. The other branch can
+            // request parent expansion only after measurement.
+            flags = (flags & !FragmentSummary::REQUIRED)
+                | (conditional.no.summary.0 & FragmentSummary::REQUIRED)
+                | FragmentSummary::MEASURED_BREAKS;
+        }
         if flat {
             self.scope.0 |= flags & Self::LAYOUT;
         } else {

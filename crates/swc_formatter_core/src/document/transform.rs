@@ -1,7 +1,7 @@
 //! Logical operations over immutable instruction fragments.
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Allocator;
+use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
     Condition, ConditionTarget, Conditional, Doc, FlatFragment, Fragment, FragmentSummary, Group,
@@ -148,7 +148,7 @@ pub(super) fn children<'a>(
         | Instruction::FlatFragment { elements, summary } => push(Fragment { elements, summary }),
         Instruction::Conditional(c) | Instruction::FlatConditional(c) => {
             push(c.no);
-            if !operation.removes_lines() || matches!(c.test, Condition::IndentWidth(_)) {
+            if !operation.removes_lines() || !matches!(c.test, Condition::Break(_)) {
                 push(c.yes);
             }
         }
@@ -634,6 +634,18 @@ pub(super) fn map_element<'a>(
             }
             let test = match c.test {
                 Condition::Break(target) => remap_target(target).map(Condition::Break),
+                Condition::MeasuredBreak(ids) => match operation {
+                    Operation::Remap(offset) if offset != 0 => {
+                        let mut mapped = ArenaVec::with_capacity_in(ids.get().len(), allocator);
+                        for &id in ids.get() {
+                            mapped.push(remap_id(id).unwrap());
+                        }
+                        Some(Condition::MeasuredBreak(super::thin::ThinSlice::new(
+                            mapped.into_bump_slice(),
+                        )))
+                    }
+                    _ => None,
+                },
                 Condition::IndentWidth(_) => None,
             };
             if test.is_none() && same(c.yes, yes) && same(c.no, no) {

@@ -12,7 +12,7 @@ use super::{
     instruction::IndentPart,
     query,
     text::Text,
-    thin::ThinStr,
+    thin::{ThinSlice, ThinStr},
     transform,
 };
 use crate::{IndentWidth, LineEnding, PrintOptions};
@@ -26,7 +26,13 @@ pub struct Writer<'a> {
     recording: Option<Box<Self>>,
     facts: Facts,
     group_count: u32,
+    tracked: Option<&'a TrackedGroup<'a>>,
     last_unmeasured_group_end: usize,
+}
+
+enum TrackedGroup<'a> {
+    Empty,
+    Group(GroupId, &'a Self),
 }
 
 /// An open group belonging to the writer that created it.
@@ -73,6 +79,7 @@ impl<'a> Writer<'a> {
             recording: None,
             facts: Facts::default(),
             group_count: 0,
+            tracked: None,
             last_unmeasured_group_end: 0,
         }
     }
@@ -97,12 +104,14 @@ impl<'a> Writer<'a> {
         let start = self.elements.len();
         let facts = self.facts;
         let group_count = self.group_count;
+        let tracked = self.tracked;
         let last_unmeasured_group_end = self.last_unmeasured_group_end;
         let result = write(self);
         if result.is_err() {
             self.elements.truncate(start);
             self.facts = facts;
             self.group_count = group_count;
+            self.tracked = tracked;
             self.last_unmeasured_group_end = last_unmeasured_group_end;
         }
         result
@@ -401,7 +410,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn conditional(&mut self, test: Condition, yes: Fragment<'a>, no: Fragment<'a>) {
+    fn conditional(&mut self, test: Condition<'a>, yes: Fragment<'a>, no: Fragment<'a>) {
         let conditional = self.allocator.alloc(Conditional { test, yes, no });
         self.facts.conditional(conditional, false);
         self.elements.push(Instruction::Conditional(conditional));
@@ -889,8 +898,73 @@ impl<'a> Writer<'a> {
         let child = self.recording_writer();
         let value = write(child)?;
         let fragment = child.seal_recording(allocator);
-        self.group_count = child.group_count;
+        (self.group_count, self.tracked) = (child.group_count, child.tracked);
         Ok((fragment, value))
+    }
+
+    /// Collect the groups whose width-driven breaks should be retained when
+    /// reconsidering an enclosing layout. Nested observations share the list.
+    pub fn observe_breaks<T, E>(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<(T, &'a [GroupId]), E> {
+        let outer = self.tracked;
+        let start = outer.unwrap_or(&TrackedGroup::Empty);
+        self.tracked = Some(start);
+        let result = write(self);
+        let mut end = self.tracked.unwrap_or(start);
+        if outer.is_none() || result.is_err() {
+            self.tracked = outer;
+        }
+        let value = result?;
+        if std::ptr::eq(start, end) {
+            return Ok((value, &[]));
+        }
+        let mut groups = ArenaVec::with_capacity_in(1, self.allocator);
+        while !std::ptr::eq(start, end) {
+            let TrackedGroup::Group(id, previous) = end else {
+                break;
+            };
+            groups.push(*id);
+            end = previous;
+        }
+        Ok((value, groups.into_bump_slice()))
+    }
+
+    /// Like an automatic group, but when observed by [`Self::observe_breaks`]
+    /// a break in the initial layout becomes required in the selected layout.
+    pub fn retain_group_break<T, E>(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let Some(_) = self.tracked else {
+            return self.group(false, write);
+        };
+        let scope = self.begin_group(GroupRequest::Auto, None);
+        let result = write(self);
+        // A source-forced group cannot acquire another break. Otherwise its
+        // existing open scope can report the mode without recording a copy.
+        if !self.facts.scope.effect().preferred_breaks() {
+            let id = self.name_open_group(&scope);
+            let previous = self.tracked.expect("the enclosing observation is active");
+            self.tracked = Some(self.allocator.alloc(TrackedGroup::Group(id, previous)));
+        }
+        self.end_group(scope);
+        result
+    }
+
+    /// Select `yes` if any observed group broke while laying out `no`.
+    pub fn if_measured_break(
+        &mut self,
+        groups: &'a [GroupId],
+        yes: Fragment<'a>,
+        no: Fragment<'a>,
+    ) {
+        if groups.is_empty() {
+            self.write_fragment(no);
+        } else {
+            self.conditional(Condition::MeasuredBreak(ThinSlice::new(groups)), yes, no);
+        }
     }
 
     fn seal_recording(&self, allocator: &'a Allocator) -> Fragment<'a> {
@@ -906,6 +980,7 @@ impl<'a> Writer<'a> {
             .get_or_insert_with(|| Box::new(Self::new(self.allocator)));
         child.allocator = self.allocator;
         child.group_count = self.group_count;
+        child.tracked = self.tracked;
         child.facts = Facts::default();
         child.last_unmeasured_group_end = 0;
         child.elements.clear();

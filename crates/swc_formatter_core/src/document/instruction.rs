@@ -259,24 +259,30 @@ impl IndentRange {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Condition {
+pub(super) enum Condition<'a> {
     /// Both branches of `ifBreak` participate in `breakParent` propagation.
     Break(ConditionTarget),
     /// The plugin selects one branch using `tabWidth` before Prettier
     /// propagates `breakParent`.
     IndentWidth(IndentRange),
+    /// Consult the named groups' modes in the original layout, before any
+    /// measured choices are applied. Only the selected branch propagates.
+    MeasuredBreak(ThinSlice<'a, GroupId>),
 }
 
-impl Condition {
+impl Condition<'_> {
     pub(super) fn is_named(self) -> bool {
-        matches!(self, Self::Break(ConditionTarget::Group(_)))
+        matches!(
+            self,
+            Self::Break(ConditionTarget::Group(_)) | Self::MeasuredBreak(_)
+        )
     }
 }
 
 #[derive(Debug)]
 pub(super) struct Conditional<'a> {
     /// Prettier's optional `groupId` for `ifBreak`, or a native width range.
-    pub(super) test: Condition,
+    pub(super) test: Condition<'a>,
     /// Prettier's `breakContents` or the layout inside the indent width range.
     pub(super) yes: Fragment<'a>,
     /// Prettier's `flatContents` or the layout outside the indent width range.

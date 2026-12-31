@@ -1612,6 +1612,51 @@ fn indentation_choice_rewrites() {
 }
 
 #[test]
+fn measured_group_choices() {
+    let allocator = Allocator::new();
+    let document = doc(&allocator, |writer| {
+        let ((body, ()), groups) = writer
+            .observe_breaks(|writer| {
+                writer.record_with_value(|writer| {
+                    writer.retain_group_break(|writer| {
+                        writer.text("a");
+                        writer.line();
+                        writer.text("b");
+                        Ok::<_, ()>(())
+                    })
+                })
+            })
+            .unwrap();
+        let original = record(writer, |w| {
+            w.text("long: ");
+            w.write_fragment(body);
+        });
+        let short = record(writer, |w| {
+            w.text("> ");
+            w.write_fragment(body);
+        });
+        writer.if_measured_break(groups, short, original);
+    });
+    assert!(!document.will_break());
+    let imported = doc(&allocator, |writer| {
+        writer.named_group(true, |_| {});
+        writer.write_doc(&document);
+    });
+    let wide = PrintOptions::default();
+    let narrow = PrintOptions {
+        line_width: 5,
+        ..wide
+    };
+    for options in [wide, narrow] {
+        assert_decoded_prints(Doc { ..imported }, options);
+    }
+    assert_eq!(Doc { ..imported }.print(wide), "long: a b");
+    // The short prefix would now fit with a flat group. Retain the break
+    // that selected it in the first place.
+    assert_eq!(imported.print(narrow), "> a\nb");
+}
+
+#[test]
 fn space_indentation() {
     let allocator = Allocator::new();
     let spaces = PrintOptions::default();

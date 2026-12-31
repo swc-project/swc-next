@@ -130,6 +130,52 @@ test("indentation choices select one branch at the Prettier boundary", () => {
   assert.equal(render(buffer, 4), "x\ny");
 });
 
+test("measured choices preserve document cursors and ignore unused groups", () => {
+  const choice = (id) => [36, ...word(1), ...word(id), ...word(1), ...word(2)];
+  const group = [3, 0, ...word(1), ...text(2), 2, 0, ...text(3), 17, 3];
+  const root = [28, ...choice(1), ...choice(2), 28, ...group];
+  const buffer = document("ynab", root, text(0), text(1));
+  function print(printWidth) {
+    const options = { tabWidth: 2, printWidth };
+    const { doc } = decodeDoc(buffer, options);
+    return printer.printDocToString(doc, options);
+  }
+  const wide = print(5);
+  assert.equal(wide.formatted, "nna b");
+  assert.equal(wide.cursorNodeText, "nn");
+
+  const narrow = print(4);
+  assert.equal(narrow.formatted, "yna\nb");
+  assert.equal(narrow.cursorNodeText, "yn");
+  assert.throws(() => decodeDoc(document("yn", choice(0), text(0), text(1))));
+});
+
+test("a shorter prefix retains the break that selected it", () => {
+  const group = [3, 0, ...word(1), ...text(2), 2, 0, ...text(3), 17, 3];
+  const body = [9, ...word(3)];
+  const choice = [
+    36,
+    ...word(2),
+    ...word(2),
+    ...word(1),
+    ...word(1),
+    ...word(2),
+  ];
+  const options = { tabWidth: 2, printWidth: 4 };
+  // The alternatives can share a fragment or just the group ID.
+  for (const selected of [body, group]) {
+    const buffer = document(
+      "xyab",
+      choice,
+      [...text(0), ...selected],
+      [...text(0), ...text(1), ...body],
+      group,
+    );
+    const { doc } = decodeDoc(buffer, options);
+    assert.equal(printer.printDocToString(doc, options).formatted, "xa\nb");
+  }
+});
+
 test("both indentation branches must be valid even when one is unused", () => {
   assert.throws(() => decodeDoc(choice(3, 2)));
   assert.throws(() => decodeDoc(choice(0, 65)));
