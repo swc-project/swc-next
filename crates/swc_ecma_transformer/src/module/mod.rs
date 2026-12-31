@@ -47,6 +47,23 @@ pub enum ImportInterop {
     None,
 }
 
+#[cfg(feature = "checks")]
+pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::NodeKind;
+
+    if checks.options.module.format != ModuleFormat::Preserve {
+        checks.absent(
+            "Module",
+            &[
+                NodeKind::ImportDeclaration,
+                NodeKind::ExportNamedDeclaration,
+                NodeKind::ExportDefaultDeclaration,
+                NodeKind::ExportAllDeclaration,
+            ],
+        );
+    }
+}
+
 type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 
 pub(crate) fn convert<'a>(

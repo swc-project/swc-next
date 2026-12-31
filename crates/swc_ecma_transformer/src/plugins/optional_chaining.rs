@@ -16,6 +16,11 @@ use crate::{
     context::{HelperKind, TransformCtx},
 };
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    OptionalChaining => ChainExpression;
+}
+
 pub(crate) fn chain(node: Expr, ctx: &TransformCtx<'_, '_>) -> Option<ChainExpression> {
     match ctx.ast.expr_data(node) {
         ExprData::ChainExpression(chain) => {

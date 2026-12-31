@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use swc_next::{
     BoolOr,
-    js::{JsTransformApiOptions, transformer::transform_js_v2},
+    js::{JsTransformApiOptions, transformer::checks::transform_js_v2},
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
@@ -100,21 +100,7 @@ fn compile_fixture(path: &Path, root: &Path, filename: Option<&str>) {
         check_isolation(&options);
         options.filename.get_or_insert_with(|| filename.to_owned());
     }
-    let parser = options.parser.unwrap_or_default();
-    let filename = options.filename.as_deref();
-    let lang = parser.lang.map(Into::into);
-    let lang = lang.or(filename.map(Lang::from_path));
-    let source_type = parser.source_type.map(Into::into);
-    let source_type = source_type.or(filename.map(SourceType::from_path));
-    let parser = ParserOptions {
-        lang: lang.unwrap_or_default(),
-        source_type: source_type.unwrap_or_default(),
-        ..parser.into()
-    };
-    let output = transform_js_v2(&input, options);
-    let allocator = Allocator::new();
-    let reparsed = Parser::init(&allocator, &output.code, parser, NoTokenParserConfig).parse();
-    assert!(reparsed.diagnostics.is_empty(), "{id}");
+    let output = transform_js_v2(&input, options).unwrap_or_else(|error| panic!("{id}: {error}"));
     let mut settings = insta::Settings::clone_current();
     settings.set_snapshot_path(directory);
     settings.set_prepend_module_to_snapshot(false);
@@ -177,12 +163,12 @@ impl<'ast> VisitMut<'ast> for RemapInitializations<'_, 'ast> {
 
 fn transform_with_initialization_spans(source: &str, spans: InitializationSpans) -> String {
     let allocator = Allocator::new();
-    let options = ParserOptions {
+    let parser = ParserOptions {
         lang: Lang::Ts,
         source_type: SourceType::Script,
         ..ParserOptions::default()
     };
-    let parsed = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+    let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
     let mut ast = parsed.ast;
     Normalizer::normalize_runtime(&mut ast);
@@ -196,8 +182,11 @@ fn transform_with_initialization_spans(source: &str, spans: InitializationSpans)
         typescript: Some(TypeScriptOptions::default()),
         ..TransformerOptions::default()
     };
-    Transformer::transform(analyzed.semantic, options);
-    swc_next_ecma_codegen::generate(&ast, Default::default()).code
+    let result = Transformer::transform(analyzed.semantic, options.clone());
+    assert!(result.diagnostics.is_empty());
+    let code = swc_next_ecma_codegen::generate(&ast, Default::default()).code;
+    swc_next_ecma_transformer::check_output(&code, parser, &options).unwrap();
+    code
 }
 
 // Source fixtures cannot express synthetic AST spans.

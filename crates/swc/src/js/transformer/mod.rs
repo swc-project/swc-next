@@ -25,6 +25,9 @@ pub use v2::transform_js as transform_js_v2;
 #[cfg(feature = "js_transformer_v2")]
 #[doc(hidden)]
 pub use v2::transform_js_recovering as transform_js_v2_recovering;
+#[cfg(feature = "js_transformer_v2_checks")]
+#[doc(hidden)]
+pub mod checks;
 
 /// JavaScript and TypeScript transform options.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "TransformerConfig"))]

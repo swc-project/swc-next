@@ -28,6 +28,34 @@ mod layout;
 mod method;
 mod property;
 
+#[cfg(feature = "checks")]
+pub(super) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::NodeKind;
+
+    if checks.options.lower_class_fields() {
+        checks.reject("ClassFields", &[NodeKind::Class], |ast, node, _| {
+            let NodeKindData::Class(class) = node else {
+                return false;
+            };
+            !class.declare(ast)
+                && class.body(ast).body(ast).iter().any(|slot| {
+                    ast.get_node_in_sub_range(slot)
+                        .as_property_definition(ast)
+                        // Auto-accessors belong to the decorators plug-in.
+                        .is_some_and(|field| {
+                            !field.accessor(ast) && !field.declare(ast) && !field.r#abstract(ast)
+                        })
+                })
+        });
+    }
+    if checks.options.should_lower(crate::Feature::PrivateMethods) {
+        checks.reject("PrivateMethods", &[NodeKind::MethodDefinition], |ast, node, _| {
+            matches!(node, NodeKindData::MethodDefinition(method) if method.key(ast).as_expr(ast)
+                .is_some_and(|key| key.is_private_identifier(ast)))
+        });
+    }
+}
+
 pub(super) struct Fields<'a> {
     pub private: FxHashMap<&'a str, usize>,
     binding: Option<ClassBinding>,

@@ -15,6 +15,13 @@ use swc_next_ecma_ast::{
     PropertyKey,
 };
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    PrivateInObject => BinaryExpression(ast, expr) {
+        expr.operator(ast) == BinaryOperator::In && expr.left(ast).is_private_identifier(ast)
+    }
+}
+
 struct Brand {
     slot: usize,
     field: Option<PropertyDefinition>,

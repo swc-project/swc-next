@@ -4,6 +4,11 @@ use swc_next_ecma_ast::{AstCtx, Diagnostic};
 use swc_next_ecma_semantic::{AnalyzeOptions, ScopeModel, Semantic, SemanticAst, analyze};
 
 pub mod assumptions;
+#[cfg(feature = "checks")]
+mod checks;
+#[cfg(feature = "checks")]
+#[doc(hidden)]
+pub use checks::check_output;
 mod context;
 mod driver;
 pub mod features;

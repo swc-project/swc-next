@@ -33,6 +33,25 @@ use swc_next_ecma_parser::decode_string_escapes;
 
 use crate::{Feature, FeatureSet, TransformerOptions, context::TransformCtx};
 
+#[cfg(feature = "checks")]
+pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::{NodeKind, NodeKindData};
+
+    checks.reject(
+        "RegExp",
+        &[NodeKind::RegExpLiteral],
+        |ast, node, options| {
+            let NodeKindData::RegExpLiteral(regex) = node else {
+                return false;
+            };
+            let flags = ast.get_utf8(regex.flags(ast));
+            let pattern = ast.get_utf8(regex.pattern(ast));
+            flag_features(flags).any(|feature| options.should_lower(feature))
+                || unsupported_pattern(pattern, flags, options)
+        },
+    );
+}
+
 fn flag_features(flags: &str) -> impl Iterator<Item = Feature> + '_ {
     flags.bytes().filter_map(|flag| match flag {
         b'd' => Some(Feature::HasIndicesRegex),

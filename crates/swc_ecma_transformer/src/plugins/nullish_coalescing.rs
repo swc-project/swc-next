@@ -8,6 +8,13 @@ use swc_next_ecma_ast::{Expr, GetSpan, LogicalExpression, LogicalOperator};
 
 use crate::context::TransformCtx;
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    NullishCoalescing => LogicalExpression(ast, expr) {
+        expr.operator(ast) == LogicalOperator::NullishCoalescing
+    }
+}
+
 pub(crate) fn lower(
     node: LogicalExpression,
     no_document_all: bool,

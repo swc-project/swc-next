@@ -10,6 +10,16 @@ use swc_next_ecma_ast::{
 
 use crate::context::{AssignmentOrder, HelperKind, TransformCtx};
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    Exponentiation => BinaryExpression(ast, expr) {
+        expr.operator(ast) == BinaryOperator::Exponent
+    }
+    Exponentiation => AssignmentExpression(ast, expr) {
+        expr.operator(ast) == AssignmentOperator::ExponentAssign
+    }
+}
+
 pub(crate) fn lower(node: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> {
     let span = node.span(ctx.ast);
     match ctx.ast.expr_data(node) {

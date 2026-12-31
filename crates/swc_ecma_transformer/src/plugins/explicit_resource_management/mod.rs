@@ -19,6 +19,13 @@ use crate::{
 
 mod program;
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    ExplicitResourceManagement => VariableDeclaration(ast, decl) {
+        matches!(decl.kind(ast), VariableKind::Using | VariableKind::AwaitUsing)
+    }
+}
+
 /// Only statement lists and loop heads containing resources need a frame.
 #[derive(Default)]
 pub(crate) struct Resources {

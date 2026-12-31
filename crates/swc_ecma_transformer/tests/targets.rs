@@ -1,14 +1,17 @@
 mod support;
 
 use serde_json::{Value, json};
-use swc_next::js::{JsOutput, transformer::transform_js_v2};
+use swc_next::js::{
+    JsOutput, JsTransformApiOptions,
+    transformer::checks::{check_output, transform_js_v2},
+};
 use swc_next_allocator::Allocator;
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 use swc_next_ecma_transformer::{Feature, FeatureSet, TransformerOptions, normalize::Normalizer};
 
 fn transform(source: &str, config: Value) -> JsOutput {
     let options = serde_json::from_value(json!({"transformer": config})).unwrap();
-    transform_js_v2(source, options)
+    transform_js_v2(source, options).unwrap()
 }
 
 fn catch(config: Value) -> String {
@@ -92,7 +95,18 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
     })
 }
 
-fn check_output(name: &str, feature: Feature, input: &str, syntax: &str, native: bool) {
+fn check_target(name: &str, feature: Feature, input: &str, syntax: &str, native: bool) {
+    // Prove the check can catch a missed rewrite even for features without
+    // a public override. Only the selected feature may reject this input.
+    if name == "esnext" {
+        let mut options = TransformerOptions::default();
+        swc_next_ecma_transformer::check_output(input, Options::default(), &options).unwrap();
+        options.features.set(feature, true);
+        assert!(
+            swc_next_ecma_transformer::check_output(input, Options::default(), &options).is_err(),
+            "{feature:?}"
+        );
+    }
     let preserves = |config: Value| {
         let output = transform(input, config);
         assert!(output.diagnostics.is_empty(), "{name} {input}");
@@ -129,7 +143,7 @@ fn edition_presets() {
         let mut check = |feature, since, input: &str, syntax: &str| {
             let native = year.is_none_or(|year| year >= since);
             assert_eq!(supported.contains(feature), native, "{name} {feature:?}");
-            check_output(&name, feature, input, syntax, native);
+            check_target(&name, feature, input, syntax, native);
             covered.insert(feature);
         };
 
@@ -205,6 +219,46 @@ fn edition_presets() {
 
         assert_eq!(covered, FeatureSet::all());
     }
+}
+
+fn accepts_output(code: &str, options: &JsTransformApiOptions) -> bool {
+    let output = JsOutput {
+        code: code.into(),
+        ..Default::default()
+    };
+    check_output(&output, options.clone()).is_ok()
+}
+
+#[test]
+fn composed_checks() {
+    let options = json!({"target":"es2019","decorators":true,"module":"commonjs"});
+    let combined =
+        serde_json::from_value(json!({"filename":"input.tsx","transformer":options})).unwrap();
+    assert!(!accepts_output("x ??= y", &combined));
+    assert!(!accepts_output("x ?? (x = y)", &combined));
+    assert!(accepts_output("x != null ? x : (x = y)", &combined));
+
+    assert!(!accepts_output("const x: number = 1", &combined));
+    assert!(!accepts_output("const x = <View />", &combined));
+    assert!(!accepts_output("@dec class C {}", &combined));
+    assert!(!accepts_output("class C { accessor x }", &combined));
+    assert!(!accepts_output("export default class C {}", &combined));
+    assert!(accepts_output("class C { method() {} }", &combined));
+
+    let options = json!({"target":"es2020","typescript":false,"jsx":{"preserve":true}});
+    let preserved =
+        serde_json::from_value(json!({"filename":"input.tsx","transformer":options})).unwrap();
+    assert!(accepts_output("x ?? (x = y)", &preserved));
+    assert!(accepts_output("const x: View = <View />", &preserved));
+    assert!(accepts_output("class C { accessor x }", &preserved));
+
+    let entry = json!({"mode":"entry-global","coreJs":"3.38","target":{"chrome":"65"}});
+    let options = serde_json::from_value(json!({"transformer":{"polyfill":entry}})).unwrap();
+    assert!(!accepts_output("import 'core-js/es/promise'", &options));
+    assert!(accepts_output(
+        "import 'core-js/modules/es.promise.js'",
+        &options
+    ));
 }
 
 #[test]
@@ -333,7 +387,7 @@ fn skip_lowering() {
 
     let source = "let same; let same;";
     let options = serde_json::from_value(json!({"parser": {"semanticErrors": true}})).unwrap();
-    let result = transform_js_v2(source, options);
+    let result = transform_js_v2(source, options).unwrap();
     assert!(!result.diagnostics.is_empty());
 }
 

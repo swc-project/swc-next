@@ -5,10 +5,10 @@ use std::{path::Path, time::Duration};
 
 use js_exec::{ExecOutcome, eval_js};
 use serde_json::{Value, json};
-use swc_next::js::transformer::transform_js_v2;
+use swc_next::js::transformer::checks::transform_js_v2;
 
 fn compile(source: &str, options: Value) -> String {
-    let result = transform_js_v2(source, serde_json::from_value(options).unwrap());
+    let result = transform_js_v2(source, serde_json::from_value(options).unwrap()).unwrap();
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     result.code
 }
@@ -1423,7 +1423,7 @@ fn class_fields_assumptions() {
     assert_eq!(execute(&output).trim(), "1 0 1");
 
     let options = json!({"transformer":{"target":"es2015","assumptions":{"privateFieldsAsProperties":true,"privateFieldsAsSymbols":true}}});
-    let result = transform_js_v2(input, serde_json::from_value(options.clone()).unwrap());
+    let result = transform_js_v2(input, serde_json::from_value(options.clone()).unwrap()).unwrap();
     assert!(!result.diagnostics.is_empty());
 
     let output = compile("class C { x = 1 }", options);
@@ -2329,7 +2329,7 @@ fn define() {
     assert_eq!(execute(&output).trim(), "3 3");
 
     let options = json!({"transformer":{"define":{"a + b":"1","A":"let x = 0"}}});
-    let result = transform_js_v2("const x = 1;", serde_json::from_value(options).unwrap());
+    let result = transform_js_v2("const x = 1;", serde_json::from_value(options).unwrap()).unwrap();
     assert_eq!(result.diagnostics.len(), 2);
     assert!(result.code.is_empty());
 }

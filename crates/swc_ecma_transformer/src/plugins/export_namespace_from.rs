@@ -12,6 +12,13 @@ use swc_next_ecma_semantic::SymbolFlags;
 
 use crate::context::{Anchor, BoundIdentifier, TransformCtx};
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    ExportNamespaceFrom => ExportAllDeclaration(ast, export) {
+        export.export_kind(ast) == ImportOrExportKind::Value && export.exported(ast).is_some()
+    }
+}
+
 pub(crate) fn lower(node: ExportAllDeclaration, ctx: &mut TransformCtx<'_, '_>) -> Option<Stmt> {
     if node.export_kind(ctx.ast) != ImportOrExportKind::Value {
         return None;

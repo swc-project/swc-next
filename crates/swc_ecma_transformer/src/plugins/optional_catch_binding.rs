@@ -9,6 +9,11 @@ use swc_next_ecma_semantic::SymbolFlags;
 
 use crate::context::{BoundIdentifier, TransformCtx};
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    OptionalCatchBinding => CatchClause(ast, clause) { clause.param(ast).is_none() }
+}
+
 pub(crate) fn enter_catch_clause(node: CatchClause, ctx: &mut TransformCtx<'_, '_>) {
     if node.param(ctx.ast()).is_some() {
         return;

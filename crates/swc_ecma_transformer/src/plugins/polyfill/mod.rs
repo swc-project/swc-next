@@ -16,6 +16,41 @@ mod options;
 mod tables;
 mod usage;
 
+#[cfg(feature = "checks")]
+pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::{NodeKind, NodeKindData};
+
+    if !checks
+        .options
+        .polyfill
+        .as_ref()
+        .is_some_and(|options| options.mode == PolyfillMode::Entry)
+    {
+        return;
+    }
+    checks.reject(
+        "Polyfill entry",
+        &[NodeKind::ImportDeclaration],
+        |ast, node, _| {
+            let NodeKindData::ImportDeclaration(import) = node else {
+                return false;
+            };
+            if !import.specifiers(ast).is_empty()
+                || !import.attributes(ast).is_empty()
+                || import.phase(ast).is_some()
+            {
+                return false;
+            }
+            let Some(source) = ast.get_wtf8(import.source(ast).value(ast)).as_str() else {
+                return false;
+            };
+            let source = source.strip_suffix(".js").unwrap_or(source);
+            let source = source.strip_suffix("/index").unwrap_or(source);
+            !source.starts_with("core-js/modules/") && lookup(tables::ENTRIES, source).is_some()
+        },
+    );
+}
+
 fn lookup(table: &[(&str, u16)], name: &str) -> Option<&'static [Id]> {
     let index = table.binary_search_by_key(&name, |key| key.0).ok()?;
     Some(tables::LISTS[usize::from(table[index].1)])

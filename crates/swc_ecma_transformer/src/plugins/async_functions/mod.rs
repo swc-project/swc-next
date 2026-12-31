@@ -19,6 +19,14 @@ mod lexical;
 mod parameters;
 mod wrapper;
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    AsyncFunctions => Function(ast, f) { f.r#async(ast) && !f.generator(ast) }
+    AsyncFunctions => ArrowFunctionExpression(ast, f) { f.r#async(ast) }
+    AsyncGenerators => Function(ast, f) { f.r#async(ast) && f.generator(ast) }
+    AsyncGenerators => ForOfStatement(ast, stmt) { stmt.r#await(ast) }
+}
+
 /// Ordinary functions stop both lexical capture and await conversion.
 /// An arrow stops await conversion but inherits the outer lexical environment.
 struct Frame {

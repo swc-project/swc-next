@@ -9,6 +9,11 @@ use swc_next_ecma_ast::{Argument, BigIntLiteral, Expr, GetSpan, PropertyKey};
 use super::numeric_separator;
 use crate::context::TransformCtx;
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    BigInt => BigIntLiteral;
+}
+
 /// Property names are strings even when the runtime has no BigInt constructor.
 pub(crate) fn key(key: PropertyKey, ctx: &mut TransformCtx<'_, '_>) -> Option<PropertyKey> {
     let literal = key.as_expr(ctx.ast)?.as_big_int_literal(ctx.ast)?;

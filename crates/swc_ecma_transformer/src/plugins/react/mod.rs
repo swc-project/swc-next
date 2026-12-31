@@ -14,6 +14,15 @@ use jsx::RuntimeBindings;
 pub use options::{JsxOptions, JsxRuntime, ReactRefreshOptions};
 use pragma::Pragmas;
 
+#[cfg(feature = "checks")]
+pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::NodeKind;
+
+    if checks.options.jsx.as_ref().is_some_and(|jsx| !jsx.preserve) {
+        checks.absent("JSX", &[NodeKind::JsxElement, NodeKind::JsxFragment]);
+    }
+}
+
 pub(crate) struct React<'o> {
     jsx: Option<jsx::Jsx<'o>>,
     filename: Option<&'o str>,

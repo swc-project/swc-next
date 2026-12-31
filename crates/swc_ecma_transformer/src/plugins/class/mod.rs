@@ -23,6 +23,14 @@ use private_in::NativeBrands;
 use static_block::StaticBlocks;
 pub(crate) use static_block::anonymous_function_or_class;
 
+#[cfg(feature = "checks")]
+pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    fields::checks(checks);
+    private_in::checks(checks);
+    static_block::checks(checks);
+    decorators::checks(checks);
+}
+
 enum Members<'a> {
     Native(NativeBrands<'a>),
     Lowered(Fields<'a>),

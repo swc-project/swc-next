@@ -19,6 +19,15 @@ use crate::{
     context::{HelperKind, TransformCtx},
 };
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    ObjectRestSpread => ObjectPattern(ast, pattern) { pattern.rest(ast).is_some() }
+    ObjectRestSpread => ObjectExpression(ast, object) {
+        object.properties(ast).iter()
+            .any(|slot| ast.get_node_in_sub_range(slot).is_spread_element(ast))
+    }
+}
+
 /// Share the property ranges with the input. Each spread starts a new
 /// group, so ordinary properties can keep their descriptors.
 pub(crate) fn spread(

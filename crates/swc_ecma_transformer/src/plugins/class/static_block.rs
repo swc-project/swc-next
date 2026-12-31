@@ -20,6 +20,11 @@ use swc_next_ecma_ast::{
 use crate::context::{BoundIdentifier, ContainerOwnerChild, TransformCtx, write_u64_decimal};
 use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    StaticBlocks => StaticBlock;
+}
+
 #[derive(Default)]
 pub(crate) struct StaticBlocks {
     class_calls: Vec<(NodeId, Expr)>,

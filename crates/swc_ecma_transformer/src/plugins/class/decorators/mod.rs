@@ -31,6 +31,18 @@ pub struct DecoratorOptions {
     pub metadata: bool,
 }
 
+#[cfg(feature = "checks")]
+pub(super) fn checks(checks: &mut crate::checks::Checks<'_>) {
+    use swc_next_ecma_ast::NodeKind;
+
+    if checks.options.decorators.is_some() {
+        checks.absent("Decorators", &[NodeKind::Decorator]);
+        checks.reject("Decorators", &[NodeKind::PropertyDefinition], |ast, node, _| {
+            matches!(node, NodeKindData::PropertyDefinition(field) if field.accessor(ast))
+        });
+    }
+}
+
 pub(super) struct Decorators {
     class: Option<Expr>,
     legacy: Option<Box<legacy::Members>>,

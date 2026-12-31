@@ -8,6 +8,9 @@ name                  = "swc_next_ecma_transformer"
 repository.workspace  = true
 version               = "0.13.0"
 
+[features]
+checks = []
+
 [dependencies]
 bitflags     = { workspace = true }
 browserslist = { workspace = true }
@@ -28,5 +31,5 @@ js_exec               = { path = "../../tasks/js_exec" }
 clap                  = { workspace = true }
 insta                 = { workspace = true, features = ["glob"] }
 serde_json            = { workspace = true }
-swc_next              = { workspace = true, features = ["js_transformer_v2", "serde"] }
+swc_next              = { workspace = true, features = ["js_transformer_v2_checks", "serde"] }
 swc_next_ecma_codegen = { workspace = true }

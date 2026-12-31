@@ -12,6 +12,11 @@ use crate::{
     context::{HelperKind, TransformCtx},
 };
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    TemplateLiteralRevision => TemplateElement(ast, part) { part.is_cooked_undefined(ast) }
+}
+
 pub(crate) fn lower(
     tagged: TaggedTemplateExpression,
     assumptions: Assumptions,

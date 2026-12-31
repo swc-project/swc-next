@@ -8,6 +8,18 @@ use swc_next_ecma_ast::{AssignmentExpression, AssignmentOperator, Expr, GetSpan,
 
 use crate::context::{AssignmentOrder, TransformCtx};
 
+#[cfg(feature = "checks")]
+crate::checks::feature_checks! {
+    LogicalAssignment => AssignmentExpression(ast, expr) {
+        matches!(
+            expr.operator(ast),
+            AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign
+        )
+    }
+}
+
 pub(crate) fn lower(node: AssignmentExpression, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> {
     let operator = match node.operator(ctx.ast) {
         AssignmentOperator::LogicalAndAssign => LogicalOperator::And,
