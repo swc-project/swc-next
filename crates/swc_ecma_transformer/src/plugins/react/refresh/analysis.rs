@@ -16,7 +16,12 @@ use swc_next_ecma_semantic::Semantic;
 #[derive(Default)]
 pub(super) struct Analysis {
     pub used_in_jsx: FxHashSet<SymbolId>,
-    pub signatures: FxHashMap<NodeId, HookSignature>,
+    pub signatures: FxHashMap<NodeId, FunctionSignatures>,
+}
+
+pub(super) struct FunctionSignatures {
+    pub own: Option<HookSignature>,
+    pub has_nested: bool,
 }
 
 impl Analysis {
@@ -46,10 +51,17 @@ impl Collector<'_, '_> {
         let outer = self
             .hooks
             .replace(HookCollector::new(self.ast, self.semantic, owner));
+        let before = self.analysis.signatures.len();
         visit(self);
         let hooks = std::mem::replace(&mut self.hooks, outer);
-        if let Some(signature) = hooks.and_then(HookCollector::into_signature) {
-            self.analysis.signatures.insert(owner, signature);
+        // Children finish first. Keep the path to every nested signature,
+        // even through a function with no hooks of its own.
+        let has_nested = self.analysis.signatures.len() != before;
+        let own = hooks.and_then(HookCollector::into_signature);
+        if has_nested || own.is_some() {
+            self.analysis
+                .signatures
+                .insert(owner, FunctionSignatures { own, has_nested });
         }
     }
 

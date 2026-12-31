@@ -1,5 +1,6 @@
 use super::{
     super::ReactRefreshOptions,
+    analysis::FunctionSignatures,
     build::*,
     digest::sha1_base64,
     hooks::{CustomHook, HookSignature},
@@ -33,7 +34,7 @@ struct SignatureFrame {
 
 pub(super) struct SignatureTransformer<'visit, 'ast> {
     ast: &'visit mut Ast<'ast>,
-    signatures: FxHashMap<NodeId, HookSignature>,
+    signatures: FxHashMap<NodeId, FunctionSignatures>,
     options: &'visit ReactRefreshOptions,
     force_reset: bool,
     interner: &'visit mut StringInterner<'ast>,
@@ -49,7 +50,7 @@ pub(super) struct SignatureTransformer<'visit, 'ast> {
 impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
     pub(super) fn new(
         ast: &'visit mut Ast<'ast>,
-        signatures: FxHashMap<NodeId, HookSignature>,
+        signatures: FxHashMap<NodeId, FunctionSignatures>,
         options: &'visit ReactRefreshOptions,
         interner: &'visit mut StringInterner<'ast>,
         uid: &'visit mut UidGenerator,
@@ -76,6 +77,19 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
 
     pub(super) fn program_signature_declaration(&self) -> Option<Stmt> {
         self.program_signature_declaration
+    }
+
+    fn function_hooks(
+        &mut self,
+        owner: NodeId,
+        visit: impl FnOnce(&mut Self),
+    ) -> Option<HookSignature> {
+        let signatures = self.signatures.remove(&owner)?;
+        if signatures.has_nested {
+            visit(self);
+            self.last_signature = None;
+        }
+        signatures.own
     }
 
     fn transform_function_body(&mut self, body: FunctionBody, hooks: HookSignature) -> Signature {
@@ -416,13 +430,10 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
     }
 
     fn visit_mut_function(&mut self, function: Function) -> Option<Function> {
-        let hooks = if function.function_type(self.ast) == FunctionType::FunctionDeclaration {
-            self.signatures.remove(&function.node_id())
-        } else {
-            None
-        };
-        function.visit_mut_children_with(self);
-        if let Some(hooks) = hooks {
+        let hooks = self.function_hooks(function.node_id(), |this| {
+            function.visit_mut_children_with(this);
+        })?;
+        if function.function_type(self.ast) == FunctionType::FunctionDeclaration {
             let signature = self.transform_function_body(function.body(self.ast), hooks);
             if let Some(id) = function.id(self.ast) {
                 self.queue_signature(&signature, id.name(self.ast));
@@ -451,10 +462,10 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
             ExprData::Function(function)
                 if function.function_type(self.ast) == FunctionType::FunctionExpression =>
             {
-                let hooks = self.signatures.remove(&function.node_id());
-                expression.visit_mut_children_with(self);
-                self.last_signature = None;
-                let signature = self.transform_function_body(function.body(self.ast), hooks?);
+                let hooks = self.function_hooks(function.node_id(), |this| {
+                    function.visit_mut_children_with(this);
+                })?;
+                let signature = self.transform_function_body(function.body(self.ast), hooks);
                 if let Some(name) = self.direct_initializer(expression) {
                     self.queue_signature(&signature, name);
                     None
@@ -463,10 +474,10 @@ impl<'ast> VisitMut<'ast> for SignatureTransformer<'_, 'ast> {
                 }
             }
             ExprData::ArrowFunctionExpression(arrow) => {
-                let hooks = self.signatures.remove(&arrow.node_id());
-                expression.visit_mut_children_with(self);
-                self.last_signature = None;
-                let signature = self.transform_arrow(arrow, hooks?)?;
+                let hooks = self.function_hooks(arrow.node_id(), |this| {
+                    arrow.visit_mut_children_with(this);
+                })?;
+                let signature = self.transform_arrow(arrow, hooks)?;
                 if let Some(name) = self.direct_initializer(expression) {
                     self.queue_signature(&signature, name);
                     None
