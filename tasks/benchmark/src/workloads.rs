@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, hint::black_box};
 use swc_next_allocator::Allocator;
 use swc_next_css_parser::{self as css_parser, Dialect as CssDialect};
 use swc_next_ecma_ast::{
-    Ast, AstCtx, BindingIdentifier, Decorator, IdentifierName, IdentifierReference,
+    Ast, AstCtx, BindingIdentifier, Decorator, Diagnostic, IdentifierName, IdentifierReference,
     LabelIdentifier, Lang, PrivateIdentifier, SourceType, Traverse, TraverseCtx, TraverseWith,
     TsTypeAnnotation, Visit, VisitMut, VisitMutWith, VisitWith,
 };
@@ -13,7 +13,8 @@ use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Feature, FeatureOverrides, JsxOptions, ReactRefreshOptions, Transformer, TransformerOptions,
+    DecoratorOptions, DefineOptions, FeatureSet, JsxOptions, ModuleFormat, PolyfillMode,
+    PolyfillOptions, ReactRefreshOptions, ResolvedTarget, Transformer, TransformerOptions,
     TransformerReturn, TypeScriptOptions, normalize::Normalizer,
 };
 use swc_next_ecma_transformer_v1::{
@@ -616,15 +617,10 @@ type TransformInput = (
     TransformerOptions,
 );
 
-fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
-    let lang = Lang::from_path(filename);
-    let mut ast = setup_program(source, lang);
-    Normalizer::normalize_runtime(&mut ast);
-    // Exercise the complete pipeline for every workload, including plain JavaScript.
-    let mut features = FeatureOverrides::default();
-    features.set(Feature::OptionalCatchBinding, true);
-    features.set(Feature::StaticBlocks, true);
-    let options = TransformerOptions {
+fn transform_options(filename: &str) -> TransformerOptions {
+    TransformerOptions {
+        supported: FeatureSet::from_edition(2015).unwrap(),
+        decorators: Some(DecoratorOptions::default()),
         filename: Some(filename.to_owned()),
         typescript: Some(TypeScriptOptions::default()),
         jsx: Some(JsxOptions {
@@ -634,9 +630,14 @@ fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
             refresh: Some(ReactRefreshOptions::default()),
             ..JsxOptions::default()
         }),
-        features,
         ..TransformerOptions::default()
-    };
+    }
+}
+
+fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
+    let options = transform_options(filename);
+    let mut ast = setup_program(source, Lang::from_path(filename));
+    Normalizer::normalize_runtime(&mut ast);
     // Setup owns the leaked context so the binding can borrow it outside timing.
     let ast = Box::leak(Box::new(ast));
     let analyzed = analyze(
@@ -665,6 +666,67 @@ workload! {
     }
 }
 
+type TransformEmitInput = (&'static mut AstCtx<'static>, TransformerOptions);
+
+const TRANSFORM_DEFINES: [(&str, &str); 4] = [
+    ("__DEV__", "false"),
+    ("process.env.NODE_ENV", "\"production\""),
+    ("import.meta.url", "\"file:///index.js\""),
+    ("typeof window", "\"object\""),
+];
+
+fn setup_transform_emit(
+    source: &'static str,
+    filename: &str,
+    format: ModuleFormat,
+) -> TransformEmitInput {
+    let ast = Box::leak(Box::new(setup_program(source, Lang::from_path(filename))));
+    let mut options = transform_options(filename);
+    options.module.format = format;
+    options.define = Some(DefineOptions::new(TRANSFORM_DEFINES).unwrap());
+    let target = ResolvedTarget::from_engines([("chrome", "71")]).unwrap();
+    options.polyfill = PolyfillOptions::resolve(
+        PolyfillMode::Usage,
+        "3.38.0",
+        Some(&target),
+        false,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    (ast, options)
+}
+
+workload! {
+    #[library_benchmark]
+    #[bench::three(setup_transform_emit(THREE, "three-0.138.3.js", ModuleFormat::CommonJs))]
+    #[bench::excalidraw_app(setup_transform_emit(EXCALIDRAW_APP, "App.tsx", ModuleFormat::CommonJs))]
+    #[bench::radix_ui_adoption(setup_transform_emit(
+        RADIX_UI_ADOPTION,
+        "RadixUIAdoptionSection.jsx",
+        ModuleFormat::CommonJs,
+    ))]
+    #[bench::hono_types(setup_transform_emit(HONO_TYPES, "hono-types.ts", ModuleFormat::CommonJs))]
+    #[bench::kitchen_sink(setup_transform_emit(
+        KITCHEN_SINK,
+        "kitchen-sink.tsx",
+        ModuleFormat::SystemJs
+    ))]
+    fn bench_transform_v2_emit(input: TransformEmitInput) -> Vec<Diagnostic> {
+        let (ast, options) = black_box(input);
+        Normalizer::normalize_runtime(ast);
+        let analyzed = analyze(
+            ast,
+            AnalyzeOptions {
+                check_syntax: SyntaxChecks::all(),
+            },
+        );
+        debug_assert!(analyzed.diagnostics.is_empty());
+        let diagnostics = Transformer::transform_for_emit(analyzed.semantic, options);
+        debug_assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        black_box(diagnostics)
+    }
+}
+
 type TransformV1Input = (&'static mut AstCtx<'static>, TransformerV1Options);
 
 fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input {
@@ -688,13 +750,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
     }
     .to_polyfill_options(None)
     .unwrap();
-    let define = V1DefineOptions::new([
-        ("__DEV__", "false"),
-        ("process.env.NODE_ENV", "\"production\""),
-        ("import.meta.url", "\"file:///index.js\""),
-        ("typeof window", "\"object\""),
-    ])
-    .unwrap();
+    let define = V1DefineOptions::new(TRANSFORM_DEFINES).unwrap();
     let options = TransformerV1Options {
         filename: Some(filename.to_owned()),
         decorators: Some(V1DecoratorOptions::default()),
@@ -947,7 +1003,11 @@ group!(name = minifier, benchmarks = [bench_minifier]);
 
 group!(
     name = transform,
-    benchmarks = [bench_transform_v2, bench_transform_v1]
+    benchmarks = [
+        bench_transform_v2,
+        bench_transform_v2_emit,
+        bench_transform_v1
+    ]
 );
 
 group!(name = type_strip, benchmarks = [bench_type_strip]);
