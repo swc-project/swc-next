@@ -616,6 +616,10 @@ impl Reduction {
         let mut shorthand_values: Option<IdSet<NodeId>> = None;
         let mut move_state: Option<Box<MoveDecisionState<'s>>> = None;
         let mut seen_dropped_args = IdSet::default();
+        // Removing an argument also removes its references permanently. Keep
+        // the argument mask even if a later pass drops the corresponding
+        // parameter as trailing and an effectful argument prevents truncation.
+        let mut trimmed_args = IdMap::default();
         let (mut prelim_trimmed, mut prelim_iife) = loop {
             let before = reduction.removed_count;
             if options.inline && returns_scanned < reduction.reduced_returns_len() {
@@ -628,7 +632,6 @@ impl Reduction {
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
-                let mut iife_trimmed = IdMap::default();
                 let (kept, undefined) = parameters::trailing_parameters(
                     ast,
                     Some(parameters::Calls {
@@ -642,21 +645,16 @@ impl Reduction {
                     context,
                     &|symbol| reduction.is_used(context.semantic, symbol),
                     &|expr| reduction.expr_is_pure(ast, context, expr),
-                    &mut iife_trimmed,
+                    &mut trimmed_args,
                     &mut dropped_args,
                     &mut shorthand_values,
                 );
                 if options.keep_fargs {
-                    iife_result =
-                        if kept.is_empty() && undefined.is_empty() && iife_trimmed.is_empty() {
-                            PrelimIife::Empty
-                        } else {
-                            PrelimIife::NonEmpty(Box::new(PrelimIifeData {
-                                kept,
-                                undefined,
-                                trimmed_args: iife_trimmed,
-                            }))
-                        };
+                    iife_result = if kept.is_empty() && undefined.is_empty() {
+                        PrelimIife::Empty
+                    } else {
+                        PrelimIife::NonEmpty(Box::new(PrelimIifeData { kept, undefined }))
+                    };
                 }
             }
             let mut call_trimmed = IdMap::default();
@@ -711,7 +709,6 @@ impl Reduction {
         loop {
             let inlined = reduction.inlined.len();
             let removed_before = reduction.removed_count;
-            let mut trimmed_args = IdMap::default();
             let mut dropped_args = Vec::new();
             reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
                 PrelimIife::Empty if moved_calls.is_empty() => IdMap::default(),
@@ -769,7 +766,6 @@ impl Reduction {
                     );
                 }
             }
-            reduction.trimmed_args = trimmed_args;
             let mut dropped_affects_inline = false;
             if !dropped_args.is_empty() {
                 let removed_before_drop = reduction.removed_count;
@@ -827,7 +823,6 @@ impl Reduction {
                 if new_removed || reduction.removed_count != removed {
                     // Recompute final parameter/argument trimming with updated
                     // live uses if `reduce()` removed more code.
-                    let mut trimmed_args = IdMap::default();
                     let mut dropped_args = Vec::new();
                     reduction.parameters = reduction.trailing_parameters(
                         ast,
@@ -849,7 +844,6 @@ impl Reduction {
                             &mut dropped_args,
                         );
                     }
-                    reduction.trimmed_args = trimmed_args;
                     if !dropped_args.is_empty() {
                         reduction.remove_dropped_arg_references(
                             ast,
@@ -866,6 +860,7 @@ impl Reduction {
                 moved_calls = reduction.collect_moved_calls(ast, context, declarations);
             }
         }
+        reduction.trimmed_args = trimmed_args;
         if !reduction.wrapper_trimmed_args.is_empty() {
             let wrapper_trimmed_args = std::mem::take(&mut reduction.wrapper_trimmed_args);
             merge_trimmed_args(&mut reduction.trimmed_args, wrapper_trimmed_args);
