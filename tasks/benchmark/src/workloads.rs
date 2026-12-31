@@ -11,15 +11,14 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_codegen::{Comments, NumberFormat, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
-use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
+use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    DecoratorOptions, DefineOptions, FeatureSet, JsxOptions, ModuleFormat, PolyfillMode,
-    PolyfillOptions, ReactRefreshOptions, ResolvedTarget, Transformer, TransformerOptions,
-    TransformerReturn, TypeScriptOptions, normalize::Normalizer,
+    DecoratorOptions, DefineOptions, FeatureSet, JsxOptions, ModuleFormat, ModuleOptions,
+    PolyfillMode, PolyfillOptions, ReactRefreshOptions, ResolvedTarget, Transformer,
+    TransformerOptions, TypeScriptOptions, normalize::Normalizer,
 };
 use swc_next_ecma_transformer_v1::{
     Transformer as TransformerV1, TransformerOptions as TransformerV1Options,
-    TransformerReturn as TransformerV1Return,
     decorators::DecoratorOptions as V1DecoratorOptions,
     define::DefineOptions as V1DefineOptions,
     env::{
@@ -612,13 +611,51 @@ mod formatter_benches {
 
 use formatter_benches::formatter;
 
-type TransformInput = (
-    SemanticAst<'static, &'static mut AstCtx<'static>>,
-    TransformerOptions,
-);
+type TransformInput<O> = (&'static mut AstCtx<'static>, O);
 
-fn transform_options(filename: &str) -> TransformerOptions {
-    TransformerOptions {
+const TRANSFORM_DEFINES: [(&str, &str); 4] = [
+    ("__DEV__", "false"),
+    ("process.env.NODE_ENV", "\"production\""),
+    ("import.meta.url", "\"file:///index.js\""),
+    ("typeof window", "\"object\""),
+];
+
+// Both versions start with the same parsed programs and module formats.
+// The kitchen sink uses top-level await and needs an asynchronous module.
+macro_rules! transform_benchmark {
+    ($setup:ident, $format:ident, $($benchmark:tt)*) => {
+        workload! {
+            #[library_benchmark]
+            #[bench::three(self::$setup(THREE, "three-0.138.3.js", $format::CommonJs))]
+            #[bench::excalidraw_app(self::$setup(EXCALIDRAW_APP, "App.tsx", $format::CommonJs))]
+            #[bench::radix_ui_adoption(self::$setup(
+                RADIX_UI_ADOPTION,
+                "RadixUIAdoptionSection.jsx",
+                $format::CommonJs,
+            ))]
+            #[bench::hono_types(self::$setup(HONO_TYPES, "hono-types.ts", $format::CommonJs))]
+            #[bench::kitchen_sink(self::$setup(KITCHEN_SINK, "kitchen-sink.tsx", $format::SystemJs))]
+            $($benchmark)*
+        }
+    };
+}
+
+fn setup_transform_v2(
+    source: &'static str,
+    filename: &str,
+    format: ModuleFormat,
+) -> TransformInput<TransformerOptions> {
+    let ast = Box::leak(Box::new(setup_program(source, Lang::from_path(filename))));
+    let target = ResolvedTarget::from_engines([("chrome", "71")]).unwrap();
+    let polyfill = PolyfillOptions::resolve(
+        PolyfillMode::Usage,
+        "3.38.0",
+        Some(&target),
+        false,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let options = TransformerOptions {
         supported: FeatureSet::from_edition(2015).unwrap(),
         decorators: Some(DecoratorOptions::default()),
         filename: Some(filename.to_owned()),
@@ -630,96 +667,24 @@ fn transform_options(filename: &str) -> TransformerOptions {
             refresh: Some(ReactRefreshOptions::default()),
             ..JsxOptions::default()
         }),
-        ..TransformerOptions::default()
-    }
-}
-
-fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
-    let options = transform_options(filename);
-    let mut ast = setup_program(source, Lang::from_path(filename));
-    Normalizer::normalize_runtime(&mut ast);
-    // Setup owns the leaked context so the binding can borrow it outside timing.
-    let ast = Box::leak(Box::new(ast));
-    let analyzed = analyze(
-        ast,
-        AnalyzeOptions {
-            check_syntax: SyntaxChecks::all(),
+        module: ModuleOptions {
+            format,
+            ..Default::default()
         },
-    );
-    assert!(analyzed.diagnostics.is_empty());
-    (analyzed.semantic, options)
-}
-
-workload! {
-    #[library_benchmark]
-    // Class-heavy JS, real TSX, small JSX, type erasure, and broad modern syntax.
-    #[bench::three(setup_transform(THREE, "three-0.138.3.js"))]
-    #[bench::excalidraw_app(setup_transform(EXCALIDRAW_APP, "App.tsx"))]
-    #[bench::radix_ui_adoption(setup_transform(RADIX_UI_ADOPTION, "RadixUIAdoptionSection.jsx"))]
-    #[bench::hono_types(setup_transform(HONO_TYPES, "hono-types.ts"))]
-    #[bench::kitchen_sink(setup_transform(KITCHEN_SINK, "kitchen-sink.tsx"))]
-    fn bench_transform_v2(input: TransformInput) -> TransformerReturn<'static> {
-        let (semantic, options) = black_box(input);
-        let result = Transformer::transform(semantic, options);
-        // Keep result destruction outside the measured function.
-        black_box(result)
-    }
-}
-
-type TransformEmitInput = (&'static mut AstCtx<'static>, TransformerOptions);
-
-const TRANSFORM_DEFINES: [(&str, &str); 4] = [
-    ("__DEV__", "false"),
-    ("process.env.NODE_ENV", "\"production\""),
-    ("import.meta.url", "\"file:///index.js\""),
-    ("typeof window", "\"object\""),
-];
-
-fn setup_transform_emit(
-    source: &'static str,
-    filename: &str,
-    format: ModuleFormat,
-) -> TransformEmitInput {
-    let ast = Box::leak(Box::new(setup_program(source, Lang::from_path(filename))));
-    let mut options = transform_options(filename);
-    options.module.format = format;
-    options.define = Some(DefineOptions::new(TRANSFORM_DEFINES).unwrap());
-    let target = ResolvedTarget::from_engines([("chrome", "71")]).unwrap();
-    options.polyfill = PolyfillOptions::resolve(
-        PolyfillMode::Usage,
-        "3.38.0",
-        Some(&target),
-        false,
-        &BTreeMap::new(),
-    )
-    .unwrap();
+        define: Some(DefineOptions::new(TRANSFORM_DEFINES).unwrap()),
+        polyfill,
+        ..TransformerOptions::default()
+    };
     (ast, options)
 }
 
-workload! {
-    #[library_benchmark]
-    #[bench::three(setup_transform_emit(THREE, "three-0.138.3.js", ModuleFormat::CommonJs))]
-    #[bench::excalidraw_app(setup_transform_emit(EXCALIDRAW_APP, "App.tsx", ModuleFormat::CommonJs))]
-    #[bench::radix_ui_adoption(setup_transform_emit(
-        RADIX_UI_ADOPTION,
-        "RadixUIAdoptionSection.jsx",
-        ModuleFormat::CommonJs,
-    ))]
-    #[bench::hono_types(setup_transform_emit(HONO_TYPES, "hono-types.ts", ModuleFormat::CommonJs))]
-    #[bench::kitchen_sink(setup_transform_emit(
-        KITCHEN_SINK,
-        "kitchen-sink.tsx",
-        ModuleFormat::SystemJs
-    ))]
-    fn bench_transform_v2_emit(input: TransformEmitInput) -> Vec<Diagnostic> {
+transform_benchmark! {
+    setup_transform_v2, ModuleFormat,
+    fn bench_transform_v2(input: TransformInput<TransformerOptions>) -> Vec<Diagnostic> {
         let (ast, options) = black_box(input);
-        Normalizer::normalize_runtime(ast);
-        let analyzed = analyze(
-            ast,
-            AnalyzeOptions {
-                check_syntax: SyntaxChecks::all(),
-            },
-        );
+        // Every case enables TypeScript and JSX, including plain JavaScript inputs.
+        assert!(Normalizer::prepare(ast, &options));
+        let analyzed = analyze(ast, AnalyzeOptions::default());
         debug_assert!(analyzed.diagnostics.is_empty());
         let diagnostics = Transformer::transform_for_emit(analyzed.semantic, options);
         debug_assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -727,9 +692,11 @@ workload! {
     }
 }
 
-type TransformV1Input = (&'static mut AstCtx<'static>, TransformerV1Options);
-
-fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input {
+fn setup_transform_v1(
+    source: &'static str,
+    filename: &str,
+    format: V1ModuleType,
+) -> TransformInput<TransformerV1Options> {
     let lang = Lang::from_path(filename);
     let ast = Box::leak(Box::new(setup_program(source, lang)));
     let env = V1EnvConfig {
@@ -763,7 +730,7 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
             ..V1JsxOptions::default()
         }),
         module: V1ModuleOptions {
-            r#type: V1ModuleType::CommonJs,
+            r#type: format,
             ..Default::default()
         },
         polyfill: Some(polyfill),
@@ -772,18 +739,13 @@ fn setup_transform_v1(source: &'static str, filename: &str) -> TransformV1Input 
     (ast, options)
 }
 
-workload! {
-    #[library_benchmark]
-    #[bench::three(setup_transform_v1(THREE, "three-0.138.3.js"))]
-    #[bench::excalidraw_app(setup_transform_v1(EXCALIDRAW_APP, "App.tsx"))]
-    #[bench::radix_ui_adoption(setup_transform_v1(RADIX_UI_ADOPTION, "RadixUIAdoptionSection.jsx"))]
-    #[bench::hono_types(setup_transform_v1(HONO_TYPES, "hono-types.ts"))]
-    #[bench::kitchen_sink(setup_transform_v1(KITCHEN_SINK, "kitchen-sink.tsx"))]
-    fn bench_transform_v1(input: TransformV1Input) -> TransformerV1Return {
+transform_benchmark! {
+    setup_transform_v1, V1ModuleType,
+    fn bench_transform_v1(input: TransformInput<TransformerV1Options>) -> Vec<Diagnostic> {
         let (ast, options) = black_box(input);
-        let result = TransformerV1::transform(ast, options);
-        // Keep result destruction outside the measured function.
-        black_box(result)
+        let diagnostics = TransformerV1::transform(ast, options).diagnostics;
+        debug_assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        black_box(diagnostics)
     }
 }
 
@@ -1003,11 +965,7 @@ group!(name = minifier, benchmarks = [bench_minifier]);
 
 group!(
     name = transform,
-    benchmarks = [
-        bench_transform_v2,
-        bench_transform_v2_emit,
-        bench_transform_v1
-    ]
+    benchmarks = [bench_transform_v2, bench_transform_v1]
 );
 
 group!(name = type_strip, benchmarks = [bench_type_strip]);

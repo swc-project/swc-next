@@ -40,9 +40,10 @@ A [syntax target](../src/features/mod.rs) alone cannot decide these cases.
 - Compare [output checks](../tests/README.md#output-checks) and
   [execution results](../../../tasks/testsuite/snapshots/transform_v2_ecma_exec.snap)
   separately. Successful parsing alone cannot establish runtime equivalence.
-- [Benchmark](../../../tasks/benchmark/README.md) lowering on a bound tree
-  separately from the full emit path. Before adding subtree skips, measure
-  the cost of collecting facts and verify identical code, maps and diagnostics.
+- [Compare V1 and V2](../../../tasks/benchmark/README.md#instructions-and-profiles)
+  from a parsed AST to a tree ready for code generation. Include the cost of
+  collecting facts when evaluating subtree skips and verify identical code,
+  maps and diagnostics.
 - The [JavaScript bridge](../../swc/src/js/transformer/bridge/mod.rs) still
   uses V1. Before making V2 available there, verify option encoding, feature
   overrides and diagnostics end to end against the [Rust entry point](../../swc/src/js/transformer/v2.rs).
