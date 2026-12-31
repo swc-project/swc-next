@@ -29,6 +29,11 @@ fn target_support() {
 
     let chrome = FeatureSet::from_engines([("chrome", "66")]).unwrap();
     assert!(chrome.contains(Feature::OptionalCatchBinding));
+    assert!(chrome.contains(Feature::NamedCapturingGroupsRegex));
+    assert!(!chrome.contains(Feature::UnicodeGroupNamesRegex));
+
+    let chrome = FeatureSet::from_engines([("chrome", "98")]).unwrap();
+    assert!(chrome.contains(Feature::UnicodeGroupNamesRegex));
 
     let mixed = FeatureSet::from_engines([("chrome", "66"), ("node", "9.10")]).unwrap();
     assert!(!mixed.contains(Feature::OptionalCatchBinding));
@@ -80,6 +85,7 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         HasIndicesRegex
         | LookbehindAssertion
         | NamedCapturingGroupsRegex
+        | UnicodeGroupNamesRegex
         | DuplicateNamedCapturingGroupsRegex
         | UnicodePropertyRegex
         | RegexpModifiers => return None,
@@ -164,6 +170,7 @@ fn edition_presets() {
         check(NullishCoalescing, 2020, "x ?? y", "??");
         check(OptionalChaining, 2020, "x?.y", "?.");
         check(BigInt, 2020, "const n = 123n", "123n");
+        check(UnicodeGroupNamesRegex, 2020, r"/(?<\u{78}>x)/", "/(?<");
 
         check(LogicalAssignment, 2021, "x ??= y", "??=");
         check(NumericSeparator, 2021, "const n = 1_000", "1_000");

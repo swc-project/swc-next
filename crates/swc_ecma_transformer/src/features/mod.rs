@@ -49,6 +49,7 @@ features! {
     HasIndicesRegex => 2022,
     LookbehindAssertion => 2018,
     NamedCapturingGroupsRegex => 2018,
+    UnicodeGroupNamesRegex => 2020,
     DuplicateNamedCapturingGroupsRegex => 2025,
     UnicodePropertyRegex => 2018,
     RegexpModifiers => 2025,

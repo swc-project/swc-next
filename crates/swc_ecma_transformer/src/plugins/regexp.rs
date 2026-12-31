@@ -55,6 +55,9 @@ pub(crate) fn record(regex: RegExpLiteral, ast: &Ast<'_>, present: &mut FeatureS
     if pattern.contains("(?") {
         present.insert(Feature::LookbehindAssertion);
         present.insert(Feature::NamedCapturingGroupsRegex);
+        if !flags.contains(['u', 'v']) {
+            present.insert(Feature::UnicodeGroupNamesRegex);
+        }
         present.insert(Feature::DuplicateNamedCapturingGroupsRegex);
         present.insert(Feature::RegexpModifiers);
     }
@@ -97,13 +100,36 @@ fn capture_name(raw: &str) -> Cow<'_, Wtf8> {
     Cow::Owned(name)
 }
 
+// Before ES2020, group names in non-Unicode patterns were parsed as
+// individual code units. A plain BMP escape such as \u0078 is portable.
+fn requires_unicode_name(name: &[u8]) -> bool {
+    name.iter().any(|&byte| byte >= 0xf0)
+        || memchr::memchr_iter(b'\\', name).any(|pos| {
+            matches!(
+                &name[pos..],
+                [b'\\', b'u', b'{', ..]
+                    | [
+                        b'\\',
+                        b'u',
+                        b'd' | b'D',
+                        b'8' | b'9' | b'a' | b'A' | b'b' | b'B',
+                        ..
+                    ]
+            )
+        })
+}
+
 fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions) -> bool {
     let mut bytes = pattern.as_bytes();
     let sets = flags.contains('v');
-    let properties =
-        (sets || flags.contains('u')) && options.should_lower(Feature::UnicodePropertyRegex);
+    let unicode = sets || flags.contains('u');
+    let properties = unicode && options.should_lower(Feature::UnicodePropertyRegex);
+    let check_names = !unicode && options.should_lower(Feature::UnicodeGroupNamesRegex);
     let duplicates = options.should_lower(Feature::DuplicateNamedCapturingGroupsRegex);
     let mut names = FxHashSet::default();
+    let mut has_named_group = false;
+    let mut reference_start = None;
+    let mut unicode_reference = false;
     let mut depth = 0_u32;
     while let Some((&head, tail)) = bytes.split_first() {
         bytes = tail;
@@ -112,7 +138,14 @@ fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions)
                 if properties && matches!(bytes, [b'p' | b'P', b'{', ..]) {
                     return true;
                 }
+                if check_names && depth == 0 && bytes.starts_with(b"k<") {
+                    reference_start = Some(pattern.len() - bytes.len() + 2);
+                }
                 bytes = bytes.get(1..).unwrap_or_default();
+            }
+            b'>' if let Some(start) = reference_start.take() => {
+                let end = pattern.len() - bytes.len() - 1;
+                unicode_reference |= requires_unicode_name(&pattern.as_bytes()[start..end]);
             }
             b'[' if depth == 0 || sets => depth += 1,
             b']' => depth = depth.saturating_sub(1),
@@ -129,6 +162,10 @@ fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions)
                     let Some(end) = memchr::memchr(b'>', rest) else {
                         break;
                     };
+                    if check_names && requires_unicode_name(&rest[..end]) {
+                        return true;
+                    }
+                    has_named_group = true;
                     let start = pattern.len() - rest.len();
                     if duplicates && !names.insert(capture_name(&pattern[start..start + end])) {
                         return true;
@@ -145,5 +182,7 @@ fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions)
             _ => {}
         }
     }
-    false
+    // A reference may precede its group. Without any named capture, \k
+    // in a non-Unicode pattern is just an identity escape.
+    has_named_group && unicode_reference
 }

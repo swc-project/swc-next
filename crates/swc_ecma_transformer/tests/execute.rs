@@ -670,6 +670,30 @@ fn regexp() {
     let output = transform(input, json!({"target":"es2018"}));
     assert!(!output.contains("new RegExp("));
 
+    let input = r#"console.log(/(?<\u{78}>a)/.exec("a").groups.x)"#;
+    let output = equivalent(input, "es2019");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<𝒜>a)\k<𝒜>/.test("aa"))"#;
+    let output = equivalent(input, "es2018");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<\uD835\uDC9C>a)/.exec("a").groups.𝒜)"#;
+    let output = equivalent(input, "es2019");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/\k<\u{78}>(?<x>a)/.test("a"))"#;
+    let output = equivalent(input, "es2019");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<\u0078>a)\k<x>/.test("aa"))"#;
+    let output = equivalent(input, "es2018");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /\k<\u{78}>(?<=a)/"#;
+    let output = transform(input, json!({"target":"es2018"}));
+    assert!(!output.contains("new RegExp("));
+
     let input = r#"console.log(/(?i:abc)/.test("ABC"))"#;
     let output = transform(input, json!({"target":"es2025"}));
     assert!(!output.contains("new RegExp("));

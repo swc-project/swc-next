@@ -1,5 +1,6 @@
-// Minimum versions from the Babel compat-data plugins table (MIT), bundled
-// with swc_ecma_preset_env 68.0.1. Missing data gives no native support.
+// Minimum versions use the Babel compat-data plugins table (MIT) bundled
+// with swc_ecma_preset_env 68.0.1, supplemented by individual syntax
+// support data. Missing data gives no native support.
 use super::Feature;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -9,6 +10,7 @@ impl Feature {
     pub(super) fn minimum(self, engine: &str) -> Option<Version> {
         match engine {
             "chrome" | "android" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(98, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(62, 0, 0)),
                 Self::NestedRestBinding => Some(Version(49, 0, 0)),
                 Self::BigInt => Some(Version(67, 0, 0)),
@@ -39,6 +41,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "edge" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(98, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(79, 0, 0)),
                 Self::NestedRestBinding => Some(Version(14, 0, 0)),
                 Self::BigInt => Some(Version(79, 0, 0)),
@@ -67,6 +70,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "firefox" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(105, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(53, 0, 0)),
                 Self::NestedRestBinding => Some(Version(47, 0, 0)),
                 Self::BigInt => Some(Version(68, 0, 0)),
@@ -96,6 +100,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(116, 0, 0)),
             },
             "safari" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(14, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(11, 0, 0)),
                 Self::NestedRestBinding => Some(Version(10, 1, 0)),
                 Self::BigInt => Some(Version(14, 0, 0)),
@@ -123,6 +128,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "ios" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(14, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(11, 0, 0)),
                 Self::NestedRestBinding => Some(Version(10, 3, 0)),
                 Self::BigInt => Some(Version(14, 0, 0)),
@@ -150,6 +156,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "opera" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(84, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(49, 0, 0)),
                 Self::NestedRestBinding => Some(Version(36, 0, 0)),
                 Self::BigInt => Some(Version(54, 0, 0)),
@@ -180,6 +187,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(98, 0, 0)),
             },
             "samsung" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(18, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(8, 2, 0)),
                 Self::NestedRestBinding => None,
                 Self::BigInt => Some(Version(9, 0, 0)),
@@ -205,6 +213,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(23, 0, 0)),
             },
             "node" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(18, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(8, 10, 0)),
                 Self::NestedRestBinding => Some(Version(6, 0, 0)),
                 Self::BigInt => Some(Version(10, 4, 0)),
@@ -234,6 +243,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(20, 0, 0)),
             },
             "deno" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(1, 18, 0)),
                 Self::TemplateLiteralRevision => Some(Version(1, 0, 0)),
                 Self::NestedRestBinding => Some(Version(1, 0, 0)),
                 Self::BigInt => Some(Version(1, 0, 0)),
@@ -262,6 +272,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(1, 32, 0)),
             },
             "electron" => match self {
+                Self::UnicodeGroupNamesRegex => Some(Version(17, 0, 0)),
                 Self::TemplateLiteralRevision => Some(Version(3, 0, 0)),
                 Self::NestedRestBinding => None,
                 Self::BigInt => Some(Version(4, 0, 0)),
@@ -291,6 +302,7 @@ impl Feature {
                 Self::UnicodeSetsRegex => Some(Version(24, 0, 0)),
             },
             "opera_mobile" => match self {
+                Self::UnicodeGroupNamesRegex => None,
                 Self::TemplateLiteralRevision => None,
                 Self::NestedRestBinding => None,
                 Self::BigInt => Some(Version(48, 0, 0)),
