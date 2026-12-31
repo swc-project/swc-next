@@ -91,10 +91,11 @@ impl<'a> Classes<'a> {
         false
     }
 
+    pub fn has_active_members(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
     pub fn member(&mut self, node: MemberExpression, ctx: &mut TransformCtx<'_, 'a>) {
-        if self.stack.is_empty() {
-            return;
-        }
         if node.object(ctx.ast).is_super(ctx.ast) {
             if let Some(home) = fields::enclosing_method(ctx) {
                 for (_, members) in self.stack.iter().rev() {
@@ -128,9 +129,6 @@ impl<'a> Classes<'a> {
         options: &TransformerOptions,
         ctx: &mut TransformCtx<'_, 'a>,
     ) -> Option<Expr> {
-        if self.stack.is_empty() {
-            return None;
-        }
         if options.decorators.is_some() && node.is_identifier_reference(ctx.ast) {
             let symbol = ctx.reference_symbol(node.node_id())?;
             for (_, members) in self.stack.iter().rev() {

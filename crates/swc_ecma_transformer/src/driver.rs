@@ -383,6 +383,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    #[inline(always)]
     fn exit_member_expression(
         &mut self,
         node: MemberExpression,
@@ -396,7 +397,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(usage) = &mut self.polyfills {
             usage.member(node, &TransformCtx::new(ctx));
         }
-        self.classes.member(node, &mut TransformCtx::new(ctx));
+        if self.classes.has_active_members() {
+            self.classes.member(node, &mut TransformCtx::new(ctx));
+        }
         self.async_functions
             .exit_member_expression(node, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
@@ -586,6 +589,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    #[inline(always)]
     fn enter_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         if let Some(ts) = &mut self.typescript
             && let Some(inner) = ts.with(ctx).enter_expr(node)
@@ -593,49 +597,57 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             return TraverseAction::ReplaceContinue(inner);
         }
         let mut ctx = TransformCtx::new(ctx);
-        if let Some(defines) = &mut self.defines
-            && let Some(value) = defines.enter_expr(node, self.typescript.is_some(), &mut ctx)
-        {
-            return TraverseAction::ReplaceContinue(value);
-        }
-        // JSX produces a call with unvisited attribute and child expressions.
-        // Let the ordinary expression hooks process the call and its props.
-        if let Some(react) = &mut self.react
-            && let Some(result) = react.enter_expr(node, &mut ctx)
-        {
-            ctx.index_allocations();
-            return TraverseAction::ReplaceContinue(result);
-        }
-        let may_capture = match ctx.ast.expr_data(node) {
+        let needs_temps = |feature| self.options.should_lower(feature) && ctx.needs_local_temps();
+        let isolate = match ctx.ast.expr_data(node) {
+            ExprData::JsxElement(_) | ExprData::JsxFragment(_) => {
+                // JSX produces a call with unvisited attribute and child expressions.
+                // Let the ordinary expression hooks process the call and its props.
+                if let Some(react) = &mut self.react
+                    && let Some(result) = react.enter_expr(node, &mut ctx)
+                {
+                    ctx.index_allocations();
+                    return TraverseAction::ReplaceContinue(result);
+                }
+                return TraverseAction::Continue;
+            }
+            ExprData::IdentifierReference(_)
+            | ExprData::MemberExpression(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::ParenthesizedExpression(_)
+            | ExprData::UnaryExpression(_) => {
+                if let Some(defines) = &mut self.defines
+                    && let Some(value) =
+                        defines.enter_expr(node, self.typescript.is_some(), &mut ctx)
+                {
+                    return TraverseAction::ReplaceContinue(value);
+                }
+                return TraverseAction::Continue;
+            }
             ExprData::AssignmentExpression(expr) => match expr.operator(ctx.ast) {
                 AssignmentOperator::LogicalAndAssign
                 | AssignmentOperator::LogicalOrAssign
-                | AssignmentOperator::NullishAssign => {
-                    self.options.should_lower(Feature::LogicalAssignment)
-                }
+                | AssignmentOperator::NullishAssign => needs_temps(Feature::LogicalAssignment),
                 AssignmentOperator::Assign => {
-                    self.options.should_lower(Feature::ObjectRestSpread)
-                        && !expr.left(ctx.ast).is_simple_assignment_target(ctx.ast)
-                        && ctx.needs_local_temps()
+                    !expr.left(ctx.ast).is_simple_assignment_target(ctx.ast)
+                        && needs_temps(Feature::ObjectRestSpread)
                         && object_rest_spread::assignment_has_rest(expr, ctx.ast)
                 }
-                AssignmentOperator::ExponentAssign => {
-                    self.options.should_lower(Feature::Exponentiation)
-                }
+                AssignmentOperator::ExponentAssign => needs_temps(Feature::Exponentiation),
                 _ => false,
             },
             ExprData::LogicalExpression(expr) => {
                 expr.operator(ctx.ast) == LogicalOperator::NullishCoalescing
-                    && self.options.should_lower(Feature::NullishCoalescing)
+                    && needs_temps(Feature::NullishCoalescing)
             }
-            _ => false,
+            _ => return TraverseAction::Continue,
         };
-        if may_capture && ctx.needs_local_temps() {
+        if isolate {
             return TraverseAction::ReplaceContinue(ctx.isolate_expression(node));
         }
         TraverseAction::Continue
     }
 
+    #[inline(always)]
     fn exit_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         let mut ctx = TransformCtx::new(ctx);
         if let Some(defines) = &mut self.defines {
@@ -644,71 +656,93 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(usage) = &mut self.polyfills {
             usage.exit_expr(node, &ctx);
         }
-        if let Some(class) = node.as_class(ctx.ast) {
-            return match self.classes.exit_class(class, &mut ctx) {
-                ClassOutput::Expression(expr) => TraverseAction::ReplaceSkip(expr),
-                ClassOutput::Keep => TraverseAction::Continue,
-                ClassOutput::Declaration(_) => {
-                    unreachable!("class expression produced a declaration")
-                }
-            };
-        }
-        if let Some(result) = self.classes.exit_expr(node, self.options, &mut ctx) {
-            return TraverseAction::ReplaceSkip(result);
-        }
-        if let Some(literal) = node.as_big_int_literal(ctx.ast)
-            && self.options.should_lower(Feature::BigInt)
-        {
-            return TraverseAction::ReplaceSkip(bigint::lower(literal, &mut ctx));
-        }
-        if let Some(literal) = node.as_reg_exp_literal(ctx.ast) {
-            return match regexp::lower(literal, self.options, &mut ctx) {
-                Some(expression) => TraverseAction::ReplaceSkip(expression),
-                None => TraverseAction::Continue,
-            };
-        }
-        // Children are complete. Later hooks consume the replacement root
-        // directly, including a nullish expression produced by logical assignment.
-        let mut result = self
-            .async_functions
-            .exit_expr(node, &mut ctx)
-            .unwrap_or(node);
-        if let Some(tagged) = result.as_tagged_template_expression(ctx.ast)
-            && self.options.should_lower(Feature::TemplateLiteralRevision)
-            && let Some(lowered) =
+        let result = match ctx.ast.expr_data(node) {
+            ExprData::Class(class) => {
+                return match self.classes.exit_class(class, &mut ctx) {
+                    ClassOutput::Expression(expr) => TraverseAction::ReplaceSkip(expr),
+                    ClassOutput::Keep => TraverseAction::Continue,
+                    ClassOutput::Declaration(_) => {
+                        unreachable!("class expression produced a declaration")
+                    }
+                };
+            }
+            ExprData::BigIntLiteral(literal) if self.options.should_lower(Feature::BigInt) => {
+                return TraverseAction::ReplaceSkip(bigint::lower(literal, &mut ctx));
+            }
+            ExprData::RegExpLiteral(literal) => {
+                return match regexp::lower(literal, self.options, &mut ctx) {
+                    Some(expression) => TraverseAction::ReplaceSkip(expression),
+                    None => TraverseAction::Continue,
+                };
+            }
+            ExprData::BinaryExpression(_)
+            | ExprData::IdentifierReference(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::CallExpression(_)
+                if self.classes.has_active_members()
+                    && let Some(result) = self.classes.exit_expr(node, self.options, &mut ctx) =>
+            {
+                return TraverseAction::ReplaceSkip(result);
+            }
+            ExprData::IdentifierReference(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::CallExpression(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::YieldExpression(_)
+            | ExprData::AwaitExpression(_) => self.async_functions.exit_expr(node, &mut ctx),
+            ExprData::TaggedTemplateExpression(tagged)
+                if self.options.should_lower(Feature::TemplateLiteralRevision) =>
+            {
                 template_literal_revision::lower(tagged, self.options.assumptions, &mut ctx)
-        {
-            result = lowered;
-        }
-        if let Some(chain) = optional_chaining::chain(result, &ctx)
-            && (self.classes.access.needs_chain(chain.node_id())
-                || self.options.should_lower(Feature::OptionalChaining))
-        {
-            // Lowering a private name may require guards even when the
-            // platform supports optional chaining. Decide the scope here,
-            // once we know whether this chain actually needs rewriting.
-            result = ctx.with_local_temps(result, |ctx| {
-                optional_chaining::lower(
-                    result,
-                    chain,
-                    self.options.assumptions,
-                    &mut self.classes.access,
-                    ctx,
-                )
-            });
-        }
-        if let Some(assignment) = result.as_assignment_expression(ctx.ast)
-            && self.options.should_lower(Feature::LogicalAssignment)
-            && let Some(lowered) = logical_assignment::lower(assignment, &mut ctx)
-        {
-            result = lowered;
-        }
-        if let Some(assignment) = result.as_assignment_expression(ctx.ast)
-            && self.options.should_lower(Feature::ObjectRestSpread)
-            && let Some(lowered) = self.rest.assignment(assignment, &mut ctx)
-        {
-            result = lowered;
-        }
+            }
+            ExprData::ChainExpression(_) | ExprData::UnaryExpression(_)
+                if let Some(chain) = optional_chaining::chain(node, &ctx)
+                    && (self.classes.access.needs_chain(chain.node_id())
+                        || self.options.should_lower(Feature::OptionalChaining)) =>
+            {
+                // Lowering a private name may require guards even when the
+                // platform supports optional chaining. Decide the scope here,
+                // once we know whether this chain actually needs rewriting.
+                Some(ctx.with_local_temps(node, |ctx| {
+                    optional_chaining::lower(
+                        node,
+                        chain,
+                        self.options.assumptions,
+                        &mut self.classes.access,
+                        ctx,
+                    )
+                }))
+            }
+            ExprData::AssignmentExpression(assignment)
+                if self.options.should_lower(Feature::LogicalAssignment)
+                    && let Some(lowered) = logical_assignment::lower(assignment, &mut ctx) =>
+            {
+                Some(lowered)
+            }
+            ExprData::AssignmentExpression(assignment)
+                if self.options.should_lower(Feature::ObjectRestSpread)
+                    && let Some(lowered) = self.rest.assignment(assignment, &mut ctx) =>
+            {
+                Some(lowered)
+            }
+            ExprData::BinaryExpression(_) | ExprData::AssignmentExpression(_)
+                if self.options.should_lower(Feature::Exponentiation) =>
+            {
+                exponentiation::lower(node, &mut ctx)
+            }
+            ExprData::ObjectExpression(object)
+                if self.options.should_lower(Feature::ObjectRestSpread) =>
+            {
+                object_rest_spread::spread(object, &self.homes, self.options.assumptions, &mut ctx)
+            }
+            ExprData::LogicalExpression(_) => Some(node),
+            _ => None,
+        };
+        let Some(mut result) = result else {
+            return TraverseAction::Continue;
+        };
+        // Lowering `??=` exposes `??` at the same root. Its children have
+        // already been visited, so only run the remaining expression hook.
         if let Some(logical) = result.as_logical_expression(ctx.ast)
             && self.options.should_lower(Feature::NullishCoalescing)
             && let Some(lowered) = nullish_coalescing::lower(
@@ -718,18 +752,6 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                     .contains(Assumptions::NO_DOCUMENT_ALL),
                 &mut ctx,
             )
-        {
-            result = lowered;
-        }
-        if self.options.should_lower(Feature::Exponentiation)
-            && let Some(lowered) = exponentiation::lower(result, &mut ctx)
-        {
-            result = lowered;
-        }
-        if let Some(object) = result.as_object_expression(ctx.ast)
-            && self.options.should_lower(Feature::ObjectRestSpread)
-            && let Some(lowered) =
-                object_rest_spread::spread(object, &self.homes, self.options.assumptions, &mut ctx)
         {
             result = lowered;
         }
