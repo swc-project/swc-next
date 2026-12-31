@@ -164,7 +164,9 @@ impl TransformCtx<'_, '_> {
             let second_base = base.read(self);
             let key = member.property(self.ast);
             let computed = member.computed(self.ast);
-            let (first_key, second_key) = if let Some(key) = key.as_expr(self.ast) {
+            // A private name is represented by an expression key too, but
+            // it cannot be evaluated independently of its receiver.
+            let (first_key, second_key) = if computed && let Some(key) = key.as_expr(self.ast) {
                 let (first, key) = self.capture(key, "_key", false);
                 (PropertyKey::Expr(first), PropertyKey::Expr(key.read(self)))
             } else {

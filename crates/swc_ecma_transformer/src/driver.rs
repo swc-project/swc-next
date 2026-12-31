@@ -13,9 +13,10 @@ use crate::{
     Assumptions, Feature, TransformInput, TransformerOptions, TransformerReturn,
     context::{ContainerOwner, TransformCtx, TransformerState},
     plugins::{
-        async_functions::AsyncFunctions, class::StaticBlocks, exponentiation,
-        export_namespace_from, logical_assignment, nullish_coalescing, object_rest_spread,
-        optional_catch_binding, optional_chaining, react, regexp, typescript,
+        async_functions::AsyncFunctions,
+        class::{Classes, Output as ClassOutput},
+        exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
+        object_rest_spread, optional_catch_binding, optional_chaining, react, regexp, typescript,
     },
 };
 
@@ -24,7 +25,8 @@ type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 pub(crate) struct Driver<'o, 'a> {
     options: &'o TransformerOptions,
     async_functions: AsyncFunctions,
-    static_blocks: StaticBlocks,
+    classes: Classes<'a>,
+    default_class: Option<Decl>,
     rest: object_rest_spread::Rest,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
@@ -39,7 +41,8 @@ impl<'o, 'a> Driver<'o, 'a> {
         Self {
             options,
             async_functions: AsyncFunctions::default(),
-            static_blocks: StaticBlocks::default(),
+            classes: Classes::default(),
+            default_class: None,
             rest: object_rest_spread::Rest::new(options.assumptions),
             react: None,
             typescript: None,
@@ -97,25 +100,19 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(react) = &mut self.react {
             react.enter_node(node, ctx.ast);
         }
-        if let Some(scope) = ctx.state.semantic.scope_of(node)
-            && !matches!(ctx.ast.kind_data(node), NodeKindData::SwitchStatement(_))
-        {
-            ctx.state.scope_stack.push((ctx.state.path.len(), scope));
-        }
+        let scope = ctx
+            .state
+            .semantic
+            .scope_of(node)
+            .filter(|_| !matches!(ctx.ast.kind_data(node), NodeKindData::SwitchStatement(_)));
+        ctx.state.enter_scope(node, scope);
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).enter_node(node);
         }
     }
 
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
-        if ctx
-            .state
-            .scope_stack
-            .last()
-            .is_some_and(|&(depth, _)| depth == ctx.state.path.len())
-        {
-            ctx.state.scope_stack.pop();
-        }
+        ctx.state.exit_scope();
         if let Some(react) = &mut self.react {
             react.exit_node(node);
         }
@@ -231,6 +228,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: MemberExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<MemberExpression> {
+        self.classes.member(node, &mut TransformCtx::new(ctx));
         self.async_functions
             .exit_member_expression(node, &mut TransformCtx::new(ctx));
         TraverseAction::Continue
@@ -301,11 +299,31 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: ClassBody,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ClassBody> {
-        let mut ctx = TransformCtx::new(ctx);
-        if self.options.should_lower(Feature::StaticBlocks) {
-            self.static_blocks.enter_class_body(node, &mut ctx);
+        let parent = TransformCtx::new(ctx).parent().expect("class body parent");
+        let NodeKindData::Class(class) = ctx.ast.kind_data(parent) else {
+            unreachable!("class body parent")
+        };
+        let parameters = self
+            .typescript
+            .as_mut()
+            .and_then(|ts| ts.with(ctx).lower_parameter_properties(class));
+        let bindings = parameters
+            .as_ref()
+            .map_or(&[][..], |(_, bindings)| bindings.as_slice());
+        let lowered = self.classes.enter_class_body(
+            class,
+            bindings,
+            self.options,
+            &mut TransformCtx::new(ctx),
+        );
+        if !lowered
+            && let Some((constructor, bindings)) = parameters
+            && let Some(ts) = &mut self.typescript
+        {
+            ts.with(ctx)
+                .assign_parameter_properties(class, constructor, &bindings);
         }
-        ctx.container_flush(ContainerOwner::ClassBody(node));
+        TransformCtx::new(ctx).container_flush(ContainerOwner::ClassBody(node));
         TraverseAction::Continue
     }
 
@@ -319,6 +337,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn exit_stmt(&mut self, node: Stmt, ctx: &mut Context<'_, 'a>) -> TraverseAction<Stmt> {
+        if let Some(decl) = self.default_class.take() {
+            debug_assert!(node.as_export_default_declaration(ctx.ast).is_some());
+            return TraverseAction::ReplaceSkip(Stmt::Declaration(decl));
+        }
         if let Some(replacement) =
             self.async_functions
                 .exit_stmt(node, self.options, &mut TransformCtx::new(ctx))
@@ -335,10 +357,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     }
 
     fn exit_decl(&mut self, node: Decl, ctx: &mut Context<'_, 'a>) -> TraverseAction<Decl> {
-        if let Some(class) = node.as_class(ctx.ast) {
-            let _ = self
-                .static_blocks
-                .exit_class(class, &mut TransformCtx::new(ctx));
+        if let Some(class) = node.as_class(ctx.ast)
+            && let ClassOutput::Declaration(decl) =
+                self.classes.exit_class(class, &mut TransformCtx::new(ctx))
+        {
+            return TraverseAction::ReplaceSkip(decl);
         }
         TraverseAction::Continue
     }
@@ -350,9 +373,13 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     ) -> TraverseAction<ExportDefaultDeclarationKind> {
         // Default exports dispatch Class directly rather than through Decl.
         if let Some(class) = node.as_class(ctx.ast) {
-            let _ = self
-                .static_blocks
-                .exit_class(class, &mut TransformCtx::new(ctx));
+            match self.classes.exit_class(class, &mut TransformCtx::new(ctx)) {
+                ClassOutput::Expression(expr) => {
+                    return TraverseAction::ReplaceSkip(ExportDefaultDeclarationKind::Expr(expr));
+                }
+                ClassOutput::Declaration(decl) => self.default_class = Some(decl),
+                ClassOutput::Keep => {}
+            }
         }
         TraverseAction::Continue
     }
@@ -424,7 +451,16 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     fn exit_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         let mut ctx = TransformCtx::new(ctx);
         if let Some(class) = node.as_class(ctx.ast) {
-            return self.static_blocks.exit_class(class, &mut ctx);
+            return match self.classes.exit_class(class, &mut ctx) {
+                ClassOutput::Expression(expr) => TraverseAction::ReplaceSkip(expr),
+                ClassOutput::Keep => TraverseAction::Continue,
+                ClassOutput::Declaration(_) => {
+                    unreachable!("class expression produced a declaration")
+                }
+            };
+        }
+        if let Some(result) = self.classes.exit_expr(node, self.options, &mut ctx) {
+            return TraverseAction::ReplaceSkip(result);
         }
         if let Some(literal) = node.as_reg_exp_literal(ctx.ast) {
             return match regexp::lower(literal, self.options, &mut ctx) {
@@ -438,10 +474,17 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             .async_functions
             .exit_expr(node, &mut ctx)
             .unwrap_or(node);
-        if self.options.should_lower(Feature::OptionalChaining)
-            && let Some(chain) = optional_chaining::chain(result, &ctx)
+        if let Some(chain) = optional_chaining::chain(result, &ctx)
+            && (self.classes.access.needs_chain(chain.node_id())
+                || self.options.should_lower(Feature::OptionalChaining))
         {
-            result = optional_chaining::lower(result, chain, self.options.assumptions, &mut ctx);
+            result = optional_chaining::lower(
+                result,
+                chain,
+                self.options.assumptions,
+                &mut self.classes.access,
+                &mut ctx,
+            );
         }
         if let Some(assignment) = result.as_assignment_expression(ctx.ast)
             && self.options.should_lower(Feature::LogicalAssignment)
@@ -640,6 +683,14 @@ mod tests {
         let mut expr = String::from("retained()");
         for _ in 0..8 {
             expr = format!("class {{ static {{ init() }} f() {{ return {expr} }} }}");
+        }
+        let seen = visits(&format!("const C = {expr}"), &options);
+        assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());
+
+        options.supported = FeatureSet::from_edition(2015).unwrap();
+        let mut expr = String::from("source?.value");
+        for _ in 0..8 {
+            expr = format!("class {{ field = {expr}; static {{ check(this) }} }}");
         }
         let seen = visits(&format!("const C = {expr}"), &options);
         assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());

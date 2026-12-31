@@ -1,0 +1,23 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+const _class = _swc_helpers._class_fields();
+export let Counter = _class.finish(class Counter {
+  constructor() {
+    _class.init(this);
+  }
+  [_class.method(1, "#increment", false)]() {
+    _class.ref(0, this).value += Counter.step;
+  }
+  next() {
+    _class.ref(1, this).method();
+    return _class.ref(0, this).value;
+  }
+  [_class.instance]() {
+    _class.add(0, this, 0);
+  }
+  static [_class.statics]() {
+    _swc_helpers._define_property(this, "step", 1);
+  }
+});

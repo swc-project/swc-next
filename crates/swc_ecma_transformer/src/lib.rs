@@ -45,6 +45,20 @@ impl Default for TransformerOptions {
 }
 
 impl TransformerOptions {
+    /// TypeScript's assignment policy also applies on platforms with native
+    /// fields. An explicit feature override still takes precedence.
+    fn lower_class_fields(&self) -> bool {
+        let mut supported = self.supported;
+        if self.typescript.is_some()
+            && self
+                .assumptions
+                .contains(Assumptions::SET_PUBLIC_CLASS_FIELDS)
+        {
+            supported.remove(Feature::ClassFields);
+        }
+        self.features.should_lower(supported, Feature::ClassFields)
+    }
+
     #[inline]
     pub fn should_lower(&self, feature: Feature) -> bool {
         self.features.should_lower(self.supported, feature)

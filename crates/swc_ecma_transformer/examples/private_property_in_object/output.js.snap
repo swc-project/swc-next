@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import * as _swc_helpers from "@swc-next/helpers";
+const _brands = _swc_helpers._private_brand();
+export class Session {
+  #token = _brands.add(2, this);
+  static owns(value) {
+    return _brands.has(2, value);
+  }
+}

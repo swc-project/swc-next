@@ -31,6 +31,7 @@ pub(crate) struct TransformerState<'a> {
     pub(crate) path: Vec<NodeId>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) scope_stack: Vec<(usize, ScopeId)>,
+    adopted_scopes: rustc_hash::FxHashMap<ScopeId, ScopeId>,
     pub(crate) semantic: ScopeModel<'a>,
     typescript: TypeScriptBindings<'a>,
     pub(crate) helpers: Helpers,
@@ -42,6 +43,37 @@ pub(crate) struct TransformerState<'a> {
 }
 
 impl<'a> TransformerState<'a> {
+    pub(crate) fn enter_scope(&mut self, node: NodeId, scope: Option<ScopeId>) {
+        if !self.adopted_scopes.is_empty()
+            && let Some(&(_, target)) = self.scope_stack.last()
+            && let Some(&source) = self.adopted_scopes.get(&target)
+        {
+            if let Some(child) = scope {
+                if self.semantic.scope(child).parent == Some(source) {
+                    self.semantic.reparent_scope(child, target);
+                }
+            } else if let Some(id) = self.semantic.reference_of(node)
+                && self.semantic.reference(id).scope == source
+            {
+                self.semantic.move_reference_to_scope(id, source, target);
+            }
+        }
+        if let Some(scope) = scope {
+            self.scope_stack.push((self.path.len(), scope));
+        }
+    }
+
+    pub(crate) fn exit_scope(&mut self) {
+        if let Some(&(depth, scope)) = self.scope_stack.last()
+            && depth == self.path.len()
+        {
+            self.scope_stack.pop();
+            if !self.adopted_scopes.is_empty() {
+                self.adopted_scopes.remove(&scope);
+            }
+        }
+    }
+
     pub(crate) fn new(semantic: Semantic<'a>, interner: StringInterner<'a>) -> Self {
         let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
@@ -49,6 +81,7 @@ impl<'a> TransformerState<'a> {
             path: Vec::with_capacity(64),
             diagnostics: Vec::new(),
             scope_stack: Vec::with_capacity(64),
+            adopted_scopes: Default::default(),
             semantic,
             helpers: Helpers::default(),
             statement_injector: Default::default(),
@@ -84,6 +117,13 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 
     pub fn ast(&self) -> &Ast<'a> {
         self.ast
+    }
+
+    /// The new owner will be visited by the driver. Reparent its incoming
+    /// references and child scopes at that point, avoiding a separate walk
+    /// through each moved initializer (including any nested classes).
+    pub(crate) fn adopt_unvisited_children(&mut self, source: ScopeId, target: ScopeId) {
+        self.state.adopted_scopes.insert(target, source);
     }
 
     pub(crate) fn current_scope(&self) -> ScopeId {
@@ -142,6 +182,7 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         self.state.comments.flush(self.ast);
         debug_assert!(self.state.path.is_empty());
         debug_assert!(self.state.scope_stack.is_empty());
+        debug_assert!(self.state.adopted_scopes.is_empty());
         debug_assert!(self.state.statement_injector.is_empty());
         debug_assert!(self.state.helpers.is_empty());
         debug_assert!(self.state.container.is_empty());
@@ -218,18 +259,26 @@ impl TransformCtx<'_, '_> {
     /// Expression rewriting and wrapping single-statement bodies require
     /// separate mutation support.
     pub fn insert_after(&mut self, path: NodeId, statement: Stmt) {
+        self.insert_adjacent(path, statement, Anchor::After);
+    }
+
+    pub(crate) fn insert_before(&mut self, path: NodeId, statement: Stmt) {
+        self.insert_adjacent(path, statement, Anchor::Before);
+    }
+
+    fn insert_adjacent(&mut self, path: NodeId, statement: Stmt, position: fn(Stmt) -> Anchor) {
         let index = self
             .state
             .path
             .iter()
             .rposition(|&node| node == path)
-            .expect("insert_after target must be on the current traversal path");
+            .expect("insertion target must be on the current traversal path");
         let mut anchor = path;
         let mut parents = self.state.path[..index].iter().rev().copied();
         let (container, anchor) = loop {
             let parent = parents
                 .next()
-                .expect("insert_after needs a statement container");
+                .expect("insertion needs a statement container");
             let statements = match self.ast.kind_data(parent) {
                 NodeKindData::Program(node) => node.body(self.ast),
                 NodeKindData::BlockStatement(node) => node.body(self.ast),
@@ -244,19 +293,15 @@ impl TransformCtx<'_, '_> {
                     anchor = parent;
                     continue;
                 }
-                _ => unreachable!("insert_after encountered an unsupported parent node kind"),
+                _ => unreachable!("insertion encountered an unsupported parent node kind"),
             };
             let anchor = statements
                 .iter()
                 .map(|slot| self.ast.get_node_in_sub_range(slot))
                 .find(|node| node.node_id() == anchor)
-                .expect("insert_after anchor must belong to its statement container");
+                .expect("insertion anchor must belong to its statement container");
             break (parent, anchor);
         };
-        self.inject_statement(
-            container,
-            statement,
-            statement_injector::Anchor::After(anchor),
-        );
+        self.inject_statement(container, statement, position(anchor));
     }
 }

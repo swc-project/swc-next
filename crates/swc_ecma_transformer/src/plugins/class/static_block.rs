@@ -285,7 +285,7 @@ fn create_trailing_arrow(
     (arrow, scope)
 }
 
-fn block_to_arrow(
+pub(super) fn block_to_arrow(
     block: StaticBlock,
     completion: bool,
     parent: ScopeId,
@@ -315,7 +315,7 @@ fn block_to_arrow(
     ctx.inherits_comments(arrow, block)
 }
 
-fn sequence_or_single(expressions: Vec<Expr>, ctx: &mut TransformCtx<'_, '_>) -> Expr {
+pub(super) fn sequence_or_single(expressions: Vec<Expr>, ctx: &mut TransformCtx<'_, '_>) -> Expr {
     debug_assert!(!expressions.is_empty());
     if expressions.len() == 1 {
         return expressions[0];
@@ -360,7 +360,7 @@ fn prepend_to_initializer(
     }
 }
 
-fn set_function_name(
+pub(super) fn set_function_name(
     target: Expr,
     name: InferredName,
     scope: ScopeId,
@@ -376,7 +376,7 @@ fn set_function_name(
     ctx.call_set_function_name(target, name, scope)
 }
 
-fn prepare_inferred_name(
+pub(super) fn prepare_inferred_name(
     name: InferredName,
     scope: ScopeId,
     ctx: &mut TransformCtx<'_, '_>,
@@ -403,7 +403,7 @@ fn prepare_inferred_name(
     ))
 }
 
-fn private_field(
+pub(super) fn private_field(
     key: PropertyKey,
     value: Expr,
     span: Span,
@@ -430,7 +430,7 @@ fn private_field(
     }))
 }
 
-fn inferred_name(
+pub(super) fn inferred_name(
     class: Class,
     ancestors: impl IntoIterator<Item = NodeId>,
     ctx: &mut TransformCtx<'_, '_>,
@@ -538,7 +538,7 @@ fn assignment_target_name(target: AssignmentTarget, ast: &Ast<'_>) -> Option<Inf
 }
 
 #[derive(Clone, Copy)]
-enum InferredName {
+pub(super) enum InferredName {
     String(AstWtf8),
     Expr(Expr),
     Computed {
@@ -568,7 +568,7 @@ fn inferred_property_key_name(
     })
 }
 
-fn anonymous_function_or_class(value: Expr, ast: &Ast<'_>) -> bool {
+pub(super) fn anonymous_function_or_class(value: Expr, ast: &Ast<'_>) -> bool {
     match ast.kind_data(value.node_id()) {
         NodeKindData::Function(function) => function.id(ast).is_none(),
         NodeKindData::ArrowFunctionExpression(_) => true,
@@ -773,7 +773,7 @@ impl ClassLayout {
 /// Tracks only collisions with the `_` prefix so scanning a class body with no
 /// colliding private fields performs zero allocations and does not touch the
 /// transformer-wide string interner.
-struct PrivateNameGenerator {
+pub(super) struct PrivateNameGenerator {
     base_used: bool,
     next_suffix: u64,
     used_suffixes: FxHashSet<u64>,
@@ -833,7 +833,7 @@ impl PrivateNameGenerator {
     }
 }
 
-fn private_names(body: ClassBody, ctx: &TransformCtx<'_, '_>) -> PrivateNameGenerator {
+pub(super) fn private_names(body: ClassBody, ctx: &TransformCtx<'_, '_>) -> PrivateNameGenerator {
     let mut names = PrivateNameGenerator::new();
     let ast = ctx.ast();
     for member in ctx.container_class_body(body) {
@@ -853,7 +853,10 @@ fn private_names(body: ClassBody, ctx: &TransformCtx<'_, '_>) -> PrivateNameGene
     names
 }
 
-fn private_name(names: &mut PrivateNameGenerator, ctx: &mut TransformCtx<'_, '_>) -> PropertyKey {
+pub(super) fn private_name(
+    names: &mut PrivateNameGenerator,
+    ctx: &mut TransformCtx<'_, '_>,
+) -> PropertyKey {
     let name = names.next_name(ctx.ast);
     PropertyKey::Expr(Expr::PrivateIdentifier(
         ctx.add_node(|ast| ast.private_identifier(DUMMY_SP, name)),

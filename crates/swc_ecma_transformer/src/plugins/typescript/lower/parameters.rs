@@ -1,46 +1,54 @@
 use swc_next_ecma_ast::{
     Accessibility, ArrowFunctionBody, AssignmentOperator, AssignmentTarget, Ast, AstUtf8,
-    BindingPattern, Class, DUMMY_SP, Expr, FormalParameterItem, FormalParameterKind, Function,
-    FunctionBody, GetSpan, MethodDefinitionKind, PropertyKey, SimpleAssignmentTarget, Stmt,
-    StmtData, SubRange, VariableKind, VisitMut, VisitMutWith,
+    BindingIdentifier, BindingPattern, Class, DUMMY_SP, Expr, FormalParameterItem,
+    FormalParameterKind, Function, FunctionBody, GetSpan, MethodDefinitionKind, PropertyKey,
+    SimpleAssignmentTarget, Stmt, StmtData, SubRange, VariableKind, VisitMut, VisitMutWith,
 };
 
 use super::TypeScriptLowerer;
 
-#[derive(Clone, Copy)]
-struct ParameterProperty {
-    name: AstUtf8,
-    span: swc_next_ecma_ast::Span,
-}
-
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
-    pub(super) fn lower_parameter_properties(&mut self, class: Class) {
+    pub(crate) fn lower_parameter_properties(
+        &mut self,
+        class: Class,
+    ) -> Option<(Function, Vec<BindingIdentifier>)> {
         let body = class.body(self.ast_ref());
         let constructor = body.body(self.ast_ref()).iter().find_map(|element_id| {
             let element = self.ast_ref().get_node_in_sub_range(element_id);
             let method = element.as_method_definition(self.ast_ref())?;
             (method.kind(self.ast_ref()) == MethodDefinitionKind::Constructor).then_some(method)
         });
-        let Some(constructor) = constructor else {
-            return;
-        };
+        let constructor = constructor?;
 
         let function = constructor.value(self.ast_ref());
         let properties = self.convert_parameter_properties(function);
         if properties.is_empty() {
-            return;
+            return None;
         }
 
         self.prepend_parameter_property_fields(body, &properties);
-        let function_body = function.body(self.ast_ref());
-        if class.super_class(self.ast_ref()).is_some() {
-            SuperInjector::new(self, &properties).inject(function_body);
-        } else {
-            self.prepend_parameter_property_assignments(function_body, &properties);
-        }
+        self.ctx.index_allocations();
+        Some((function, properties))
     }
 
-    fn convert_parameter_properties(&mut self, function: Function) -> Vec<ParameterProperty> {
+    // Native fields run before the constructor body, so their assignments
+    // must remain in the constructor after super().
+    pub(crate) fn assign_parameter_properties(
+        &mut self,
+        class: Class,
+        function: Function,
+        properties: &[BindingIdentifier],
+    ) {
+        let function_body = function.body(self.ast_ref());
+        if class.super_class(self.ast_ref()).is_some() {
+            SuperInjector::new(self, properties).inject(function_body);
+        } else {
+            self.prepend_parameter_property_assignments(function_body, properties);
+        }
+        self.ctx.index_allocations();
+    }
+
+    fn convert_parameter_properties(&mut self, function: Function) -> Vec<BindingIdentifier> {
         let parameters = function.params(self.ast_ref());
         let items = parameters.items(self.ast_ref());
         let mut properties = Vec::new();
@@ -71,10 +79,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 .pattern(self.ast_ref())
                 .as_binding_identifier(self.ast_ref())
             {
-                properties.push(ParameterProperty {
-                    name: binding.name(self.ast_ref()),
-                    span: binding.span(self.ast_ref()),
-                });
+                properties.push(binding);
             }
 
             items.replace_slot(
@@ -90,7 +95,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn prepend_parameter_property_fields(
         &mut self,
         body: swc_next_ecma_ast::ClassBody,
-        properties: &[ParameterProperty],
+        properties: &[BindingIdentifier],
     ) {
         let elements = body.body(self.ast_ref());
         let mut lowered = Vec::with_capacity(properties.len() + elements.len());
@@ -108,7 +113,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn prepend_parameter_property_assignments(
         &mut self,
         body: FunctionBody,
-        properties: &[ParameterProperty],
+        properties: &[BindingIdentifier],
     ) {
         let statements = body.body(self.ast_ref());
         let mut lowered = Vec::with_capacity(properties.len() + statements.len());
@@ -127,9 +132,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
 /// Reserve the public instance field before other class fields initialize.
 fn parameter_property_field(
     ast: &mut Ast<'_>,
-    property: ParameterProperty,
+    property: BindingIdentifier,
 ) -> swc_next_ecma_ast::ClassElement {
-    let key = ast.identifier_name(property.span, property.name);
+    let key = ast.identifier_name(property.span(ast), property.name(ast));
     ast.class_element_property_definition(
         DUMMY_SP,
         SubRange::empty(),
@@ -149,9 +154,9 @@ fn parameter_property_field(
     )
 }
 
-fn make_assignment(ast: &mut Ast<'_>, property: ParameterProperty) -> Expr {
+fn make_assignment(ast: &mut Ast<'_>, property: BindingIdentifier) -> Expr {
     let object = ast.expr_this_expression(DUMMY_SP);
-    let key = ast.identifier_name(property.span, property.name);
+    let key = ast.identifier_name(property.span(ast), property.name(ast));
     let member = ast.member_expression(
         DUMMY_SP,
         object,
@@ -161,7 +166,7 @@ fn make_assignment(ast: &mut Ast<'_>, property: ParameterProperty) -> Expr {
     );
     let left =
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::MemberExpression(member));
-    let right = ast.expr_identifier_reference(property.span, property.name);
+    let right = ast.expr_identifier_reference(property.span(ast), property.name(ast));
     ast.expr_assignment_expression(DUMMY_SP, left, right, AssignmentOperator::Assign)
 }
 
@@ -170,14 +175,14 @@ fn make_assignment(ast: &mut Ast<'_>, property: ParameterProperty) -> Expr {
 /// defined in that environment, so nested bindings cannot capture the reads.
 struct SuperInjector<'lower, 'visit, 'ast> {
     lowerer: &'lower mut TypeScriptLowerer<'visit, 'ast>,
-    properties: &'lower [ParameterProperty],
+    properties: &'lower [BindingIdentifier],
     initializer: Option<AstUtf8>,
 }
 
 impl<'lower, 'visit, 'ast> SuperInjector<'lower, 'visit, 'ast> {
     fn new(
         lowerer: &'lower mut TypeScriptLowerer<'visit, 'ast>,
-        properties: &'lower [ParameterProperty],
+        properties: &'lower [BindingIdentifier],
     ) -> Self {
         Self {
             lowerer,

@@ -57,7 +57,6 @@ impl TypeScriptLowerer<'_, '_> {
                 if let Some(elements) = self.lower_class_elements(body.body(self.ctx.ast)) {
                     body.set_body(self.ctx.ast, elements);
                 }
-                self.lower_parameter_properties(class);
             }
             NodeKindData::JsxOpeningElement(element) => {
                 element.set_type_arguments(self.ctx.ast, None);

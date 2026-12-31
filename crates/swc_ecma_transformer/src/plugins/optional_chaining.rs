@@ -36,6 +36,7 @@ pub(crate) fn lower(
     node: Expr,
     chain: ChainExpression,
     assumptions: Assumptions,
+    private: &mut super::class::PrivateAccess,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Expr {
     let mut links = Vec::new();
@@ -81,6 +82,7 @@ pub(crate) fn lower(
             ExprData::MemberExpression(member) => {
                 member.set_object(ctx.ast, value);
                 member.set_optional(ctx.ast, false);
+                private.complete(member, ctx);
             }
             ExprData::CallExpression(call) => {
                 call.set_optional(ctx.ast, false);

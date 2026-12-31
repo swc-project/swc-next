@@ -5,6 +5,9 @@ pub const MODULE: &str = "@swc-next/helpers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helper {
+    ClassFields,
+    DefineProperty,
+    PrivateBrand,
     ForAwait,
     AsyncGeneratorDelegate,
     AsyncGenerator,
@@ -22,6 +25,9 @@ pub enum Helper {
 impl Helper {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::ClassFields => "_class_fields",
+            Self::DefineProperty => "_define_property",
+            Self::PrivateBrand => "_private_brand",
             Self::ForAwait => "_for_await",
             Self::AsyncGeneratorDelegate => "_async_generator_delegate",
             Self::AsyncGenerator => "_async_generator",

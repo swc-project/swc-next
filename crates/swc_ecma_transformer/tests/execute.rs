@@ -698,3 +698,320 @@ fn for_await_bindings() {
     let output = equivalent(input, "es2017");
     assert!(!output.contains("for await"));
 }
+
+fn check_brands(source: &str) -> String {
+    let output = transform(
+        source,
+        json!({"features": {"private-property-in-object": true}}),
+    );
+    assert_eq!(execute(&output), execute(source), "{output}");
+    output
+}
+
+#[test]
+fn private_in_object() {
+    let input = r#"
+        class C {
+            first = [#x in this, #m in this, #getter in this];
+            #x = console.log(#x in this);
+            #m() {}
+            get #getter() { throw "unreachable" }
+            static test(o) { return #x in o }
+        }
+        const c = new C();
+        console.log(c.first, C.test(c), C.test({}), C.test(new Proxy(c, {})));
+        try { C.test(42) } catch (error) { console.log(error.name) }"#;
+    let output = check_brands(input);
+    assert!(!output.contains("#x in"));
+    assert!(output.contains("#x ="));
+    assert!(output.contains("#m()"));
+
+    let input = r#"
+        const C = class {
+            static first = [this.name, #f in this, #m in this];
+            static #f = () => 1;
+            static #m() {}
+            static test(o) { return [#f in o, #m in o, C.#f.name] }
+        };
+        class D extends C {}
+        console.log(C.first, C.test(C), C.test(D));"#;
+    let output = check_brands(input);
+    assert!(!output.contains("#f in"));
+
+    let input = r#"
+        const classes = [];
+        for (let i=0; i<2; i++) classes.push(class { #x; has(o) { return #x in o } });
+        const [A,B] = classes;
+        console.log(new A().has(new B()), new B().has(new B()));"#;
+    let output = check_brands(input);
+    assert!(!output.contains("#x in"));
+
+    let input = r#"
+        class Outer {
+            #x;
+            test(o) {
+                class Inner { static check(o) { return #x in o } }
+                class Shadow { #x; static check(o) { return #x in o } }
+                return [Inner.check(this), Shadow.check(this), Shadow.check(new Shadow())];
+            }
+        }
+        console.log(new Outer().test());"#;
+    let output = check_brands(input);
+    assert!(!output.contains("#x in"));
+
+    let input = "class C { #x; get() {return this.#x} }";
+    let output = check_brands(input);
+    assert!(!output.contains("helpers"));
+}
+
+fn lower_fields(source: &str) -> String {
+    let output = equivalent(source, "es2015");
+    assert!(!output.contains(".#"), "{output}");
+    assert!(!output.contains("static {"), "{output}");
+    output
+}
+
+#[test]
+fn class_fields() {
+    let input = "class A { x = 1; y; z = new.target; f = () => this.x } const a = new A(); console.log(a.z, a.f(), a.f.name, Object.keys(a))";
+    let output = lower_fields(input);
+    assert!(!output.contains("_class_fields"));
+
+    let input = r#"
+        class A { constructor(n) { this.n = n } get value() { return this.n } set x(v) { console.log('setter') } }
+        class B extends A { x = super.value; y = this.x + 1 }
+        const b = new B(2);
+        console.log(b.x, b.y, Object.hasOwn(b, "x"));"#;
+    let output = lower_fields(input);
+    assert!(output.contains("_define_property"));
+
+    let input = r#"
+        const x = "outer";
+        class A { constructor(v) { this.v = v } }
+        class B extends A {
+            field = [this.v, x, new.target];
+            constructor(flag, x) {
+                const result = flag ? super(1) : (() => super(2))();
+                console.log(result === this, this.field, x);
+            }
+        }
+        new B(false, "inner");
+        new B(true, "inner");"#;
+    lower_fields(input);
+
+    let input = r#"
+        class A { static get value() { return this.n } }
+        class B extends A {
+            static n = 1;
+            static first = [super.value, this === B, Object.getOwnPropertySymbols(this).length];
+            static { this.n++; var value = this.n; console.log(value) }
+            static second = super.value;
+            static { var value; console.log(this.first, value, this.second) }
+        }"#;
+    lower_fields(input);
+
+    let input = r#"
+        const key = k => ({ [Symbol.toPrimitive]() { console.log("key", k); return k } });
+        class B extends (console.log("base"), Object) {
+            [key("x")] = (console.log("instance"), 1);
+            [key("m")]() {}
+            static [key("y")] = (console.log("static"), 2);
+            static { console.log(this.y) }
+            [key("z")] = () => 3;
+        }
+        console.log(new B().x, new B().z.name);"#;
+    lower_fields(input);
+
+    let input = "const A = class { static { console.log(this.name); Object.freeze(this) } }; console.log(A.name)";
+    lower_fields(input);
+
+    let input = "class A { x = 1; static y = 2 }";
+    let output = transform(input, json!({"target":"es2022"}));
+    assert!(output.contains("static y = 2"));
+    assert!(!output.contains("helpers"));
+}
+
+#[test]
+fn class_fields_private() {
+    let input = r#"
+        class Counter {
+            first = [#inc in this, #x in this];
+            #x = 0;
+            #inc(n) { return this.#x += n }
+            get #v() { console.log("get"); return this.#x }
+            set #v(x) { console.log("set"); this.#x = x }
+            test() {
+                this.#inc(2);
+                this.#v **= 3;
+                console.log(this.first, this.#v++, this.#x, this.#inc.name);
+                this.#v ||= 1;
+                ({x: this.#v} = {x: 42});
+                return this.#x;
+            }
+        }
+        console.log(new Counter().test());"#;
+    let output = lower_fields(input);
+    assert!(!output.contains("**"));
+    assert!(!output.contains("||="));
+
+    let options =
+        json!({"features":{"logical-assignment-operators":true,"exponentiation-operator":true}});
+    let output = transform(input, options);
+    assert!(output.contains("this.#v"));
+    assert!(!output.contains("||="));
+    assert!(!output.contains("**"));
+    assert_eq!(execute(&output), execute(input));
+
+    let input = r#"
+        class A {
+            static #n = 1;
+            static #fn() { return this.#n }
+            static { console.log(#fn in this, this.#fn()); this.#n++ }
+            static read(obj) { return obj.#fn() }
+            static has(obj) { return #n in obj }
+        }
+        class B extends A {}
+        console.log(A.read(A), A.has(B));
+        try { A.read(B) } catch (e) { console.log(e.name) }"#;
+    lower_fields(input);
+
+    let input = r#"
+        class A {
+            #x = 1;
+            #fn() { return this.#x }
+            static test(o) { return [o?.#x, o?.#fn(), o?.#fn?.(), o?.self?.#fn()] }
+            static call(o) { return (o?.#fn)() }
+        }
+        const a = new A();
+        a.self = a;
+        console.log(A.test(null), A.test(a), A.call(a));"#;
+    let output = lower_fields(input);
+    assert!(!output.contains("?."));
+
+    let input = r#"
+        class A {
+            #x = 0;
+            static write(o) { o.#x = console.log("rhs") }
+            static checked(o) { return #x in o }
+        }
+        try { A.write({}) } catch(e) { console.log(e.name) }
+        try { A.checked(1) } catch(e) { console.log(e.name) }"#;
+    lower_fields(input);
+
+    let input = r#"
+        class A {
+            #x = 42;
+            read() {
+                class B { read(o) { return o.#x } }
+                class C { #x = 1; read() { return this.#x } }
+                return [new B().read(this), new C().read()];
+            }
+        }
+        console.log(new A().read());"#;
+    lower_fields(input);
+
+    let input = r#"
+        const list = [];
+        for (const n of [1,2]) list.push(class { #x = n; read() {return this.#x} has(o){return #x in o} });
+        const [a,b] = list.map(C => new C());
+        console.log(a.read(), b.read(), a.has(b));"#;
+    lower_fields(input);
+
+    let input = r#"
+        class Base { constructor(o) { return o } }
+        class Derived extends Base { #x = 1; static has(o) { return #x in o } }
+        const o = {};
+        new Derived(o);
+        console.log(Derived.has(o));
+        try { new Derived(o) } catch (e) {console.log(e.name)}"#;
+    lower_fields(input);
+}
+
+#[test]
+fn class_fields_assumptions() {
+    let input = r#"
+        class A { set field(value) { console.log(value) } }
+        class B extends A { field = 42 }
+        new B();"#;
+    let output = transform(
+        input,
+        json!({"target":"es2015","assumptions":{"setPublicClassFields":true}}),
+    );
+    assert_eq!(execute(&output).trim(), "42");
+
+    let input = "class A { #x = 1; get() { return this.#x } } const a = new A(); console.log(a.get(), Object.getOwnPropertyNames(a).length, Object.getOwnPropertySymbols(a).length)";
+    let output = transform(
+        input,
+        json!({"target":"es2015","assumptions":{"privateFieldsAsProperties":true}}),
+    );
+    assert_eq!(execute(&output).trim(), "1 1 0");
+
+    let output = transform(
+        input,
+        json!({"target":"es2015","assumptions":{"privateFieldsAsSymbols":true}}),
+    );
+    assert_eq!(execute(&output).trim(), "1 0 1");
+
+    let options = json!({"transformer":{"target":"es2015","assumptions":{"privateFieldsAsProperties":true,"privateFieldsAsSymbols":true}}});
+    let result = transform_js_v2(input, serde_json::from_value(options.clone()).unwrap());
+    assert!(!result.diagnostics.is_empty());
+
+    let output = compile("class C { x = 1 }", options);
+    assert!(!output.contains("_class_fields"));
+}
+
+#[test]
+fn class_fields_bindings() {
+    let input = "try { const read = () => C; class C { static x = read() } } catch (e) { console.log(e.name) }";
+    lower_fields(input);
+
+    let input = "class C { static self = () => C } const original = C; C = null; console.log(original.self() === original)";
+    lower_fields(input);
+
+    let input =
+        "export default class Example { static value = this.name } console.log(Example.value)";
+    let output = lower_fields(input);
+    assert!(output.contains("Example as default"));
+
+    let input = "export default class { static { console.log(this.name) } }";
+    lower_fields(input);
+
+    let input = "try { class A { [A.name] = 1 } } catch (e) { console.log(e.name) }";
+    lower_fields(input);
+
+    let input =
+        "const C = class { static name() { return 42 } static n = this.name() }; console.log(C.n)";
+    lower_fields(input);
+}
+
+#[test]
+fn class_parameter_properties() {
+    let source = "class C { value = this.x; constructor(public x: number) {} } const c = new C(42); console.log(c.x, c.value)";
+    let native = json!({"filename":"input.mts","transformer":{"target":"es2022"}});
+    let output = compile(source, native);
+    assert_eq!(execute(&output).trim(), "42 undefined");
+
+    let lowered = json!({"filename":"input.mts","transformer":{"target":"es2015"}});
+    let output = compile(source, lowered.clone());
+    assert_eq!(execute(&output).trim(), "42 42");
+
+    let assignment = json!({"filename":"input.mts","transformer":{"target":"es2022","assumptions":{"setPublicClassFields":true}}});
+    let output = compile(source, assignment.clone());
+    assert_eq!(execute(&output).trim(), "42 42");
+
+    let input = r#"
+        class Base { constructor(v) {this.v = v} }
+        class C extends Base {
+            value = this.x + this.y;
+            constructor(public x: number, readonly y = 2) {
+                const start = (x: number) => super(x);
+                if (x) start(10); else super(20);
+            }
+        }
+        const a = new C(1), b = new C(0);
+        console.log(a.value, b.value, a.v, b.v);"#;
+    for config in [lowered, assignment] {
+        let output = compile(input, config);
+        assert_eq!(execute(&output).trim(), "3 2 10 20");
+    }
+}
