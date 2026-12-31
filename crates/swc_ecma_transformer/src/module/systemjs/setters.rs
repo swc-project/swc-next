@@ -30,7 +30,7 @@ impl System<'_> {
         let mut setters = Vec::new();
         for (index, request) in module.requests.iter().enumerate() {
             let mut statements = Vec::new();
-            if request.referenced {
+            if request.referenced() {
                 self.vars.push(request.binding);
                 let target = ctx.read(request.binding);
                 let source = ctx.read(parameter);
@@ -53,13 +53,13 @@ impl System<'_> {
                 statements.push(ctx.statement(call));
             }
             if let Some(stars) = stars
-                && (request.star || module.helpers == Some(index))
+                && (request.star() || module.helpers == Some(index))
             {
                 let callee = ctx.read(stars);
                 let call = ctx.invoke(callee, []);
                 statements.push(ctx.statement(call));
             }
-            let parameters = request.referenced.then_some(parameter);
+            let parameters = request.referenced().then_some(parameter);
             setters.push(ctx.factory(parameters, SubRange::empty(), statements));
         }
         ctx.array(setters)
@@ -74,7 +74,7 @@ impl System<'_> {
         let sources = module
             .requests
             .iter()
-            .filter(|r| r.star)
+            .filter(|r| r.star())
             .map(|r| r.binding)
             .collect::<Vec<_>>();
         if sources.is_empty() {

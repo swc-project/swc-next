@@ -49,7 +49,7 @@ impl Factory {
             sources.push(request.source);
             let raw = request.raw.unwrap_or(request.binding);
             params.push(raw);
-            if request.namespace {
+            if request.interop.wraps() {
                 let read = ctx.read(raw);
                 let value = module.interop(request, read, ctx);
                 if request.raw.is_some() {

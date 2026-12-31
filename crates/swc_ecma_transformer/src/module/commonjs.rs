@@ -8,7 +8,7 @@ use swc_next_ecma_ast::{AstUtf8, AstWtf8, DUMMY_SP, Expr, Program, Stmt};
 
 use super::{
     ImportInterop,
-    record::{Module, Request, Value},
+    record::{Interop, Module, Request, Value},
 };
 use crate::{
     Assumptions,
@@ -26,7 +26,7 @@ pub(super) fn emit(module: Module<'_>, program: Program, ctx: &mut TransformCtx<
         let source = Expr::StringLiteral(request.source);
         let load = ctx.invoke(require, [source]);
         let value = module.interop(request, load, ctx);
-        if request.referenced {
+        if request.referenced() {
             output.push(ctx.constant(request.binding, value));
         } else {
             output.push(ctx.statement(value));
@@ -136,7 +136,7 @@ impl Module<'_> {
         }
         let sources = self
             .dependencies()
-            .filter(|r| r.star)
+            .filter(|r| r.star())
             .map(|r| ctx.read(r.binding))
             .collect::<Vec<_>>();
         if !sources.is_empty() {
@@ -160,14 +160,20 @@ impl Module<'_> {
         value: Expr,
         ctx: &mut TransformCtx<'_, '_>,
     ) -> Expr {
-        if !request.namespace {
-            return value;
+        match request.interop {
+            Interop::None | Interop::NodeDefault => value,
+            Interop::BabelDefault => {
+                let helper = self.helper(HelperKind::ModuleDefault, ctx);
+                ctx.invoke(helper, [value])
+            }
+            Interop::Namespace => {
+                let helper = self.helper(HelperKind::ModuleNamespace, ctx);
+                let node = ctx
+                    .ast
+                    .expr_boolean_literal(DUMMY_SP, self.options.interop == ImportInterop::Node);
+                ctx.invoke(helper, [value, node])
+            }
         }
-        let helper = self.helper(HelperKind::ModuleNamespace, ctx);
-        let node = ctx
-            .ast
-            .expr_boolean_literal(DUMMY_SP, self.options.interop == ImportInterop::Node);
-        ctx.invoke(helper, [value, node])
     }
 }
 

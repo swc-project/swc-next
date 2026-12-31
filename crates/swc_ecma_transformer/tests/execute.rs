@@ -1958,8 +1958,8 @@ fn commonjs_bindings() {
     assert_eq!(logs, "true true true");
 }
 
-fn lower_preserved_jsx(input: &str, format: &str) -> String {
-    let output = tsx(input, json!({"jsx":false, "module":format}));
+fn lower_preserved_jsx(input: &str, module: impl Into<Value>) -> String {
+    let output = tsx(input, json!({"jsx":false, "module":module.into()}));
     tsx(&output, json!({"jsx":{"runtime":"classic"}}))
 }
 
@@ -1994,6 +1994,13 @@ fn module_jsx() {
     let output = lower_preserved_jsx(input, "commonjs");
     let setup = "modules.ui = {h:t => t, Card:'imported'}";
     assert_eq!(run_commonjs(&output, setup, check), "inner");
+
+    let input = "import Card from 'ui'; export const view = <Card/>;";
+    let module = json!({"type":"commonjs","interop":"node"});
+    let output = lower_preserved_jsx(input, module);
+    let setup = "globalThis.React = {createElement:t => t}; modules.ui = function Card() {}";
+    let check = "console.log(result.view === modules.ui)";
+    assert_eq!(run_commonjs(&output, setup, check), "true");
 }
 
 #[test]
@@ -2040,6 +2047,59 @@ fn commonjs_reexports() {
         "console.log(result.default, '__esModule' in result)",
     );
     assert_eq!(logs, "1 false");
+}
+
+#[test]
+fn module_interop() {
+    for format in ["commonjs", "amd", "umd"] {
+        let babel = json!({"module":format});
+        let node = json!({"module":{"type":format,"interop":"node"}});
+
+        let input = "import read from 'dep'; export const value = read();";
+        let setup = "let scans = 0; modules.dep = new Proxy(function () { return this === undefined }, {ownKeys(t) { scans++; return Reflect.ownKeys(t) }})";
+        let check = "console.log(result.value, scans)";
+        let output = transform(input, babel.clone());
+        assert_eq!(run_module(format, &output, setup, check), "true 0");
+
+        let output = transform(input, node.clone());
+        assert!(!output.contains("@swc-next/helpers"));
+        assert_eq!(run_module(format, &output, setup, check), "true 0");
+
+        let input = "export { default as value } from 'dep';";
+        let setup = "modules.dep = {__esModule:true, default:1}";
+        let check = "modules.dep.default++; console.log(result.value)";
+        let output = transform(input, babel.clone());
+        assert_eq!(run_module(format, &output, setup, check), "2");
+
+        let output = transform(input, node.clone());
+        let check = "console.log(result.value === modules.dep)";
+        assert_eq!(run_module(format, &output, setup, check), "true");
+
+        let input = "export { default as value } from 'dep'; export * from 'dep';";
+        let setup = "modules.dep = { n: 1 }";
+        let check = "modules.dep.n++; console.log(result.value === modules.dep, result.n)";
+        let output = transform(input, babel);
+        assert_eq!(run_module(format, &output, setup, check), "true 2");
+
+        let input = "export { n } from 'dep'; import value from 'dep'; export { value };";
+        let output = transform(input, node);
+        assert_eq!(run_module(format, &output, setup, check), "true 2");
+    }
+
+    let input =
+        "import raw = require('dep'); import value from 'dep'; export const same = raw === value;";
+    let setup = "modules.dep = {}";
+    for format in ["amd", "umd"] {
+        let options = json!({"filename":"entry.mts","transformer":{"module":format}});
+        let output = compile(input, options);
+        assert_eq!(run_amd(&output, setup, "console.log(result.same)"), "true");
+    }
+
+    let input = "import value from 'dep'; export function read() { return value; }";
+    let output = systemjs(input);
+    let setup = "modules.dep = { default:1 }";
+    let check = "update('dep', { default:2 }); console.log(result.read())";
+    assert_eq!(run_systemjs(&output, setup, check), "2");
 }
 
 #[test]

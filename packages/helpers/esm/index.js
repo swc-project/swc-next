@@ -19,6 +19,7 @@ export { _intrinsics } from "./_intrinsics.js";
 export { _iterable_with_gaps } from "./_iterable_with_gaps.js";
 export { _legacy_decorators } from "./_legacy_decorators.js";
 export { _metadata_type } from "./_metadata_type.js";
+export { _module_default } from "./_module_default.js";
 export { _module_meta } from "./_module_meta.js";
 export { _module_namespace } from "./_module_namespace.js";
 export { _object_spread } from "./_object_spread.js";

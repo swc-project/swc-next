@@ -22,8 +22,8 @@ impl Module<'_> {
             }
             return None;
         };
-        let binding = self.requests[import.request].binding;
-        let Some(property) = import.property else {
+        let (binding, property) = self.import_binding(*import);
+        let Some(property) = property else {
             id.set_name(ctx.ast, binding);
             return None;
         };

@@ -1,5 +1,6 @@
 //! Collect only the top-level interface. A request represents one evaluation
 //! of a dependency, even if multiple imports and re-exports refer to it.
+use bitflags::bitflags;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, AstUtf8, AstWtf8, BindingIdentifier, Decl, DeclData, ExportDefaultDeclaration,
@@ -24,16 +25,72 @@ pub(super) struct Request {
     pub source: StringLiteral,
     pub attributes: SubRange<ImportAttribute>,
     pub binding: AstUtf8,
+    /// The original factory parameter when `import = require()` and a
+    /// wrapped import share a dependency.
     pub raw: Option<AstUtf8>,
-    pub referenced: bool,
-    pub star: bool,
-    pub namespace: bool,
+    usage: RequestUsage,
+    pub interop: Interop,
+}
+
+bitflags! {
+    /// Merge all uses of a dependency before choosing a wrapper. A namespace
+    /// must expose both the default and the named properties of the source.
+    struct RequestUsage: u8 {
+        const DEFAULT = 1 << 0;
+        const NAMED = 1 << 1;
+        const NAMESPACE = Self::DEFAULT.bits() | Self::NAMED.bits();
+        const STAR = 1 << 2;
+        const RAW = 1 << 3;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Interop {
+    None,
+    NodeDefault,
+    BabelDefault,
+    Namespace,
+}
+
+impl Interop {
+    pub fn wraps(self) -> bool {
+        matches!(self, Self::BabelDefault | Self::Namespace)
+    }
+}
+
+impl Request {
+    pub fn referenced(&self) -> bool {
+        !self.usage.is_empty()
+    }
+
+    pub fn star(&self) -> bool {
+        self.usage.contains(RequestUsage::STAR)
+    }
+
+    pub fn use_raw(&mut self) {
+        self.usage.insert(RequestUsage::RAW);
+    }
+}
+
+impl RequestUsage {
+    fn interop(&self, mode: ImportInterop) -> Interop {
+        if !self.contains(Self::DEFAULT) {
+            return Interop::None;
+        }
+        match mode {
+            ImportInterop::None => Interop::None,
+            // Wildcard exports read named properties from the same binding.
+            _ if self.intersects(Self::NAMED | Self::STAR) => Interop::Namespace,
+            ImportInterop::Babel => Interop::BabelDefault,
+            ImportInterop::Node => Interop::NodeDefault,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Import {
     pub request: usize,
-    pub property: Option<AstWtf8>,
+    property: Option<AstWtf8>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,8 +166,7 @@ impl<'a> Module<'a> {
                         let name = export_name(name, ctx.ast);
                         module.reexport(name, request, None, ctx.ast);
                     } else {
-                        module.requests[request].star = true;
-                        module.requests[request].referenced = true;
+                        module.requests[request].usage.insert(RequestUsage::STAR);
                     }
                 }
                 StmtData::ExportNamedDeclaration(export) => {
@@ -154,10 +210,17 @@ impl<'a> Module<'a> {
                 export.value = Value::Import(import);
             }
         }
-        if options.format != ModuleFormat::SystemJs
-            && module.requests.iter().any(|r| r.namespace || r.star)
-        {
-            module.ensure_helpers(ctx);
+        // SystemJS delivers namespaces through its setters. Other formats
+        // choose one view per dependency before rewriting any references.
+        if options.format != ModuleFormat::SystemJs {
+            let mut helpers = false;
+            for request in &mut module.requests {
+                request.interop = request.usage.interop(options.interop);
+                helpers |= request.interop.wraps() || request.star();
+            }
+            if helpers {
+                module.ensure_helpers(ctx);
+            }
         }
         ctx.index_allocations();
         module
@@ -221,9 +284,8 @@ impl<'a> Module<'a> {
             attributes: raw,
             binding: ctx.generate_name(&stem, 2),
             raw: None,
-            referenced: false,
-            namespace: false,
-            star: false,
+            usage: RequestUsage::empty(),
+            interop: Interop::None,
         });
         index
     }
@@ -233,7 +295,7 @@ impl<'a> Module<'a> {
             let source = ctx.literal(swc_next_helpers::MODULE);
             self.request(source, SubRange::empty(), ctx)
         });
-        self.requests[index].referenced = true;
+        self.requests[index].use_raw();
         index
     }
 
@@ -295,13 +357,12 @@ impl<'a> Module<'a> {
 
     fn use_request(&mut self, index: usize, property: Option<AstWtf8>, ast: &Ast<'a>) -> Import {
         let request = &mut self.requests[index];
-        request.referenced = true;
-        if self.helpers != Some(index)
-            && self.options.interop != ImportInterop::None
-            && property.is_none_or(|name| ast.get_wtf8(name).as_bytes() == b"default")
-        {
-            request.namespace = true;
-        }
+        request.usage |= match property {
+            _ if self.helpers == Some(index) => RequestUsage::RAW,
+            None => RequestUsage::NAMESPACE,
+            Some(name) if ast.get_wtf8(name).as_bytes() == b"default" => RequestUsage::DEFAULT,
+            Some(_) => RequestUsage::NAMED,
+        };
         Import {
             request: index,
             property,
@@ -418,6 +479,18 @@ impl<'a> Module<'a> {
         stmt
     }
 
+    /// A Node default-only import reads the dependency itself. A mixed
+    /// request reads its default through the shared namespace.
+    pub fn import_binding(&self, import: Import) -> (AstUtf8, Option<AstWtf8>) {
+        let request = &self.requests[import.request];
+        let property = if request.interop == Interop::NodeDefault {
+            None
+        } else {
+            import.property
+        };
+        (request.binding, property)
+    }
+
     pub fn read(&self, value: Value, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         match value {
             Value::Local { name, symbol } => {
@@ -428,8 +501,9 @@ impl<'a> Module<'a> {
                 }
                 ctx.read(name)
             }
-            Value::Import(Import { request, property }) => {
-                let object = ctx.read(self.requests[request].binding);
+            Value::Import(import) => {
+                let (binding, property) = self.import_binding(import);
+                let object = ctx.read(binding);
                 if let Some(key) = property {
                     ctx.property(object, key)
                 } else {

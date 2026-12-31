@@ -147,7 +147,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Module<'a> {
                 };
                 expand_shorthand(&mut ctx);
                 let read = self.read(Value::Import(import), &mut ctx);
-                if import.property.is_some() && ctx.is_callee() {
+                if read.as_member_expression(ctx.ast).is_some() && ctx.is_callee() {
                     let zero = ctx.ast.expr_numeric_literal(DUMMY_SP, 0., None);
                     let items = ctx.ast.add_sub_range([zero, read]);
                     ctx.ast.expr_sequence_expression(node.span(ctx.ast), items)
@@ -220,8 +220,8 @@ impl<'a> Module<'a> {
             {
                 let index = self.request(source, swc_next_ecma_ast::SubRange::empty(), ctx);
                 let request = &mut self.requests[index];
-                request.referenced = true;
-                let name = if request.namespace && self.options.format != ModuleFormat::SystemJs {
+                request.use_raw();
+                let name = if request.interop.wraps() {
                     *request
                         .raw
                         .get_or_insert_with(|| ctx.generate_name("_raw", 2))

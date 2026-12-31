@@ -45,7 +45,7 @@ impl<'a> System<'a> {
     }
 
     pub(super) fn needs_helpers(&self, module: &Module<'_>) -> bool {
-        self.has_await && self.lower_async || module.requests.iter().any(|request| request.star)
+        self.has_await && self.lower_async || module.requests.iter().any(|request| request.star())
     }
 
     fn context_property(&self, name: &str, ctx: &mut TransformCtx<'_, '_>) -> Expr {
