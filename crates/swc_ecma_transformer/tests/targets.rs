@@ -307,6 +307,12 @@ fn directive_strings() {
     let source = "\"\\x61\u{2028}\u{2029}\"; use(value);";
     let output = transform(source, options);
     assert!(output.code.starts_with(r#""\x61\u2028\u2029";"#));
+
+    let options =
+        json!({"target": "es2018", "define": {"handler": "() => { 'a\u{2029}b'; return 1_000 }"}});
+    let output = transform("handler()", options);
+    assert!(output.code.contains(r"'a\u2029b'"));
+    assert!(!output.code.contains("1_000"));
 }
 
 #[test]
@@ -356,7 +362,10 @@ fn skip_lowering() {
     assert!(!needs_transform(r"tag`\n`", &es2015));
     assert!(needs_transform(r"tag`\unicode`", &es2015));
     assert!(!needs_transform("const n = 1000", &es2015));
-    assert!(needs_transform("const n = 1_000", &es2015));
+    assert!(!needs_transform("const n = 1_000", &es2015));
+    assert!(!needs_transform("function f() { 'a\u{2028}b' }", &es2015));
+    assert!(needs_transform("const n = 1_000n", &es2015));
+    assert!(needs_transform("const n = value ?? 1_000", &es2015));
     assert!(!needs_transform("const xs = [...values]", &es2015));
     assert!(!needs_transform("const [x, ...xs] = values", &es2015));
     assert!(!needs_transform("function f(...args) {}", &es2015));
@@ -399,8 +408,15 @@ fn skip_lowering() {
     assert!(!needs_transform("const re = /dot/s", &es2018));
     assert!(needs_transform("const re = /index/d", &es2018));
 
-    let source = "let same; let same;";
-    let options = serde_json::from_value(json!({"parser": {"semanticErrors": true}})).unwrap();
+    let es2020 = TransformerOptions {
+        supported: FeatureSet::from_edition(2020).unwrap(),
+        ..Default::default()
+    };
+    assert!(!needs_transform("const n = 1_000n", &es2020));
+
+    let source = "let same = 1_000; let same;";
+    let options = json!({"parser": {"semanticErrors": true}, "transformer": {"target": "es2015"}});
+    let options = serde_json::from_value(options).unwrap();
     let result = transform_js_v2(source, options).unwrap();
     assert!(!result.diagnostics.is_empty());
 }

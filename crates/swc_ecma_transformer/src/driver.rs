@@ -212,11 +212,8 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: NumericLiteral,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<NumericLiteral> {
-        if self.options.should_lower(Feature::NumericSeparator)
-            && let Some(raw) = node.raw(ctx.ast)
-            && let Some(digits) = numeric_separator::strip(raw, ctx.ast)
-        {
-            node.set_raw(ctx.ast, Some(digits));
+        if self.options.should_lower(Feature::NumericSeparator) {
+            numeric_separator::number(node, ctx.ast);
         }
         TraverseAction::Continue
     }
@@ -226,10 +223,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: BigIntLiteral,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<BigIntLiteral> {
+        // BigInt lowering removes separators when building the constructor argument.
         if self.options.should_lower(Feature::NumericSeparator)
-            && let Some(digits) = numeric_separator::strip(node.raw(ctx.ast), ctx.ast)
+            && !self.options.should_lower(Feature::BigInt)
         {
-            node.set_raw(ctx.ast, digits);
+            numeric_separator::bigint(node, ctx.ast);
         }
         TraverseAction::Continue
     }

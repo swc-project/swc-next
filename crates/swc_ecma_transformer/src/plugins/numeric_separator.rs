@@ -4,7 +4,7 @@
 #![doc = include_str!("../../examples/numeric_separator/input.js")]
 //! ```
 
-use swc_next_ecma_ast::{Ast, AstUtf8};
+use swc_next_ecma_ast::{Ast, AstUtf8, BigIntLiteral, NumericLiteral};
 
 #[cfg(feature = "checks")]
 crate::checks::feature_checks! {
@@ -13,6 +13,20 @@ crate::checks::feature_checks! {
     }
     NumericSeparator => BigIntLiteral(ast, literal) {
         ast.get_utf8(literal.raw(ast)).contains('_')
+    }
+}
+
+pub(crate) fn number(node: NumericLiteral, ast: &mut Ast<'_>) {
+    if let Some(raw) = node.raw(ast)
+        && let Some(digits) = strip(raw, ast)
+    {
+        node.set_raw(ast, Some(digits));
+    }
+}
+
+pub(crate) fn bigint(node: BigIntLiteral, ast: &mut Ast<'_>) {
+    if let Some(digits) = strip(node.raw(ast), ast) {
+        node.set_raw(ast, digits);
     }
 }
 

@@ -189,13 +189,13 @@ impl FeatureOverrides {
     }
 
     #[inline]
-    pub(crate) fn needs_any(self, supported: FeatureSet, present: FeatureSet) -> bool {
-        present.0 & (self.enabled.0 | (!supported.0 & !self.disabled.0)) != 0
+    pub(crate) fn lowering(self, supported: FeatureSet) -> FeatureSet {
+        FeatureSet(self.enabled.0 | (FeatureSet::all().0 & !supported.0 & !self.disabled.0))
     }
 
     /// Apply the explicit decision, falling back to missing native support.
     #[inline]
     pub fn should_lower(self, supported: FeatureSet, feature: Feature) -> bool {
-        self.needs_any(supported, FeatureSet(1 << feature as u8))
+        self.lowering(supported).contains(feature)
     }
 }

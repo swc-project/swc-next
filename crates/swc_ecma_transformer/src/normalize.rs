@@ -5,14 +5,16 @@ use swc_next_ecma_ast::{
     ArrayPattern, ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral,
     BinaryOperator, CatchClause, Decorator, Directive, ExportAllDeclaration, Expr, ExprData,
     ForOfStatement, FormalParameters, Function, GetSpan, LogicalOperator, MethodDefinition,
-    NumericLiteral, ObjectPattern, ObjectPropertyKind, Program, PropertyDefinition,
-    SequenceExpression, Span, StaticBlock, SubRange, TemplateElement, TsInterfaceDeclaration,
-    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType,
-    VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
+    NumericLiteral, ObjectPattern, ObjectPropertyKind, PropertyDefinition, SequenceExpression,
+    Span, StaticBlock, SubRange, TemplateElement, TsInterfaceDeclaration, TsIntersectionType,
+    TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType, VariableDeclaration, VariableKind,
+    VisitMut, VisitMutWith,
 };
 
 use crate::{
-    Feature, FeatureSet, TransformerOptions, context::CommentState, plugins::nested_rest_binding,
+    Feature, FeatureSet, TransformerOptions,
+    context::CommentState,
+    plugins::{json_strings, nested_rest_binding, numeric_separator},
 };
 
 /// Use [`Self::prepare`] when the transform options are known.
@@ -22,54 +24,52 @@ impl Normalizer {
     /// Normalize expressions and TypeScript types, including nested unions
     /// and intersections. Use [`Self::normalize_runtime`] before type erasure.
     pub fn normalize(ast: &mut AstCtx<'_>) {
-        let root = ast.root_program();
-        // SAFETY: The root and all visited handles belong to this AST.
-        let ast = unsafe { ast.ast_mut() };
-        Self::run::<true>(root, ast);
+        Self::run::<true>(ast, FeatureSet::empty());
     }
 
     /// Normalize runtime expressions while retaining TypeScript declaration shapes.
     pub fn normalize_runtime(ast: &mut AstCtx<'_>) {
-        let root = ast.root_program();
-        // SAFETY: The root and all visited handles belong to this AST.
-        let ast = unsafe { ast.ast_mut() };
-        Self::run::<false>(root, ast);
+        Self::run::<false>(ast, FeatureSet::empty());
     }
 
-    /// Normalize in place and return whether lowering may be needed.
+    /// Normalize in place and return whether lowering needs a bound tree.
     ///
-    /// A negative result lets the caller skip lowering for this tree and
+    /// This walk can finish rewrites that only change literal spelling.
+    /// A negative result lets the caller skip the driver for this tree and
     /// these options. Run analysis independently if diagnostics are needed.
     /// Changing the tree or options invalidates the decision.
     pub fn prepare(ast: &mut AstCtx<'_>, options: &TransformerOptions) -> bool {
-        let root = ast.root_program();
-        // SAFETY: The root and all visited handles belong to this AST.
-        let ast = unsafe { ast.ast_mut() };
-        let facts = if options.typescript.is_some() {
-            Self::run::<false>(root, ast)
-        } else {
-            Self::run::<true>(root, ast)
-        };
-        options.typescript.is_some()
-            || options.jsx.is_some()
+        if options.typescript.is_some() {
+            Self::normalize_runtime(ast);
+            return true;
+        }
+        if options.jsx.is_some()
             || options.polyfill.is_some()
             || options
                 .define
                 .as_ref()
                 .is_some_and(|defines| !defines.is_empty())
             || (options.module.format != crate::ModuleFormat::Preserve && ast.is_module())
-            || (options.decorators.is_some() && facts.decorators)
-            || options.features.needs_any(options.supported, facts.present)
+        {
+            Self::normalize(ast);
+            return true;
+        }
+
+        let lowering = options.features.lowering(options.supported);
+        let facts = Self::run::<true>(ast, lowering);
+        (options.decorators.is_some() && facts.decorators)
+            || lowering.intersection(facts.present) != FeatureSet::empty()
     }
 
-    fn run<'ast, const NORMALIZE_TYPES: bool>(
-        program: Program,
-        ast: &mut Ast<'ast>,
-    ) -> SyntaxFacts {
+    fn run<const NORMALIZE_TYPES: bool>(ast: &mut AstCtx<'_>, lowering: FeatureSet) -> SyntaxFacts {
+        let program = ast.root_program();
+        // SAFETY: The root and all visited handles belong to this AST.
+        let ast = unsafe { ast.ast_mut() };
         let mut pass = NormalizePass::<NORMALIZE_TYPES> {
             ast,
             comments: CommentState::default(),
             facts: SyntaxFacts::default(),
+            lowering,
         };
         program.visit_mut_children_with(&mut pass);
         pass.comments.flush(pass.ast);
@@ -88,6 +88,7 @@ struct NormalizePass<'visit, 'ast, const NORMALIZE_TYPES: bool> {
     ast: &'visit mut Ast<'ast>,
     comments: CommentState,
     facts: SyntaxFacts,
+    lowering: FeatureSet,
 }
 
 #[derive(Clone, Copy)]
@@ -148,47 +149,48 @@ impl<const NORMALIZE_TYPES: bool> NormalizePass<'_, '_, NORMALIZE_TYPES> {
         Some(Span::new(first_span.start, last_span.end))
     }
 
-    fn append_sequence_elements(&mut self, expression: Expr, flattened: &mut Vec<Expr>) -> bool {
+    fn append_sequence_elements(&mut self, expression: Expr, flattened: &mut Vec<Expr>) {
         let start = flattened.len();
-        let removed = match self.ast.expr_data(expression) {
+        match self.ast.expr_data(expression) {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 let inner = parenthesized.expression(self.ast);
                 self.append_sequence_elements(inner, flattened);
-                true
             }
             ExprData::SequenceExpression(sequence) => {
                 for expression_id in sequence.expressions(self.ast).iter() {
                     let expression = self.ast.get_node_in_sub_range(expression_id);
                     self.append_sequence_elements(expression, flattened);
                 }
-                true
             }
             _ => {
                 flattened.push(expression);
-                false
+                return;
             }
-        };
-
-        let replacement = if removed {
-            self.replacement_span(flattened, start)
-        } else {
-            None
-        };
-        if let Some(replacement) = replacement {
-            self.record_replacement(expression.span(self.ast), replacement);
         }
 
-        removed
+        if !self.ast.comments().is_empty()
+            && let Some(replacement) = self.replacement_span(flattened, start)
+        {
+            self.record_replacement(expression.span(self.ast), replacement);
+        }
     }
 
     fn normalize_sequence(&mut self, sequence: SequenceExpression) -> Option<Expr> {
         let expressions = sequence.expressions(self.ast);
-        let mut flattened = Vec::with_capacity(expressions.len());
-        let mut changed = false;
+        // The parser already stores ordinary comma chains as a flat range.
+        if expressions.len() > 1
+            && !expressions.iter().any(|id| {
+                let expr = self.ast.get_node_in_sub_range(id);
+                expr.is_parenthesized_expression(self.ast) || expr.is_sequence_expression(self.ast)
+            })
+        {
+            return None;
+        }
 
+        let mut flattened = Vec::with_capacity(expressions.len());
         for expression_id in expressions.iter() {
             let expression = self.ast.get_node_in_sub_range(expression_id);
-            changed |= self.append_sequence_elements(expression, &mut flattened);
+            self.append_sequence_elements(expression, &mut flattened);
         }
 
         if flattened.len() == 1 {
@@ -197,11 +199,8 @@ impl<const NORMALIZE_TYPES: bool> NormalizePass<'_, '_, NORMALIZE_TYPES> {
             return Some(replacement);
         }
 
-        if changed {
-            let expressions = self.ast.add_sub_range(flattened);
-            sequence.set_expressions(self.ast, expressions);
-        }
-
+        let expressions = self.ast.add_sub_range(flattened);
+        sequence.set_expressions(self.ast, expressions);
         None
     }
 
@@ -397,30 +396,28 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
         None
     }
 
+    // If the driver is already required, leave these hooks to it. They also
+    // cover nodes introduced after preparation, such as define replacements.
     fn visit_mut_directive(&mut self, node: Directive) -> Option<Directive> {
-        if self
-            .ast
-            .get_utf8(node.value(self.ast))
-            .contains(['\u{2028}', '\u{2029}'])
-        {
-            self.facts.present.insert(Feature::JsonStrings);
+        if self.lowering.contains(Feature::JsonStrings) {
+            json_strings::lower(node, self.ast);
         }
         None
     }
 
     fn visit_mut_numeric_literal(&mut self, node: NumericLiteral) -> Option<NumericLiteral> {
-        if let Some(raw) = node.raw(self.ast)
-            && self.ast.get_utf8(raw).contains('_')
-        {
-            self.facts.present.insert(Feature::NumericSeparator);
+        if self.lowering.contains(Feature::NumericSeparator) {
+            numeric_separator::number(node, self.ast);
         }
         None
     }
 
     fn visit_mut_big_int_literal(&mut self, node: BigIntLiteral) -> Option<BigIntLiteral> {
         self.facts.present.insert(Feature::BigInt);
-        if self.ast.get_utf8(node.raw(self.ast)).contains('_') {
-            self.facts.present.insert(Feature::NumericSeparator);
+        if self.lowering.contains(Feature::NumericSeparator)
+            && !self.lowering.contains(Feature::BigInt)
+        {
+            numeric_separator::bigint(node, self.ast);
         }
         None
     }
@@ -473,7 +470,7 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
                 self.facts.present.insert(Feature::NullishCoalescing)
             }
             ExprData::ChainExpression(_) => self.facts.present.insert(Feature::OptionalChaining),
-            ExprData::RegExpLiteral(regex) => {
+            ExprData::RegExpLiteral(regex) if self.lowering != FeatureSet::empty() => {
                 crate::plugins::regexp::record(regex, self.ast, &mut self.facts.present);
             }
             _ => {}
