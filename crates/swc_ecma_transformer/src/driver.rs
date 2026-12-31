@@ -84,7 +84,8 @@ impl<'o, 'a> Driver<'o, 'a> {
         } = input;
         let program = ast.root_program();
         let mut state = TransformerState::new(semantic, interner);
-        state.convert_modules = self.options.module.format != crate::ModuleFormat::Preserve;
+        state.convert_modules =
+            ast.is_module() && self.options.module.format != crate::ModuleFormat::Preserve;
         // SAFETY: The input owns the analyzed tree. All handles come from
         // this AST and the context registers new scopes and references.
         let mut ctx = TraverseMutCtx::new(unsafe { ast.ast_mut() }, state);

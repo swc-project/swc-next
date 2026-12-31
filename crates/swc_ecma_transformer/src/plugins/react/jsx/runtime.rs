@@ -6,6 +6,8 @@ use swc_next_ecma_semantic::SymbolFlags;
 
 pub(crate) enum RuntimeBindings<'options> {
     Classic(ClassicBindings<'options>),
+    // The TS module form is known by the time JSX needs its first helper.
+    Automatic(AutomaticSource<'options>),
     AutomaticModule(AutomaticModuleBindings<'options>),
     AutomaticScript(AutomaticScriptBindings<'options>),
 }
@@ -31,7 +33,8 @@ pub(crate) struct AutomaticScriptBindings<'options> {
     react_object: Option<BoundIdentifier>,
 }
 
-struct AutomaticSource<'options> {
+#[derive(Clone, Copy)]
+pub(crate) struct AutomaticSource<'options> {
     import_source: &'options str,
     development: bool,
 }
@@ -79,7 +82,7 @@ impl RuntimeHelper {
 }
 
 impl<'options> RuntimeBindings<'options> {
-    pub(crate) fn new(options: &'options JsxOptions, source_type: SourceType) -> Self {
+    pub(crate) fn new(options: &'options JsxOptions) -> Self {
         if options.runtime == JsxRuntime::Classic {
             return Self::Classic(ClassicBindings {
                 pragma: QualifiedName::parse(options.pragma.as_deref(), "React", "createElement"),
@@ -90,15 +93,18 @@ impl<'options> RuntimeBindings<'options> {
                 ),
             });
         }
-        let source = AutomaticSource {
+        Self::Automatic(AutomaticSource {
             import_source: options
                 .import_source
                 .as_deref()
                 .filter(|source| !source.is_empty())
                 .unwrap_or("react"),
             development: options.development,
-        };
-        if source_type == SourceType::Module {
+        })
+    }
+
+    fn automatic(source: AutomaticSource<'options>, is_module: bool) -> Self {
+        if is_module {
             Self::AutomaticModule(AutomaticModuleBindings {
                 source,
                 jsx: None,
@@ -125,7 +131,9 @@ impl<'options> RuntimeBindings<'options> {
     pub(crate) fn implicit_roots(&self) -> [Option<&'options str>; 2] {
         match self {
             Self::Classic(bindings) => [bindings.pragma.root(), bindings.pragma_frag.root()],
-            Self::AutomaticModule(_) | Self::AutomaticScript(_) => [None, None],
+            Self::Automatic(_) | Self::AutomaticModule(_) | Self::AutomaticScript(_) => {
+                [None, None]
+            }
         }
     }
 
@@ -135,6 +143,10 @@ impl<'options> RuntimeBindings<'options> {
                 RuntimeHelper::Fragment => bindings.pragma_frag.create_expression(ctx),
                 _ => bindings.pragma.create_expression(ctx),
             },
+            Self::Automatic(source) => {
+                *self = Self::automatic(*source, ctx.ast.is_module());
+                self.reference(helper, ctx)
+            }
             Self::AutomaticModule(bindings) => bindings.helper(helper, ctx).read(ctx),
             Self::AutomaticScript(bindings) => {
                 let object = bindings.object(helper, ctx).read(ctx);
@@ -146,7 +158,7 @@ impl<'options> RuntimeBindings<'options> {
     fn statements(&self, ctx: &mut TransformCtx<'_, '_>) -> Vec<Stmt> {
         let mut statements = Vec::new();
         match self {
-            Self::Classic(_) => {}
+            Self::Classic(_) | Self::Automatic(_) => {}
             Self::AutomaticModule(bindings) => {
                 if !bindings.helper_imports.is_empty() {
                     let source = bindings.source.runtime_source();

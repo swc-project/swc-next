@@ -8,4 +8,3 @@ var Foo;
     Hidden.C = () => null;
   })(Hidden || (Hidden = {}));
 })(Foo || (Foo = {}));
-export {};

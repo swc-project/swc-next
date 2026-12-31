@@ -6,4 +6,3 @@ var N;
   N.value = 1 + 2;
 })(N || (N = {}));
 console.log(N.value);
-export {};

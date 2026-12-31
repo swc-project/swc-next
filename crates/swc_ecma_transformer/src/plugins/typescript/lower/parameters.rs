@@ -134,14 +134,22 @@ fn parameter_property_field(
     ast: &mut Ast<'_>,
     property: BindingIdentifier,
 ) -> swc_next_ecma_ast::ClassElement {
-    let key = ast.identifier_name(property.span(ast), property.name(ast));
+    let name = property.name(ast);
+    let span = property.span(ast);
+    // Class fields named `constructor` must use a computed key.
+    let computed = ast.get_utf8(name) == "constructor";
+    let key = if computed {
+        PropertyKey::Expr(ast.expr_string_literal(span, name.into(), ast.empty_utf8()))
+    } else {
+        PropertyKey::IdentifierName(ast.identifier_name(span, name))
+    };
     ast.class_element_property_definition(
         DUMMY_SP,
         SubRange::empty(),
-        PropertyKey::IdentifierName(key),
+        key,
         None,
         None,
-        false,
+        computed,
         false,
         false,
         false,
@@ -252,12 +260,17 @@ impl<'lower, 'visit, 'ast> SuperInjector<'lower, 'visit, 'ast> {
     }
 
     fn prepend_initializer(&mut self, body: FunctionBody, name: AstUtf8) {
-        let mut assignments = Vec::with_capacity(self.properties.len());
-        for &property in self.properties {
-            assignments.push(make_assignment(self.lowerer.ast(), property));
-        }
-        let assignments = self.ast().add_sub_range(assignments);
-        let initializer_body = self.ast().expr_sequence_expression(DUMMY_SP, assignments);
+        let initializer_body = if let &[property] = self.properties {
+            make_assignment(self.lowerer.ast(), property)
+        } else {
+            let assignments: Vec<_> = self
+                .properties
+                .iter()
+                .map(|&property| make_assignment(self.lowerer.ast(), property))
+                .collect();
+            let assignments = self.ast().add_sub_range(assignments);
+            self.ast().expr_sequence_expression(DUMMY_SP, assignments)
+        };
         let parameters = self.ast().formal_parameters(
             DUMMY_SP,
             SubRange::empty(),

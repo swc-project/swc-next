@@ -6,10 +6,9 @@ class B {
 class C extends B {
   x;
   constructor(x) {
-    const _initProperties = () => (this.x = x);
+    const _initProperties = () => this.x = x;
     ((x) => {
       super(), _initProperties(), this;
     })(99);
   }
 }
-export {};

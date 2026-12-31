@@ -26,7 +26,7 @@ impl<'o> React<'o> {
     ) -> Option<Self> {
         let settings = options.jsx.as_ref()?;
         let filename = options.filename.as_deref();
-        let bindings = RuntimeBindings::new(settings, input.ctx.source_type());
+        let bindings = RuntimeBindings::new(settings);
         let anchor = settings
             .refresh
             .as_ref()

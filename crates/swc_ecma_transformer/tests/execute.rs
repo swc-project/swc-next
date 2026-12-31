@@ -1556,6 +1556,23 @@ fn commonjs_runtime() {
     let output = compile(input, options);
     let logs = run_commonjs(&output, "modules.dep = {value: 9}", "console.log(result)");
     assert_eq!(logs, "9");
+
+    let preserve =
+        json!({"filename":"entry.ts","transformer":{"module":"preserve","target":"es2015"}});
+    let input = "import obj = require('dep'); export = class { value = obj.value }";
+    let output = compile(input, preserve);
+    let logs = run_commonjs(
+        &output,
+        "modules.dep = {value: 7}",
+        "console.log(new result().value)",
+    );
+    assert_eq!(logs, "7");
+
+    let tsx = json!({"filename":"entry.tsx","transformer":{"jsx":{"runtime":"automatic"},"target":"es2015"}});
+    let input = "export = <div />;";
+    let output = compile(input, tsx);
+    let setup = "modules['react/jsx-runtime'] = {jsx: type => type}";
+    assert_eq!(run_commonjs(&output, setup, "console.log(result)"), "div");
 }
 
 fn run_amd(output: &str, setup: &str, check: &str) -> String {

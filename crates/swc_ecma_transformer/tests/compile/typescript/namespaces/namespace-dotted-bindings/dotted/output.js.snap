@@ -12,4 +12,3 @@ var N;
     seen = M === original;
   })(M = N.M || (N.M = {}));
 })(N || (N = {}));
-export {};

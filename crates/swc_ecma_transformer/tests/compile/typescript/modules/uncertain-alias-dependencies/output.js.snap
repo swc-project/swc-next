@@ -1,6 +1,5 @@
 ---
 source: crates/swc_ecma_transformer/tests/compile.rs
-assertion_line: 61
 ---
 var Original;
 (function(Original) {
@@ -12,4 +11,3 @@ var Use;
   var Child = Alias.value;
   Use.result = Child;
 })(Use || (Use = {}));
-export {};

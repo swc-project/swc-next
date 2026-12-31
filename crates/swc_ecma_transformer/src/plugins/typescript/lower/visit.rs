@@ -10,8 +10,20 @@ impl TypeScriptLowerer<'_, '_> {
     pub(crate) fn enter_node(&mut self, node: NodeId) {
         match self.ctx.ast.kind_data(node) {
             NodeKindData::Program(program) => {
-                if let Some(body) = self.lower_statement_list(program.body(self.ctx.ast)) {
-                    program.set_body(self.ctx.ast, body);
+                let body = program.body(self.ctx.ast);
+                if let Some(lowered) = self.lower_statement_list(body) {
+                    // Only restore module syntax that erasure removed. An explicit
+                    // module parse goal alone does not require an empty export.
+                    self.state.restore_esm = self.ctx.ast.is_module() && self.had_esm_syntax(body);
+                    program.set_body(self.ctx.ast, lowered);
+                }
+                if self.state.commonjs_assignment
+                    && !self.has_module_indicator(program.body(self.ctx.ast))
+                {
+                    self.ctx.ast.set_source_metadata(
+                        swc_next_ecma_ast::SourceType::CommonJs,
+                        self.ctx.ast.lang(),
+                    );
                 }
             }
             NodeKindData::FunctionBody(function) => {
@@ -46,6 +58,42 @@ impl TypeScriptLowerer<'_, '_> {
                     }
                 }
                 self.exit_binding_scope();
+            }
+            NodeKindData::IfStatement(branch) => {
+                let consequent = self.single_statement(branch.consequent(self.ctx.ast));
+                branch.set_consequent(self.ctx.ast, consequent);
+                if let Some(alternate) = branch.alternate(self.ctx.ast) {
+                    let alternate = self.single_statement(alternate);
+                    branch.set_alternate(self.ctx.ast, Some(alternate));
+                }
+            }
+            NodeKindData::LabeledStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::WhileStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::DoWhileStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::ForStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::ForInStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
+            }
+            NodeKindData::WithStatement(statement) => {
+                let body = self.single_statement(statement.body(self.ctx.ast));
+                statement.set_body(self.ctx.ast, body);
             }
             NodeKindData::Class(class) => {
                 class.set_type_parameters(self.ctx.ast, None);
@@ -212,7 +260,11 @@ impl TypeScriptLowerer<'_, '_> {
         if self.state.defer_imports {
             self.finish_imports(program);
         }
-        if self.ctx.ast.is_module() && !self.has_module_indicator(program.body(self.ctx.ast)) {
+        if self.state.restore_esm
+            && !self.state.commonjs_assignment
+            && self.ctx.ast.is_module()
+            && !self.has_module_indicator(program.body(self.ctx.ast))
+        {
             self.append_esm_marker(program);
             self.ctx.index_allocations();
         }

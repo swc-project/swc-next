@@ -9,4 +9,3 @@ var N;
     M.node = /* #__PURE__ */ N.React.createElement(N.React.Fragment, null, /* #__PURE__ */ N.React.createElement("div", null));
   })(M = N.M || (N.M = {}));
 })(N || (N = {}));
-export {};

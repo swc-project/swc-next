@@ -9,4 +9,3 @@ const first = E.A;
 (function(E) {
   E[E["A"] = 2] = "A";
 })(E || (E = {}));
-export {};

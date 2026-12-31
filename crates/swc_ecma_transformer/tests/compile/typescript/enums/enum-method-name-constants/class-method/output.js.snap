@@ -13,4 +13,3 @@ class C {
   }
 }
 const x = 42;
-export {};

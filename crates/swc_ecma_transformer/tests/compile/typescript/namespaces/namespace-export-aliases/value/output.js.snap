@@ -8,4 +8,3 @@ var N;
   }
   N.f = f;
 })(N || (N = {}));
-export {};

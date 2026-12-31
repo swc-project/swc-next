@@ -9,4 +9,3 @@ const obj = { [(() => {
   return E.A;
 })()]: 0 };
 const x = 42;
-export {};

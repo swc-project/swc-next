@@ -6,4 +6,3 @@ var N;
   N.React = factory;
   N.node = /* #__PURE__ */ N.React.createElement("div", null);
 })(N || (N = {}));
-export {};

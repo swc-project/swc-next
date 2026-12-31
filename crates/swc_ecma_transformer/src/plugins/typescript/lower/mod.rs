@@ -27,6 +27,8 @@ use statements::StatementExpansion;
 pub(crate) struct TypeScript<'ast> {
     verbatim_module_syntax: bool,
     declaration_file: bool,
+    restore_esm: bool,
+    commonjs_assignment: bool,
     legacy_decorators: bool,
     defer_imports: bool,
     pub(crate) metadata_enums: Option<rustc_hash::FxHashMap<SymbolId, &'static str>>,
@@ -64,6 +66,8 @@ impl<'ast> TypeScript<'ast> {
         Self {
             verbatim_module_syntax: settings.verbatim_module_syntax,
             declaration_file,
+            restore_esm: false,
+            commonjs_assignment: false,
             metadata_enums: decorators
                 .filter(|d| d.metadata)
                 .map(|_| Default::default()),

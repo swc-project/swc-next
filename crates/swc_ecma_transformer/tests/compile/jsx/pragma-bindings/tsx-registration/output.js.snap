@@ -7,4 +7,3 @@ function App() {
 _c2 = App;
 var _c2;
 $RefreshReg$(_c2, "App");
-export {};

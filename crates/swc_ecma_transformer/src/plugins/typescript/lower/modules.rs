@@ -1,8 +1,9 @@
 use swc_next_ecma_ast::{
-    BindingIdentifier, BindingPattern, Decl, ExportNamedDeclaration, Expr, GetSpan,
-    ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, PropertyKey, Stmt,
-    SubRange, TsImportEqualsDeclaration, TsModuleReferenceData, TsQualifiedName,
-    TsQualifiedNameLeft, TsQualifiedNameLeftData, TsTypeName, TsTypeNameData, VariableKind,
+    Argument, AssignmentOperator, AssignmentTarget, BindingIdentifier, BindingPattern, Decl,
+    ExportNamedDeclaration, Expr, GetSpan, ImportDeclaration, ImportDeclarationSpecifierData,
+    ImportOrExportKind, PropertyKey, SimpleAssignmentTarget, Stmt, SubRange, TsExportAssignment,
+    TsImportEqualsDeclaration, TsModuleReferenceData, TsQualifiedName, TsQualifiedNameLeft,
+    TsQualifiedNameLeftData, TsTypeName, TsTypeNameData, VariableKind,
 };
 
 use super::TypeScriptLowerer;
@@ -24,6 +25,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             keep.push(stmt);
         }
         if keep.len() != body.len() {
+            self.state.restore_esm = true;
             let body = self.ast().add_sub_range(keep);
             program.set_body(self.ast(), body);
         }
@@ -138,19 +140,10 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         self.export_reference_is_erased(identifier.node_id())
     }
 
-    pub(super) fn export_default_is_erased(
-        &self,
-        declaration: swc_next_ecma_ast::ExportDefaultDeclaration,
-    ) -> bool {
+    pub(super) fn export_expression_is_erased(&self, mut expression: Expr) -> bool {
         if self.state.verbatim_module_syntax {
             return false;
         }
-        let Some(mut expression) = declaration
-            .declaration(self.ast_ref())
-            .as_expr(self.ast_ref())
-        else {
-            return false;
-        };
         while let swc_next_ecma_ast::ExprData::ParenthesizedExpression(parenthesized) =
             self.ast_ref().expr_data(expression)
         {
@@ -240,6 +233,25 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
     }
 
+    /// With module preservation, TypeScript's require and export assignments
+    /// use CommonJS at the statement site. Explicit formats consume the
+    /// assignments later, along with the other module dependencies.
+    pub(super) fn export_assignment(&mut self, export: TsExportAssignment) -> Stmt {
+        let span = export.span(self.ctx.ast);
+        let module = self.ctx.global("module");
+        let target = self.ctx.member(module, "exports");
+        let target = SimpleAssignmentTarget::MemberExpression(
+            target.as_member_expression(self.ctx.ast).unwrap(),
+        );
+        let value = self.ctx.ast.expr_assignment_expression(
+            span,
+            AssignmentTarget::SimpleAssignmentTarget(target),
+            export.expression(self.ctx.ast),
+            AssignmentOperator::Assign,
+        );
+        self.ctx.ast.stmt_expression_statement(span, value)
+    }
+
     pub(super) fn lower_import_equals_initializer(
         &mut self,
         declaration: TsImportEqualsDeclaration,
@@ -250,8 +262,14 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             TsModuleReferenceData::TsExternalModuleReference(reference) => {
                 let span = reference.span(self.ast_ref());
                 let source = Expr::StringLiteral(reference.expression(self.ast_ref()));
-                self.ast()
-                    .expr_import_expression(span, source, None, None, true)
+                if self.ctx.converts_modules() {
+                    self.ast()
+                        .expr_import_expression(span, source, None, None, true)
+                } else {
+                    self.state.commonjs_assignment = true;
+                    let require = self.ctx.global("require");
+                    self.ctx.call(require, [Argument::Expr(source)])
+                }
             }
         }
     }

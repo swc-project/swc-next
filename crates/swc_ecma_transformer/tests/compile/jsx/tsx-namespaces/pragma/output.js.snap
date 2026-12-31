@@ -7,4 +7,3 @@ var N;
   N.h = factory;
   N.node = N.h("div", null);
 })(N || (N = {}));
-export {};

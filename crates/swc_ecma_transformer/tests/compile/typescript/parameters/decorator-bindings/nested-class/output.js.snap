@@ -6,7 +6,7 @@ class B {
 class C extends B {
   x;
   constructor(x) {
-    const _initProperties = () => (this.x = x);
+    const _initProperties = () => this.x = x;
     @dec((super(), _initProperties(), this)) class Inner extends B {
       constructor() {
         super();
@@ -18,4 +18,3 @@ class C extends B {
     }
   }
 }
-export {};
