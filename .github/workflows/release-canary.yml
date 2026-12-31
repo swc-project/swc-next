@@ -77,9 +77,10 @@ jobs:
               "### Canary Release Plan",
               "",
               `- **Version**: \`${plan.version}\``,
+              `- **Dist-tag**: \`canary\``,
               `- **Commit**: \`${plan.sha}\``,
               `- **Packages**:`,
-              ...plan.published.map((pkg) => `  - \`${pkg.to}@${plan.version}\` (from \`${pkg.from}\`)`),
+              ...plan.published.map((pkg) => `  - \`${pkg.name}@${plan.version}\``),
             ];
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
           '
@@ -265,11 +266,11 @@ jobs:
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Set canary version for Wasm bindings
+      - name: Set canary version
         env:
           CANARY_VERSION: ${{ needs.plan.outputs.version }}
           PACKAGE: ${{ inputs.package }}
-        run: node .github/scripts/release/canary.mjs write-wasm-version --version "$CANARY_VERSION" --package "$PACKAGE"
+        run: node .github/scripts/release/canary.mjs write-version --version "$CANARY_VERSION" --package "$PACKAGE"
 
       - name: Build WebAssembly bindings
         env:
@@ -333,6 +334,12 @@ jobs:
         with:
           path: artifacts
 
+      - name: Set canary version
+        env:
+          CANARY_VERSION: ${{ needs.plan.outputs.version }}
+          PACKAGE: ${{ inputs.package }}
+        run: node .github/scripts/release/canary.mjs write-version --version "$CANARY_VERSION" --package "$PACKAGE"
+
       - name: Build JavaScript APIs
         env:
           NEEDS_HELPERS_BUILD: ${{ needs.plan.outputs.needs_helpers_build }}
@@ -348,12 +355,6 @@ jobs:
           for package_dir in $NATIVE_PACKAGES; do
             pnpm --filter "./$package_dir" build:js
           done
-
-      - name: Prepare canary packages
-        env:
-          CANARY_VERSION: ${{ needs.plan.outputs.version }}
-          PACKAGE: ${{ inputs.package }}
-        run: node .github/scripts/release/canary.mjs prepare --version "$CANARY_VERSION" --package "$PACKAGE"
 
       - name: Assemble NPM packages
         if: needs.plan.outputs.has_native == 'true' || needs.plan.outputs.has_wasm == 'true'
@@ -384,4 +385,4 @@ jobs:
       - name: Publish canary NPM packages
         env:
           PACKAGES: ${{ needs.plan.outputs.packages }}
-        run: node .github/scripts/release/publish-npm.mjs release-dir --packages "$PACKAGES" --tag latest --ignore-scripts
+        run: node .github/scripts/release/publish-npm.mjs release-dir --packages "$PACKAGES" --tag canary --ignore-scripts
