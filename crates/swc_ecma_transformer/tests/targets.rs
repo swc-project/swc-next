@@ -1,3 +1,5 @@
+mod support;
+
 use serde_json::{Value, json};
 use swc_next::js::{JsOutput, transformer::transform_js_v2};
 use swc_next_allocator::Allocator;
@@ -43,6 +45,139 @@ fn target_support() {
     assert!(!options.should_lower(Feature::OptionalCatchBinding));
 }
 
+// The public switches are coarser than the capabilities used for dispatch.
+// Keep the public spellings independent of the bridge implementation.
+fn feature_switch(feature: Feature) -> Option<&'static str> {
+    use Feature::*;
+    Some(match feature {
+        Exponentiation => "exponentiation-operator",
+        AsyncFunctions => "async-to-generator",
+        AsyncGenerators => "async-generator-functions",
+        ObjectRestSpread => "object-rest-spread",
+        OptionalCatchBinding => "optional-catch-binding",
+        ExportNamespaceFrom => "export-namespace-from",
+        NullishCoalescing => "nullish-coalescing-operator",
+        OptionalChaining => "optional-chaining",
+        LogicalAssignment => "logical-assignment-operators",
+        ClassFields | PrivateMethods => "class-properties",
+        StaticBlocks => "class-static-block",
+        PrivateInObject => "private-property-in-object",
+        DotAllRegex => "dotall-regex",
+        StickyRegex => "sticky-regex",
+        UnicodeRegex => "unicode-regex",
+        UnicodeSetsRegex => "unicode-sets-regex",
+        HasIndicesRegex
+        | LookbehindAssertion
+        | NamedCapturingGroupsRegex
+        | DuplicateNamedCapturingGroupsRegex
+        | UnicodePropertyRegex
+        | RegexpModifiers => return None,
+    })
+}
+
+fn check_output(name: &str, feature: Feature, input: &str, syntax: &str, native: bool) {
+    let preserves = |config: Value| {
+        let output = transform(input, config);
+        assert!(output.diagnostics.is_empty(), "{name} {input}");
+        output.code.contains(syntax)
+    };
+    let mut config = json!({"target": name});
+    assert_eq!(preserves(config.clone()), native, "{name} {input}");
+
+    let Some(key) = feature_switch(feature) else {
+        return;
+    };
+    // A lowered field also removes its brand checks. Leave the field
+    // native to observe the private-in switch in isolation.
+    if feature == Feature::PrivateInObject {
+        config["features"]["class-properties"] = json!(false);
+    }
+    config["features"][key] = json!(true);
+    assert!(!preserves(config.clone()), "{name} {key}");
+
+    config["features"][key] = json!(false);
+    assert!(preserves(config), "{name} {key}");
+}
+
+#[test]
+fn edition_presets() {
+    use Feature::*;
+
+    for (name, year) in support::presets() {
+        let supported = FeatureSet::from_query(&name).unwrap();
+        let expected = year.map_or_else(FeatureSet::all, |y| FeatureSet::from_edition(y).unwrap());
+        assert_eq!(supported, expected);
+
+        let mut covered = FeatureSet::empty();
+        let mut check = |feature, since, input: &str, syntax: &str| {
+            let native = year.is_none_or(|year| year >= since);
+            assert_eq!(supported.contains(feature), native, "{name} {feature:?}");
+            check_output(&name, feature, input, syntax, native);
+            covered.insert(feature);
+        };
+
+        check(StickyRegex, 2015, "/a/y", "/a/y");
+        check(UnicodeRegex, 2015, "/a/u", "/a/u");
+
+        check(Exponentiation, 2016, "x ** y", "**");
+
+        check(
+            AsyncFunctions,
+            2017,
+            "async function f() {}",
+            "async function",
+        );
+
+        check(
+            AsyncGenerators,
+            2018,
+            "async function* f() {}",
+            "async function*",
+        );
+        check(ObjectRestSpread, 2018, "const o = { ...xs }", "...xs");
+        check(DotAllRegex, 2018, "/./s", "/./s");
+        check(LookbehindAssertion, 2018, "/(?<=a)b/", "/(?<=");
+        check(NamedCapturingGroupsRegex, 2018, "/(?<x>a)/", "/(?<x>");
+        check(UnicodePropertyRegex, 2018, r"/\p{L}/u", r"/\p{L}/u");
+
+        check(OptionalCatchBinding, 2019, "try {} catch {}", "catch {");
+
+        check(
+            ExportNamespaceFrom,
+            2020,
+            "export * as ns from 'lib'",
+            "export * as",
+        );
+        check(NullishCoalescing, 2020, "x ?? y", "??");
+        check(OptionalChaining, 2020, "x?.y", "?.");
+
+        check(LogicalAssignment, 2021, "x ??= y", "??=");
+
+        check(ClassFields, 2022, "class C { x = 1 }", "x = 1");
+        check(PrivateMethods, 2022, "class C { #m() {} }", "#m()");
+        check(StaticBlocks, 2022, "class C { static {} }", "static {");
+        check(
+            PrivateInObject,
+            2022,
+            "class C { #x; has(o) { return #x in o } }",
+            "#x in",
+        );
+        check(HasIndicesRegex, 2022, "/x/d", "/x/d");
+
+        check(UnicodeSetsRegex, 2024, "/[a&&b]/v", "/[a&&b]/v");
+
+        check(
+            DuplicateNamedCapturingGroupsRegex,
+            2025,
+            "/(?<x>a)|(?<x>b)/",
+            "/(?<x>",
+        );
+        check(RegexpModifiers, 2025, "/(?i:x)/", "/(?i:");
+
+        assert_eq!(covered, FeatureSet::all());
+    }
+}
+
 #[test]
 fn optional_catch_binding() {
     let lowered = catch(json!({"target": "es2018"}));
@@ -79,6 +214,12 @@ fn optional_catch_binding() {
 
 #[test]
 fn invalid_targets() {
+    let older = transform("", json!({"target": "es2014"}));
+    assert!(!older.diagnostics.is_empty());
+
+    let newer = transform("", json!({"target": "es2027"}));
+    assert!(!newer.diagnostics.is_empty());
+
     let edition = transform("", json!({"target": "es5"}));
     assert!(!edition.diagnostics.is_empty());
 
@@ -105,6 +246,35 @@ fn needs_transform(source: &str, options: &TransformerOptions) -> bool {
 
 #[test]
 fn skip_lowering() {
+    let es2015 = TransformerOptions {
+        supported: FeatureSet::from_edition(2015).unwrap(),
+        ..Default::default()
+    };
+    assert!(!needs_transform("class C { method() {} }", &es2015));
+    assert!(needs_transform("class C { field }", &es2015));
+    assert!(needs_transform("class C { #method() {} }", &es2015));
+    assert!(needs_transform("class C { static {} }", &es2015));
+
+    assert!(!needs_transform("call(...args)", &es2015));
+    assert!(!needs_transform("const xs = [...values]", &es2015));
+    assert!(needs_transform("const obj = { ...values }", &es2015));
+    assert!(needs_transform("const { ...rest } = obj", &es2015));
+
+    let mut brands = TransformerOptions::default();
+    brands.features.set(Feature::PrivateInObject, true);
+    assert!(!needs_transform("class C { #x }", &brands));
+    let check = "class C { #x; has(o) { return #x in o } }";
+    assert!(needs_transform(check, &brands));
+
+    let decorated = TransformerOptions {
+        decorators: Some(Default::default()),
+        ..Default::default()
+    };
+    assert!(!needs_transform("class C { field }", &decorated));
+    assert!(needs_transform("@dec class C {}", &decorated));
+    assert!(needs_transform("class C { @dec method() {} }", &decorated));
+    assert!(needs_transform("class C { accessor x }", &decorated));
+
     let es2018 = TransformerOptions {
         supported: FeatureSet::from_edition(2018).unwrap(),
         ..Default::default()

@@ -1,4 +1,6 @@
 //! Check observable behavior independently of formatting and temporary names.
+mod support;
+
 use std::{path::Path, time::Duration};
 
 use js_exec::{ExecOutcome, eval_js};
@@ -27,10 +29,24 @@ fn execute(source: &str) -> String {
     }
 }
 
-fn equivalent(source: &str, target: &str) -> String {
-    let output = transform(source, json!({"target": target}));
-    assert_eq!(execute(&output), execute(source), "{output}");
-    output
+/// Check behavior across the entire range, then return the requested
+/// edition's code for assertions about its syntax.
+fn equivalent(source: &str, inspect: &str) -> String {
+    let expected = execute(source);
+    let mut selected = None;
+    let mut previous = None;
+    for (target, _) in support::presets() {
+        let output = transform(source, json!({"target": target}));
+        // Adjacent editions often emit the same program.
+        if previous.as_ref() != Some(&output) {
+            assert_eq!(execute(&output), expected, "{target}\n{output}");
+        }
+        if target == inspect {
+            selected = Some(output.clone());
+        }
+        previous = Some(output);
+    }
+    selected.expect("expected an edition preset")
 }
 
 #[test]
@@ -163,15 +179,13 @@ fn optional_chaining() {
 
 #[test]
 fn private_optional_chaining() {
-    let read = "class C { #x = 42; read(get, x = get()?.#x) { return x } } const c = new C; console.log(c.read(() => c), c.read(() => null))";
-    let call = "class C { #m() { return this === c } read(o, x = (o?.value.#m)?.()) { return x } } const c = new C; console.log(c.read({value:c}), c.read(null))";
-    for target in ["es2019", "es2020", "es2021", "es2022"] {
-        let output = equivalent(read, target);
-        assert_eq!(output.contains("?.#x"), target == "es2022");
+    let input = "class C { #x = 42; read(get, x = get()?.#x) { return x } } const c = new C; console.log(c.read(() => c), c.read(() => null))";
+    let output = equivalent(input, "es2020");
+    assert!(!output.contains("?.#x"));
 
-        let output = equivalent(call, target);
-        assert_eq!(output.contains(".#m"), target == "es2022");
-    }
+    let input = "class C { #m() { return this === c } read(o, x = (o?.value.#m)?.()) { return x } } const c = new C; console.log(c.read({value:c}), c.read(null))";
+    let output = equivalent(input, "es2021");
+    assert!(!output.contains(".#m"));
 }
 
 #[test]
@@ -241,6 +255,31 @@ fn tsx(source: &str, config: Value) -> String {
         source,
         json!({"filename":"input.tsx", "parser":{"sourceType":"module"}, "transformer":config}),
     )
+}
+
+#[test]
+fn tsx_targets() {
+    let input =
+        "export const view = (user?: User) => <div {...user} title={user?.name ?? 'guest'} />";
+    let setup = "modules['react/jsx-runtime'] = { jsx: (_, props) => props.title }";
+    let check = "console.log(result.view(), result.view({name:'Ada'}))";
+    for (name, year) in support::presets() {
+        for format in ["preserve", "commonjs", "amd", "umd", "systemjs"] {
+            let options = json!({"target":name, "module":format, "jsx":{"runtime":"automatic"}});
+            let output = tsx(input, options);
+            assert!(!output.contains("<div"));
+            assert!(!output.contains("User"));
+            assert_eq!(output.contains("...user"), year.is_none_or(|y| y >= 2018));
+            assert_eq!(output.contains("?."), year.is_none_or(|y| y >= 2020));
+            assert_eq!(output.contains("??"), year.is_none_or(|y| y >= 2020));
+            if format == "preserve" {
+                assert!(output.contains("export const view"));
+            } else {
+                let logs = run_module(format, &output, setup, check);
+                assert_eq!(logs, "guest Ada", "{name} {format}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -1542,6 +1581,15 @@ fn lower_preserved_jsx(input: &str, format: &str) -> String {
     tsx(&output, json!({"jsx":{"runtime":"classic"}}))
 }
 
+fn run_module(format: &str, output: &str, setup: &str, check: &str) -> String {
+    match format {
+        "commonjs" => run_commonjs(output, setup, check),
+        "amd" | "umd" => run_amd(output, setup, check),
+        "systemjs" => run_systemjs(output, setup, check),
+        _ => unreachable!(),
+    }
+}
+
 #[test]
 fn module_jsx() {
     let input = "/** @jsx h @jsxFrag Frag */\nimport {h, Frag, Panel as P} from 'ui'; export const view = () => <><P><P.Title /></P></>";
@@ -1549,12 +1597,8 @@ fn module_jsx() {
     let check = "console.log(result.view()); modules.ui.Panel = {name:'C', Title:{name:'D'}}; console.log(result.view())";
     for format in ["commonjs", "amd", "umd", "systemjs"] {
         let output = lower_preserved_jsx(input, format);
-        let run = match format {
-            "commonjs" => run_commonjs,
-            "systemjs" => run_systemjs,
-            _ => run_amd,
-        };
-        assert_eq!(run(&output, setup, check), "FAB\nFCD");
+        let logs = run_module(format, &output, setup, check);
+        assert_eq!(logs, "FAB\nFCD");
     }
 
     let input = "import React from 'react'; import * as ui from 'ui'; export const view = Card => <ui.Row><Card /></ui.Row>";

@@ -1,9 +1,10 @@
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BinaryOperator, CatchClause, Class,
-    ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function, GetSpan, LogicalOperator,
-    ObjectPattern, Program, SequenceExpression, Span, SpreadElement, SubRange,
-    TsInterfaceDeclaration, TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData,
-    TsUnionType, VisitMut, VisitMutWith,
+    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BinaryOperator, CatchClause,
+    Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function, GetSpan,
+    LogicalOperator, MethodDefinition, ObjectPattern, ObjectPropertyKind, Program,
+    PropertyDefinition, SequenceExpression, Span, StaticBlock, SubRange, TsInterfaceDeclaration,
+    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType, VisitMut,
+    VisitMutWith,
 };
 
 use crate::{Feature, FeatureSet, TransformerOptions, context::CommentState};
@@ -37,7 +38,7 @@ impl Normalizer {
         let root = ast.root_program();
         // SAFETY: The root and all visited handles belong to this AST.
         let ast = unsafe { ast.ast_mut() };
-        let present = if options.typescript.is_some() {
+        let facts = if options.typescript.is_some() {
             Self::run::<false>(root, ast)
         } else {
             Self::run::<true>(root, ast)
@@ -50,26 +51,36 @@ impl Normalizer {
                 .as_ref()
                 .is_some_and(|defines| !defines.is_empty())
             || (options.module.format != crate::ModuleFormat::Preserve && ast.is_module())
-            || (options.decorators.is_some() && present.contains(Feature::ClassFields))
-            || options.features.needs_any(options.supported, present)
+            || (options.decorators.is_some() && facts.decorators)
+            || options.features.needs_any(options.supported, facts.present)
     }
 
-    fn run<'ast, const NORMALIZE_TYPES: bool>(program: Program, ast: &mut Ast<'ast>) -> FeatureSet {
+    fn run<'ast, const NORMALIZE_TYPES: bool>(
+        program: Program,
+        ast: &mut Ast<'ast>,
+    ) -> SyntaxFacts {
         let mut pass = NormalizePass::<NORMALIZE_TYPES> {
             ast,
             comments: CommentState::default(),
-            present: FeatureSet::empty(),
+            facts: SyntaxFacts::default(),
         };
         program.visit_mut_children_with(&mut pass);
         pass.comments.flush(pass.ast);
-        pass.present
+        pass.facts
     }
+}
+
+/// Collected on the existing normalization walk and consumed before lowering.
+#[derive(Default)]
+struct SyntaxFacts {
+    present: FeatureSet,
+    decorators: bool,
 }
 
 struct NormalizePass<'visit, 'ast, const NORMALIZE_TYPES: bool> {
     ast: &'visit mut Ast<'ast>,
     comments: CommentState,
-    present: FeatureSet,
+    facts: SyntaxFacts,
 }
 
 #[derive(Clone, Copy)]
@@ -273,24 +284,45 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
 
     fn visit_mut_catch_clause(&mut self, node: CatchClause) -> Option<CatchClause> {
         if node.param(self.ast).is_none() {
-            self.present.insert(Feature::OptionalCatchBinding);
+            self.facts.present.insert(Feature::OptionalCatchBinding);
         }
         node.visit_mut_children_with(self)
     }
 
-    fn visit_mut_class(&mut self, node: Class) -> Option<Class> {
-        // Class elements may depend on one another. Refine these facts
-        // when inspecting the original class body in the class plug-in.
-        self.present.insert(Feature::ClassFields);
-        self.present.insert(Feature::PrivateMethods);
-        self.present.insert(Feature::StaticBlocks);
-        self.present.insert(Feature::PrivateInObject);
+    fn visit_mut_decorator(&mut self, node: Decorator) -> Option<Decorator> {
+        self.facts.decorators = true;
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_property_definition(
+        &mut self,
+        node: PropertyDefinition,
+    ) -> Option<PropertyDefinition> {
+        self.facts.present.insert(Feature::ClassFields);
+        // Auto-accessors share decorator lowering even without an @ expression.
+        self.facts.decorators |= node.accessor(self.ast);
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_method_definition(&mut self, node: MethodDefinition) -> Option<MethodDefinition> {
+        if node
+            .key(self.ast)
+            .as_expr(self.ast)
+            .is_some_and(|key| key.is_private_identifier(self.ast))
+        {
+            self.facts.present.insert(Feature::PrivateMethods);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_static_block(&mut self, node: StaticBlock) -> Option<StaticBlock> {
+        self.facts.present.insert(Feature::StaticBlocks);
         node.visit_mut_children_with(self)
     }
 
     fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
         if node.r#async(self.ast) {
-            self.present.insert(if node.generator(self.ast) {
+            self.facts.present.insert(if node.generator(self.ast) {
                 Feature::AsyncGenerators
             } else {
                 Feature::AsyncFunctions
@@ -304,14 +336,14 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
         node: ArrowFunctionExpression,
     ) -> Option<ArrowFunctionExpression> {
         if node.r#async(self.ast) {
-            self.present.insert(Feature::AsyncFunctions);
+            self.facts.present.insert(Feature::AsyncFunctions);
         }
         node.visit_mut_children_with(self)
     }
 
     fn visit_mut_for_of_statement(&mut self, node: ForOfStatement) -> Option<ForOfStatement> {
         if node.r#await(self.ast) {
-            self.present.insert(Feature::AsyncGenerators);
+            self.facts.present.insert(Feature::AsyncGenerators);
         }
         node.visit_mut_children_with(self)
     }
@@ -321,19 +353,24 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
         node: ExportAllDeclaration,
     ) -> Option<ExportAllDeclaration> {
         if node.exported(self.ast).is_some() {
-            self.present.insert(Feature::ExportNamespaceFrom);
+            self.facts.present.insert(Feature::ExportNamespaceFrom);
         }
         node.visit_mut_children_with(self)
     }
 
-    fn visit_mut_spread_element(&mut self, node: SpreadElement) -> Option<SpreadElement> {
-        self.present.insert(Feature::ObjectRestSpread);
+    fn visit_mut_object_property_kind(
+        &mut self,
+        node: ObjectPropertyKind,
+    ) -> Option<ObjectPropertyKind> {
+        if node.is_spread_element(self.ast) {
+            self.facts.present.insert(Feature::ObjectRestSpread);
+        }
         node.visit_mut_children_with(self)
     }
 
     fn visit_mut_object_pattern(&mut self, node: ObjectPattern) -> Option<ObjectPattern> {
         if node.rest(self.ast).is_some() {
-            self.present.insert(Feature::ObjectRestSpread);
+            self.facts.present.insert(Feature::ObjectRestSpread);
         }
         node.visit_mut_children_with(self)
     }
@@ -345,24 +382,28 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
                 AssignmentOperator::LogicalAndAssign
                 | AssignmentOperator::LogicalOrAssign
                 | AssignmentOperator::NullishAssign => {
-                    self.present.insert(Feature::LogicalAssignment)
+                    self.facts.present.insert(Feature::LogicalAssignment)
                 }
-                AssignmentOperator::ExponentAssign => self.present.insert(Feature::Exponentiation),
+                AssignmentOperator::ExponentAssign => {
+                    self.facts.present.insert(Feature::Exponentiation)
+                }
                 _ => {}
             },
-            ExprData::BinaryExpression(binary)
-                if binary.operator(self.ast) == BinaryOperator::Exponent =>
-            {
-                self.present.insert(Feature::Exponentiation)
-            }
+            ExprData::BinaryExpression(binary) => match binary.operator(self.ast) {
+                BinaryOperator::Exponent => self.facts.present.insert(Feature::Exponentiation),
+                BinaryOperator::In if binary.left(self.ast).is_private_identifier(self.ast) => {
+                    self.facts.present.insert(Feature::PrivateInObject)
+                }
+                _ => {}
+            },
             ExprData::LogicalExpression(logical)
                 if logical.operator(self.ast) == LogicalOperator::NullishCoalescing =>
             {
-                self.present.insert(Feature::NullishCoalescing)
+                self.facts.present.insert(Feature::NullishCoalescing)
             }
-            ExprData::ChainExpression(_) => self.present.insert(Feature::OptionalChaining),
+            ExprData::ChainExpression(_) => self.facts.present.insert(Feature::OptionalChaining),
             ExprData::RegExpLiteral(regex) => {
-                crate::plugins::regexp::record(regex, self.ast, &mut self.present);
+                crate::plugins::regexp::record(regex, self.ast, &mut self.facts.present);
             }
             _ => {}
         }
