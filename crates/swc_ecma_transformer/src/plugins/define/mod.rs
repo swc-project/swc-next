@@ -25,9 +25,35 @@ use crate::context::TransformCtx;
 /// lookup only checks the last property, without allocating a path string.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 struct Keys {
-    properties: BTreeMap<String, Keys>,
-    identifiers: BTreeMap<String, usize>,
+    properties: NameMap<Keys>,
+    identifiers: NameMap<usize>,
     import_meta: Option<usize>,
+}
+
+// Most source names miss. Check the byte length before comparing strings
+// in the tree. Lengths sharing a bit still require an exact match.
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+struct NameMap<T> {
+    lengths: u64,
+    entries: BTreeMap<String, T>,
+}
+
+impl<T: Default> NameMap<T> {
+    fn length_bit(name: &str) -> u64 {
+        1u64.wrapping_shl(name.len() as u32)
+    }
+
+    fn get_or_insert(&mut self, name: &str) -> &mut T {
+        self.lengths |= Self::length_bit(name);
+        self.entries.entry(name.to_owned()).or_default()
+    }
+
+    fn get(&self, name: &str) -> Option<&T> {
+        if self.lengths & Self::length_bit(name) == 0 {
+            return None;
+        }
+        self.entries.get(name)
+    }
 }
 
 /// Substitutions for reads of globals, static paths (including `import.meta`)
@@ -112,12 +138,11 @@ impl DefineOptions {
                 ExprData::ParenthesizedExpression(node) => expr = node.expression(ast),
                 ExprData::MemberExpression(member) => {
                     let property = static_name(ast, member)?;
-                    keys = keys.properties.entry(property.to_owned()).or_default();
+                    keys = keys.properties.get_or_insert(property);
                     expr = member.object(ast);
                 }
                 ExprData::IdentifierReference(id) => {
-                    keys.identifiers
-                        .insert(ast.get_utf8(id.name(ast)).to_owned(), index);
+                    *keys.identifiers.get_or_insert(ast.get_utf8(id.name(ast))) = index;
                     return Some(());
                 }
                 ExprData::MetaProperty(meta)
