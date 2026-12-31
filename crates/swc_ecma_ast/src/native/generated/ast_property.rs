@@ -3172,6 +3172,10 @@ impl<B> Function<B> {
         ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 2u8) & 1u8) != 0
     }
     #[inline]
+    pub fn no_side_effects<'a>(self, ast: &Ast<'a, B>) -> bool {
+        ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 3u8) & 1u8) != 0
+    }
+    #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).function.id };
         (raw != u32::MAX).then(|| BindingIdentifier(NodeId::new(raw)))
@@ -3283,6 +3287,11 @@ impl<B> Function<B> {
     pub fn set_async<'a>(self, ast: &mut Ast<'a, B>, r#async: bool) {
         let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
         *slot = (*slot & 251u8) | (r#async as u8) << 2u8;
+    }
+    #[inline]
+    pub fn set_no_side_effects<'a>(self, ast: &mut Ast<'a, B>, no_side_effects: bool) {
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
+        *slot = (*slot & 247u8) | (no_side_effects as u8) << 3u8;
     }
     #[inline]
     pub fn set_id<'a>(self, ast: &mut Ast<'a, B>, id: Option<BindingIdentifier<B>>) {
@@ -4133,6 +4142,10 @@ impl<B> ArrowFunctionExpression<B> {
         ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 1u8) & 1u8) != 0
     }
     #[inline]
+    pub fn no_side_effects<'a>(self, ast: &Ast<'a, B>) -> bool {
+        ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 2u8) & 1u8) != 0
+    }
+    #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
             ast.nodes
@@ -4206,6 +4219,11 @@ impl<B> ArrowFunctionExpression<B> {
     pub fn set_async<'a>(self, ast: &mut Ast<'a, B>, r#async: bool) {
         let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
         *slot = (*slot & 253u8) | (r#async as u8) << 1u8;
+    }
+    #[inline]
+    pub fn set_no_side_effects<'a>(self, ast: &mut Ast<'a, B>, no_side_effects: bool) {
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
+        *slot = (*slot & 251u8) | (no_side_effects as u8) << 2u8;
     }
     #[inline]
     pub fn set_type_parameters<'a>(
@@ -4376,6 +4394,10 @@ impl<B> CallExpression<B> {
         ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 1u8) & 1u8) != 0
     }
     #[inline]
+    pub fn noinline<'a>(self, ast: &Ast<'a, B>) -> bool {
+        ((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> 2u8) & 1u8) != 0
+    }
+    #[inline]
     pub fn callee<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
         Expr(NodeId::new(
             (unsafe {
@@ -4430,6 +4452,11 @@ impl<B> CallExpression<B> {
     pub fn set_pure<'a>(self, ast: &mut Ast<'a, B>, pure: bool) {
         let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
         *slot = (*slot & 253u8) | (pure as u8) << 1u8;
+    }
+    #[inline]
+    pub fn set_noinline<'a>(self, ast: &mut Ast<'a, B>, noinline: bool) {
+        let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
+        *slot = (*slot & 251u8) | (noinline as u8) << 2u8;
     }
     #[inline]
     pub fn set_callee<'a>(self, ast: &mut Ast<'a, B>, callee: Expr<B>) {

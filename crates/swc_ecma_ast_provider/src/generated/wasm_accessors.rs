@@ -3358,6 +3358,25 @@ unsafe extern "C" fn swc_provider_ast_function_set_async(
         .set_async(ctx, (value) != 0);
 }
 #[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_function_get_no_side_effects(
+    ctx: &Ast<'static>,
+    node: u32,
+) -> u32 {
+    u32::from(
+        unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .no_side_effects(ctx),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_function_set_no_side_effects(
+    ctx: &mut Ast<'static>,
+    node: u32,
+    value: u32,
+) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_no_side_effects(ctx, (value) != 0);
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_new_function_body(ctx: &mut Ast<'static>, span: u64) -> u32 {
     ctx.function_body(decode_span(span), SubRange::empty(), SubRange::empty())
         .node_id()
@@ -4345,6 +4364,27 @@ unsafe extern "C" fn swc_provider_ast_arrow_function_expression_set_body(
         });
 }
 #[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_arrow_function_expression_get_no_side_effects(
+    ctx: &Ast<'static>,
+    node: u32,
+) -> u32 {
+    u32::from(
+        unsafe {
+            ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+        }
+        .no_side_effects(ctx),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_arrow_function_expression_set_no_side_effects(
+    ctx: &mut Ast<'static>,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_no_side_effects(ctx, (value) != 0);
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_new_sequence_expression(
     ctx: &mut Ast<'static>,
     span: u64,
@@ -4606,6 +4646,25 @@ unsafe extern "C" fn swc_provider_ast_call_expression_set_pure(
 ) {
     unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
         .set_pure(ctx, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_call_expression_get_noinline(
+    ctx: &Ast<'static>,
+    node: u32,
+) -> u32 {
+    u32::from(
+        unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .noinline(ctx),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_provider_ast_call_expression_set_noinline(
+    ctx: &mut Ast<'static>,
+    node: u32,
+    value: u32,
+) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_noinline(ctx, (value) != 0);
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_provider_ast_new_chain_expression(

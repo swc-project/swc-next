@@ -1516,6 +1516,30 @@ export class NodeView<T extends Node = Node> {
       default: ast.writeNativeField(id, Field.namespace, value);
     }
   }
+  get noSideEffects(): NodeField<"noSideEffects"> {
+    const ast = this.#ast;
+    if (this.#version !== ast._editVersion) { this._refresh(); }
+    const kind = this.#kind;
+    switch (kind) {
+      case 66:
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"noSideEffects">;
+      case 52:
+        return (((ast._flagsAt(this.#id) >> 3) & 1) !== 0) as NodeField<"noSideEffects">;
+      default: return ast.value(this.#id, Field.noSideEffects, kind) as NodeField<"noSideEffects">;
+    }
+  }
+  set noSideEffects(value: FieldInput<"noSideEffects">) { this.#ast.writeNativeField(this.#id, Field.noSideEffects, value); }
+  get noinline(): NodeField<"noinline"> {
+    const ast = this.#ast;
+    if (this.#version !== ast._editVersion) { this._refresh(); }
+    const kind = this.#kind;
+    switch (kind) {
+      case 69:
+        return (((ast._flagsAt(this.#id) >> 2) & 1) !== 0) as NodeField<"noinline">;
+      default: return ast.value(this.#id, Field.noinline, kind) as NodeField<"noinline">;
+    }
+  }
+  set noinline(value: FieldInput<"noinline">) { this.#ast.writeNativeField(this.#id, Field.noinline, value); }
   get object(): NodeField<"object"> {
     const ast = this.#ast;
     if (this.#version !== ast._editVersion) { this._refresh(); }

@@ -6347,11 +6347,7 @@ mod tests {
     use super::*;
 
     fn leading_comment(start: u32, end: u32, attached_to: u32) -> Comment {
-        Comment {
-            span: Span::new(start, end),
-            attached_to,
-            kind: CommentKind::Block,
-        }
+        Comment::with_attached_to(Span::new(start, end), CommentKind::Block, attached_to)
     }
 
     #[test]

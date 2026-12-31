@@ -1594,7 +1594,7 @@ mod wasm_impl {
             let body = self.body(src).clone_into_ast(src, dst);
             let generator = self.generator(src).clone_into_ast(src, dst);
             let r#async = self.r#async(src).clone_into_ast(src, dst);
-            dst.function(
+            let cloned = dst.function(
                 span,
                 function_type,
                 id,
@@ -1605,7 +1605,11 @@ mod wasm_impl {
                 body,
                 generator,
                 r#async,
-            )
+            );
+            if self.no_side_effects(src) {
+                cloned.set_no_side_effects(dst, true);
+            }
+            cloned
         }
     }
     impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for FunctionBody<SrcB> {
@@ -1760,7 +1764,7 @@ mod wasm_impl {
             let params = self.params(src).clone_into_ast(src, dst);
             let return_type = self.return_type(src).clone_into_ast(src, dst);
             let body = self.body(src).clone_into_ast(src, dst);
-            dst.arrow_function_expression(
+            let cloned = dst.arrow_function_expression(
                 span,
                 expression,
                 r#async,
@@ -1768,7 +1772,11 @@ mod wasm_impl {
                 params,
                 return_type,
                 body,
-            )
+            );
+            if self.no_side_effects(src) {
+                cloned.set_no_side_effects(dst, true);
+            }
+            cloned
         }
     }
     impl<'a, 'b, SrcB, DstB> CloneInto<'a, 'b, SrcB, DstB> for SequenceExpression<SrcB> {
@@ -1804,6 +1812,9 @@ mod wasm_impl {
             let cloned = dst.call_expression(span, callee, type_arguments, arguments, optional);
             if self.pure(src) {
                 cloned.set_pure(dst, true);
+            }
+            if self.noinline(src) {
+                cloned.set_noinline(dst, true);
             }
             cloned
         }

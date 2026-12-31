@@ -260,6 +260,13 @@ impl<'a, B> Ast<'a, B> {
         IndexSlice::new(slice)
     }
 
+    /// Returns the span column of the node table, indexed by raw [`NodeId`].
+    #[inline]
+    pub fn node_spans(&self) -> &[Span] {
+        // SAFETY: The span column stores one initialized `Span` per stored node.
+        unsafe { std::slice::from_raw_parts(self.nodes.span.as_ptr(), self.nodes.len()) }
+    }
+
     /// Returns the source span stored for `node_id`.
     #[inline]
     pub fn span(&self, node_id: NodeId<B>) -> Span {

@@ -16060,11 +16060,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(6, 16),
-                attached_to: 17,
-                kind: CommentKind::Block,
-            }]
+            [Comment::with_attached_to(
+                Span::new(6, 16),
+                CommentKind::Block,
+                17,
+            )]
         );
 
         let source = "await // note\nfetch();";
@@ -16076,11 +16076,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(6, 13),
-                attached_to: 14,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(6, 13),
+                CommentKind::Line,
+                14,
+            )]
         );
 
         let errors = error_spans("await /*", options);
@@ -16100,11 +16100,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(23, 33),
-                attached_to: 34,
-                kind: CommentKind::Block,
-            }]
+            [Comment::with_attached_to(
+                Span::new(23, 33),
+                CommentKind::Block,
+                34,
+            )]
         );
 
         let errors = error_spans("type T = A extends B ? /*", options);
@@ -16119,11 +16119,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(16, 23),
-                attached_to: 25,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(16, 23),
+                CommentKind::Line,
+                25,
+            )]
         );
 
         let errors = error_spans("type T = string /*", options);
@@ -17795,11 +17795,11 @@ mod tests {
         );
         assert_eq!(
             parsed.ast.comments(),
-            [Comment {
-                span: Span::new(21, 28),
-                attached_to: 29,
-                kind: CommentKind::Line,
-            }]
+            [Comment::with_attached_to(
+                Span::new(21, 28),
+                CommentKind::Line,
+                29,
+            )]
         );
 
         let source = "declare const /*";

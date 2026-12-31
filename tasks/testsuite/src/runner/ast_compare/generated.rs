@@ -959,6 +959,10 @@ impl Compare for Function {
         let right = other.r#async(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "Function.r#async"))?;
+        let left = self.no_side_effects(asts.left);
+        let right = other.no_side_effects(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "Function.no_side_effects"))?;
         Ok(())
     }
 }
@@ -1187,6 +1191,10 @@ impl Compare for ArrowFunctionExpression {
         let right = other.body(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "ArrowFunctionExpression.body"))?;
+        let left = self.no_side_effects(asts.left);
+        let right = other.no_side_effects(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "ArrowFunctionExpression.no_side_effects"))?;
         Ok(())
     }
 }
@@ -1245,6 +1253,10 @@ impl Compare for CallExpression {
         let right = other.pure(asts.right);
         left.compare(right, asts)
             .map_err(|error| format!("{}.{error}", "CallExpression.pure"))?;
+        let left = self.noinline(asts.left);
+        let right = other.noinline(asts.right);
+        left.compare(right, asts)
+            .map_err(|error| format!("{}.{error}", "CallExpression.noinline"))?;
         Ok(())
     }
 }

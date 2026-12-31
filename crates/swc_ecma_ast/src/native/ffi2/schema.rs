@@ -2134,6 +2134,7 @@ pub(super) fn validate_fields(
             input.node(Field::Extra(4usize), &[NodeKind::FunctionBody], false)?;
             input.boolean(Field::Flags(1u8, 1u8))?;
             input.boolean(Field::Flags(2u8, 1u8))?;
+            input.boolean(Field::Flags(3u8, 1u8))?;
         }
         NodeKind::FunctionBody => {
             input.extra(4usize, 4usize)?;
@@ -2883,6 +2884,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::SequenceExpression => {
             input.list(
@@ -3131,6 +3133,7 @@ pub(super) fn validate_fields(
             )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
             input.boolean(Field::Flags(1u8, 1u8))?;
+            input.boolean(Field::Flags(2u8, 1u8))?;
         }
         NodeKind::ChainExpression => {
             input.node(

@@ -1642,6 +1642,10 @@ pub struct Function {
     body: FunctionBody,
     generator: bool,
     r#async: bool,
+    /// Marks invocations of this function as side-effect-free (`/* #__NO_SIDE_EFFECTS__ */`).
+    #[ast(default)]
+    #[estree(skip = "transform metadata")]
+    no_side_effects: bool,
 }
 
 /// The body of a function.
@@ -1880,6 +1884,10 @@ pub struct ArrowFunctionExpression {
     return_type: Option<TsTypeAnnotation>,
     /// `function_body` when `expression` is false. any expression otherwise.
     body: ArrowFunctionBody,
+    /// Marks invocations of this arrow function as side-effect-free (`/* #__NO_SIDE_EFFECTS__ */`).
+    #[ast(default)]
+    #[estree(skip = "transform metadata")]
+    no_side_effects: bool,
 }
 
 /// A comma-separated sequence of expressions.
@@ -1947,6 +1955,10 @@ pub struct CallExpression {
     #[ast(default)]
     #[estree(skip = "transform metadata")]
     pure: bool,
+    /// Prevents inlining this call (`/* #__NOINLINE__ */`).
+    #[ast(default)]
+    #[estree(skip = "transform metadata")]
+    noinline: bool,
 }
 
 /// Wraps an optional chain so that short-circuiting applies to the whole
