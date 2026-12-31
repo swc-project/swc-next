@@ -463,7 +463,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .with_tail_boundary(context.tail_boundary)
             .with_decorated_function_call(decorated_function);
         if !identifier_target {
-            right_context = right_context.with_member_layout(MemberLayout::RhsNonIdentifierTarget);
+            right_context = right_context.with_member_layout(MemberLayout::InlineLookup);
         }
         if let Some(source) = self.assignment_suppression(&target, right) {
             if source.left == ContentMode::Formatted

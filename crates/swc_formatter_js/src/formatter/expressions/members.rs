@@ -166,7 +166,7 @@ impl MemberHead {
 
 impl MemberLayout {
     fn keeps_lookup_inline(self) -> bool {
-        matches!(self, Self::Tight | Self::RhsNonIdentifierTarget)
+        matches!(self, Self::Tight | Self::InlineLookup)
     }
 
     fn for_receiver(self) -> Self {
