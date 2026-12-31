@@ -1,9 +1,9 @@
 transform_v2 * babel
 ========================
-Positive Passed: 709/4519 (15.69%)
+Positive Passed: 710/4519 (15.71%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/4519 (0.00%)
-Skipped: 2713/4519 (60.04%)
+Skipped: 2679/4519 (59.28%)
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-complex/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-external/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-same-location/input.js - transformed output differs from expected output
@@ -354,6 +354,38 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-dynamic-i
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-dynamic-import/test/fixtures/systemjs/phase/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-dynamic-import/test/fixtures/systemjs/script/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-dynamic-import/test/fixtures/systemjs/to-string/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/integration/async-to-generator/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/integration/commonjs-transform/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/source-maps/block/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/source-maps/for-of/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/source-maps/switch/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/source-maps/top-level/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-await/for-head/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-await/for-statement-head/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-await/mixed/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-await/only-using-await/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-await/switch/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/bare-block/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/for-await-head/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/for-head-shadow/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/for-head/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/for-statement-head-labeled/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/for-statement-head/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/function-body/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/if-body/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/multiple-nested/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/multiple-same-level/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/named-evaluation/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/static-block/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-sync/switch/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/await-or-not-preserved/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-default-clas-anon/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-default-class/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-default-expr/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-default-fn-anon/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-default-fn/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting-mutate-outer-class-binding/input.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-explicit-resource-management/test/fixtures/transform-top-level/hoisting/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-exponentiation-operator/test/fixtures/exponentiation-operator/memoise-computed-key-in-default-args/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-exponentiation-operator/test/fixtures/exponentiation-operator/memoise-object-in-default-args/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-exponentiation-operator/test/fixtures/exponentiation-operator/memoise-object/input.js - transformed output differs from expected output
@@ -682,6 +714,7 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-s
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-systemjs/test/fixtures/systemjs/reexport-import-default/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-systemjs/test/fixtures/systemjs/reexport-import/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-systemjs/test/fixtures/systemjs/remap/input.mjs - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-systemjs/test/fixtures/systemjs/using-with-explicit-resource-management/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-umd/test/fixtures/assumption-constantReexports-enumerableModuleMeta/export-default-10/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-umd/test/fixtures/assumption-constantReexports-enumerableModuleMeta/export-default-11/input.mjs - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-modules-umd/test/fixtures/assumption-constantReexports-enumerableModuleMeta/export-default-2/input.mjs - transformed output differs from expected output
