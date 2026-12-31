@@ -83,10 +83,10 @@ exclude reallocations. A zero means no allocations were observed. A dash
 marks an unavailable measurement, including a revision that predates the
 allocation runner.
 
-Within each group, a change of at least 1% in instructions, heap allocations
+Within each group, a change of at least 0.1% in instructions, heap allocations
 or arena allocations keeps the row visible. Smaller changes and unchanged
 rows are collapsed. Both tables sort by the absolute difference in raw
-instruction counts (Ir), largest first. If every row is below 1%, the
+instruction counts (Ir), largest first. If every row is below 0.1%, the
 whole table is collapsed. New and removed cases stay visible.
 
 The peak table compares the largest increase in live heap bytes above the

@@ -4,7 +4,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const changeThresholdPercent = 1;
+const changeThresholdPercent = 0.1;
 const countFormatter = new Intl.NumberFormat("en-US");
 const changeFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 3,
