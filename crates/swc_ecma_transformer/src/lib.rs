@@ -7,7 +7,9 @@ pub mod assumptions;
 mod context;
 mod driver;
 pub mod features;
+mod module;
 pub mod normalize;
+pub use module::{ImportInterop, ModuleFormat, ModuleOptions};
 mod plugins;
 
 pub use assumptions::Assumptions;
@@ -31,6 +33,7 @@ pub struct TransformerOptions {
     pub jsx: Option<JsxOptions>,
     pub typescript: Option<TypeScriptOptions>,
     pub decorators: Option<DecoratorOptions>,
+    pub module: ModuleOptions,
 }
 
 impl Default for TransformerOptions {
@@ -43,6 +46,7 @@ impl Default for TransformerOptions {
             jsx: None,
             typescript: None,
             decorators: None,
+            module: ModuleOptions::default(),
         }
     }
 }
@@ -82,13 +86,31 @@ impl Transformer {
     /// Consumes the analysis binding, releasing the AST for subsequent use.
     pub fn transform<'ast>(
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
+        options: TransformerOptions,
+    ) -> TransformerReturn<'ast> {
+        Self::run(analyzed, options, true)
+    }
+
+    /// Lower directly for code generation. A module wrapper changes the root
+    /// scope and all of its bindings. Callers that only emit code can skip
+    /// building a new semantic model for that wrapper.
+    pub fn transform_for_emit<'ast>(
+        analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
+        options: TransformerOptions,
+    ) -> Vec<Diagnostic> {
+        Self::run(analyzed, options, false).diagnostics
+    }
+
+    fn run<'ast>(
+        analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
         mut options: TransformerOptions,
+        output_model: bool,
     ) -> TransformerReturn<'ast> {
         let mut transformer = TransformInput::new(analyzed);
         if let Some(jsx) = &mut options.jsx {
             transformer.jsx_pragmas(jsx);
         }
-        Driver::new(&options).transform(transformer)
+        Driver::new(&options).transform(transformer, output_model)
     }
 }
 

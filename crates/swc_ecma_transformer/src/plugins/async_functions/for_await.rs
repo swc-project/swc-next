@@ -36,7 +36,13 @@ impl AsyncFunctions {
         let mode = self.mode();
         // A wrapper that turned an async function into a generator must
         // lower its loops as well, even with a per-feature override.
-        if mode == Mode::Native && !options.should_lower(Feature::AsyncGenerators) {
+        let system_execute = options.module.format == crate::ModuleFormat::SystemJs
+            && options.should_lower(Feature::AsyncFunctions)
+            && ctx.in_module_scope();
+        if mode == Mode::Native
+            && !system_execute
+            && !options.should_lower(Feature::AsyncGenerators)
+        {
             return None;
         }
 

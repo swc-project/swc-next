@@ -131,6 +131,34 @@ fn skip_lowering() {
 }
 
 #[test]
+fn asynchronous_modules() {
+    let input = "export const value = await load()";
+    let esm = transform(input, json!({"module":"preserve"}));
+    assert!(esm.diagnostics.is_empty());
+    assert!(esm.code.contains("await load()"));
+
+    for format in ["commonjs", "amd", "umd"] {
+        let options = json!({"module":format, "target":"es2015"});
+        let output = transform(input, options.clone());
+        assert_eq!(output.diagnostics.len(), 1);
+        assert!(output.code.contains("export "));
+        assert!(!output.code.contains("exports"));
+
+        let output = transform(
+            "export {}; for await (const x of items) { visit(x) }",
+            options.clone(),
+        );
+        assert_eq!(output.diagnostics.len(), 1);
+        assert!(output.code.contains("export "));
+        assert!(!output.code.contains("exports"));
+
+        let output = transform("export const f = async () => await load()", options);
+        assert!(output.diagnostics.is_empty());
+        assert!(!output.code.contains("await "));
+    }
+}
+
+#[test]
 fn assumptions() {
     use swc_next_ecma_transformer::Assumptions;
 

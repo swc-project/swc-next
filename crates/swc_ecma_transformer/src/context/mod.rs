@@ -1,5 +1,5 @@
 use swc_next_ecma_ast::{
-    Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, TraverseMutCtx,
+    Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Span, Stmt, TraverseMutCtx,
 };
 
 mod bindings;
@@ -31,6 +31,8 @@ pub(crate) use uid::{UidGenerator, write_u64_decimal};
 /// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
     pub(crate) path: Vec<NodeId>,
+    pub(crate) convert_modules: bool,
+    pub(crate) module_await: Option<Span>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) scope_stack: Vec<(usize, ScopeId)>,
     adopted_scopes: rustc_hash::FxHashMap<ScopeId, ScopeId>,
@@ -81,6 +83,8 @@ impl<'a> TransformerState<'a> {
         Self {
             typescript,
             path: Vec::with_capacity(64),
+            convert_modules: false,
+            module_await: None,
             diagnostics: Vec::new(),
             scope_stack: Vec::with_capacity(64),
             adopted_scopes: Default::default(),
@@ -107,6 +111,29 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
             ast: ctx.ast,
             state: &mut ctx.state,
         }
+    }
+
+    pub(crate) fn converts_modules(&self) -> bool {
+        self.state.convert_modules
+    }
+
+    /// Register the first suspension while its source span is still available.
+    /// Lowering for-await later creates awaits in the loop and its finalizer.
+    pub(crate) fn observe_await(&mut self, node: impl GetSpan) {
+        if self.converts_modules() && self.state.module_await.is_none() && self.in_module_scope() {
+            self.state.module_await = Some(node.span(self.ast));
+        }
+    }
+
+    pub(crate) fn in_module_scope(&self) -> bool {
+        !self.ancestors().skip(1).any(|node| {
+            matches!(
+                self.ast.kind_data(node),
+                NodeKindData::Function(_)
+                    | NodeKindData::ArrowFunctionExpression(_)
+                    | NodeKindData::StaticBlock(_)
+            )
+        })
     }
 
     pub(crate) fn report(&mut self, diagnostic: Diagnostic) {

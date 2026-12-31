@@ -1351,3 +1351,405 @@ fn decorator_imports() {
     assert!(!output.contains("Service"));
     assert!(!output.contains("metadata"));
 }
+
+fn commonjs(input: &str) -> String {
+    transform(input, json!({"module":"commonjs", "target":"es2015"}))
+}
+
+fn run_commonjs(output: &str, setup: &str, check: &str) -> String {
+    let code = serde_json::to_string(output).unwrap();
+    let script = format!(
+        r#"
+        import * as helpers from "@swc-next/helpers";
+        const modules = {{ "@swc-next/helpers": helpers }};
+        const calls = [];
+        function load(source) {{
+            calls.push(source);
+            if (!(source in modules)) throw new Error(source);
+            return modules[source];
+        }}
+        function run(code) {{
+            const module = {{ exports: {{}} }};
+            const wrapper = Function("exports", "require", "module", "__filename", "__dirname", code);
+            wrapper.call(module.exports, module.exports, load, module, "/src/file.js", "/src");
+            return module.exports;
+        }}
+        {setup}
+        const result = run({code});
+        {check}"#
+    );
+    execute(&script).trim().to_owned()
+}
+
+#[test]
+fn commonjs_bindings() {
+    let dependency = commonjs(
+        "export let n = 0; export function inc() { n++ } export function check() { return this === undefined }",
+    );
+    let setup = format!("modules.counter = run({});", json!(dependency));
+    let input = "import { n, inc, check } from 'counter'; export { n }; export function next() { inc(); return [n, check(), check?.(), check`tag`] }";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        &setup,
+        "console.log(result.n, result.next().join(','), result.n, calls.length)",
+    );
+    assert_eq!(logs, "0 1,true,true,true 1 1");
+
+    let input = "export { n as value }; import { n } from 'counter'; export const obj = { n }; export function f(n){ return { n } }";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        &setup,
+        "modules.counter.inc();console.log(result.value, result.obj.n, result.f(8).n)",
+    );
+    assert_eq!(logs, "1 0 8");
+
+    let input = "import {read} from 'dep'; export const result = read?.()";
+    let setup = "let n = 0; modules.dep = { get read() { n++; return function () { return this === undefined } } }";
+    let output = commonjs(input);
+    let logs = run_commonjs(&output, setup, "console.log(result.result, n)");
+    assert_eq!(logs, "true 1");
+
+    let input = "export const exports = 1, module = 2, require = 3; export const obj = { exports, module, require };";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        "",
+        "console.log(result.exports, result.module, result.require, Object.keys(result.obj).join(','))",
+    );
+    assert_eq!(logs, "1 2 3 exports,module,require");
+
+    let input =
+        "export const top = () => this; export class C { self = this; method() { return this } }";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        "",
+        "const c = new result.C(); console.log(result.top() === undefined, c.self === c, c.method() === c)",
+    );
+    assert_eq!(logs, "true true true");
+}
+
+#[test]
+fn commonjs_reexports() {
+    let setup = "modules.left = { x: 1, y: 2, default: 3 }; modules.right = { x: 4, z: 5 }; modules.side = {};";
+    let input = "import 'side'; export * from 'left'; export * from 'right'; export { y as 'named export' } from 'left';";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "modules.left.y++;console.log(Object.keys(result).sort().join(','), result.y, result['named export'], calls.slice(-3).join(','))",
+    );
+    assert_eq!(logs, "named export,y,z 3 3 side,left,right");
+
+    let input = "export * as source from 'left'; export { x } from 'right'; export * from 'left';";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "console.log(result.x, result.source.x, result.source.default === modules.left, calls.filter(x => x === 'left').length)",
+    );
+    assert_eq!(logs, "4 1 true 1");
+
+    let input = "import value from 'dep'; export default value;";
+    let setup = "modules.dep = {__esModule: true, default: 1, value: 2}";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "console.log(result.default, result.__esModule)",
+    );
+    assert_eq!(logs, "1 true");
+
+    let options = json!({"module":{"type":"commonjs","interop":"node"}});
+    let output = transform(input, options);
+    let logs = run_commonjs(&output, setup, "console.log(result.default.value)");
+    assert_eq!(logs, "2");
+
+    let options = json!({"module":{"type":"commonjs","interop":"none"}});
+    let output = transform(input, options);
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "console.log(result.default, '__esModule' in result)",
+    );
+    assert_eq!(logs, "1 false");
+}
+
+#[test]
+fn module_assumptions() {
+    let setup = "modules.dep = {n:1, value:2, ['__proto__']:3}";
+    let input = "export {n as x, n as '__proto__'} from 'dep'; export * from 'dep';";
+    let assumptions = json!({"constantReexports":true,"enumerableModuleMeta":true});
+    let check = "modules.dep.n++; modules.dep.value++; console.log(result.x, result.value, result.__proto__, Object.getPrototypeOf(result) === Object.prototype, Object.keys(result).includes('__esModule'))";
+    for format in ["commonjs", "amd", "umd"] {
+        let output = transform(input, json!({"module":format,"assumptions":assumptions}));
+        let logs = if format == "amd" {
+            run_amd(&output, setup, check)
+        } else {
+            run_commonjs(&output, setup, check)
+        };
+        assert_eq!(logs, "1 2 1 true true");
+    }
+
+    let input = "import {n} from 'dep'; export {n}; export let x = n; export function inc(){x++}";
+    let options = json!({"module":"commonjs","assumptions":assumptions});
+    let output = transform(input, options);
+    assert!(output.contains("exports.n = void 0"));
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "modules.dep.n++; result.inc(); console.log(result.n,result.x)",
+    );
+    assert_eq!(logs, "1 2");
+
+    let options = json!({"module":"commonjs","assumptions":{"constantReexports":true,"noIncompleteNsImportDetection":true}});
+    let output = transform(input, options);
+    assert!(!output.contains("exports.n = void 0"));
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "modules.dep.n++; console.log(result.n, Object.keys(result).includes('__esModule'))",
+    );
+    assert_eq!(logs, "1 false");
+}
+
+#[test]
+fn commonjs_runtime() {
+    let input = "export const f = (require) => import(require)";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        "modules.dep = 42",
+        "result.f('dep').then(m => console.log(m.default))",
+    );
+    assert_eq!(logs, "42");
+
+    let options = json!({"module":{"type":"commonjs","dynamicImport":"preserve"}});
+    let output = transform(input, options);
+    assert!(output.contains("import(require)"));
+
+    let input =
+        "export const url = import.meta.url; export const same = import.meta === import.meta";
+    let output = commonjs(input);
+    let logs = run_commonjs(
+        &output,
+        "modules.url = {pathToFileURL: path => ({href:'file://' + path})}",
+        "console.log(result.url, result.same)",
+    );
+    assert_eq!(logs, "file:///src/file.js true");
+
+    let input = "import type { T } from 'types'; import { Card } from 'ui'; export const view = <Card {...{x:2} as T} title='ok' />;";
+    let options = json!({"module":"commonjs","target":"es2015"});
+    let output = tsx(input, options);
+    let setup = "modules.ui = {Card: 'example'}; modules['react/jsx-runtime'] = { jsx: (component, props) => component + props.x + props.title };";
+    let logs = run_commonjs(
+        &output,
+        setup,
+        "console.log(result.view, calls.length, new Set(calls).size)",
+    );
+    assert_eq!(logs, "example2ok 3 3");
+
+    let input = "import obj = require('dep'); export = obj.value;";
+    let options = json!({"filename":"entry.mts", "transformer":{"module":"commonjs"}});
+    let output = compile(input, options);
+    let logs = run_commonjs(&output, "modules.dep = {value: 9}", "console.log(result)");
+    assert_eq!(logs, "9");
+}
+
+fn run_amd(output: &str, setup: &str, check: &str) -> String {
+    let code = serde_json::to_string(output).unwrap();
+    let script = format!(
+        r#"
+        import * as helpers from "@swc-next/helpers";
+        const modules = {{ "@swc-next/helpers": helpers, exports: {{}}, module: {{ uri: "src/main.js", id: "main" }} }};
+        const load = ([name], resolve, reject) => name in modules ? resolve(modules[name]) : reject(name);
+        load.toUrl = name => "/lib/" + name;
+        modules.require = load;
+        let id, result;
+        function define(...args) {{
+            if (args.length === 3) id = args.shift();
+            const [deps, factory] = args;
+            const value = factory(...deps.map(dep => modules[dep]));
+            result = value === undefined ? modules.exports : value;
+        }}
+        define.amd = true;
+        {setup}
+        Function("define", "module", {code})(define, undefined);
+        {check}"#
+    );
+    execute(&script).trim().to_owned()
+}
+
+#[test]
+fn amd() {
+    let input = "/// <amd-module name='counter' />\nimport { n } from 'dep'; export { n };";
+    let output = transform(input, json!({"module":"amd"}));
+    let logs = run_amd(
+        &output,
+        "modules.dep = {n: 1}",
+        "modules.dep.n++; console.log(id, result.n)",
+    );
+    assert_eq!(logs, "counter 2");
+
+    let input = "export const meta = import.meta;";
+    let output = transform(input, json!({"module":"amd"}));
+    let setup = "globalThis.document = {baseURI:'https://example.com/'}; globalThis.URL = class {constructor(uri, base) {this.href = base + uri}}";
+    let check = "const m = result.meta; console.log(m.url, m.filename, m.dirname, m.main, m.resolve('dep'))";
+    assert_eq!(
+        run_amd(&output, setup, check),
+        "https://example.com/src/main.js main.js /lib/. true /lib/dep"
+    );
+
+    let input = "const require = x => import(x); export { require }";
+    let output = transform(input, json!({"module":"amd"}));
+    let logs = run_amd(
+        &output,
+        "modules.dep = 42",
+        "result.require('dep').then(m => console.log(m.default))",
+    );
+    assert_eq!(logs, "42");
+
+    let input = "import dep = require('dep'); export = dep.value;";
+    let options = json!({"filename":"entry.mts","transformer":{"module":"amd"}});
+    let output = compile(input, options);
+    let logs = run_amd(&output, "modules.dep = {value: 9}", "console.log(result)");
+    assert_eq!(logs, "9");
+}
+
+#[test]
+fn umd() {
+    let options = json!({"filename":"dist/my-view.mjs","transformer":{"module":"umd"}});
+    let input = "import { value } from '@scope/my-data'; export function read() { return value }";
+    let output = compile(input, options);
+    let setup = "modules['@scope/my-data'] = {value: 1}";
+    let check = "modules['@scope/my-data'].value++; console.log(result.read())";
+    assert_eq!(run_commonjs(&output, setup, check), "2");
+    assert_eq!(run_amd(&output, setup, check), "2");
+
+    let code = serde_json::to_string(&output).unwrap();
+    let script = format!(
+        "globalThis.myData = {{value: 1}}; Function('define','module',{code})(); myData.value++; console.log(myView.read())"
+    );
+    assert_eq!(execute(&script).trim(), "2");
+
+    let options = json!({"filename":"entry.mts","transformer":{"module":"umd"}});
+    let input = "import dep = require('dep'); export = dep.value;";
+    let output = compile(input, options);
+    let setup = "modules.dep = {value: 9}";
+    assert_eq!(run_commonjs(&output, setup, "console.log(result)"), "9");
+    assert_eq!(run_amd(&output, setup, "console.log(result)"), "9");
+}
+
+fn systemjs(input: &str) -> String {
+    transform(input, json!({"module":"systemjs", "target":"es2015"}))
+}
+
+fn run_systemjs(output: &str, setup: &str, check: &str) -> String {
+    let code = serde_json::to_string(output).unwrap();
+    let script = format!(
+        r#"
+        import * as helpers from "@swc-next/helpers";
+        const modules = {{ "@swc-next/helpers": helpers }};
+        const result = Object.create(null);
+        const publish = (key, value) => {{
+            if (typeof key === 'string') return result[key] = value;
+            return Object.assign(result, key);
+        }};
+        const context = {{ meta: {{url:"file:///main.js"}}, import: async name => modules[name] }};
+        let registered, deps, attributes;
+        function update(name, value) {{
+            modules[name] = value;
+            registered.setters[deps.indexOf(name)](value);
+        }}
+        const System = {{
+            register(sources, factory, metadata) {{
+                deps = sources;
+                attributes = metadata;
+                registered = factory(publish, context);
+            }}
+        }};
+        Function('System', {code})(System);
+        {setup}
+        deps.forEach((name, i) => registered.setters[i](modules[name]));
+        await registered.execute();
+        {check}"#
+    );
+    execute(&script).trim().to_owned()
+}
+
+#[test]
+fn systemjs_bindings() {
+    let input =
+        "export let x=0; export {x as other}; export function advance(){ return [x++, ++x, x+=2] }";
+    let output = systemjs(input);
+    let before = "console.log(typeof result.advance, result.x)";
+    let after = "console.log(result.advance().join(','), result.x, result.other)";
+    assert_eq!(
+        run_systemjs(&output, before, after),
+        "function undefined\n0,2,4 4 4"
+    );
+
+    let input = "export let {a, b = a+1} = {a:1}; export function set(obj) { ({a, b} = obj) }";
+    let output = systemjs(input);
+    let check =
+        "try {result.set({a: 4, get b(){ throw 1 }})} catch {} console.log(result.a, result.b)";
+    assert_eq!(run_systemjs(&output, "", check), "4 2");
+
+    let input =
+        "export function get(){return n} for (var n of [1,2]) { let n=42; n++ } export {n};";
+    let output = systemjs(input);
+    assert_eq!(
+        run_systemjs(&output, "", "console.log(result.n, result.get())"),
+        "2 2"
+    );
+
+    let input = "export class Counter { n=1; inc(){this.n++} }";
+    let output = systemjs(input);
+    let check = "const c = new result.Counter(); c.inc(); console.log(c.n)";
+    assert_eq!(run_systemjs(&output, "", check), "2");
+}
+
+#[test]
+fn systemjs_dependencies() {
+    let input = "export { f }; import { f } from 'dep'; export const run = () => f();";
+    let output = systemjs(input);
+    let setup = "modules.dep = { f() { return this === undefined } }";
+    let check =
+        "console.log(result.run()); update('dep',{f:()=>2}); console.log(result.f(), result.run())";
+    assert_eq!(run_systemjs(&output, setup, check), "true\n2 2");
+
+    let input = "export * from 'a'; export * from 'b'; export {x as y} from 'b';";
+    let output = systemjs(input);
+    let setup = "modules.a = {x:1, y:2, z:3}; modules.b = {x:4, default:5};";
+    let check = "update('a',{x:10, y:20, z:30}); console.log(Object.keys(result).sort().join(','), result.y, result.z)";
+    assert_eq!(run_systemjs(&output, setup, check), "y,z 4 30");
+
+    let input = "import data from 'data.json' with {type:'json'}; export default data;";
+    let output = systemjs(input);
+    let setup = "modules['data.json'] = {default:123}";
+    let check = "console.log(result.default, attributes[0].assert.type)";
+    assert_eq!(run_systemjs(&output, setup, check), "123 json");
+}
+
+#[test]
+fn systemjs_async() {
+    let input =
+        "export const value = (await import('data')).x; export const url = import.meta.url;";
+    let output = systemjs(input);
+    assert!(!output.contains("await "));
+    let setup = "modules.data = {x: 42}";
+    let check = "console.log(result.value, result.url)";
+    assert_eq!(run_systemjs(&output, setup, check), "42 file:///main.js");
+
+    let input = "export let sum=0; for await (const x of [1,2]) sum+=x";
+    let output = systemjs(input);
+    let check = "console.log(result.sum)";
+    assert_eq!(run_systemjs(&output, "", check), "3");
+
+    let options = json!({"module":"systemjs", "target":"es2022"});
+    let output = transform(input, options);
+    assert!(output.contains("async function"));
+    assert_eq!(run_systemjs(&output, "", check), "3");
+}

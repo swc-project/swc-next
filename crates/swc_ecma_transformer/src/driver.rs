@@ -1,9 +1,9 @@
 //! Hook order is part of the transformer. Only the hooks for the current
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
-    CatchClause, Class, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData,
-    ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan,
+    ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BindingProperty, BlockStatement,
+    CallExpression, CatchClause, Class, ClassBody, Decl, ExportDefaultDeclarationKind, Expr,
+    ExprData, ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan,
     LogicalOperator, MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty,
     Program, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, TsModuleBlock, VariableDeclaration,
@@ -53,7 +53,11 @@ impl<'o, 'a> Driver<'o, 'a> {
         }
     }
 
-    pub(crate) fn transform(&mut self, mut input: TransformInput<'_, 'a>) -> TransformerReturn<'a> {
+    pub(crate) fn transform(
+        &mut self,
+        mut input: TransformInput<'_, 'a>,
+        output_model: bool,
+    ) -> TransformerReturn<'a> {
         self.react = react::React::new(self.options, &mut input);
         let jsx_roots = self.react.as_ref().map(react::React::implicit_roots);
         self.typescript = self.options.typescript.as_ref().map(|settings| {
@@ -75,7 +79,8 @@ impl<'o, 'a> Driver<'o, 'a> {
             ..
         } = input;
         let program = ast.root_program();
-        let state = TransformerState::new(semantic, interner);
+        let mut state = TransformerState::new(semantic, interner);
+        state.convert_modules = self.options.module.format != crate::ModuleFormat::Preserve;
         // SAFETY: The input owns the analyzed tree. All handles come from
         // this AST and the context registers new scopes and references.
         let mut ctx = TraverseMutCtx::new(unsafe { ast.ast_mut() }, state);
@@ -86,10 +91,26 @@ impl<'o, 'a> Driver<'o, 'a> {
             }
         }
         let _ = program.traverse_mut_with(self, &mut ctx);
+        let converted = crate::module::convert(self.options, &mut ctx);
         TransformCtx::new(&mut ctx).finish();
+        let TransformerState {
+            mut semantic,
+            diagnostics,
+            ..
+        } = ctx.state;
+        if converted && output_model {
+            let (_, rebuilt) = swc_next_ecma_semantic::analyze(&*ast, Default::default())
+                .semantic
+                .into_parts();
+            semantic = swc_next_ecma_semantic::ScopeModel::new(rebuilt);
+            #[cfg(test)]
+            {
+                self.reanalyses += 1;
+            }
+        }
         TransformerReturn {
-            semantic: ctx.state.semantic,
-            diagnostics: ctx.state.diagnostics,
+            semantic,
+            diagnostics,
         }
     }
 }
@@ -171,11 +192,23 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         TraverseAction::Continue
     }
 
+    fn enter_await_expression(
+        &mut self,
+        node: AwaitExpression,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<AwaitExpression> {
+        TransformCtx::new(ctx).observe_await(node);
+        TraverseAction::Continue
+    }
+
     fn exit_for_of_statement(
         &mut self,
         node: ForOfStatement,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<ForOfStatement> {
+        if node.r#await(ctx.ast) {
+            TransformCtx::new(ctx).observe_await(node);
+        }
         if self.options.should_lower(Feature::ObjectRestSpread)
             && let Some((left, body)) = self.rest.exit_loop(
                 node.left(ctx.ast),
@@ -666,7 +699,7 @@ mod tests {
         let analyzed = analyze(&mut ast, AnalyzeOptions::default());
         assert!(analyzed.diagnostics.is_empty());
         let mut driver = Driver::new(options);
-        driver.transform(TransformInput::new(analyzed.semantic));
+        driver.transform(TransformInput::new(analyzed.semantic), true);
         assert_eq!(driver.reanalyses, 0);
         driver.visits
     }

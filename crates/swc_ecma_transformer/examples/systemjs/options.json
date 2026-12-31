@@ -1,0 +1,10 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "module": "systemjs"
+  }
+}

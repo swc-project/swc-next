@@ -5,8 +5,9 @@ use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
     Assumptions, DecoratorOptions, DecoratorVersion, Feature, FeatureOverrides, FeatureSet,
-    JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime, ReactRefreshOptions,
-    Transformer, TransformerOptions, TypeScriptOptions, normalize::Normalizer,
+    ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime, ModuleFormat,
+    ModuleOptions, ReactRefreshOptions, Transformer, TransformerOptions, TypeScriptOptions,
+    normalize::Normalizer,
 };
 
 use crate::{
@@ -15,9 +16,9 @@ use crate::{
 };
 
 use super::{
-    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsFeature, JsReactRefreshConfig,
-    JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options,
-    has_errors,
+    JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
+    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
 };
 
 pub(super) fn to_options(
@@ -79,6 +80,7 @@ pub(super) fn to_options(
         return Err(diagnostic);
     }
     Ok(TransformerOptions {
+        module: config.module.map(Into::into).unwrap_or_default(),
         decorators,
         supported,
         features,
@@ -127,8 +129,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     let mut ast = {
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
+        let amd = transform
+            .module
+            .is_some_and(|module| module.module_type() == JsModuleType::Amd);
         let collect_pragmas = parser_options.comments.is_none()
-            && (jsx_enabled || (typescript_enabled && lang.is_jsx()));
+            && (jsx_enabled || (typescript_enabled && lang.is_jsx()) || amd);
         let parser_comments = if collect_pragmas {
             CommentsOption::All
         } else {
@@ -178,8 +183,10 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
             return output;
         }
         if needs_transform {
-            let transformed = Transformer::transform(analyzed.semantic, transform);
-            output.diagnostics.extend(transformed.diagnostics);
+            output.diagnostics.extend(Transformer::transform_for_emit(
+                analyzed.semantic,
+                transform,
+            ));
         }
     }
 
@@ -348,6 +355,38 @@ impl From<JsDecoratorConfig> for DecoratorOptions {
                 JsDecoratorVersion::V2023_11 => DecoratorVersion::V2023_11,
             },
             metadata: options.metadata.unwrap_or(false),
+        }
+    }
+}
+
+impl From<JsModule> for ModuleOptions {
+    fn from(module: JsModule) -> Self {
+        let format = match module.module_type() {
+            JsModuleType::Preserve => ModuleFormat::Preserve,
+            JsModuleType::CommonJs => ModuleFormat::CommonJs,
+            JsModuleType::Amd => ModuleFormat::Amd,
+            JsModuleType::Umd => ModuleFormat::Umd,
+            JsModuleType::SystemJs => ModuleFormat::SystemJs,
+        };
+        let (interop, dynamic) = match module {
+            JsModule::Config(JsModuleConfig::CommonJs(config)) => {
+                (config.interop, config.dynamic_import)
+            }
+            JsModule::Config(JsModuleConfig::Amd(config)) => {
+                (config.interop, config.dynamic_import)
+            }
+            JsModule::Config(JsModuleConfig::Umd(config)) => (config.interop, None),
+            _ => (None, None),
+        };
+        let interop = match interop.unwrap_or_default() {
+            JsModuleInterop::Babel => ImportInterop::Babel,
+            JsModuleInterop::Node => ImportInterop::Node,
+            JsModuleInterop::None => ImportInterop::None,
+        };
+        Self {
+            format,
+            interop,
+            preserve_dynamic_import: matches!(dynamic, Some(JsDynamicImport::Preserve)),
         }
     }
 }

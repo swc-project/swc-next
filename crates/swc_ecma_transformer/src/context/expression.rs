@@ -140,7 +140,14 @@ impl TransformCtx<'_, '_> {
                     && self
                         .semantic()
                         .reference_of(id.node_id())
-                        .is_some_and(|r| self.semantic().reference(r).symbol.is_some()) =>
+                        .and_then(|r| self.semantic().reference(r).symbol)
+                        .is_some_and(|s| {
+                            !self.state.convert_modules
+                                || !self
+                                    .semantic()
+                                    .symbol_flags(s)
+                                    .contains(swc_next_ecma_semantic::SymbolFlags::IMPORT)
+                        }) =>
             {
                 return (expression, Value::Local(id));
             }
