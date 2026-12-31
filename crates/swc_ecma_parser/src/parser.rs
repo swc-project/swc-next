@@ -3091,7 +3091,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
         // The program or function/static block entry already establishes +In.
-        let test = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
+        let test = self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default())?;
         if !self.expect(
             TokenTag::RightParen,
             "Expected ')' after if condition",
@@ -3197,7 +3197,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None
         } else {
             // The program or function/static block entry already establishes +In.
-            Some(self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?)
+            Some(self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default())?)
         };
         let end = self.eat_semicolon(self.lexer.state.prev_token_end)?;
         Some(
@@ -3305,7 +3305,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_expression_or_labeled_statement(&mut self) -> Option<Stmt> {
         let start = self.current_token.start();
         // The program or function/static block entry already establishes +In.
-        let expression = self.parse_expr(Precedence::Lowest, ParseExpressionOpts::default())?;
+        let expression =
+            self.parse_expr_inline(Precedence::Lowest, ParseExpressionOpts::default())?;
         if self.current_token.tag() == TokenTag::Colon
             && self.ast.node_kind(expression.node_id()) == NodeKind::IdentifierReference
         {
@@ -3510,7 +3511,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 None
             };
         let init = if self.eat(TokenTag::Assign)? {
-            Some(self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?)
+            Some(self.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default())?)
         } else {
             None
         };
@@ -9746,7 +9747,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
         // The program or function/static block entry already establishes +In.
-        let discriminant = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
+        let discriminant =
+            self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default())?;
         if !self.expect(
             TokenTag::RightParen,
             "Expected ')' after switch expression",
@@ -9799,7 +9801,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let case_start = self.current_token.start();
         let test = if self.eat(TokenTag::Case)? {
             // The program or function/static block entry already establishes +In.
-            Some(self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?)
+            Some(self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default())?)
         } else {
             self.advance()?;
             None
@@ -9929,22 +9931,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   AssignmentExpression[?In, ?Yield, ?Await]
     //   Expression[?In, ?Yield, ?Await] `,` AssignmentExpression[?In, ?Yield, ?Await]
     //
-    // INLINE: This is a small and hot function.
-    // Propagate the caller's precedence and TypeScript binding role into expression parsing.
-    // Keep this wrapper inline when the larger Pratt loop below is forced inline.
-    #[inline(always)]
+    // Default non-inlined entry point for cold/ordinary expression call sites so
+    // they share a single Pratt loop instead of duplicating it across the parser.
+    #[inline(never)]
     fn parse_expr(&mut self, minimum: Precedence, opts: ParseExpressionOpts) -> Option<Expr> {
-        self.parse_expr_inner(minimum, opts.allow_type_binding_identifiers)
+        self.parse_expr_inline(minimum, opts)
     }
 
+    // INLINE: Hot expression call sites specialize the Pratt loop for their
+    // constant `minimum` precedence and TypeScript binding role.
     #[inline(always)]
-    fn parse_expr_inner(
+    fn parse_expr_inline(
         &mut self,
         minimum: Precedence,
-        allow_type_binding_identifiers: bool,
+        opts: ParseExpressionOpts,
     ) -> Option<Expr> {
         let (left, left_max_prec) =
-            self.parse_expression_head(minimum, allow_type_binding_identifiers)?;
+            self.parse_expression_head(minimum, opts.allow_type_binding_identifiers)?;
         self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
     }
 
@@ -9985,7 +9988,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    #[inline(always)]
+    #[inline(never)]
     fn parse_value_expression(&mut self, minimum: Precedence) -> Option<Expr> {
         let ts_context = self.ts_context;
         self.ts_context.remove(TsContext::IN_TYPE_BINDING);
@@ -9998,12 +10001,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // RelationalExpression[In, Yield, Await] :
     //   [+In] RelationalExpression[+In, ?Yield, ?Await] `in` ShiftExpression[?Yield, ?Await]
-    //
-    // Specialize the Pratt loop for the caller's minimum precedence instead of
-    // passing and preserving a runtime minimum across expression-parser calls.
-    //
-    // TODO: this bloats binary size a lot
-    #[inline(always)]
+    #[inline(never)]
     fn parse_expr_from_left(&mut self, left: Expr, minimum: Precedence) -> Option<Expr> {
         let left_max_prec = max_left_precedence(left, &self.ast);
         self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
@@ -10075,7 +10073,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_assignment_expression_in_cover(&mut self) -> Option<Expr> {
-        self.parse_expression_in_cover(Precedence::Assignment)
+        self.parse_expr_inline(
+            Precedence::Assignment,
+            ParseExpressionOpts {
+                allow_type_binding_identifiers: true,
+            },
+        )
     }
 
     #[inline]
@@ -10906,7 +10909,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     }
                 } else {
                     (
-                        self.parse_expression_in_cover(Precedence::Assignment)?,
+                        self.parse_expr_inline(
+                            Precedence::Assignment,
+                            ParseExpressionOpts {
+                                allow_type_binding_identifiers: true,
+                            },
+                        )?,
                         None,
                     )
                 };
@@ -11515,7 +11523,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 is_expression: false,
             });
         }
-        let expression = self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
+        let expression =
+            self.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default())?;
         Some(ArrowBodyResult {
             body: ArrowFunctionBody::Expr(expression),
             is_expression: true,
@@ -12555,7 +12564,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
         if self.current_token.tag() == TokenTag::Colon {
             self.advance_without_escape_check()?;
-            let value = self.parse_expr(
+            let value = self.parse_expr_inline(
                 Precedence::Assignment,
                 ParseExpressionOpts {
                     allow_type_binding_identifiers: true,
@@ -12938,7 +12947,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
-        let expression = self.parse_expr(Precedence::Lowest, ParseExpressionOpts::default());
+        let expression = self.parse_expr_inline(Precedence::Lowest, ParseExpressionOpts::default());
         self.ts_context = ts_context;
         self.context = context;
         let expression = expression?;
@@ -13360,20 +13369,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         while self.current_token.tag() != TokenTag::RightParen
             && self.current_token.tag() != TokenTag::Eof
         {
-            let argument =
-                if self.eat(TokenTag::Spread)? {
-                    let start = self.lexer.state.prev_token_end - 3;
-                    let expression =
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
-                    Argument::SpreadElement(self.ast.spread_element(
+            let argument = if self.eat(TokenTag::Spread)? {
+                let start = self.lexer.state.prev_token_end - 3;
+                let expression =
+                    self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
+                Argument::SpreadElement(
+                    self.ast.spread_element(
                         Span::new(start, expression.span(&self.ast).end),
                         expression,
-                    ))
-                } else {
-                    Argument::Expr(
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?,
-                    )
-                };
+                    ),
+                )
+            } else {
+                Argument::Expr(
+                    self.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default())?,
+                )
+            };
             self.scratch_a.append(argument);
             if !self.eat(TokenTag::Comma)? {
                 break;
@@ -14023,7 +14033,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // JSX omits grammar parameters; this parser allows in inside {...}
         // independently of an enclosing for initializer.
         let grammar_context = enter_grammar_context![&mut self.context, +In];
-        let expression = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default());
+        let expression = self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default());
         self.context = grammar_context;
         let expression = expression?;
         let end = self.expect_jsx_child_right_brace("JSX expression")?;
@@ -14286,7 +14296,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // JSX omits grammar parameters; this parser allows in inside {...}
         // independently of an enclosing for initializer.
         let grammar_context = enter_grammar_context![&mut self.context, +In];
-        let expression = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default());
+        let expression = self.parse_expr_inline(Precedence::Comma, ParseExpressionOpts::default());
         self.context = grammar_context;
         let expression = expression?;
         let end = self.current_token.end();
@@ -14607,7 +14617,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert!(self.current_token.tag().is_unary_operator());
         let token = self.current_token;
         self.advance()?;
-        let argument = self.parse_expr(Precedence::Prefix, ParseExpressionOpts::default())?;
+        let argument =
+            self.parse_expr_inline(Precedence::Prefix, ParseExpressionOpts::default())?;
         let operator = match token.tag() {
             TokenTag::Minus => UnaryOperator::Negate,
             TokenTag::Plus => UnaryOperator::Positive,
@@ -14633,7 +14644,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let token = self.current_token;
         self.advance_without_escape_check()?;
         let argument = if prefix {
-            self.parse_expr(Precedence::Prefix, ParseExpressionOpts::default())?
+            self.parse_expr_inline(Precedence::Prefix, ParseExpressionOpts::default())?
         } else {
             left.expect("a postfix update expression has a left operand")
         };
@@ -14678,7 +14689,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = left.span(&self.ast).start;
         let precedence = tag.precedence();
         self.advance()?;
-        let right = self.parse_expr(
+        let right = self.parse_expr_inline(
             if tag == TokenTag::Exponent {
                 precedence
             } else {
@@ -14736,7 +14747,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             _ => unreachable!(),
         };
         self.advance_without_escape_check()?;
-        let right = self.parse_expr(next_precedence, ParseExpressionOpts::default())?;
+        let right = self.parse_expr_inline(next_precedence, ParseExpressionOpts::default())?;
         let span = Span::new(start, right.span(&self.ast).end);
         let is_coalesce = operator == LogicalOperator::NullishCoalescing;
         if matches!(
@@ -14784,7 +14795,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             )
         };
         self.advance_without_escape_check()?;
-        let right = self.parse_value_expression(Precedence::Assignment)?;
+        let ts_context = self.ts_context;
+        self.ts_context.remove(TsContext::IN_TYPE_BINDING);
+        let right = self.with_resolved_cover(|parser| {
+            parser.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default())
+        });
+        self.ts_context = ts_context;
+        let right = right?;
         Some(self.ast.expr_assignment_expression(
             Span::new(start, right.span(&self.ast).end),
             target,
@@ -14803,7 +14820,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.remove(TsContext::ALLOW_ARROW_RETURN_TYPE);
-        let consequent = self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default());
+        let consequent =
+            self.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default());
         self.context = context;
         self.ts_context = ts_context;
         let consequent = consequent?;
@@ -14816,7 +14834,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ) {
             return None;
         }
-        let alternate = self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
+        let alternate =
+            self.parse_expr_inline(Precedence::Assignment, ParseExpressionOpts::default())?;
         Some(self.ast.expr_conditional_expression(
             Span::new(start, alternate.span(&self.ast).end),
             test,
@@ -14833,7 +14852,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             let mut end = left.span(&self.ast).end;
             while self.eat(TokenTag::Comma)? {
                 let expression =
-                    self.parse_expr(precedence.next(), ParseExpressionOpts::default())?;
+                    self.parse_expr_inline(precedence.next(), ParseExpressionOpts::default())?;
                 end = expression.span(&self.ast).end;
                 self.scratch_a.append(expression);
             }
