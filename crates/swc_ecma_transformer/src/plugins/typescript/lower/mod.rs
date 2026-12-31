@@ -43,6 +43,7 @@ impl<'ast> TypeScript<'ast> {
         input: &mut TransformInput<'_, 'ast>,
         jsx_roots: Option<[Option<&str>; 2]>,
         decorators: Option<crate::DecoratorOptions>,
+        defines: bool,
     ) -> Self {
         let program = input.ctx.root_program();
         // SAFETY: The program belongs to the exclusive input and analysis only
@@ -68,7 +69,7 @@ impl<'ast> TypeScript<'ast> {
                 .map(|_| Default::default()),
             legacy_decorators: decorators
                 .is_some_and(|d| d.version == crate::DecoratorVersion::Legacy),
-            defer_imports: decorators.is_some_and(|d| d.metadata)
+            defer_imports: (defines || decorators.is_some_and(|d| d.metadata))
                 && !settings.verbatim_module_syntax,
             analysis,
             semantic_node_count: ast.node_count(),

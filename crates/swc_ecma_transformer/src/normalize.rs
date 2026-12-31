@@ -44,6 +44,10 @@ impl Normalizer {
         };
         options.typescript.is_some()
             || options.jsx.is_some()
+            || options
+                .define
+                .as_ref()
+                .is_some_and(|defines| !defines.is_empty())
             || (options.module.format != crate::ModuleFormat::Preserve && ast.is_module())
             || (options.decorators.is_some() && present.contains(Feature::ClassFields))
             || options.features.needs_any(options.supported, present)

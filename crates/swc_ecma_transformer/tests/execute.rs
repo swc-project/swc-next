@@ -1753,3 +1753,42 @@ fn systemjs_async() {
     assert!(output.contains("async function"));
     assert_eq!(run_systemjs(&output, "", check), "3");
 }
+
+#[test]
+fn define() {
+    let options = json!({"define":{"env":"{}","env.MODE":"'prod'","typeof env.MODE":"'string'","import.meta.env.X":"42"}});
+    let input = "console.log(typeof env.MODE, env['MODE'], import.meta.env.X, (env => env.MODE)({MODE: 'local'}))";
+    let output = transform(input, options);
+    assert_eq!(execute(&output).trim(), "string prod 42 local");
+
+    let options = json!({"define":{"obj.prop":"10","obj.prop.x":"9","KEY":"'x'"}});
+    let input = "globalThis.obj = {prop:{x:1}}; obj.prop[KEY]++; delete obj.prop.x; console.log(obj.prop.x, KEY in globalThis.obj.prop)";
+    let output = transform(input, options);
+    assert_eq!(execute(&output).trim(), "9 false");
+
+    let options = json!({"define":{"A":"B","B":"A","C":"C.value","OK":"true"}});
+    let input = "globalThis.A = 1; globalThis.C = {value:2}; console.log(A, C, {OK}.OK, A, C)";
+    let output = transform(input, options);
+    assert_eq!(execute(&output).trim(), "1 2 true 1 2");
+
+    let options = json!({"define":{"LOOKUP":"x=>x?.n ?? read()", "x":"42"}, "module":"commonjs","target":"es2015"});
+    let input =
+        "import {read} from 'pkg'; declare const LOOKUP: Function; export const f = LOOKUP;";
+    let output = tsx(input, options);
+    let setup = "modules.pkg = {read(){return this === undefined ? 5 : -1}}";
+    assert_eq!(
+        run_commonjs(&output, setup, "console.log(result.f({n:1}), result.f())"),
+        "1 5"
+    );
+
+    let options =
+        json!({"define":{"C":"class { #x=3; get(){return this.#x} }"}, "target":"es2015"});
+    let input = "console.log(new C().get(), new C().get())";
+    let output = transform(input, options);
+    assert_eq!(execute(&output).trim(), "3 3");
+
+    let options = json!({"transformer":{"define":{"a + b":"1","A":"let x = 0"}}});
+    let result = transform_js_v2("const x = 1;", serde_json::from_value(options).unwrap());
+    assert_eq!(result.diagnostics.len(), 2);
+    assert!(result.code.is_empty());
+}

@@ -4,10 +4,10 @@ use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, ge
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Assumptions, DecoratorOptions, DecoratorVersion, Feature, FeatureOverrides, FeatureSet,
-    ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime, ModuleFormat,
-    ModuleOptions, ReactRefreshOptions, Transformer, TransformerOptions, TypeScriptOptions,
-    normalize::Normalizer,
+    Assumptions, DecoratorOptions, DecoratorVersion, DefineOptions, Feature, FeatureOverrides,
+    FeatureSet, ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime,
+    ModuleFormat, ModuleOptions, ReactRefreshOptions, Transformer, TransformerOptions,
+    TypeScriptOptions, normalize::Normalizer,
 };
 
 use crate::{
@@ -24,7 +24,7 @@ use super::{
 pub(super) fn to_options(
     config: JsTransformerConfig,
     filename: Option<String>,
-) -> Result<TransformerOptions, Diagnostic> {
+) -> Result<TransformerOptions, Vec<Diagnostic>> {
     let supported = match config.target {
         None => Ok(FeatureSet::all()),
         Some(JsTarget::Query(query)) => FeatureSet::from_query(&query),
@@ -39,7 +39,7 @@ pub(super) fn to_options(
         let mut diagnostic =
             Diagnostic::error("Invalid transformer target", swc_next_ecma_ast::DUMMY_SP);
         diagnostic.help = Some(error.to_string().into());
-        diagnostic
+        vec![diagnostic]
     })?;
     let mut features = FeatureOverrides::default();
     for (feature, enabled) in config.features.into_iter().flatten() {
@@ -77,10 +77,15 @@ pub(super) fn to_options(
             swc_next_ecma_ast::DUMMY_SP,
         );
         diagnostic.help = Some("Decorator metadata requires legacy decorators".into());
-        return Err(diagnostic);
+        return Err(vec![diagnostic]);
     }
     Ok(TransformerOptions {
         module: config.module.map(Into::into).unwrap_or_default(),
+        define: config
+            .define
+            .filter(|map| !map.is_empty())
+            .map(DefineOptions::new)
+            .transpose()?,
         decorators,
         supported,
         features,
@@ -162,8 +167,8 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     // ======================= Normalize =======================
     let transform = match to_options(transform, options.filename.clone()) {
         Ok(options) => options,
-        Err(diagnostic) => {
-            output.diagnostics.push(diagnostic);
+        Err(diagnostics) => {
+            output.diagnostics.extend(diagnostics);
             return output;
         }
     };

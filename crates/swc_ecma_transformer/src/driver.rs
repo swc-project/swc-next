@@ -15,6 +15,7 @@ use crate::{
     plugins::{
         async_functions::AsyncFunctions,
         class::{Classes, Output as ClassOutput},
+        define::Defines,
         exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
         object_rest_spread, optional_catch_binding, optional_chaining, react, regexp, typescript,
     },
@@ -27,6 +28,7 @@ pub(crate) struct Driver<'o, 'a> {
     async_functions: AsyncFunctions,
     classes: Classes<'a>,
     default_class: Option<Decl>,
+    defines: Option<Box<Defines<'o>>>,
     rest: object_rest_spread::Rest,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
@@ -43,6 +45,7 @@ impl<'o, 'a> Driver<'o, 'a> {
             async_functions: AsyncFunctions::default(),
             classes: Classes::default(),
             default_class: None,
+            defines: None,
             rest: object_rest_spread::Rest::new(options.assumptions),
             react: None,
             typescript: None,
@@ -66,6 +69,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 &mut input,
                 jsx_roots,
                 self.options.decorators,
+                self.options.define.is_some(),
             ))
         });
         #[cfg(test)]
@@ -89,6 +93,12 @@ impl<'o, 'a> Driver<'o, 'a> {
             for name in roots.into_iter().flatten() {
                 TransformCtx::new(&mut ctx).reserve_name(name);
             }
+        }
+        if let Some(options) = &self.options.define {
+            self.defines = Some(Box::new(Defines::new(
+                options,
+                &mut TransformCtx::new(&mut ctx),
+            )));
         }
         let _ = program.traverse_mut_with(self, &mut ctx);
         let converted = crate::module::convert(self.options, &mut ctx);
@@ -456,6 +466,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             return TraverseAction::ReplaceContinue(inner);
         }
         let mut ctx = TransformCtx::new(ctx);
+        if let Some(defines) = &mut self.defines
+            && let Some(value) = defines.enter_expr(node, self.typescript.is_some(), &mut ctx)
+        {
+            return TraverseAction::ReplaceContinue(value);
+        }
         // JSX produces a call with unvisited attribute and child expressions.
         // Let the ordinary expression hooks process the call and its props.
         if let Some(react) = &mut self.react
@@ -502,6 +517,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
 
     fn exit_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
         let mut ctx = TransformCtx::new(ctx);
+        if let Some(defines) = &mut self.defines {
+            defines.exit_expr(ctx.parent());
+        }
         if let Some(class) = node.as_class(ctx.ast) {
             return match self.classes.exit_class(class, &mut ctx) {
                 ClassOutput::Expression(expr) => TraverseAction::ReplaceSkip(expr),

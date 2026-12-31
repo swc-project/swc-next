@@ -17,6 +17,7 @@ use driver::Driver;
 pub use features::{Feature, FeatureOverrides, FeatureSet};
 pub use plugins::{
     class::{DecoratorOptions, DecoratorVersion},
+    define::DefineOptions,
     react::{JsxOptions, JsxRuntime, ReactRefreshOptions},
     typescript::{JsxImportOptions, TypeScriptOptions},
 };
@@ -34,6 +35,8 @@ pub struct TransformerOptions {
     pub typescript: Option<TypeScriptOptions>,
     pub decorators: Option<DecoratorOptions>,
     pub module: ModuleOptions,
+    /// Global expressions substituted at unshadowed read sites.
+    pub define: Option<DefineOptions>,
 }
 
 impl Default for TransformerOptions {
@@ -47,6 +50,7 @@ impl Default for TransformerOptions {
             typescript: None,
             decorators: None,
             module: ModuleOptions::default(),
+            define: None,
         }
     }
 }

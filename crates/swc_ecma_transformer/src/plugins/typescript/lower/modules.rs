@@ -8,7 +8,7 @@ use swc_next_ecma_ast::{
 use super::TypeScriptLowerer;
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
-    /// Design metadata turns some type references into runtime reads. Wait
+    /// Design metadata and global substitutions can add runtime reads. Wait
     /// until they are registered before pruning the input import bindings.
     pub(super) fn finish_imports(&mut self, program: swc_next_ecma_ast::Program) {
         let body = program.body(self.ast_ref());
