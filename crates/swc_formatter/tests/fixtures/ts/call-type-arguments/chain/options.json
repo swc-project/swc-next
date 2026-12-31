@@ -1,0 +1,6 @@
+[
+  { "lineWidth": 80, "indentStyle": "space" },
+  { "lineWidth": 100, "indentStyle": "space" },
+  { "lineWidth": 120, "indentStyle": "space" },
+  { "lineWidth": 80, "indentStyle": "space", "objectWrap": "collapse" }
+]

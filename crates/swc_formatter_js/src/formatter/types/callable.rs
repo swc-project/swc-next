@@ -19,7 +19,7 @@ use crate::formatter::parameters::{CallableParameter, list::CallableParameters};
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
-    document::{RecordedGroup, Writer},
+    document::{RecordedGroup, Writer, record},
 };
 
 #[derive(Clone, Copy)]
@@ -669,15 +669,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return write(self, result, writer);
         }
 
-        // A nested type body can acquire a source-preferred break on reparse.
-        // Only an intrinsic line in the return separates the parameter group.
-        let (doc, output) = writer.record_with_value(|writer| write(self, result, writer))?;
-        writer.write_fragment(if doc.has_intrinsic_lines() {
-            parameters.grouped()
+        // A break retained by a nested return body lets the parameter list
+        // fit independently, even when the source started on a single line.
+        let ((doc, output), breaks) = writer.observe_breaks(|writer| {
+            writer.record_with_value(|writer| write(self, result, writer))
+        })?;
+        if doc.preferred_breaks() || doc.has_intrinsic_lines() {
+            writer.write_fragment(parameters.grouped());
+            writer.write_fragment(doc);
+        } else if breaks.is_empty() {
+            writer.write_fragment(parameters.contents());
+            writer.write_fragment(doc);
         } else {
-            parameters.contents()
-        });
-        writer.write_fragment(doc);
+            let mut signature = |prefix| {
+                record(writer, |writer| {
+                    writer.write_fragment(prefix);
+                    writer.write_fragment(doc);
+                })
+            };
+            let grouped = signature(parameters.grouped());
+            let plain = signature(parameters.contents());
+            writer.if_measured_break(breaks, grouped, plain);
+        }
         Ok(output)
     }
 

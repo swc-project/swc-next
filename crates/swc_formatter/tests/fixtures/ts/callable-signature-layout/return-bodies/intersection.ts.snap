@@ -6,9 +6,7 @@ type Load = (id: Id) => { ok: true } & { value: ResponseBody };
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":43}
 ---------- Output ----------
-type Load = (
-  id: Id,
-) => { ok: true } & {
+type Load = (id: Id) => { ok: true } & {
   value: ResponseBody;
 };
 

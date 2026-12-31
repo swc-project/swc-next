@@ -430,6 +430,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map_or_else(|| self.content_mode(leading_comments), |member| member.mode);
         let expanded = matches!(kind, TypeMemberBodyKind::Interface)
             || self.preserve_object_break(content.start, first_start);
+        let preserve = self.options.object_wrap == crate::ObjectWrap::Preserve;
         let mut write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let closing = writer.indent(|writer| {
@@ -585,6 +586,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         if layout == TypeLayout::SignatureParameter {
             write(writer)
+        } else if !expanded && preserve {
+            writer.retain_group_break(write)
         } else {
             writer.group(expanded, write)
         }

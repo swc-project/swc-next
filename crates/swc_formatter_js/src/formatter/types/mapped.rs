@@ -192,7 +192,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|(node, boundary)| boundary.map(|boundary| MappedBound { node, boundary }))
             .transpose()?;
         let (suffix, tail) = suffix?;
-        writer.group(expand, |writer| {
+        let preserve = self.options.object_wrap == crate::ObjectWrap::Preserve;
+        let write = |writer: &mut Writer<'ast>| {
             writer.text("{");
             let closing_gap = writer.indent(|writer| {
                 if let Some(head) = head {
@@ -369,7 +370,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             writer.text("}");
             Ok(TypeOutput::closed())
-        })
+        };
+        if !expand && preserve {
+            writer.retain_group_break(write)
+        } else {
+            writer.group(expand, write)
+        }
     }
 
     fn prepare_mapped_token(

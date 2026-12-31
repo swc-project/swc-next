@@ -26,7 +26,7 @@ use crate::formatter::line_layout::FlatSeparator;
 use crate::formatter::suppression::ContentMode;
 use crate::{
     FormatError,
-    document::{ConditionTarget, Fragment, NeutralFragment, Writer, record},
+    document::{ConditionTarget, Fragment, GroupId, NeutralFragment, Writer, record},
 };
 
 pub(super) enum FluentChainEligibility {
@@ -334,6 +334,7 @@ struct ChainSource<'ast, 'parts> {
     tail: Option<ExpressionTail<'ast>>,
     operation_head: Option<(CallExpression, NodeHead<'ast>)>,
     argument_layout: ChainArgumentLayout,
+    type_breaks: &'ast [GroupId],
     head_argument_frame: MemberCalleeFrame<'ast>,
 }
 
@@ -441,6 +442,7 @@ impl<'ast> ChainGroup<'ast> {
 struct ChainGroups<'ast> {
     head: ChainGroup<'ast>,
     tail: Vec<ChainGroup<'ast>>,
+    type_breaks: &'ast [GroupId],
 }
 
 enum ChainLayout<'ast> {
@@ -448,7 +450,7 @@ enum ChainLayout<'ast> {
     Expanded,
     SourceExpanded,
     Shared(NeutralFragment<'ast>),
-    Alternatives,
+    Alternatives(&'ast [GroupId]),
 }
 
 impl<'ast> ChainGroups<'ast> {
@@ -491,7 +493,7 @@ impl<'ast> ChainGroups<'ast> {
             ChainLayout::Shared(head) => {
                 writer.group(false, |writer| write_shared(self, head, merge_head, writer));
             }
-            ChainLayout::Alternatives => {
+            ChainLayout::Alternatives(type_breaks) => {
                 if let Some(last) = self.tail.last_mut()
                     && last.doc.preferred_breaks()
                 {
@@ -506,7 +508,18 @@ impl<'ast> ChainGroups<'ast> {
                     write_expanded(self, merge_head, head_frame, writer)
                 });
                 let compact = record(writer, |writer| write_compact(self, writer));
-                writer.write_alternatives(&[compact], expanded);
+                if type_breaks.is_empty() {
+                    writer.write_alternatives(&[compact], expanded);
+                } else {
+                    let chain = record(writer, |writer| {
+                        writer.write_alternatives(&[compact], expanded)
+                    });
+                    let broken = record(writer, |writer| {
+                        writer.break_parent();
+                        writer.write_fragment(chain);
+                    });
+                    writer.if_measured_break(type_breaks, broken, chain);
+                }
             }
         }
         false
@@ -528,7 +541,7 @@ impl<'ast> ChainGroups<'ast> {
             return ChainLayout::Expanded;
         }
         let Some((last, earlier)) = self.tail.split_last() else {
-            return ChainLayout::Alternatives;
+            return ChainLayout::Alternatives(&[]);
         };
         let mut source_expanded = self.head.source_expanded();
         if self.head.doc.preferred_breaks() && !source_expanded {
@@ -558,14 +571,22 @@ impl<'ast> ChainGroups<'ast> {
         if has_function && last_breaks {
             return ChainLayout::Expanded;
         }
+        // An earlier callback already requires the expanded chain when the
+        // final call breaks. Only reconsider a width-driven choice.
+        let type_breaks = if has_function || last.facts.arguments.has_function || last_breaks {
+            &[][..]
+        } else {
+            self.type_breaks
+        };
         local_scopes &= !last.facts.has_parent_call_group;
         if local_scopes
             && !last_breaks
+            && type_breaks.is_empty()
             && let Some(head) = self.head.doc.try_neutral()
         {
             return ChainLayout::Shared(head);
         }
-        ChainLayout::Alternatives
+        ChainLayout::Alternatives(type_breaks)
     }
 }
 
@@ -1441,6 +1462,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 pending: None,
                 tail: None,
                 operation_head,
+                type_breaks: &[],
                 head_argument_frame: chain.head_argument_frame,
                 // Call count owns the complex-argument expansion rule. Group
                 // count only skips inspection on the shared short-chain path.
@@ -1477,7 +1499,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             while source.pending.is_some() || source.parts.peek().is_some() {
                 tail.push(self.record_chain_group(&mut source, writer)?);
             }
-            let compact = ChainGroups { head, tail }.write(
+            let compact = ChainGroups {
+                head,
+                tail,
+                type_breaks: source.type_breaks,
+            }
+            .write(
                 merge_head,
                 head_data,
                 source.argument_layout,
@@ -1842,21 +1869,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Only an outside prefix is a boundary for both merging and expansion.
         facts.has_parent_call_group |= matches!(arguments.group, ArgumentGroup::ParentCall);
         let last_argument = source.argument_layout.observes_arguments().then(|| {
-            if !facts.arguments.source_expanded_object()
-                && match source.parts.peek() {
-                    None => true,
-                    Some(ChainPart::Member(member)) => member.starts_group_after_call(),
-                    _ => false,
+            if facts.arguments.source_expanded_object() {
+                return LastArgumentObservation::AllBreaks;
+            }
+            match source.parts.peek() {
+                None => LastArgumentObservation::FinalCall,
+                Some(ChainPart::Member(member)) if member.starts_group_after_call() => {
+                    LastArgumentObservation::SourceObject
                 }
-            {
-                LastArgumentObservation::SourceObject
-            } else {
-                LastArgumentObservation::AllBreaks
+                _ => LastArgumentObservation::AllBreaks,
             }
         });
         let recorded = source.head_argument_frame.write(writer, |writer| {
             self.format_chain_arguments(arguments, source.tail.take(), last_argument, writer)
         })?;
+        source.type_breaks = recorded.type_breaks;
         facts.arguments.merge(recorded.facts);
         facts.has_boundary_comments |= recorded.arguments.has_outside_prefix;
         facts.source_break |= recorded.arguments.has_outside_prefix;

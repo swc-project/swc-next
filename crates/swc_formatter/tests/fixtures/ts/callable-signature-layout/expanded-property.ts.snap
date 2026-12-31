@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Handler = { run: (event?: Event) => {
+  ok: true;
+} | { error: Error } };
+---------- Options ----------
+{"indentStyle":"space","lineWidth":40}
+---------- Output ----------
+type Handler = {
+  run: (event?: Event) =>
+    | {
+        ok: true;
+      }
+    | { error: Error };
+};
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+type Handler = {
+  run: (event?: Event) =>
+    | {
+        ok: true;
+      }
+    | { error: Error };
+};
+
+---------- Options ----------
+{"indentStyle":"tab","lineWidth":40,"semicolons":"as-needed","trailingCommas":"none"}
+---------- Output ----------
+type Handler = {
+	run: (event?: Event) =>
+		| {
+				ok: true
+		  }
+		| { error: Error }
+}
