@@ -1,0 +1,11 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+import "core-js/modules/es.aggregate-error.js";
+import "core-js/modules/es.array.iterator.js";
+import "core-js/modules/es.promise.js";
+import "core-js/modules/es.promise.all-settled.js";
+import "core-js/modules/es.promise.any.js";
+import "core-js/modules/es.promise.finally.js";
+import "core-js/modules/es.promise.with-resolvers.js";
+import "./app.js";

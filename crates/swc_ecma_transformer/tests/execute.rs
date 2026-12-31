@@ -1809,3 +1809,77 @@ fn define() {
     assert_eq!(result.diagnostics.len(), 2);
     assert!(result.code.is_empty());
 }
+
+#[test]
+fn polyfill_usage() {
+    let polyfill = json!({"mode":"usage-global","coreJs":"3.38","target":{"ie":"11"}});
+    let options = json!({"polyfill":polyfill});
+    let source = "export const run = (Promise, Array) => Promise.resolve(Array.from(items))";
+    let output = transform(source, options.clone());
+    assert!(!output.contains("core-js"));
+
+    let source = "export const run = async () => window.Promise.allSettled(jobs)";
+    let output = transform(source, options.clone());
+    assert_eq!(output.matches("/es.promise.js").count(), 1);
+    assert!(output.contains("/es.promise.all-settled.js"));
+
+    let source =
+        "import 'core-js/modules/es.promise.js'; export const load = () => import('./chunk')";
+    let output = transform(source, options.clone());
+    assert_eq!(output.matches("/es.promise.js").count(), 1);
+
+    let source = "export const check = value => 'includes' in value";
+    let output = transform(source, options.clone());
+    assert!(output.contains("/es.array.includes.js"));
+    assert!(output.contains("/es.string.includes.js"));
+
+    let source = "export const copy = xs => [...xs]";
+    let output = transform(source, options.clone());
+    assert!(output.contains("/es.array.iterator.js"));
+
+    let source = "export const copy = obj => ({...obj})";
+    let output = transform(source, options);
+    assert!(!output.contains("/es.array.iterator.js"));
+
+    let substitutions = json!({"polyfill":polyfill,"define":{"Source":"Array","Promise":"P"}});
+    let output = transform("export const {from} = Source;", substitutions.clone());
+    assert!(output.contains("/es.array.from.js"));
+
+    let output = transform("export const p = Promise.resolve(1);", substitutions);
+    assert!(!output.contains("/es.promise.js"));
+
+    let older = json!({"mode":"usage-global","coreJs":"3.27","target":{"ie":"11"}});
+    let source = "export const result = Array.fromAsync(values)";
+    let output = transform(source, json!({"polyfill":older}));
+    assert!(!output.contains("array.from-async"));
+
+    let mut proposals = older;
+    proposals["proposals"] = json!(true);
+    let output = transform(source, json!({"polyfill":proposals}));
+    assert!(output.contains("/esnext.array.from-async.js"));
+}
+
+#[test]
+fn polyfill_entry() {
+    let polyfill = json!({"mode":"entry-global","coreJs":"3.38","target":{"ie":"11"}});
+    let commonjs = json!({"module":"commonjs","polyfill":polyfill});
+    let source = "import 'before'; import 'core-js/modules/es.promise'; import 'core-js/modules/es.promise.js'; import 'after';";
+    let output = transform(source, commonjs);
+    let setup = "modules.before = modules.after = modules['core-js/modules/es.promise.js'] = {}";
+    let logs = run_commonjs(&output, setup, "console.log(calls.join(','))");
+    assert_eq!(logs, "before,core-js/modules/es.promise.js,after");
+
+    let script = json!({"filename":"input.cjs","transformer":{"polyfill":polyfill}});
+    let output = compile("require('core-js/es/promise');", script.clone());
+    assert!(output.contains("require(\"core-js/modules/es.promise.js\")"));
+
+    let output = compile(
+        "function require() {} require('core-js/es/promise');",
+        script,
+    );
+    assert!(!output.contains("core-js/modules/"));
+
+    let source = "import value from 'core-js/es/promise'; export default value";
+    let output = transform(source, json!({"polyfill":polyfill}));
+    assert!(!output.contains("core-js/modules/"));
+}

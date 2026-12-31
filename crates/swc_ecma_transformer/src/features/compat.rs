@@ -2,8 +2,8 @@
 // with swc_ecma_preset_env 68.0.1. Missing data gives no native support.
 use super::Feature;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) struct Version(pub u32, pub u32, pub u32);
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Version(pub u32, pub u32, pub u32);
 
 impl Feature {
     pub(super) fn minimum(self, engine: &str) -> Option<Version> {

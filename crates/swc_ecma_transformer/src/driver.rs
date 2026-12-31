@@ -17,7 +17,8 @@ use crate::{
         class::{Classes, Output as ClassOutput},
         define::Defines,
         exponentiation, export_namespace_from, logical_assignment, nullish_coalescing,
-        object_rest_spread, optional_catch_binding, optional_chaining, react, regexp, typescript,
+        object_rest_spread, optional_catch_binding, optional_chaining, polyfill, react, regexp,
+        typescript,
     },
 };
 
@@ -29,6 +30,7 @@ pub(crate) struct Driver<'o, 'a> {
     classes: Classes<'a>,
     default_class: Option<Decl>,
     defines: Option<Box<Defines<'o>>>,
+    polyfills: Option<polyfill::Usage>,
     rest: object_rest_spread::Rest,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
@@ -46,6 +48,10 @@ impl<'o, 'a> Driver<'o, 'a> {
             classes: Classes::default(),
             default_class: None,
             defines: None,
+            polyfills: options
+                .polyfill
+                .as_ref()
+                .and_then(polyfill::PolyfillOptions::usage),
             rest: object_rest_spread::Rest::new(options.assumptions),
             react: None,
             typescript: None,
@@ -145,6 +151,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).enter_node(node);
         }
+        if let Some(usage) = &mut self.polyfills {
+            usage.enter_node(node, &TransformCtx::new(ctx));
+        }
     }
 
     fn exit_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
@@ -163,6 +172,17 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     ) -> TraverseAction<ObjectPattern> {
         if self.options.should_lower(Feature::ObjectRestSpread) {
             self.rest.exit_object_pattern(node, &TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_variable_declarator(
+        &mut self,
+        node: swc_next_ecma_ast::VariableDeclarator,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<swc_next_ecma_ast::VariableDeclarator> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.variable(node, &TransformCtx::new(ctx));
         }
         TraverseAction::Continue
     }
@@ -276,6 +296,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: MemberExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<MemberExpression> {
+        if let Some(usage) = &mut self.polyfills {
+            usage.member(node, &TransformCtx::new(ctx));
+        }
         self.classes.member(node, &mut TransformCtx::new(ctx));
         self.async_functions
             .exit_member_expression(node, &mut TransformCtx::new(ctx));
@@ -521,6 +544,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(defines) = &mut self.defines {
             defines.exit_expr(ctx.parent());
         }
+        if let Some(usage) = &mut self.polyfills {
+            usage.exit_expr(node, &ctx);
+        }
         if let Some(class) = node.as_class(ctx.ast) {
             return match self.classes.exit_class(class, &mut ctx) {
                 ClassOutput::Expression(expr) => TraverseAction::ReplaceSkip(expr),
@@ -629,6 +655,14 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         output.inject_statements_to(node.node_id());
         if let Some(ts) = &mut self.typescript {
             ts.with(ctx).exit_program(node);
+        }
+        if let Some(options) = &self.options.polyfill {
+            polyfill::finish(
+                options,
+                self.polyfills.take(),
+                node,
+                &mut TransformCtx::new(ctx),
+            );
         }
         TraverseAction::Continue
     }

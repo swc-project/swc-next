@@ -44,6 +44,7 @@ impl Normalizer {
         };
         options.typescript.is_some()
             || options.jsx.is_some()
+            || options.polyfill.is_some()
             || options
                 .define
                 .as_ref()

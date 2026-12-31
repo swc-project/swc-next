@@ -224,3 +224,46 @@ fn unrelated_assumptions() {
     assert!(output.diagnostics.is_empty());
     assert_eq!(output.code, baseline.code);
 }
+
+#[test]
+fn polyfill_targets() {
+    let usage = json!({"mode":"usage-global","coreJs":"3.38"});
+    let source = "Promise.resolve(0)";
+    let modern = transform(source, json!({"polyfill":usage}));
+    assert!(!modern.code.contains("core-js"));
+
+    let inherited = transform(source, json!({"target":{"ie":"11"},"polyfill":usage}));
+    assert!(inherited.code.contains("es.promise.js"));
+
+    let explicit = json!({"mode":"usage-global","coreJs":"3.38","target":"ie 11"});
+    let output = transform(source, json!({"target":"es2015","polyfill":explicit}));
+    assert!(output.code.contains("es.promise.js"));
+
+    let edition = transform(source, json!({"target":"es2015","polyfill":usage}));
+    assert!(!edition.diagnostics.is_empty());
+
+    let enabled = transform(source, json!({"polyfill":true}));
+    assert!(!enabled.diagnostics.is_empty());
+
+    let old = json!({"mode":"usage-global","coreJs":"2.6"});
+    let version = transform(source, json!({"polyfill":old}));
+    assert!(!version.diagnostics.is_empty());
+
+    let invalid = json!({"mode":"entry-global","coreJs":"3.38","modules":{"invalid":true}});
+    let module = transform(source, json!({"polyfill":invalid}));
+    assert!(!module.diagnostics.is_empty());
+
+    let modules = json!({"es.map": true, "es.promise":false});
+    let forced =
+        json!({"mode":"usage-global","coreJs":"3.38","target":{"ie":"11"},"modules":modules});
+    let output = transform(source, json!({"polyfill":forced}));
+    assert!(output.code.contains("es.map.js"));
+    assert!(!output.code.contains("es.promise.js"));
+
+    let query =
+        json!({"mode":"entry-global","coreJs":"3.38","target":"chrome > 999","modules":modules});
+    let output = transform("import 'core-js';", json!({"polyfill":query}));
+    assert!(output.diagnostics.is_empty());
+    assert!(output.code.contains("core-js"));
+    assert!(!output.code.contains("modules/"));
+}

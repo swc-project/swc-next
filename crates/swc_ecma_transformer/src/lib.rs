@@ -14,10 +14,11 @@ mod plugins;
 
 pub use assumptions::Assumptions;
 use driver::Driver;
-pub use features::{Feature, FeatureOverrides, FeatureSet};
+pub use features::{Feature, FeatureOverrides, FeatureSet, ResolvedTarget};
 pub use plugins::{
     class::{DecoratorOptions, DecoratorVersion},
     define::DefineOptions,
+    polyfill::{PolyfillMode, PolyfillOptions},
     react::{JsxOptions, JsxRuntime, ReactRefreshOptions},
     typescript::{JsxImportOptions, TypeScriptOptions},
 };
@@ -37,6 +38,8 @@ pub struct TransformerOptions {
     pub module: ModuleOptions,
     /// Global expressions substituted at unshadowed read sites.
     pub define: Option<DefineOptions>,
+    /// Optional core-js 3 dependencies for runtime APIs.
+    pub polyfill: Option<PolyfillOptions>,
 }
 
 impl Default for TransformerOptions {
@@ -51,6 +54,7 @@ impl Default for TransformerOptions {
             decorators: None,
             module: ModuleOptions::default(),
             define: None,
+            polyfill: None,
         }
     }
 }

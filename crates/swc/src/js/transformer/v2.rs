@@ -6,8 +6,9 @@ use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
     Assumptions, DecoratorOptions, DecoratorVersion, DefineOptions, Feature, FeatureOverrides,
     FeatureSet, ImportInterop, JsxImportOptions, JsxOptions, JsxRuntime as TransformJsxRuntime,
-    ModuleFormat, ModuleOptions, ReactRefreshOptions, Transformer, TransformerOptions,
-    TypeScriptOptions, normalize::Normalizer,
+    ModuleFormat, ModuleOptions, PolyfillMode, PolyfillOptions, ReactRefreshOptions,
+    ResolvedTarget, Transformer, TransformerOptions, TypeScriptOptions, features::TargetError,
+    normalize::Normalizer,
 };
 
 use crate::{
@@ -17,30 +18,78 @@ use crate::{
 
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
-    JsModuleConfig, JsModuleInterop, JsModuleType, JsReactRefreshConfig, JsTarget,
-    JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime, enabled_options, has_errors,
+    JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
+    JsReactRefreshConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsxConfig, JsxRuntime,
+    enabled_options, has_errors,
 };
 
-pub(super) fn to_options(
-    config: JsTransformerConfig,
-    filename: Option<String>,
-) -> Result<TransformerOptions, Vec<Diagnostic>> {
-    let supported = match config.target {
-        None => Ok(FeatureSet::all()),
-        Some(JsTarget::Query(query)) => FeatureSet::from_query(&query),
-        Some(JsTarget::Queries(queries)) => FeatureSet::from_browserslist(&queries),
-        Some(JsTarget::Engines(engines)) => FeatureSet::from_engines(
+fn resolve_target(target: &JsTarget) -> Result<ResolvedTarget, TargetError> {
+    match target {
+        JsTarget::Query(query) => ResolvedTarget::from_query(query),
+        JsTarget::Queries(queries) => ResolvedTarget::from_browserslist(queries),
+        JsTarget::Engines(engines) => ResolvedTarget::from_engines(
             engines
                 .iter()
                 .map(|(name, version)| (name.as_str(), version.as_str())),
         ),
     }
-    .map_err(|error| {
-        let mut diagnostic =
-            Diagnostic::error("Invalid transformer target", swc_next_ecma_ast::DUMMY_SP);
-        diagnostic.help = Some(error.to_string().into());
-        vec![diagnostic]
-    })?;
+}
+
+fn config_error(message: &'static str, detail: impl ToString) -> Vec<Diagnostic> {
+    let mut diagnostic = Diagnostic::error(message, swc_next_ecma_ast::DUMMY_SP);
+    diagnostic.help = Some(detail.to_string().into());
+    vec![diagnostic]
+}
+
+fn resolve_polyfill(
+    option: Option<BoolOr<JsPolyfillConfig>>,
+    inherited: Option<&ResolvedTarget>,
+) -> Result<Option<PolyfillOptions>, Vec<Diagnostic>> {
+    const ERROR: &str = "Invalid polyfill configuration";
+    let config = match option {
+        None | Some(BoolOr::Bool(false)) => return Ok(None),
+        Some(BoolOr::Bool(true)) => {
+            return Err(config_error(
+                ERROR,
+                "Specify mode and coreJs or disable polyfill with false",
+            ));
+        }
+        Some(BoolOr::Options(config)) => config,
+    };
+    let target = config
+        .target
+        .as_ref()
+        .map(resolve_target)
+        .transpose()
+        .map_err(|error| config_error(ERROR, error))?;
+    let mode = match config.mode {
+        JsPolyfillMode::UsageGlobal => PolyfillMode::Usage,
+        JsPolyfillMode::EntryGlobal => PolyfillMode::Entry,
+    };
+    PolyfillOptions::resolve(
+        mode,
+        &config.core_js,
+        target.as_ref().or(inherited),
+        config.proposals.unwrap_or(false),
+        &config.modules.unwrap_or_default(),
+    )
+    .map_err(|error| config_error(ERROR, error))
+}
+
+pub(super) fn to_options(
+    config: JsTransformerConfig,
+    filename: Option<String>,
+) -> Result<TransformerOptions, Vec<Diagnostic>> {
+    let target = config
+        .target
+        .as_ref()
+        .map(resolve_target)
+        .transpose()
+        .map_err(|error| config_error("Invalid transformer target", error))?;
+    let supported = target
+        .as_ref()
+        .map_or_else(FeatureSet::all, ResolvedTarget::supported);
+    let polyfill = resolve_polyfill(config.polyfill, target.as_ref())?;
     let mut features = FeatureOverrides::default();
     for (feature, enabled) in config.features.into_iter().flatten() {
         let feature = match feature {
@@ -87,6 +136,7 @@ pub(super) fn to_options(
             .map(DefineOptions::new)
             .transpose()?,
         decorators,
+        polyfill,
         supported,
         features,
         filename: config.filename.or(filename),

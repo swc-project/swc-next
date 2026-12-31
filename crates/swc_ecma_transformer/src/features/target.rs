@@ -1,10 +1,10 @@
 use std::{collections::BTreeMap, error::Error, fmt, str::FromStr};
 
-use super::{FeatureSet, compat::Version};
+use super::{FeatureSet, Version};
 
 /// The target contains an invalid edition, engine, version or browser query.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TargetError(String);
+pub struct TargetError(pub(crate) String);
 
 impl fmt::Display for TargetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -41,18 +41,71 @@ impl FeatureSet {
         Ok(Self::matching(|feature| feature.edition() <= year))
     }
 
+    /// Parse an ES preset or a Browserslist query.
+    pub fn from_query(query: &str) -> Result<Self, TargetError> {
+        ResolvedTarget::from_query(query).map(|target| target.supported())
+    }
+
+    /// Capabilities shared by all listed engines at their minimum versions.
+    pub fn from_engines<'a>(
+        engines: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, TargetError> {
+        ResolvedTarget::from_engines(engines).map(|target| target.supported())
+    }
+
+    /// Resolve queries using bundled browser data.
+    pub fn from_browserslist(queries: &[impl AsRef<str>]) -> Result<Self, TargetError> {
+        ResolvedTarget::from_browserslist(queries).map(|target| target.supported())
+    }
+}
+
+/// A syntax preset or the oldest matching releases of each engine. Keeping
+/// the releases lets runtime compatibility data share the query resolution.
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
+pub struct ResolvedTarget {
+    supported: FeatureSet,
+    pub(crate) engines: Option<BTreeMap<String, Version>>,
+}
+
+impl ResolvedTarget {
+    pub fn supported(&self) -> FeatureSet {
+        self.supported
+    }
+
+    fn preset(supported: FeatureSet) -> Self {
+        Self {
+            supported,
+            engines: None,
+        }
+    }
+
+    fn releases(engines: BTreeMap<String, Version>) -> Self {
+        let supported = FeatureSet::matching(|feature| {
+            engines.iter().all(|(name, &version)| {
+                feature
+                    .minimum(name)
+                    .is_some_and(|required| required <= version)
+            })
+        });
+        Self {
+            supported,
+            engines: Some(engines),
+        }
+    }
+
     /// Parse an ES preset (e.g. `es2020` or `esnext`) or a Browserslist query.
     pub fn from_query(query: &str) -> Result<Self, TargetError> {
         if query == "esnext" {
-            return Ok(Self::all());
+            return Ok(Self::preset(FeatureSet::all()));
         }
         if let Some(year) = query.strip_prefix("es")
             && year.bytes().all(|b| b.is_ascii_digit())
         {
-            return Self::from_edition(
+            return FeatureSet::from_edition(
                 year.parse()
                     .map_err(|_| TargetError(format!("Invalid ECMAScript edition `{query}`")))?,
-            );
+            )
+            .map(Self::preset);
         }
         Self::from_browserslist(&[query])
     }
@@ -65,7 +118,7 @@ impl FeatureSet {
         if engines.peek().is_none() {
             return Err(TargetError("Expected at least one target engine".into()));
         }
-        let mut supported = Self::all();
+        let mut oldest = BTreeMap::<String, Version>::new();
         for (engine, version) in engines {
             if !matches!(
                 engine,
@@ -91,9 +144,13 @@ impl FeatureSet {
             ) {
                 return Err(TargetError(format!("Unknown target engine `{engine}`")));
             }
-            supported = supported.intersection(Self::engine(engine, version.parse()?));
+            let version = version.parse()?;
+            oldest
+                .entry(engine.to_owned())
+                .and_modify(|v| *v = (*v).min(version))
+                .or_insert(version);
         }
-        Ok(supported)
+        Ok(Self::releases(oldest))
     }
 
     /// Resolve queries using bundled browser data, without reading configuration files.
@@ -136,14 +193,11 @@ impl FeatureSet {
                 .and_modify(|v| *v = (*v).min(version))
                 .or_insert(version);
         }
-        Ok(oldest
-            .into_iter()
-            .fold(Self::all(), |support, (engine, version)| {
-                support.intersection(Self::engine(engine, version))
-            }))
-    }
-
-    fn engine(engine: &str, version: Version) -> Self {
-        Self::matching(|feature| feature.minimum(engine).is_some_and(|min| min <= version))
+        Ok(Self::releases(
+            oldest
+                .into_iter()
+                .map(|(name, version)| (name.to_owned(), version))
+                .collect(),
+        ))
     }
 }

@@ -5,7 +5,8 @@
 mod compat;
 mod target;
 
-pub use target::TargetError;
+pub(crate) use compat::Version;
+pub use target::{ResolvedTarget, TargetError};
 
 macro_rules! features {
     ($($name:ident => $edition:literal),+ $(,)?) => {
