@@ -1,4 +1,4 @@
-use super::TokenTag;
+use super::{KeywordSlot, TokenTag};
 #[cfg(target_arch = "x86_64")]
 use super::imp::scan_ascii_identifier_or_keyword as scan;
 #[cfg(not(target_arch = "x86_64"))]
@@ -14,8 +14,38 @@ impl IdentifierScanner {
     }
 
     #[inline(always)]
-    pub(in crate::lexer) fn scan(&mut self, source: &[u8], start: u32) -> Option<(u32, TokenTag)> {
-        scan(source, start)
+    pub(in crate::lexer) fn scan(
+        &mut self,
+        source: &[u8],
+        start: u32,
+        kw_table: &[KeywordSlot; 256],
+    ) -> Option<(u32, TokenTag)> {
+        scan(source, start, kw_table)
+    }
+
+    #[inline(always)]
+    pub(in crate::lexer) fn try_scan_cached(
+        &self,
+        source: &[u8],
+        start: u32,
+        kw_table: &[KeywordSlot; 256],
+    ) -> Option<Option<(u32, TokenTag)>> {
+        Some(scan(source, start, kw_table))
+    }
+
+    #[inline(always)]
+    pub(in crate::lexer) fn scan_reloaded(
+        &mut self,
+        source: &[u8],
+        start: u32,
+        kw_table: &[KeywordSlot; 256],
+    ) -> Option<(u32, TokenTag)> {
+        scan(source, start, kw_table)
+    }
+
+    #[inline(always)]
+    pub(in crate::lexer) fn scan_end(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        super::scan_ascii_identifier_continue::<false>(source, start + 1)
     }
 
     #[inline(always)]

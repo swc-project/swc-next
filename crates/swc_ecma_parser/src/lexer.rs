@@ -21,7 +21,7 @@ use super::util::{
 
 mod scan_ident;
 
-use scan_ident::{IdentifierScanner, is_identifier_byte};
+use scan_ident::IdentifierScanner;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LexicalError {
@@ -87,10 +87,15 @@ enum ConsumeUnicodeContext {
     Normal,
 }
 
+#[repr(C)]
 #[derive(Clone, Debug)]
 pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
+    // Hot fields packed into the first 128-byte cache line on Apple Silicon.
+    pub(crate) cursor: u32,
+    pub(crate) state: LexerState,
     source: &'a [u8],
     identifiers: IdentifierScanner,
+    keyword_table: &'static [KeywordSlot; 256],
 
     /// Whether Annex B HTML-like comments are recognized.
     allow_html_like_comments: bool,
@@ -107,9 +112,6 @@ pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
     /// The first comment that may still need an attachment. Later comments
     /// in this suffix may already be trailing.
     pub(crate) processed_comments: usize,
-
-    pub(crate) cursor: u32,
-    pub(crate) state: LexerState,
 }
 
 impl<'a, C: ParserConfig> Lexer<'a, C> {
@@ -149,6 +151,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             decode_jsx_html_entities: false,
             source: source.as_bytes(),
             identifiers: IdentifierScanner::new(source.as_bytes()),
+            keyword_table: &KEYWORD_TABLE,
             cursor: 0,
             allow_html_like_comments,
             hashbang: None,
@@ -159,6 +162,14 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             lexer.state.prev_token_end = lexer.cursor;
         }
         lexer
+    }
+
+    /// Configures the lexer to omit TypeScript-only contextual keywords when
+    /// parsing pure JS without token collection, so identifiers like `type` and
+    /// `symbol` classify directly as `TokenTag::Identifier`.
+    #[inline]
+    pub(crate) fn set_js_only_keywords(&mut self) {
+        self.keyword_table = &KEYWORD_TABLE_JS;
     }
 
     fn skip_hashbang(&mut self) {
@@ -195,11 +206,91 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     }
 
     /// Reads a token inside a JSX tag using JSX name and attribute rules.
-    #[inline]
+    #[inline(never)]
     pub(crate) fn next_jsx_tag_token(&mut self, target: &mut Token) -> Result<(), LexicalError> {
-        if self.try_next_jsx_tag_token(target) {
+        let Some((start, byte, line_break)) = self.jsx_token_start() else {
+            return self.next_jsx_tag_token_slow(target);
+        };
+        let src = self.source;
+        let (tag, end) = match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$' => {
+                return self.next_jsx_ident_token(target, start, line_break);
+            }
+            b'>' => (TokenTag::GreaterThan, start + 1),
+            b'{' => (TokenTag::LeftBrace, start + 1),
+            b'=' if !matches!(src.get(start + 1), Some(b'=' | b'>')) => {
+                (TokenTag::Assign, start + 1)
+            }
+            // Comments and `/=` need the full scanner.
+            b'/' if !matches!(src.get(start + 1), None | Some(b'/' | b'*' | b'=')) => {
+                (TokenTag::Slash, start + 1)
+            }
+            b'"' | b'\'' if !self.decode_jsx_html_entities => {
+                return self.next_jsx_string_token(target, start, byte, line_break);
+            }
+            _ => return self.next_jsx_tag_token_slow(target),
+        };
+
+        self.finish_fast_jsx_token(target, tag, start, end, line_break);
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn next_jsx_ident_token(
+        &mut self,
+        target: &mut Token,
+        start: usize,
+        line_break: bool,
+    ) -> Result<(), LexicalError> {
+        if let Some(end) = self.identifiers.scan_jsx_end(self.source, start as u32) {
+            self.finish_fast_jsx_token(
+                target,
+                TokenTag::JsxIdentifier,
+                start,
+                end as usize,
+                line_break,
+            );
             return Ok(());
         }
+        self.next_jsx_tag_token_slow(target)
+    }
+
+    #[inline(never)]
+    fn next_jsx_string_token(
+        &mut self,
+        target: &mut Token,
+        start: usize,
+        quote: u8,
+        line_break: bool,
+    ) -> Result<(), LexicalError> {
+        let rest = &self.source[start + 1..];
+        let offset = if let Some(chunk) = rest.first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            if let Some(lane) = bytes.simd_eq(u8x16::splat(quote)).first_set() {
+                lane
+            } else if let Some(tail) = memchr(quote, &rest[16..]) {
+                16 + tail
+            } else {
+                return self.next_jsx_tag_token_slow(target);
+            }
+        } else if let Some(offset) = memchr(quote, rest) {
+            offset
+        } else {
+            return self.next_jsx_tag_token_slow(target);
+        };
+        self.finish_fast_jsx_token(
+            target,
+            TokenTag::StringLiteral,
+            start,
+            start + offset + 2,
+            line_break,
+        );
+        Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn next_jsx_tag_token_slow(&mut self, target: &mut Token) -> Result<(), LexicalError> {
         self.read_next_jsx_tag_token(target)?;
         self.handle_token(*target, HandleTokenMode::Append);
         Ok(())
@@ -240,188 +331,255 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         Ok(())
     }
 
+    #[inline(always)]
+    fn finish_fast_token(&mut self, token: Token) -> Option<Token> {
+        self.handle_fast_token(token);
+        Some(token)
+    }
+
     /// Reads common tokens without entering the full trivia and token scanner.
-    /// On failure, the cursor is unchanged so trivia keeps its original context.
+    /// On failure, returns `None` and the cursor is unchanged so trivia keeps
+    /// its original context.
     ///
-    /// Token flags are kept in a local instead of [`LexerState::token_flags`],
-    /// which stays clear between tokens.
-    #[inline]
-    pub(crate) fn try_next_token(&mut self, target: &mut Token) -> bool {
+    /// Returning `Option<Token>` directly returns `NonZeroU128` in two
+    /// registers (`x0`, `x1` on AArch64) with zero memory store-to-load stall.
+    #[inline(never)]
+    pub(crate) fn try_next_token(&mut self) -> Option<Token> {
         debug_assert_eq!(self.state.token_flags, 0);
         let mut start = self.cursor;
-        let Some(mut byte) = self.source.get(start as usize).copied() else {
-            return false;
-        };
-        if byte == b' ' {
-            start += 1;
-            let Some(next) = self.source.get(start as usize).copied() else {
-                return false;
-            };
-            byte = next;
-        } else if byte == b'\n' {
-            let Some((next_start, next)) = self.skip_line_feed_indentation(start) else {
-                return false;
-            };
-            // Every scanner below leaves the cursor unchanged on failure, so a line
-            // feed is rescanned by the trivia scanner with its original context.
-            return self.try_next_token_at::<true>(target, next_start, next);
+        let ptr = self.source.as_ptr();
+        let len = self.source.len();
+        if (start as usize) >= len {
+            return None;
+        }
+        // SAFETY: Checked `(start as usize) < len`.
+        let mut byte = unsafe { *ptr.add(start as usize) };
+        if byte <= b' ' {
+            if byte == b' ' {
+                start += 1;
+                if (start as usize) >= len {
+                    return None;
+                }
+                // SAFETY: Checked `(start as usize) < len`.
+                byte = unsafe { *ptr.add(start as usize) };
+            } else if byte == b'\n' {
+                let (next_start, next) = self.skip_line_feed_indentation(start)?;
+                return self.try_next_token_at::<true>(next_start, next);
+            }
         }
 
-        self.try_next_token_at::<false>(target, start, byte)
+        self.try_next_token_at::<false>(start, byte)
     }
 
-    /// Reads a fast-path token at `start`. `LINE_BREAK` is a constant so each
-    /// copy builds its token flags without keeping them in a register.
-    #[inline]
-    fn try_next_token_at<const LINE_BREAK: bool>(
+    /// Reads a fast-path token at `start`. Keeping `LINE_BREAK` as a const
+    /// generic gives line-start identifiers (~70% keywords) and mid-line
+    /// identifiers (~85% non-keywords) separate branch predictors while still
+    /// avoiding a second call on cached identifier hits.
+    #[inline(always)]
+    fn try_next_token_at<const LINE_BREAK: bool>(&mut self, start: u32, byte: u8) -> Option<Token> {
+        let flags = fast_token_flags(LINE_BREAK);
+        let entry = FAST_TABLE[byte as usize];
+
+        if LINE_BREAK {
+            if entry == FAST_IDENT {
+                let Some(result) =
+                    self.identifiers
+                        .try_scan_cached(self.source, start, self.keyword_table)
+                else {
+                    return self.try_identifier_token_reloaded(start, flags);
+                };
+                let (pos, tag) = result?;
+                self.cursor = pos;
+                return self.finish_fast_token(Token::new(start, pos, tag, flags));
+            }
+            if entry >= FAST_PUNCT_MIN {
+                self.cursor = start + 1;
+                // SAFETY: Every `FAST_TABLE` entry `>= FAST_PUNCT_MIN` is a valid `TokenTag` discriminant.
+                let tag = unsafe { std::mem::transmute::<u32, TokenTag>(entry) };
+                return self.finish_fast_token(Token::new(start, start + 1, tag, flags));
+            }
+        } else if entry >= FAST_PUNCT_MIN {
+            self.cursor = start + 1;
+            // SAFETY: Every `FAST_TABLE` entry `>= FAST_PUNCT_MIN` is a valid `TokenTag` discriminant.
+            let tag = unsafe { std::mem::transmute::<u32, TokenTag>(entry) };
+            return self.finish_fast_token(Token::new(start, start + 1, tag, flags));
+        } else if entry == FAST_IDENT {
+            let Some(result) =
+                self.identifiers
+                    .try_scan_cached(self.source, start, self.keyword_table)
+            else {
+                return self.try_identifier_token_reloaded(start, flags);
+            };
+            let (pos, tag) = result?;
+            self.cursor = pos;
+            return self.finish_fast_token(Token::new(start, pos, tag, flags));
+        }
+
+        self.try_next_token_other(start, byte, entry, flags)
+    }
+
+    /// Scans a token of one of the classes that punctuation and identifier fast
+    /// paths do not cover, returning `None` when the token needs the full
+    /// scanner. Kept out-of-line so the common path stays compact.
+    #[inline(never)]
+    fn try_next_token_other(
         &mut self,
-        target: &mut Token,
         start: u32,
         byte: u8,
-    ) -> bool {
-        let flags = fast_token_flags(LINE_BREAK);
-        let class = FAST_CLASS[byte as usize];
-
-        if class == FastClass::Punctuation {
-            self.cursor = start + 1;
-            *target = Token::new(start, start + 1, SIMPLE_PUNCT_TAG[byte as usize], flags);
-            self.handle_fast_token(*target);
-            return true;
-        } else if class == FastClass::Identifier {
-            return self.try_identifier_token::<LINE_BREAK>(target, start);
+        class: u32,
+        flags: u8,
+    ) -> Option<Token> {
+        if class != FAST_OPERATOR {
+            return self.try_next_token_non_op(start, byte, class, flags);
         }
-
-        /// Scans a token of one of the classes the two tests above do not cover, and returns
-        /// `false` when the token needs the full scanner. `#[cold]` names it the rare path, which
-        /// is what keeps the jump table out of the hot code above.
-        #[cold]
-        fn cold_class_token<C: ParserConfig, const LINE_BREAK: bool>(
-            lexer: &mut Lexer<'_, C>,
-            target: &mut Token,
-            start: u32,
-            byte: u8,
-            class: FastClass,
-            flags: u8,
-        ) -> bool {
-            match class {
-                FastClass::Digit => {
-                    if !lexer.scan_decimal_integer(start, byte, flags, target) {
-                        return false;
-                    }
+        let end = start + 1;
+        let Some(&next) = self.source.get(end as usize) else {
+            return self.try_operator_token(start, byte, 0, flags);
+        };
+        if !OPERATOR_EXTENDS[next as usize] {
+            self.cursor = end;
+            return self.finish_fast_token(Token::new(
+                start,
+                end,
+                OPERATOR_TAG[byte as usize],
+                flags,
+            ));
+        }
+        let (tag, op_end) = match (byte, next) {
+            (b'=', b'=') => {
+                if self.source.get(end as usize + 1) == Some(&b'=') {
+                    (TokenTag::StrictEqual, start + 3)
+                } else {
+                    (TokenTag::Equal, start + 2)
                 }
-                FastClass::Dot => {
-                    if lexer
-                        .source
-                        .get(start as usize + 1)
-                        .is_some_and(|byte| *byte == b'.' || byte.is_ascii_digit())
-                    {
-                        return false;
-                    }
-                    lexer.cursor = start + 1;
-                    *target = Token::new(start, start + 1, TokenTag::Dot, flags);
-                }
-                FastClass::Operator => {
-                    let end = start + 1;
-                    // A second byte outside this set ends the operator, so the token is
-                    // one byte long and does not need the full punctuation scan.
-                    let Some(&next) = lexer.source.get(end as usize) else {
-                        return lexer.try_operator_token::<LINE_BREAK>(target, start, byte, 0);
-                    };
-                    if OPERATOR_EXTENDS[next as usize] {
-                        return lexer.try_operator_token::<LINE_BREAK>(target, start, byte, next);
-                    }
-                    lexer.cursor = end;
-                    *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
-                }
-                FastClass::Quote => return lexer.try_string_token::<LINE_BREAK>(target, start),
-                FastClass::Slash => {
-                    let next = lexer.source.get(start as usize + 1).copied();
-                    if matches!(next, Some(b'*' | b'/')) {
-                        return lexer.try_token_after_comments(target, start, LINE_BREAK);
-                    }
-                    let (tag, end) = if next == Some(b'=') {
-                        (TokenTag::SlashAssign, start + 2)
-                    } else {
-                        (TokenTag::Slash, start + 1)
-                    };
-                    lexer.cursor = end;
-                    *target = Token::new(start, end, tag, flags);
-                }
-                FastClass::Slow | FastClass::Identifier | FastClass::Punctuation => return false,
             }
-            lexer.handle_fast_token(*target);
-            true
-        }
-
-        cold_class_token::<C, LINE_BREAK>(self, target, start, byte, class, flags)
+            (b'=', b'>') => (TokenTag::Arrow, start + 2),
+            (b'!', b'=') => {
+                if self.source.get(end as usize + 1) == Some(&b'=') {
+                    (TokenTag::StrictNotEqual, start + 3)
+                } else {
+                    (TokenTag::NotEqual, start + 2)
+                }
+            }
+            (b'&', b'&') if self.source.get(end as usize + 1) != Some(&b'=') => {
+                (TokenTag::LogicalAnd, start + 2)
+            }
+            (b'|', b'|') if self.source.get(end as usize + 1) != Some(&b'=') => {
+                (TokenTag::LogicalOr, start + 2)
+            }
+            (b'+', b'+') => (TokenTag::Increment, start + 2),
+            (b'+', b'=') => (TokenTag::PlusAssign, start + 2),
+            (b'?', b'.')
+                if self
+                    .source
+                    .get(end as usize + 1)
+                    .is_none_or(|b| !b.is_ascii_digit()) =>
+            {
+                (TokenTag::OptionalChaining, start + 2)
+            }
+            _ => return self.try_operator_token(start, byte, next, flags),
+        };
+        self.cursor = op_end;
+        self.finish_fast_token(Token::new(start, op_end, tag, flags))
     }
 
-    /// Reads an ASCII identifier or keyword at `start`. Identifier, string, and
-    /// extended operator scans need more registers than the other fast paths, so
-    /// they are tail-called to keep callee-saved register saves out of
-    /// [`Self::try_next_token`].
     #[inline(never)]
-    fn try_identifier_token<const LINE_BREAK: bool>(
+    fn try_next_token_non_op(
         &mut self,
-        target: &mut Token,
         start: u32,
-    ) -> bool {
-        let flags = fast_token_flags(LINE_BREAK);
-        if !self.scan_ascii_identifier(start, flags, target) {
-            return false;
-        }
-        self.handle_fast_token(*target);
-        true
+        byte: u8,
+        class: u32,
+        flags: u8,
+    ) -> Option<Token> {
+        let token = match class {
+            FAST_DIGIT => self.scan_decimal_integer(start, byte, flags)?,
+            FAST_DOT => {
+                if self
+                    .source
+                    .get(start as usize + 1)
+                    .is_some_and(|byte| *byte == b'.' || byte.is_ascii_digit())
+                {
+                    return None;
+                }
+                self.cursor = start + 1;
+                Token::new(start, start + 1, TokenTag::Dot, flags)
+            }
+            FAST_SLASH => {
+                let next = self.source.get(start as usize + 1).copied();
+                if matches!(next, Some(b'*' | b'/')) {
+                    return self.try_token_after_comments(start, flags != 0);
+                }
+                let (tag, end) = if next == Some(b'=') {
+                    (TokenTag::SlashAssign, start + 2)
+                } else {
+                    (TokenTag::Slash, start + 1)
+                };
+                self.cursor = end;
+                Token::new(start, end, tag, flags)
+            }
+            FAST_QUOTE => return self.try_string_token(start, flags),
+            _ => return None,
+        };
+        self.finish_fast_token(token)
     }
 
-    /// Reads an operator at `start` whose second byte, `c1`, can extend it. See
-    /// [`Self::try_identifier_token`].
     #[inline(never)]
-    fn try_operator_token<const LINE_BREAK: bool>(
-        &mut self,
-        target: &mut Token,
-        start: u32,
-        c0: u8,
-        c1: u8,
-    ) -> bool {
+    fn try_identifier_token_reloaded(&mut self, start: u32, flags: u8) -> Option<Token> {
+        let (pos, tag) = self
+            .identifiers
+            .scan_reloaded(self.source, start, self.keyword_table)?;
+        self.cursor = pos;
+        self.finish_fast_token(Token::new(start, pos, tag, flags))
+    }
+
+    /// Reads an operator at `start` whose second byte, `c1`, can extend it.
+    #[inline(never)]
+    fn try_operator_token(&mut self, start: u32, c0: u8, c1: u8, flags: u8) -> Option<Token> {
         // HTML comments still need the trivia scanner; `<` can start `<!--` and
         // `-` can start `-->`.
         if c0 == b'<' && self.source[start as usize..].starts_with(b"<!--") {
-            return false;
+            return None;
         }
         if c0 == b'-' && self.source[start as usize..].starts_with(b"-->") {
-            return false;
+            return None;
         }
         self.cursor = start;
-        self.state.token_flags = fast_token_flags(LINE_BREAK);
-        *target = self.scan_punctuation_from(c0, c1);
-        self.handle_fast_token(*target);
-        true
+        self.state.token_flags = flags;
+        let token = self.scan_punctuation_from(c0, c1);
+        self.finish_fast_token(token)
     }
 
-    /// Reads a string literal without escapes at `start`. See [`Self::try_identifier_token`].
-    #[inline(never)]
-    fn try_string_token<const LINE_BREAK: bool>(&mut self, target: &mut Token, start: u32) -> bool {
-        let quote = self.source[start as usize];
-        let body = start as usize + 1;
-        // Escapes and unterminated strings still need the full string scanner.
-        let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', &self.source[body..]) else {
-            return false;
+    /// Finds the closing `quote` for a single-line, escape-free string literal
+    /// whose body begins at `body`. Returns the absolute index of the closing
+    /// quote, or `None` if an escape, newline, or EOF is hit first.
+    #[inline]
+    pub(crate) fn try_find_simple_string_end(&self, body: usize, quote: u8) -> Option<usize> {
+        let rest = self.source.get(body..)?;
+        let offset = if let Some(chunk) = rest.first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            let special = bytes.simd_eq(u8x16::splat(quote))
+                | bytes.simd_eq(u8x16::splat(b'\\'))
+                | bytes.simd_eq(u8x16::splat(b'\n'))
+                | bytes.simd_eq(u8x16::splat(b'\r'));
+            if let Some(lane) = special.first_set() {
+                lane
+            } else {
+                16 + memchr4(quote, b'\\', b'\n', b'\r', &rest[16..])?
+            }
+        } else {
+            memchr4(quote, b'\\', b'\n', b'\r', rest)?
         };
         let end = body + offset;
-        if self.source[end] != quote {
-            return false;
-        }
-        let end = end as u32 + 1;
+        (self.source[end] == quote).then_some(end)
+    }
+
+    /// Reads a string literal without escapes at `start`.
+    #[inline(never)]
+    fn try_string_token(&mut self, start: u32, flags: u8) -> Option<Token> {
+        let quote = self.source[start as usize];
+        let end = self.try_find_simple_string_end(start as usize + 1, quote)? as u32 + 1;
         self.cursor = end;
-        *target = Token::new(
-            start,
-            end,
-            TokenTag::StringLiteral,
-            fast_token_flags(LINE_BREAK),
-        );
-        self.handle_fast_token(*target);
-        true
+        self.finish_fast_token(Token::new(start, end, TokenTag::StringLiteral, flags))
     }
 
     /// Skips the comments at `start` with the spaces, tabs, and line feeds around them, and reads
@@ -429,33 +587,30 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     /// `start`. Comments are recorded and attached as the trivia scanner does. On failure, the
     /// cursor and the comments are unchanged.
     #[inline(never)]
-    fn try_token_after_comments(
-        &mut self,
-        target: &mut Token,
-        start: u32,
-        line_break: bool,
-    ) -> bool {
+    fn try_token_after_comments(&mut self, start: u32, line_break: bool) -> Option<Token> {
         let first_comment = self.comments.len();
         debug_assert_eq!(self.processed_comments, first_comment);
-        let read = match self.skip_comments(start as usize, line_break) {
+        let token = match self.skip_comments(start as usize, line_break) {
             Some((pos, byte, line_break)) => {
-                for comment in &mut self.comments[first_comment..] {
-                    comment.attached_to = pos;
+                if first_comment != self.comments.len() {
+                    for comment in &mut self.comments[first_comment..] {
+                        comment.attached_to = pos;
+                    }
+                    self.processed_comments = self.comments.len();
                 }
-                self.processed_comments = self.comments.len();
                 if line_break {
-                    self.try_next_token_at::<true>(target, pos, byte)
+                    self.try_next_token_at::<true>(pos, byte)
                 } else {
-                    self.try_next_token_at::<false>(target, pos, byte)
+                    self.try_next_token_at::<false>(pos, byte)
                 }
             }
-            None => false,
+            None => None,
         };
-        if !read {
+        if token.is_none() && first_comment != self.comments.len() {
             self.comments.truncate(first_comment);
             self.processed_comments = first_comment;
         }
-        read
+        token
     }
 
     /// Records the comments from `pos`, where a comment starts, and skips them with the spaces,
@@ -497,42 +652,6 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         }
     }
 
-    /// Reads common tokens inside a JSX tag: names, `=` before a value, `>`,
-    /// `/`, `{`, and attribute strings. On failure, the cursor is unchanged.
-    fn try_next_jsx_tag_token(&mut self, target: &mut Token) -> bool {
-        let Some((start, byte, line_break)) = self.jsx_token_start() else {
-            return false;
-        };
-        let src = self.source;
-        let (tag, end) = match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$' => {
-                let Some(end) = self.identifiers.scan_jsx_end(src, start as u32) else {
-                    return false;
-                };
-                (TokenTag::JsxIdentifier, end as usize)
-            }
-            b'>' => (TokenTag::GreaterThan, start + 1),
-            b'{' => (TokenTag::LeftBrace, start + 1),
-            b'=' if !matches!(src.get(start + 1), Some(b'=' | b'>')) => {
-                (TokenTag::Assign, start + 1)
-            }
-            // Comments and `/=` need the full scanner.
-            b'/' if !matches!(src.get(start + 1), None | Some(b'/' | b'*' | b'=')) => {
-                (TokenTag::Slash, start + 1)
-            }
-            b'"' | b'\'' => {
-                let Some(offset) = memchr(byte, &src[start + 1..]) else {
-                    return false;
-                };
-                (TokenTag::StringLiteral, start + offset + 2)
-            }
-            _ => return false,
-        };
-
-        self.finish_fast_jsx_token(target, tag, start, end, line_break);
-        true
-    }
-
     #[inline]
     fn jsx_token_start(&self) -> Option<(usize, u8, bool)> {
         let mut start = self.cursor;
@@ -571,31 +690,49 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     fn skip_line_feed_indentation(&self, line_feed: u32) -> Option<(u32, u8)> {
         let mut start = line_feed as usize + 1;
         #[cfg(target_arch = "aarch64")]
-        if self.source.get(start) == Some(&b' ') {
-            // Skip a run of spaces eight bytes at a time. The first byte that differs from a
-            // space ends the run, wherever it falls in the word.
-            while let Some(word) = self.source.get(start..start + 8) {
-                let differing =
-                    u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
-                start += (differing.trailing_zeros() / 8) as usize;
-                if differing != 0 {
-                    break;
+        {
+            const SPACES: u64 = 0x2020_2020_2020_2020;
+            let len = self.source.len();
+            while start + 16 <= len {
+                // SAFETY: `start + 16 <= len` guarantees 16 readable bytes at `start`.
+                let ptr = unsafe { self.source.as_ptr().add(start) };
+                let w0 = unsafe { (ptr as *const u64).read_unaligned() }.to_le();
+                let w1 = unsafe { (ptr.add(8) as *const u64).read_unaligned() }.to_le();
+                let d0 = w0 ^ SPACES;
+                let d1 = w1 ^ SPACES;
+                if (d0 | d1) == 0 {
+                    start += 16;
+                    continue;
                 }
+                let n0 = (d0.trailing_zeros() >> 3) as usize;
+                let n1 = (d1.trailing_zeros() >> 3) as usize;
+                start += std::hint::select_unpredictable(d0 == 0, 8 + n1, n0);
+                // SAFETY: At least one byte in the 16-byte window differed from `b' '`.
+                let byte = unsafe { *self.source.get_unchecked(start) };
+                if byte > b' ' {
+                    return Some((start as u32, byte));
+                }
+                if byte == b'\n' {
+                    start += 1;
+                    continue;
+                }
+                break;
             }
-        } else if self.source.get(start) == Some(&b'\t') {
-            #[cold]
-            fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
-                while let Some(word) = source.get(start..start + 8) {
-                    let differing =
-                        u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
-                    start += (differing.trailing_zeros() / 8) as usize;
-                    if differing != 0 {
-                        break;
+            if self.source.get(start) == Some(&b'\t') {
+                #[cold]
+                fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
+                    while let Some(word) = source.get(start..start + 8) {
+                        let differing =
+                            u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
+                        start += (differing.trailing_zeros() / 8) as usize;
+                        if differing != 0 {
+                            break;
+                        }
                     }
+                    start
                 }
-                start
+                start = skip_tab_indentation(self.source, start);
             }
-            start = skip_tab_indentation(self.source, start);
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
@@ -623,7 +760,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     /// Scans an ASCII identifier or keyword and builds its token with `flags`.
     #[inline(always)]
     fn scan_ascii_identifier(&mut self, start: u32, flags: u8, target: &mut Token) -> bool {
-        let Some((pos, tag)) = self.identifiers.scan(self.source, start) else {
+        let Some((pos, tag)) = self.identifiers.scan(self.source, start, self.keyword_table) else {
             return false;
         };
         self.cursor = pos;
@@ -635,28 +772,31 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     /// suffix, or legacy octal digits. Other numbers use [`Self::scan_number`].
     /// `byte` is the digit at `start`.
     #[inline]
-    fn scan_decimal_integer(
-        &mut self,
-        start: u32,
-        byte: u8,
-        flags: u8,
-        target: &mut Token,
-    ) -> bool {
+    fn scan_decimal_integer(&mut self, start: u32, byte: u8, flags: u8) -> Option<Token> {
         debug_assert_eq!(self.source[start as usize], byte);
         let mut end = start as usize + 1;
-        if byte != b'0' {
+        if let Some(&next) = self.source.get(end) {
+            if !DIGIT_EXTENDS[next as usize] {
+                self.cursor = end as u32;
+                return Some(Token::new(start, end as u32, TokenTag::NumericLiteral, flags));
+            }
+            if byte == b'0' || !next.is_ascii_digit() {
+                return None;
+            }
+            end += 1;
             while self.source.get(end).is_some_and(u8::is_ascii_digit) {
                 end += 1;
             }
-        }
-        if let Some(&next) = self.source.get(end)
-            && (is_identifier_byte(next) || next == b'.')
-        {
-            return false;
+            if self
+                .source
+                .get(end)
+                .is_some_and(|&b| DIGIT_EXTENDS[b as usize])
+            {
+                return None;
+            }
         }
         self.cursor = end as u32;
-        *target = Token::new(start, end as u32, TokenTag::NumericLiteral, flags);
-        true
+        Some(Token::new(start, end as u32, TokenTag::NumericLiteral, flags))
     }
 
     #[inline]
@@ -1370,9 +1510,9 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         } else if is_private {
             TokenTag::PrivateIdentifier
         } else if has_escape {
-            get_escaped_keyword_type(lexeme)
+            get_escaped_keyword_type(lexeme, self.keyword_table)
         } else {
-            get_keyword_type(lexeme)
+            get_keyword_type_in(lexeme, self.keyword_table)
         };
 
         Ok(self.create_token(tag, start, self.cursor))
@@ -1587,6 +1727,17 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                                 self.cursor = self.source.len() as u32;
                             }
                         }
+                    } else {
+                        self.cursor = self.source.len() as u32;
+                    }
+                } else if let Some(chunk) = rest.first_chunk::<16>() {
+                    let bytes = u8x16::from_array(*chunk);
+                    let stop =
+                        bytes.simd_eq(u8x16::splat(b'<')) | bytes.simd_eq(u8x16::splat(b'{'));
+                    if let Some(lane) = stop.first_set() {
+                        self.cursor += lane as u32;
+                    } else if let Some(offset) = memchr2(b'<', b'{', &rest[16..]) {
+                        self.cursor += (16 + offset) as u32;
                     } else {
                         self.cursor = self.source.len() as u32;
                     }
@@ -1939,6 +2090,28 @@ const OPERATOR_TAG: [TokenTag; 256] = {
     table
 };
 
+/// Bytes that prevent a decimal integer fast-path scan from ending (identifier
+/// bytes, escapes, non-ASCII, and `.`).
+const DIGIT_EXTENDS: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        if (byte >= b'0' as usize && byte <= b'9' as usize)
+            || (byte >= b'a' as usize && byte <= b'z' as usize)
+            || (byte >= b'A' as usize && byte <= b'Z' as usize)
+            || byte == b'_' as usize
+            || byte == b'$' as usize
+            || byte == b'\\' as usize
+            || byte == b'.' as usize
+            || byte >= 0x80
+        {
+            table[byte] = true;
+        }
+        byte += 1;
+    }
+    table
+};
+
 /// Second bytes that can extend an operator instead of ending it, indexed by byte.
 /// `!` keeps `<` on the full scanner because of Annex B `<!--` comments.
 const OPERATOR_EXTENDS: [bool; 256] = {
@@ -1957,20 +2130,20 @@ const OPERATOR_EXTENDS: [bool; 256] = {
     table
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FastClass {
-    Slow,
-    Identifier,
-    Punctuation,
-    Digit,
-    Dot,
-    Operator,
-    Quote,
-    Slash,
-}
+const FAST_SLOW: u32 = 0;
+const FAST_IDENT: u32 = 1;
+const FAST_OPERATOR: u32 = 2;
+const FAST_DIGIT: u32 = 3;
+const FAST_DOT: u32 = 4;
+const FAST_SLASH: u32 = 5;
+const FAST_QUOTE: u32 = 6;
+const FAST_PUNCT_MIN: u32 = 8;
 
-const FAST_CLASS: [FastClass; 256] = {
-    let mut table = [FastClass::Slow; 256];
+/// Unified single-load fast-path table indexed by byte:
+/// - `0..=6`: non-punctuation fast class (`FAST_SLOW..=FAST_QUOTE`)
+/// - `>= FAST_PUNCT_MIN`: raw `TokenTag` discriminant for single-byte punctuation
+const FAST_TABLE: [u32; 256] = {
+    let mut table = [FAST_SLOW; 256];
     let mut byte = 0;
     while byte < 256 {
         if (byte >= b'a' as usize && byte <= b'z' as usize)
@@ -1978,25 +2151,27 @@ const FAST_CLASS: [FastClass; 256] = {
             || byte == b'_' as usize
             || byte == b'$' as usize
         {
-            table[byte] = FastClass::Identifier;
+            table[byte] = FAST_IDENT;
         } else if !matches!(SIMPLE_PUNCT_TAG[byte], TokenTag::Eof) {
-            table[byte] = FastClass::Punctuation;
+            let tag = SIMPLE_PUNCT_TAG[byte] as u32;
+            assert!(tag >= FAST_PUNCT_MIN);
+            table[byte] = tag;
         }
         byte += 1;
     }
     let mut digit = b'0' as usize;
     while digit <= b'9' as usize {
-        table[digit] = FastClass::Digit;
+        table[digit] = FAST_DIGIT;
         digit += 1;
     }
-    table[b'.' as usize] = FastClass::Dot;
-    table[b'"' as usize] = FastClass::Quote;
-    table[b'\'' as usize] = FastClass::Quote;
-    table[b'/' as usize] = FastClass::Slash;
+    table[b'.' as usize] = FAST_DOT;
+    table[b'"' as usize] = FAST_QUOTE;
+    table[b'\'' as usize] = FAST_QUOTE;
+    table[b'/' as usize] = FAST_SLASH;
     let operators = b"+-*%<>=!&|^?";
     let mut operator = 0;
     while operator < operators.len() {
-        table[operators[operator] as usize] = FastClass::Operator;
+        table[operators[operator] as usize] = FAST_OPERATOR;
         operator += 1;
     }
     table
@@ -2025,34 +2200,72 @@ fn line_comment_end(src: &[u8], mut pos: usize) -> usize {
 /// terminator.
 #[inline]
 fn block_comment_end(src: &[u8], mut pos: usize, line_break: &mut bool) -> Option<usize> {
-    while pos < src.len() {
-        // Preserve line-terminator bookkeeping while searching for */.
-        // The overlapping load also catches a terminator across chunks.
-        while src.len() - pos > 16 {
-            let bytes = u8x16::from_slice(&src[pos..]);
-            let next = u8x16::from_slice(&src[pos + 1..]);
-            let end = bytes.simd_eq(u8x16::splat(b'*')) & next.simd_eq(u8x16::splat(b'/'));
-            // Once recorded, further line breaks cannot change the next token's flags.
-            let special = if *line_break {
-                end
-            } else {
-                end | bytes.simd_eq(u8x16::splat(b'\n'))
-                    | bytes.simd_eq(u8x16::splat(b'\r'))
-                    | bytes.simd_eq(u8x16::splat(0xE2))
-            };
+    if !*line_break {
+        let len = src.len();
+        while pos + 16 <= len {
+            // SAFETY: `pos + 16 <= len`.
+            let chunk = unsafe { &*src.as_ptr().add(pos).cast::<[u8; 16]>() };
+            let bytes = u8x16::from_array(*chunk);
+            let special = bytes.simd_eq(u8x16::splat(b'*'))
+                | bytes.simd_eq(u8x16::splat(b'\n'))
+                | bytes.simd_eq(u8x16::splat(b'\r'))
+                | bytes.simd_eq(u8x16::splat(0xE2));
             if let Some(offset) = special.first_set() {
                 pos += offset;
-                break;
+                let b = src[pos];
+                if b == b'*' {
+                    if src.get(pos + 1) == Some(&b'/') {
+                        return Some(pos + 2);
+                    }
+                    pos += 1;
+                    continue;
+                }
+                if b == b'\n' || b == b'\r' {
+                    *line_break = true;
+                    pos += 1;
+                    break;
+                }
+                let lt_len = unicode_separator_len(src, pos) as usize;
+                if lt_len > 0 {
+                    *line_break = true;
+                    pos += lt_len;
+                    break;
+                }
+                pos += 1;
+                continue;
             }
             pos += 16;
         }
+    }
+    if *line_break {
+        // Once a line break is recorded, scan directly for `*/` with `memchr`.
+        while pos + 1 < src.len() {
+            let offset = memchr(b'/', &src[pos + 1..])?;
+            let slash = pos + 1 + offset;
+            if src[slash - 1] == b'*' {
+                return Some(slash + 1);
+            }
+            pos = slash;
+        }
+        return None;
+    }
 
+    while pos < src.len() {
         match src[pos] {
             b'*' if pos + 1 < src.len() && src[pos + 1] == b'/' => return Some(pos + 2),
             b'*' => pos += 1,
             b'\n' | b'\r' => {
                 *line_break = true;
                 pos += 1;
+                while pos + 1 < src.len() {
+                    let offset = memchr(b'/', &src[pos + 1..])?;
+                    let slash = pos + 1 + offset;
+                    if src[slash - 1] == b'*' {
+                        return Some(slash + 1);
+                    }
+                    pos = slash;
+                }
+                return None;
             }
             0x80..=0xFF => {
                 let lt_len = unicode_separator_len(src, pos) as usize;
@@ -2089,7 +2302,7 @@ fn is_utf16_high_surrogate(cp: u32) -> bool {
     (0xD800..=0xDBFF).contains(&cp)
 }
 
-fn get_escaped_keyword_type(lexeme: &[u8]) -> TokenTag {
+fn get_escaped_keyword_type(lexeme: &[u8], table: &[KeywordSlot; 256]) -> TokenTag {
     debug_assert!(!lexeme.is_empty());
     let mut buf = [0u8; 11];
     let mut out = 0usize;
@@ -2119,7 +2332,7 @@ fn get_escaped_keyword_type(lexeme: &[u8]) -> TokenTag {
         }
     }
 
-    get_keyword_type(&buf[..out])
+    get_keyword_type_in(&buf[..out], table)
 }
 
 pub fn lexical_error_message(error_type: LexicalError) -> &'static str {
@@ -2328,51 +2541,96 @@ const MAX_KEYWORD_LEN: usize = 11;
 
 /// The multiplier of the keyword hash. It maps every entry in [`KEYWORDS`] to a
 /// different slot; [`build_keyword_table`] rejects a collision at compile time.
-const KEYWORD_HASH_MULTIPLIER: u64 = 0xf52b_5853_3d7a_32d9;
+/// Uses a 3-chunk ARM64 constant (`mov` + 2× `movk`).
+const KEYWORD_HASH_MULTIPLIER: u64 = 0xd3e3_9123_0000_7cb1;
 
-/// A keyword hash table slot. `lo` holds bytes 0..8 and `hi` holds bytes 8..
-/// of the zero-padded keyword in little-endian order. Empty slots hold zero
-/// words, which no identifier matches.
-#[derive(Clone, Copy)]
+/// High bit set on [`KeywordSlot::key`] when the keyword length exceeds 8 bytes.
+const LONG_KEYWORD_BIT: u64 = 1u64 << 63;
+
+/// A keyword hash table slot. `key` holds bytes `0..min(len, 8)` in little-endian
+/// order (zero-padded) with bit 63 set when `len > 8`. For `len > 8`, `tail`
+/// packs `(len << 24) | bytes[8..len]`. Empty slots hold `key == 0`, which no
+/// non-empty ASCII identifier can match.
+#[derive(Clone, Copy, Debug)]
 #[repr(align(16))]
-struct KeywordSlot {
-    lo: u64,
-    hi: u32,
+pub(super) struct KeywordSlot {
+    key: u64,
+    tail: u32,
     tag: TokenTag,
 }
 
-static KEYWORD_TABLE: [KeywordSlot; 256] = build_keyword_table();
+pub(super) static KEYWORD_TABLE: [KeywordSlot; 256] = build_keyword_table(true);
+static KEYWORD_TABLE_JS: [KeywordSlot; 256] = build_keyword_table(false);
 
-#[inline]
-const fn keyword_hash(lo: u64, hi: u32) -> usize {
-    (lo.wrapping_add(hi as u64)
-        .wrapping_mul(KEYWORD_HASH_MULTIPLIER)
-        >> 56) as usize
+const fn is_ts_only_contextual_keyword(tag: TokenTag) -> bool {
+    matches!(
+        tag,
+        TokenTag::Any
+            | TokenTag::Is
+            | TokenTag::Out
+            | TokenTag::Type
+            | TokenTag::Infer
+            | TokenTag::Keyof
+            | TokenTag::Never
+            | TokenTag::Bigint
+            | TokenTag::Global
+            | TokenTag::Module
+            | TokenTag::Number
+            | TokenTag::Object
+            | TokenTag::String
+            | TokenTag::Symbol
+            | TokenTag::Unique
+            | TokenTag::Boolean
+            | TokenTag::Declare
+            | TokenTag::Require
+            | TokenTag::Unknown
+            | TokenTag::Abstract
+            | TokenTag::Readonly
+            | TokenTag::Satisfies
+            | TokenTag::Undefined
+            | TokenTag::Namespace
+            | TokenTag::Asserts
+            | TokenTag::Intrinsic
+            | TokenTag::Override
+            | TokenTag::Constructor
+    )
 }
 
-const fn build_keyword_table() -> [KeywordSlot; 256] {
+#[inline(always)]
+const fn keyword_hash(key: u64) -> usize {
+    (key.wrapping_mul(KEYWORD_HASH_MULTIPLIER) >> 56) as usize
+}
+
+const fn build_keyword_table(include_ts_only: bool) -> [KeywordSlot; 256] {
     let mut table = [KeywordSlot {
-        lo: 0,
-        hi: 0,
+        key: 0,
+        tail: 0,
         tag: TokenTag::Identifier,
     }; 256];
     let mut i = 0;
     while i < KEYWORDS.len() {
         let (keyword, tag) = KEYWORDS[i];
         assert!(keyword.len() >= 2 && keyword.len() <= MAX_KEYWORD_LEN);
-        let mut bytes = [0u8; 16];
-        let mut j = 0;
-        while j < keyword.len() {
-            bytes[j] = keyword[j];
-            j += 1;
+        if include_ts_only || !is_ts_only_contextual_keyword(tag) {
+            let mut bytes = [0u8; 16];
+            let mut j = 0;
+            while j < keyword.len() {
+                bytes[j] = keyword[j];
+                j += 1;
+            }
+            let lo = u64::from_le_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            let (key, tail) = if keyword.len() > 8 {
+                let hi = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+                (lo | LONG_KEYWORD_BIT, ((keyword.len() as u32) << 24) | hi)
+            } else {
+                (lo, 0)
+            };
+            let slot = keyword_hash(key);
+            assert!(table[slot].key == 0, "keyword hash collision");
+            table[slot] = KeywordSlot { key, tail, tag };
         }
-        let lo = u64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]);
-        let hi = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-        let slot = keyword_hash(lo, hi);
-        assert!(table[slot].lo == 0, "keyword hash collision");
-        table[slot] = KeywordSlot { lo, hi, tag };
         i += 1;
     }
     table
@@ -2381,8 +2639,14 @@ const fn build_keyword_table() -> [KeywordSlot; 256] {
 // INLINE: This is a very hot path. Reuse identifier bytes
 // already loaded by the caller and avoid preserving
 // token state across a separate keyword-lookup call.
+#[cfg(test)]
 #[inline]
 fn get_keyword_type(lexeme: &[u8]) -> TokenTag {
+    get_keyword_type_in(lexeme, &KEYWORD_TABLE)
+}
+
+#[inline]
+fn get_keyword_type_in(lexeme: &[u8], table: &[KeywordSlot; 256]) -> TokenTag {
     let len = lexeme.len();
     // Pack the lexeme into zero-padded little-endian words. Two overlapping
     // loads cover every length in a class; their shared bytes are equal, so
@@ -2406,15 +2670,52 @@ fn get_keyword_type(lexeme: &[u8]) -> TokenTag {
         }
         _ => return TokenTag::Identifier,
     };
-    keyword_type_of_words(lo, hi)
+    keyword_type_of_words_in(lo, hi, len, table)
 }
 
-/// Looks up a lexeme packed as in [`KeywordSlot`]: `lo` holds bytes 0..8 and `hi` holds bytes
-/// 8..12, both zero-padded.
+/// Looks up a keyword from its 64-bit `key` (bytes `0..min(len, 8)` with bit 63
+/// set iff `len > 8`), deferring `bytes[8..12]` verification to the cold path
+/// only when a `len > 8` key matches a table slot.
+#[inline(always)]
+fn keyword_type_of_key_in(
+    key: u64,
+    bytes: &[u8; 12],
+    len: usize,
+    table: &[KeywordSlot; 256],
+) -> TokenTag {
+    let slot = &table[keyword_hash(key)];
+    if slot.key == key {
+        if (key as i64) >= 0 {
+            return slot.tag;
+        }
+        return check_long_keyword(bytes, len, slot);
+    }
+    TokenTag::Identifier
+}
+
+#[inline(always)]
+fn check_long_keyword(bytes: &[u8; 12], len: usize, slot: &KeywordSlot) -> TokenTag {
+    if len <= MAX_KEYWORD_LEN {
+        let mask = (1u32 << ((len - 8) * 8)) - 1;
+        let tail = ((len as u32) << 24)
+            | (u32::from_le_bytes(bytes[8..12].try_into().unwrap()) & mask);
+        if tail == slot.tail {
+            return slot.tag;
+        }
+    }
+    TokenTag::Identifier
+}
+
+/// Looks up a lexeme packed into `lo` (bytes 0..8), `hi` (bytes 8..12), and `len`.
 #[inline]
-fn keyword_type_of_words(lo: u64, hi: u32) -> TokenTag {
-    let slot = &KEYWORD_TABLE[keyword_hash(lo, hi)];
-    if slot.lo == lo && slot.hi == hi {
+fn keyword_type_of_words_in(lo: u64, hi: u32, len: usize, table: &[KeywordSlot; 256]) -> TokenTag {
+    let (key, tail) = if len > 8 {
+        (lo | LONG_KEYWORD_BIT, ((len as u32) << 24) | hi)
+    } else {
+        (lo, 0)
+    };
+    let slot = &table[keyword_hash(key)];
+    if ((slot.key ^ key) | u64::from(slot.tail ^ tail)) == 0 {
         slot.tag
     } else {
         TokenTag::Identifier

@@ -1,7 +1,7 @@
 //! ASCII identifiers and keywords use cached block masks on little-endian
 //! AArch64 NEON and Wasm SIMD128. JSX names use a stateless continuation scan.
 
-use super::{TokenTag, get_keyword_type};
+use super::{KeywordSlot, TokenTag, get_keyword_type_in};
 
 #[cfg_attr(target_arch = "x86_64", path = "scan_ident/x86.rs")]
 #[cfg_attr(not(target_arch = "x86_64"), path = "scan_ident/scalar.rs")]
@@ -24,15 +24,7 @@ cfg_select! {
 }
 
 /// Keeps the first `len` bytes of a little-endian keyword lookup word.
-#[cfg(any(
-    target_arch = "x86_64",
-    all(
-        target_arch = "aarch64",
-        target_endian = "little",
-        target_feature = "neon"
-    ),
-    all(target_arch = "wasm32", target_feature = "simd128")
-))]
+#[cfg(target_arch = "x86_64")]
 const fn lexeme_mask(len: usize) -> u128 {
     (1 << (len * 8)) - 1
 }
@@ -53,6 +45,7 @@ fn needs_full_identifier_scan(byte: u8) -> bool {
 
 /// Whether `byte` can still belong to an identifier, as an ASCII identifier part or through
 /// the full identifier scanner.
+#[cfg(test)]
 #[inline]
 pub(super) fn is_identifier_byte(byte: u8) -> bool {
     is_ascii_identifier_continue(byte) || needs_full_identifier_scan(byte)
@@ -69,12 +62,16 @@ fn ascii_identifier_end(byte: u8, position: usize) -> Option<u32> {
 /// Scans a whole ASCII identifier when a single fast-path batch is not enough
 /// or the target has no SIMD identifier scanner.
 #[inline(always)]
-fn scan_ascii_identifier_or_keyword_slow(source: &[u8], start: u32) -> Option<(u32, TokenTag)> {
+fn scan_ascii_identifier_or_keyword_slow(
+    source: &[u8],
+    start: u32,
+    kw_table: &[KeywordSlot; 256],
+) -> Option<(u32, TokenTag)> {
     let end = scan_ascii_identifier_continue::<false>(source, start + 1)?;
     // SAFETY: `start` indexes the identifier start byte, and the scan returns a position after it
     // that is at most `source.len()`.
     let lexeme = unsafe { source.get_unchecked(start as usize..end as usize) };
-    Some((end, get_keyword_type(lexeme)))
+    Some((end, get_keyword_type_in(lexeme, kw_table)))
 }
 
 #[cfg(test)]
@@ -149,7 +146,7 @@ mod tests {
                     } else {
                         Some((start + offset, TokenTag::Identifier))
                     };
-                    let scanned = scanner.scan(&source, start as u32);
+                    let scanned = scanner.scan(&source, start as u32, &crate::lexer::KEYWORD_TABLE);
                     assert_eq!(scanned.map(|(end, tag)| (end as usize, tag)), expected);
                 }
             }
@@ -159,15 +156,15 @@ mod tests {
         let source = format!("{:63}const{:61}let", "", "");
         let mut scanner = IdentifierScanner::new(source.as_bytes());
         assert_eq!(
-            scanner.scan(source.as_bytes(), 63),
+            scanner.scan(source.as_bytes(), 63, &crate::lexer::KEYWORD_TABLE),
             Some((68, TokenTag::Const))
         );
         assert_eq!(
-            scanner.scan(source.as_bytes(), 129),
+            scanner.scan(source.as_bytes(), 129, &crate::lexer::KEYWORD_TABLE),
             Some((132, TokenTag::Let))
         );
         assert_eq!(
-            scanner.scan(source.as_bytes(), 63),
+            scanner.scan(source.as_bytes(), 63, &crate::lexer::KEYWORD_TABLE),
             Some((68, TokenTag::Const))
         );
     }

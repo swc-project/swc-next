@@ -2,7 +2,7 @@
 
 use swc_next_simd::prelude::*;
 
-use crate::lexer::keyword_type_of_words;
+use crate::lexer::{KeywordSlot, keyword_type_of_words_in};
 
 use super::{
     TokenTag, ascii_identifier_end, is_ascii_identifier_continue, lexeme_mask,
@@ -106,10 +106,11 @@ const LEXEME_MASKS: [u128; IDENTIFIER_BATCH_SIZE] = {
 pub(super) fn scan_ascii_identifier_or_keyword(
     source: &[u8],
     start: u32,
+    kw_table: &[KeywordSlot; 256],
 ) -> Option<(u32, TokenTag)> {
     let position = start as usize;
     let Some(chunk) = source[position..].first_chunk::<IDENTIFIER_BATCH_SIZE>() else {
-        return scan_ascii_identifier_or_keyword_slow(source, start);
+        return scan_ascii_identifier_or_keyword_slow(source, start, kw_table);
     };
     let Some(lane) = first_identifier_stop::<false>(u8x16::from_array(*chunk)) else {
         // No keyword is this long.
@@ -123,5 +124,8 @@ pub(super) fn scan_ascii_identifier_or_keyword(
     // Every keyword is at most 11 bytes, so a longer lexeme keeps a nonzero byte 11 in `hi`
     // and matches no table slot, which has zero there.
     let word = u128::from_le_bytes(*chunk) & LEXEME_MASKS[lane];
-    Some((end, keyword_type_of_words(word as u64, (word >> 64) as u32)))
+    Some((
+        end,
+        keyword_type_of_words_in(word as u64, (word >> 64) as u32, lane, kw_table),
+    ))
 }

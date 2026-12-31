@@ -1326,7 +1326,9 @@ impl<C: ParserConfig> Iterator for Peek<'_, '_, C> {
         debug_assert!(self.active);
         // A committed scan must attach trailing comments to the token it consumes.
         self.lexer.state.prev_token_end = self.token.end();
-        if !self.lexer.try_next_token(&mut self.token) {
+        if let Some(tok) = self.lexer.try_next_token() {
+            self.token = tok;
+        } else {
             self.lexer.next_token(&mut self.token).ok()?;
         }
         Some(self.token)
@@ -1535,6 +1537,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             config,
         );
         lexer.decode_jsx_html_entities = options.decode_jsx_html_entities;
+        if !options.lang.is_typescript() && !lexer.config.tokens() {
+            lexer.set_js_only_keywords();
+        }
         let initial_token = Token::eof(lexer.state.prev_token_end);
         Self {
             lexer,
@@ -7504,7 +7509,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 // Attach trailing comments to the keyword. On failure, start
                 // recovery with the original previous token end.
                 let previous_end = mem::replace(&mut self.lexer.state.prev_token_end, token.end());
-                if !self.lexer.try_next_token(&mut self.current_token) {
+                if let Some(tok) = self.lexer.try_next_token() {
+                    self.current_token = tok;
+                } else {
                     self.lexer.state.prev_token_end = previous_end;
                     if !self.next_token_may_start_with(|byte| byte == b'.') {
                         return self.parse_type_keyword().map(from_type);
@@ -7751,7 +7758,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut next = self.current_token;
         let peek = self.begin_peek();
         peek.lexer.state.prev_token_end = next.end();
-        if !peek.lexer.try_next_token(&mut next) {
+        if let Some(tok) = peek.lexer.try_next_token() {
+            next = tok;
+        } else {
             peek.lexer.next_token(&mut next).ok()?;
         }
         let mut optional = false;
@@ -15330,7 +15339,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn advance(&mut self) -> Option<()> {
         self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
-        if self.lexer.try_next_token(&mut self.current_token) {
+        if let Some(tok) = self.lexer.try_next_token() {
+            self.current_token = tok;
             Some(())
         } else {
             self.next_token()
@@ -15342,11 +15352,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn try_advance_fast(&mut self) -> bool {
         let prev_token_end = self.lexer.state.prev_token_end;
         self.lexer.state.prev_token_end = self.current_token.end();
-        let mut next = self.current_token;
-        if !self.lexer.try_next_token(&mut next) {
+        let Some(next) = self.lexer.try_next_token() else {
             self.lexer.state.prev_token_end = prev_token_end;
             return false;
-        }
+        };
         self.check_escaped_keyword(self.current_token);
         self.current_token = next;
         true
@@ -15370,8 +15379,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn try_advance_without_escape_check(&mut self) -> Option<()> {
         let prev_token_end = self.lexer.state.prev_token_end;
         self.lexer.state.prev_token_end = self.current_token.end();
-        let mut next = self.current_token;
-        if self.lexer.try_next_token(&mut next) {
+        if let Some(next) = self.lexer.try_next_token() {
             self.current_token = next;
             return Some(());
         }
@@ -15431,7 +15439,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline]
     fn advance_without_escape_check(&mut self) -> Option<()> {
         self.lexer.state.prev_token_end = self.current_token.end();
-        if self.lexer.try_next_token(&mut self.current_token) {
+        if let Some(tok) = self.lexer.try_next_token() {
+            self.current_token = tok;
             Some(())
         } else {
             self.next_token()
