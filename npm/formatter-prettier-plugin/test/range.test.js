@@ -65,24 +65,24 @@ test("Markdown and MDX defer binding initialization until printing", async () =>
   assert.ok(require.cache[binding]?.loaded);
 });
 
-test("native document producers leave width and indentation to the printer", async () => {
-  const options = {
-    get lineWidth() {
-      assert.fail("read lineWidth during document construction");
-    },
-    get indentWidth() {
-      assert.fail("read indentWidth during document construction");
-    },
-    get indentStyle() {
-      assert.fail("read indentStyle during document construction");
-    },
-  };
+test("native document producers leave line width and indent style to the printer", async () => {
   async function check(language, source) {
     const { formatRange } = await import(
       `@swc-next/formatter-prettier-plugin/${language}/native`
     );
     const range = { start: 0, end: source.length };
-    const selected = formatRange(source, range, options);
+    const selected = formatRange(source, range, {
+      get lineWidth() {
+        assert.fail("read lineWidth during document construction");
+      },
+      get indentWidth() {
+        assert.ok(language === "javascript" || language === "markup");
+        return 4;
+      },
+      get indentStyle() {
+        assert.fail("read indentStyle during document construction");
+      },
+    });
     assert.ok(selected.docBuffer instanceof Uint8Array);
   }
   await check("css", "a{color:red}");
@@ -90,7 +90,7 @@ test("native document producers leave width and indentation to the printer", asy
   await check("javascript", "let x=1");
   await check("json", "[1,2]");
   await check("markdown", "#  Hello");
-  await check("markup", "<p>hello</p>");
+  await check("markup", "<script>let x=1</script>");
   await check("toml", "x=1");
   await check("yaml", "x:   1");
 });

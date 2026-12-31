@@ -3,13 +3,15 @@
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 const lineEnding = ["lineEnding", ["lf", "crlf", "cr"]];
+const indentWidth = ["indentWidth", 64];
 const layout = [
   ["lineWidth", 65535],
   ["indentStyle", ["tab", "space"]],
-  ["indentWidth", 64],
+  indentWidth,
   lineEnding,
 ];
 const docOptions = [
+  indentWidth,
   lineEnding,
   ["semicolons", ["always", "as-needed"]],
   ["quoteStyle", ["double", "single"]],
@@ -63,8 +65,8 @@ export function encodePrintConfig(options) {
 }
 
 export function encodeFormatterConfig(options) {
-  // Preserve v1 field positions. Only the printer reads the first three options.
-  return encodeConfig(options, docOptions, 3);
+  // Preserve v1 field positions for indentWidth and the JS syntax options.
+  return encodeConfig(options, docOptions, 2);
 }
 
 export function validateSourceRange(source, range) {

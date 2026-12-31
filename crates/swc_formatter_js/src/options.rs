@@ -79,10 +79,11 @@ impl Default for FormatOptions {
 
 /// JavaScript and TypeScript document construction options.
 ///
-/// Layout comes from the host's [`PrintOptions`]. Use [`FormatOptions`]
-/// to specify syntax and layout together.
+/// Use [`FormatOptions`] to specify syntax and layout together.
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct SyntaxOptions {
+    /// Width of one indentation level for grouping short member-chain heads.
+    pub indent_width: IndentWidth,
     pub semicolons: Semicolons,
     pub quote_style: QuoteStyle,
     pub jsx_quote_style: QuoteStyle,
@@ -102,6 +103,7 @@ impl SyntaxOptions {
     /// Syntax options matching Prettier's defaults.
     pub const fn prettier() -> Self {
         Self {
+            indent_width: IndentWidth::DEFAULT,
             semicolons: Semicolons::Always,
             quote_style: QuoteStyle::Double,
             jsx_quote_style: QuoteStyle::Double,
@@ -187,6 +189,7 @@ impl From<FormatOptions> for PrintOptions {
 impl From<FormatOptions> for SyntaxOptions {
     fn from(options: FormatOptions) -> Self {
         Self {
+            indent_width: options.indent_width,
             semicolons: options.semicolons,
             quote_style: options.quote_style,
             jsx_quote_style: options.jsx_quote_style,

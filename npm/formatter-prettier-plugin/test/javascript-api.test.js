@@ -35,6 +35,24 @@ test("configuration objects cross the formatter binding", () => {
   assert.equal(printDocBufferSync(typescript), "let value: number;\n");
 });
 
+test("the JavaScript plugin forwards tabWidth for short chain heads", async () => {
+  const source =
+    'page.locator("#submit-button-long-selector").click({ timeout: 1000, force: true, noWaitAfter: true });';
+  for (const tabWidth of [2, 4]) {
+    const options = { printWidth: 80, tabWidth };
+    const expected = await prettier.format(source, {
+      ...options,
+      parser: "babel",
+    });
+    const actual = await prettier.format(source, {
+      ...options,
+      parser: "swc",
+      plugins: [javascript],
+    });
+    assert.equal(actual, expected);
+  }
+});
+
 test("invalid API options are rejected before formatting", () => {
   assert.throws(
     () => formatJsDoc(formatJsDocBufferSync, "", script, {}, 1),
