@@ -90,6 +90,7 @@ fn resolve_env(
                 JsFeature::UnicodeSetsRegex => env.regexp.unicode_sets_regex = enabled,
                 #[cfg(feature = "js_transformer_v2")]
                 JsFeature::NumericSeparator
+                | JsFeature::JsonStrings
                 | JsFeature::BigInt
                 | JsFeature::NestedRestBinding
                 | JsFeature::TemplateLiteralRevision

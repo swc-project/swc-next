@@ -96,6 +96,7 @@ pub fn check_output(
     plugins::explicit_resource_management::checks(&mut checks);
     plugins::exponentiation::checks(&mut checks);
     plugins::export_namespace_from::checks(&mut checks);
+    plugins::json_strings::checks(&mut checks);
     plugins::logical_assignment::checks(&mut checks);
     plugins::nested_rest_binding::checks(&mut checks);
     plugins::nullish_coalescing::checks(&mut checks);

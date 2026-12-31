@@ -20,7 +20,7 @@ impl Feature {
                 Self::AsyncFunctions => Some(Version(55, 0, 0)),
                 Self::AsyncGenerators => Some(Version(63, 0, 0)),
                 Self::ObjectRestSpread => Some(Version(60, 0, 0)),
-                Self::OptionalCatchBinding => Some(Version(66, 0, 0)),
+                Self::OptionalCatchBinding | Self::JsonStrings => Some(Version(66, 0, 0)),
                 Self::ExportNamespaceFrom => Some(Version(72, 0, 0)),
                 Self::NullishCoalescing => Some(Version(80, 0, 0)),
                 Self::OptionalChaining | Self::PrivateInObject => Some(Version(91, 0, 0)),
@@ -52,6 +52,7 @@ impl Feature {
                 Self::AsyncGenerators
                 | Self::ObjectRestSpread
                 | Self::OptionalCatchBinding
+                | Self::JsonStrings
                 | Self::ExportNamespaceFrom
                 | Self::ClassFields
                 | Self::DotAllRegex => Some(Version(79, 0, 0)),
@@ -80,6 +81,7 @@ impl Feature {
                 Self::AsyncGenerators => Some(Version(57, 0, 0)),
                 Self::ObjectRestSpread => Some(Version(55, 0, 0)),
                 Self::OptionalCatchBinding => Some(Version(58, 0, 0)),
+                Self::JsonStrings => Some(Version(62, 0, 0)),
                 Self::ExportNamespaceFrom => Some(Version(80, 0, 0)),
                 Self::NullishCoalescing => Some(Version(72, 0, 0)),
                 Self::OptionalChaining => Some(Version(74, 0, 0)),
@@ -108,7 +110,9 @@ impl Feature {
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(10, 1, 0)),
                 Self::AsyncFunctions => Some(Version(11, 0, 0)),
-                Self::AsyncGenerators | Self::UnicodeRegex => Some(Version(12, 0, 0)),
+                Self::AsyncGenerators | Self::UnicodeRegex | Self::JsonStrings => {
+                    Some(Version(12, 0, 0))
+                }
                 Self::ObjectRestSpread | Self::OptionalCatchBinding | Self::DotAllRegex => {
                     Some(Version(11, 1, 0))
                 }
@@ -136,7 +140,9 @@ impl Feature {
                 Self::ExplicitResourceManagement => None,
                 Self::Exponentiation => Some(Version(10, 3, 0)),
                 Self::AsyncFunctions => Some(Version(11, 0, 0)),
-                Self::AsyncGenerators | Self::UnicodeRegex => Some(Version(12, 0, 0)),
+                Self::AsyncGenerators | Self::UnicodeRegex | Self::JsonStrings => {
+                    Some(Version(12, 0, 0))
+                }
                 Self::ObjectRestSpread | Self::OptionalCatchBinding | Self::DotAllRegex => {
                     Some(Version(11, 3, 0))
                 }
@@ -166,7 +172,7 @@ impl Feature {
                 Self::AsyncFunctions => Some(Version(42, 0, 0)),
                 Self::AsyncGenerators => Some(Version(50, 0, 0)),
                 Self::ObjectRestSpread => Some(Version(47, 0, 0)),
-                Self::OptionalCatchBinding => Some(Version(53, 0, 0)),
+                Self::OptionalCatchBinding | Self::JsonStrings => Some(Version(53, 0, 0)),
                 Self::ExportNamespaceFrom => Some(Version(60, 0, 0)),
                 Self::NullishCoalescing => Some(Version(67, 0, 0)),
                 Self::OptionalChaining | Self::PrivateInObject => Some(Version(77, 0, 0)),
@@ -197,7 +203,7 @@ impl Feature {
                 Self::AsyncGenerators | Self::ObjectRestSpread | Self::DotAllRegex => {
                     Some(Version(8, 0, 0))
                 }
-                Self::OptionalCatchBinding => Some(Version(9, 0, 0)),
+                Self::OptionalCatchBinding | Self::JsonStrings => Some(Version(9, 0, 0)),
                 Self::ExportNamespaceFrom | Self::ClassFields => Some(Version(11, 0, 0)),
                 Self::NullishCoalescing => Some(Version(13, 0, 0)),
                 Self::OptionalChaining | Self::PrivateInObject => Some(Version(16, 0, 0)),
@@ -221,7 +227,9 @@ impl Feature {
                 Self::ExplicitResourceManagement => Some(Version(25, 0, 0)),
                 Self::Exponentiation => Some(Version(7, 0, 0)),
                 Self::AsyncFunctions => Some(Version(7, 6, 0)),
-                Self::AsyncGenerators | Self::OptionalCatchBinding => Some(Version(10, 0, 0)),
+                Self::AsyncGenerators | Self::OptionalCatchBinding | Self::JsonStrings => {
+                    Some(Version(10, 0, 0))
+                }
                 Self::ObjectRestSpread => Some(Version(8, 3, 0)),
                 Self::ExportNamespaceFrom => Some(Version(13, 2, 0)),
                 Self::NullishCoalescing => Some(Version(14, 0, 0)),
@@ -254,6 +262,7 @@ impl Feature {
                 | Self::AsyncGenerators
                 | Self::ObjectRestSpread
                 | Self::OptionalCatchBinding
+                | Self::JsonStrings
                 | Self::ExportNamespaceFrom
                 | Self::NullishCoalescing
                 | Self::ClassFields
@@ -280,9 +289,10 @@ impl Feature {
                 Self::ExplicitResourceManagement => Some(Version(39, 0, 0)),
                 Self::Exponentiation => Some(Version(1, 3, 0)),
                 Self::AsyncFunctions => Some(Version(1, 6, 0)),
-                Self::AsyncGenerators | Self::OptionalCatchBinding | Self::DotAllRegex => {
-                    Some(Version(3, 0, 0))
-                }
+                Self::AsyncGenerators
+                | Self::OptionalCatchBinding
+                | Self::JsonStrings
+                | Self::DotAllRegex => Some(Version(3, 0, 0)),
                 Self::ObjectRestSpread => Some(Version(2, 0, 0)),
                 Self::ExportNamespaceFrom => Some(Version(5, 0, 0)),
                 Self::NullishCoalescing => Some(Version(8, 0, 0)),
@@ -312,7 +322,7 @@ impl Feature {
                 Self::AsyncFunctions => Some(Version(42, 0, 0)),
                 Self::AsyncGenerators | Self::DotAllRegex => Some(Version(46, 0, 0)),
                 Self::ObjectRestSpread => Some(Version(44, 0, 0)),
-                Self::OptionalCatchBinding => Some(Version(47, 0, 0)),
+                Self::OptionalCatchBinding | Self::JsonStrings => Some(Version(47, 0, 0)),
                 Self::ExportNamespaceFrom => Some(Version(51, 0, 0)),
                 Self::NullishCoalescing => Some(Version(57, 0, 0)),
                 Self::OptionalChaining | Self::PrivateInObject => Some(Version(64, 0, 0)),

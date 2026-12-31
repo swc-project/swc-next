@@ -3,12 +3,12 @@
 
 use swc_next_ecma_ast::{
     ArrayPattern, ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BigIntLiteral,
-    BinaryOperator, CatchClause, Decorator, ExportAllDeclaration, Expr, ExprData, ForOfStatement,
-    FormalParameters, Function, GetSpan, LogicalOperator, MethodDefinition, NumericLiteral,
-    ObjectPattern, ObjectPropertyKind, Program, PropertyDefinition, SequenceExpression, Span,
-    StaticBlock, SubRange, TemplateElement, TsInterfaceDeclaration, TsIntersectionType, TsType,
-    TsTypeAliasDeclaration, TsTypeData, TsUnionType, VariableDeclaration, VariableKind, VisitMut,
-    VisitMutWith,
+    BinaryOperator, CatchClause, Decorator, Directive, ExportAllDeclaration, Expr, ExprData,
+    ForOfStatement, FormalParameters, Function, GetSpan, LogicalOperator, MethodDefinition,
+    NumericLiteral, ObjectPattern, ObjectPropertyKind, Program, PropertyDefinition,
+    SequenceExpression, Span, StaticBlock, SubRange, TemplateElement, TsInterfaceDeclaration,
+    TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData, TsUnionType,
+    VariableDeclaration, VariableKind, VisitMut, VisitMutWith,
 };
 
 use crate::{
@@ -393,6 +393,17 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
     fn visit_mut_template_element(&mut self, node: TemplateElement) -> Option<TemplateElement> {
         if node.is_cooked_undefined(self.ast) {
             self.facts.present.insert(Feature::TemplateLiteralRevision);
+        }
+        None
+    }
+
+    fn visit_mut_directive(&mut self, node: Directive) -> Option<Directive> {
+        if self
+            .ast
+            .get_utf8(node.value(self.ast))
+            .contains(['\u{2028}', '\u{2029}'])
+        {
+            self.facts.present.insert(Feature::JsonStrings);
         }
         None
     }

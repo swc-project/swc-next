@@ -109,6 +109,7 @@ pub(super) fn to_options(
             }
             JsFeature::PrivatePropertyInObject => Feature::PrivateInObject,
             JsFeature::NumericSeparator => Feature::NumericSeparator,
+            JsFeature::JsonStrings => Feature::JsonStrings,
             JsFeature::BigInt => Feature::BigInt,
             JsFeature::NestedRestBinding => Feature::NestedRestBinding,
             JsFeature::TemplateLiteralRevision => Feature::TemplateLiteralRevision,

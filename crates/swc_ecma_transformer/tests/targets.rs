@@ -69,6 +69,7 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         AsyncGenerators => "async-generator-functions",
         ObjectRestSpread => "object-rest-spread",
         OptionalCatchBinding => "optional-catch-binding",
+        JsonStrings => "json-strings",
         ExportNamespaceFrom => "export-namespace-from",
         NullishCoalescing => "nullish-coalescing-operator",
         OptionalChaining => "optional-chaining",
@@ -174,6 +175,7 @@ fn edition_presets() {
         check(UnicodePropertyRegex, 2018, r"/\p{L}/u", r"/\p{L}/u");
 
         check(OptionalCatchBinding, 2019, "try {} catch {}", "catch {");
+        check(JsonStrings, 2019, "\"a\u{2028}b\";", "\u{2028}");
 
         check(
             ExportNamespaceFrom,
@@ -293,6 +295,18 @@ fn optional_catch_binding() {
     let output = transform("let _unused = 1; try {} catch { use(_unused) }", force);
     assert!(output.code.contains("catch (_unused2)"));
     assert!(output.code.contains("use(_unused)"));
+}
+
+#[test]
+fn directive_strings() {
+    let options = json!({"target": "es2018"});
+    let source = "function f() { 'x\\\u{2028}y\\\\\u{2029}z' }";
+    let output = transform(source, options.clone());
+    assert!(output.code.contains("'x\\\u{2028}y\\\\\\u2029z'"));
+
+    let source = "\"\\x61\u{2028}\u{2029}\"; use(value);";
+    let output = transform(source, options);
+    assert!(output.code.starts_with(r#""\x61\u2028\u2029";"#));
 }
 
 #[test]

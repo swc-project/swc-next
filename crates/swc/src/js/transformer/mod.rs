@@ -493,6 +493,9 @@ pub enum JsFeature {
     /// Remove numeric separators while preserving the literal's radix.
     #[cfg(feature = "js_transformer_v2")]
     NumericSeparator,
+    /// Escape line and paragraph separators in directives for pre-ES2019 parsers.
+    #[cfg(feature = "js_transformer_v2")]
+    JsonStrings,
     /// Rewrite BigInt literals for targets without literal syntax.
     #[cfg(feature = "js_transformer_v2")]
     #[cfg_attr(feature = "serde", serde(rename = "bigint"))]

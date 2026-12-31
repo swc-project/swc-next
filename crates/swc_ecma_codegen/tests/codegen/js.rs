@@ -1893,14 +1893,12 @@ fn test_directive_string_value() {
 
     expect_generated_script(r#""\u0061""#, "\"\\u0061\";\n");
 
-    expect_generated_script("\"a\u{2028}b\";", "\"a\\u2028b\";\n");
-
     expect_generated_minify(
         "function f(){\"a\u{2029}b\"}",
         "function f(){\"a\\u2029b\"}",
     );
 
-    expect_generated_script("\"\\\\\u{2029}\";", "\"\\\\\\u2029\";\n");
+    expect_generated_script("\"\\\\\u{2029}\";", "\"\\\\\u{2029}\";\n");
 
     expect_generated_script("\"use\\\u{2028} strict\";", "\"use\\\u{2028} strict\";\n");
 

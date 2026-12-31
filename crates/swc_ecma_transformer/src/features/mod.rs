@@ -46,6 +46,8 @@ features! {
     ObjectRestSpread => 2018,
     /// A `catch` clause without a parameter.
     OptionalCatchBinding => 2019,
+    /// Unescaped line and paragraph separators in string literals.
+    JsonStrings => 2019,
     /// Namespace re-exports such as `export * as ns from "pkg"`.
     ExportNamespaceFrom => 2020,
     /// The `??` operator, including occurrences introduced by lowering `??=`.

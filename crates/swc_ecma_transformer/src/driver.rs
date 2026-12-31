@@ -3,10 +3,10 @@
 use swc_next_ecma_ast::{
     ArrayPattern, ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BigIntLiteral,
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassBody, Decl,
-    ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement, FormalParameters,
-    Function, FunctionBody, LogicalOperator, MemberExpression, NodeId, NodeKindData,
-    NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey, StaticBlock, Stmt,
-    SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    Directive, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement, ForOfStatement,
+    FormalParameters, Function, FunctionBody, LogicalOperator, MemberExpression, NodeId,
+    NodeKindData, NumericLiteral, ObjectPattern, ObjectProperty, Program, PropertyKey, StaticBlock,
+    Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
     VariableDeclaration,
 };
 
@@ -19,9 +19,10 @@ use crate::{
         class::{Classes, Output as ClassOutput},
         define::Defines,
         explicit_resource_management::Resources,
-        exponentiation, export_namespace_from, logical_assignment, nested_rest_binding,
-        nullish_coalescing, numeric_separator, object_rest_spread, optional_catch_binding,
-        optional_chaining, polyfill, react, regexp, template_literal_revision, typescript,
+        exponentiation, export_namespace_from, json_strings, logical_assignment,
+        nested_rest_binding, nullish_coalescing, numeric_separator, object_rest_spread,
+        optional_catch_binding, optional_chaining, polyfill, react, regexp,
+        template_literal_revision, typescript,
     },
 };
 
@@ -191,6 +192,17 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             && let Some(key) = bigint::key(node, &mut TransformCtx::new(ctx))
         {
             return TraverseAction::ReplaceSkip(key);
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_directive(
+        &mut self,
+        node: Directive,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<Directive> {
+        if self.options.should_lower(Feature::JsonStrings) {
+            json_strings::lower(node, ctx.ast);
         }
         TraverseAction::Continue
     }
