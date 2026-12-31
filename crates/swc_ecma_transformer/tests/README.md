@@ -12,11 +12,16 @@ The nearest `options.json`, in the case directory or an ancestor within
 `compile/`, contains `swc_next::js::JsTransformApiOptions`.
 An options file replaces ancestor options; files are not merged. Set parser
 language and source type explicitly when a case depends on them. Transforms use
-the public `transform_js` pipeline, and their output must parse with the fixture's
+the public `transform_js_v2` pipeline, and their output must parse with the fixture's
 parser configuration.
 
-One integration test uses `insta::glob!` to visit inputs in path order. Run the
-compile tests, optionally selecting inputs with `INSTA_GLOB_FILTER`:
+Plug-in examples under [examples](../examples) use the same checks.
+Examples enable a single transform and leave edition targets to integration tests.
+Each `input.js`, `input.jsx`, `input.ts` or `input.tsx` has its own
+`options.json` and `output.js.snap` in the same directory.
+
+The integration tests use `insta::glob!` to visit inputs in path order.
+Run the compile tests, optionally selecting inputs with `INSTA_GLOB_FILTER`:
 
 ```sh
 cargo test -p swc_next_ecma_transformer --test compile --locked

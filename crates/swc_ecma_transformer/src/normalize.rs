@@ -1,10 +1,12 @@
 use swc_next_ecma_ast::{
-    Ast, AstCtx, Expr, ExprData, GetSpan, Program, SequenceExpression, Span, SubRange,
+    ArrowFunctionExpression, AssignmentOperator, Ast, AstCtx, BinaryOperator, CatchClause, Class,
+    ExportAllDeclaration, Expr, ExprData, ForOfStatement, Function, GetSpan, LogicalOperator,
+    ObjectPattern, Program, SequenceExpression, Span, SpreadElement, SubRange,
     TsInterfaceDeclaration, TsIntersectionType, TsType, TsTypeAliasDeclaration, TsTypeData,
     TsUnionType, VisitMut, VisitMutWith,
 };
 
-use crate::context::CommentState;
+use crate::{Feature, FeatureSet, TransformerOptions, context::CommentState};
 
 /// Normalizes parser AST shapes for downstream transforms.
 ///
@@ -28,19 +30,39 @@ impl Normalizer {
         Self::run::<false>(root, ast);
     }
 
-    fn run<'ast, const NORMALIZE_TYPES: bool>(program: Program, ast: &mut Ast<'ast>) {
+    /// Normalize and determine if this input needs a lowering walk.
+    /// Use the result immediately, before any other changes to the tree.
+    /// Rewrites that can generate new syntax keep the entire driver available.
+    pub fn prepare(ast: &mut AstCtx<'_>, options: &TransformerOptions) -> bool {
+        let root = ast.root_program();
+        // SAFETY: The root and all visited handles belong to this AST.
+        let ast = unsafe { ast.ast_mut() };
+        let present = if options.typescript.is_some() {
+            Self::run::<false>(root, ast)
+        } else {
+            Self::run::<true>(root, ast)
+        };
+        options.typescript.is_some()
+            || options.jsx.is_some()
+            || options.features.needs_any(options.supported, present)
+    }
+
+    fn run<'ast, const NORMALIZE_TYPES: bool>(program: Program, ast: &mut Ast<'ast>) -> FeatureSet {
         let mut pass = NormalizePass::<NORMALIZE_TYPES> {
             ast,
             comments: CommentState::default(),
+            present: FeatureSet::empty(),
         };
         program.visit_mut_children_with(&mut pass);
         pass.comments.flush(pass.ast);
+        pass.present
     }
 }
 
 struct NormalizePass<'visit, 'ast, const NORMALIZE_TYPES: bool> {
     ast: &'visit mut Ast<'ast>,
     comments: CommentState,
+    present: FeatureSet,
 }
 
 #[derive(Clone, Copy)]
@@ -242,8 +264,105 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
         self.ast
     }
 
+    fn visit_mut_catch_clause(&mut self, node: CatchClause) -> Option<CatchClause> {
+        if node.param(self.ast).is_none() {
+            self.present.insert(Feature::OptionalCatchBinding);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_class(&mut self, node: Class) -> Option<Class> {
+        // Class elements may depend on one another. Refine these facts
+        // when inspecting the original class body in the class plug-in.
+        self.present.insert(Feature::ClassFields);
+        self.present.insert(Feature::PrivateMethods);
+        self.present.insert(Feature::StaticBlocks);
+        self.present.insert(Feature::PrivateInObject);
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
+        if node.r#async(self.ast) {
+            self.present.insert(if node.generator(self.ast) {
+                Feature::AsyncGenerators
+            } else {
+                Feature::AsyncFunctions
+            });
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_arrow_function_expression(
+        &mut self,
+        node: ArrowFunctionExpression,
+    ) -> Option<ArrowFunctionExpression> {
+        if node.r#async(self.ast) {
+            self.present.insert(Feature::AsyncFunctions);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_for_of_statement(&mut self, node: ForOfStatement) -> Option<ForOfStatement> {
+        if node.r#await(self.ast) {
+            self.present.insert(Feature::AsyncGenerators);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_export_all_declaration(
+        &mut self,
+        node: ExportAllDeclaration,
+    ) -> Option<ExportAllDeclaration> {
+        if node.exported(self.ast).is_some() {
+            self.present.insert(Feature::ExportNamespaceFrom);
+        }
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_spread_element(&mut self, node: SpreadElement) -> Option<SpreadElement> {
+        self.present.insert(Feature::ObjectRestSpread);
+        node.visit_mut_children_with(self)
+    }
+
+    fn visit_mut_object_pattern(&mut self, node: ObjectPattern) -> Option<ObjectPattern> {
+        if node.rest(self.ast).is_some() {
+            self.present.insert(Feature::ObjectRestSpread);
+        }
+        node.visit_mut_children_with(self)
+    }
+
     fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
-        match self.ast.expr_data(node) {
+        let data = self.ast.expr_data(node);
+        match data {
+            ExprData::AssignmentExpression(assignment) => match assignment.operator(self.ast) {
+                AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign => {
+                    self.present.insert(Feature::LogicalAssignment)
+                }
+                AssignmentOperator::ExponentAssign => self.present.insert(Feature::Exponentiation),
+                _ => {}
+            },
+            ExprData::BinaryExpression(binary)
+                if binary.operator(self.ast) == BinaryOperator::Exponent =>
+            {
+                self.present.insert(Feature::Exponentiation)
+            }
+            ExprData::LogicalExpression(logical)
+                if logical.operator(self.ast) == LogicalOperator::NullishCoalescing =>
+            {
+                self.present.insert(Feature::NullishCoalescing)
+            }
+            ExprData::ChainExpression(_) => self.present.insert(Feature::OptionalChaining),
+            ExprData::RegExpLiteral(_) => {
+                self.present.insert(Feature::DotAllRegex);
+                self.present.insert(Feature::StickyRegex);
+                self.present.insert(Feature::UnicodeRegex);
+                self.present.insert(Feature::UnicodeSetsRegex);
+            }
+            _ => {}
+        }
+        match data {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 let expression = parenthesized.expression(self.ast);
                 let replacement = expression.visit_mut_with(self).unwrap_or(expression);

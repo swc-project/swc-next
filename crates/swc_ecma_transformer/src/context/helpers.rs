@@ -3,16 +3,45 @@
 //! The first use prepares and caches the declaration; Program exit queues it,
 //! and statement injection attaches it to the program body.
 
-use super::TransformCtx;
-use crate::{
-    context::{semantic::BoundIdentifier, statement_injector::Anchor},
-    helpers::{HelperKind, PreparedHelper},
-};
+use super::{BoundIdentifier, TransformCtx, statement_injector::Anchor};
 use swc_next_ecma_ast::{
     Argument, BindingIdentifier, BindingPattern, DUMMY_SP, Decl, Expr, ImportDeclarationSpecifier,
     ImportOrExportKind, Program, PropertyKey, ScopeId, Stmt, SubRange, VariableKind,
 };
 use swc_next_ecma_semantic::SymbolFlags;
+
+pub(crate) use swc_next_helpers::Helper as HelperKind;
+
+/// One external helper namespace, allocated on first use and attached once.
+#[derive(Default)]
+pub(crate) struct Helpers {
+    namespace: Option<PreparedHelper>,
+}
+
+struct PreparedHelper {
+    bound_identifier: BoundIdentifier,
+    statement: Stmt,
+}
+
+impl Helpers {
+    fn bound_identifier(&self) -> Option<BoundIdentifier> {
+        self.namespace.as_ref().map(|entry| entry.bound_identifier)
+    }
+
+    fn insert(&mut self, prepared: PreparedHelper) {
+        let entry = &mut self.namespace;
+        debug_assert!(entry.is_none());
+        *entry = Some(prepared);
+    }
+
+    fn take_statement(&mut self) -> Option<Stmt> {
+        self.namespace.take().map(|helper| helper.statement)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.namespace.is_none()
+    }
+}
 
 impl TransformCtx<'_, '_> {
     /// Build a callee reference in `scope`, preparing its program-level binding
@@ -151,7 +180,7 @@ impl TransformCtx<'_, '_> {
     /// Wrap an existing callee and ordered arguments in a normal call expression,
     /// growing its identity indexes. The callee and
     /// arguments must already have their semantic information registered.
-    pub(super) fn call<const N: usize>(&mut self, callee: Expr, arguments: [Argument; N]) -> Expr {
+    pub(crate) fn call<const N: usize>(&mut self, callee: Expr, arguments: [Argument; N]) -> Expr {
         let arguments = self.ast.add_sub_range(arguments);
         Expr::CallExpression(
             self.add_node(|ast| ast.call_expression(DUMMY_SP, callee, None, arguments, false)),

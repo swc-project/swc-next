@@ -1,0 +1,8 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+try {
+  run();
+} catch (_unused) {
+  recover();
+}

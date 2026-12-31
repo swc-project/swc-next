@@ -1,0 +1,9 @@
+{
+  "transformer": {
+    "typescript": false,
+    "jsx": false,
+    "features": {
+      "class-static-block": true
+    }
+  }
+}

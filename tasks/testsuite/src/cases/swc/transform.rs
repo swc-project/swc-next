@@ -750,5 +750,6 @@ fn assumptions(options: Assumptions) -> JsAssumptions {
         pure_getters: Some(options.pure_getters),
         set_public_class_fields: Some(options.set_public_class_fields),
         set_spread_properties: Some(options.set_spread_properties),
+        ..Default::default()
     }
 }

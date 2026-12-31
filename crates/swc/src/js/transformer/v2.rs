@@ -4,11 +4,9 @@ use swc_next_ecma_codegen::{Comments, Options as GeneratorOptions, SourceMap, ge
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Transformer, TransformerOptions,
-    assumptions::Assumptions,
-    jsx::{JsxOptions, JsxRuntime as TransformJsxRuntime, ReactRefreshOptions},
-    normalize::Normalizer,
-    typescript::{JsxImportOptions, TypeScriptOptions},
+    Assumptions, Feature, FeatureOverrides, FeatureSet, JsxImportOptions, JsxOptions,
+    JsxRuntime as TransformJsxRuntime, ReactRefreshOptions, Transformer, TransformerOptions,
+    TypeScriptOptions, normalize::Normalizer,
 };
 
 use crate::{
@@ -25,37 +23,54 @@ pub(super) fn to_options(
     config: JsTransformerConfig,
     filename: Option<String>,
 ) -> Result<TransformerOptions, Diagnostic> {
-    let mut defaults = TransformerOptions::default();
-    if let Some(JsTarget::Query(query)) = config.target.as_ref() {
-        match query.as_str() {
-            "es2015" | "es2016" | "es2017" | "es2018" => {
-                defaults.es2019.optional_catch_binding = true;
-                defaults.es2022.static_blocks = true;
-            }
-            "es2019" | "es2020" | "es2021" => {
-                defaults.es2022.static_blocks = true;
-            }
-            _ => {}
-        }
+    let supported = match config.target {
+        None => Ok(FeatureSet::all()),
+        Some(JsTarget::Query(query)) => FeatureSet::from_query(&query),
+        Some(JsTarget::Queries(queries)) => FeatureSet::from_browserslist(&queries),
+        Some(JsTarget::Engines(engines)) => FeatureSet::from_engines(
+            engines
+                .iter()
+                .map(|(name, version)| (name.as_str(), version.as_str())),
+        ),
     }
-    if let Some(features) = config.features {
-        for (feature, enabled) in features {
-            match feature {
-                JsFeature::ClassStaticBlock => defaults.es2022.static_blocks = enabled,
-                JsFeature::OptionalCatchBinding => defaults.es2019.optional_catch_binding = enabled,
-                feature => unimplemented!("transformer v2 does not support feature `{feature:?}`"),
+    .map_err(|error| {
+        let mut diagnostic =
+            Diagnostic::error("Invalid transformer target", swc_next_ecma_ast::DUMMY_SP);
+        diagnostic.help = Some(error.to_string().into());
+        diagnostic
+    })?;
+    let mut features = FeatureOverrides::default();
+    for (feature, enabled) in config.features.into_iter().flatten() {
+        let feature = match feature {
+            JsFeature::ExponentiationOperator => Feature::Exponentiation,
+            JsFeature::AsyncToGenerator => Feature::AsyncFunctions,
+            JsFeature::AsyncGeneratorFunctions => Feature::AsyncGenerators,
+            JsFeature::ObjectRestSpread => Feature::ObjectRestSpread,
+            JsFeature::OptionalCatchBinding => Feature::OptionalCatchBinding,
+            JsFeature::ExportNamespaceFrom => Feature::ExportNamespaceFrom,
+            JsFeature::NullishCoalescingOperator => Feature::NullishCoalescing,
+            JsFeature::OptionalChaining => Feature::OptionalChaining,
+            JsFeature::LogicalAssignmentOperators => Feature::LogicalAssignment,
+            JsFeature::ClassStaticBlock => Feature::StaticBlocks,
+            JsFeature::ClassProperties => {
+                features.set(Feature::PrivateMethods, enabled);
+                Feature::ClassFields
             }
-        }
+            JsFeature::PrivatePropertyInObject => Feature::PrivateInObject,
+            JsFeature::DotallRegex => Feature::DotAllRegex,
+            JsFeature::StickyRegex => Feature::StickyRegex,
+            JsFeature::UnicodeRegex => Feature::UnicodeRegex,
+            JsFeature::UnicodeSetsRegex => Feature::UnicodeSetsRegex,
+        };
+        features.set(feature, enabled);
     }
     Ok(TransformerOptions {
+        supported,
+        features,
         filename: config.filename.or(filename),
-        assumptions: config
-            .assumptions
-            .map(Into::into)
-            .unwrap_or(defaults.assumptions),
+        assumptions: config.assumptions.map(Into::into).unwrap_or_default(),
         typescript: enabled_options(config.typescript),
         jsx: enabled_options(config.jsx),
-        ..defaults
     })
 }
 
@@ -125,31 +140,31 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
     };
 
     // ======================= Normalize =======================
-    match &transform.typescript {
-        None | Some(BoolOr::Bool(false)) => Normalizer::normalize(&mut ast),
-        _ => Normalizer::normalize_runtime(&mut ast),
-    }
-
-    // ======================= Analyze and Transform =======================
-    let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    let check_syntax = if semantic_errors {
-        SyntaxChecks::all()
-    } else {
-        SyntaxChecks::empty()
-    };
-    let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
-    output.diagnostics.extend(analyzed.diagnostics);
-    if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-        return output;
-    }
-    match to_options(transform, options.filename.clone()) {
-        Ok(transform_options) => {
-            let transformed = Transformer::transform(analyzed.semantic, transform_options);
-            output.diagnostics.extend(transformed.diagnostics);
-        }
+    let transform = match to_options(transform, options.filename.clone()) {
+        Ok(options) => options,
         Err(diagnostic) => {
             output.diagnostics.push(diagnostic);
             return output;
+        }
+    };
+    let needs_transform = Normalizer::prepare(&mut ast, &transform);
+
+    // ======================= Analyze and Transform =======================
+    let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
+    if needs_transform || semantic_errors {
+        let check_syntax = if semantic_errors {
+            SyntaxChecks::all()
+        } else {
+            SyntaxChecks::empty()
+        };
+        let analyzed = analyze(&mut ast, AnalyzeOptions { check_syntax });
+        output.diagnostics.extend(analyzed.diagnostics);
+        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+            return output;
+        }
+        if needs_transform {
+            let transformed = Transformer::transform(analyzed.semantic, transform);
+            output.diagnostics.extend(transformed.diagnostics);
         }
     }
 
@@ -239,26 +254,73 @@ impl From<JsReactRefreshConfig> for ReactRefreshOptions {
 impl From<JsAssumptions> for Assumptions {
     fn from(options: JsAssumptions) -> Self {
         let mut assumptions = Self::default();
-        assumptions.constant_super = options.constant_super.unwrap_or(assumptions.constant_super);
-        assumptions.ignore_function_length = options
-            .ignore_function_length
-            .unwrap_or(assumptions.ignore_function_length);
-        assumptions.no_document_all = options
-            .no_document_all
-            .unwrap_or(assumptions.no_document_all);
-        assumptions.object_rest_no_symbols = options
-            .object_rest_no_symbols
-            .unwrap_or(assumptions.object_rest_no_symbols);
-        assumptions.private_fields_as_properties = options
-            .private_fields_as_properties
-            .unwrap_or(assumptions.private_fields_as_properties);
-        assumptions.pure_getters = options.pure_getters.unwrap_or(assumptions.pure_getters);
-        assumptions.set_public_class_fields = options
-            .set_public_class_fields
-            .unwrap_or(assumptions.set_public_class_fields);
-        assumptions.set_spread_properties = options
-            .set_spread_properties
-            .unwrap_or(assumptions.set_spread_properties);
+        let mut set = |flag, value: Option<bool>| {
+            if let Some(enabled) = value {
+                assumptions.set(flag, enabled);
+            }
+        };
+        set(Self::ARRAY_LIKE_IS_ITERABLE, options.array_like_is_iterable);
+        set(Self::CONSTANT_REEXPORTS, options.constant_reexports);
+        set(Self::CONSTANT_SUPER, options.constant_super);
+        set(Self::ENUMERABLE_MODULE_META, options.enumerable_module_meta);
+        set(Self::IGNORE_FUNCTION_LENGTH, options.ignore_function_length);
+        set(
+            Self::IGNORE_TO_PRIMITIVE_HINT,
+            options.ignore_to_primitive_hint,
+        );
+        set(Self::ITERABLE_IS_ARRAY, options.iterable_is_array);
+        set(
+            Self::MUTABLE_TEMPLATE_OBJECT,
+            options.mutable_template_object,
+        );
+        set(Self::NO_CLASS_CALLS, options.no_class_calls);
+        set(
+            Self::NO_CLASS_PROTOTYPE_ASSIGN,
+            options.no_class_prototype_assign,
+        );
+        set(
+            Self::NO_CONSTRUCTOR_PRIMITIVE_RETURN,
+            options.no_constructor_primitive_return,
+        );
+        set(Self::NO_DOCUMENT_ALL, options.no_document_all);
+        set(
+            Self::NO_INCOMPLETE_NS_IMPORT_DETECTION,
+            options.no_incomplete_ns_import_detection,
+        );
+        set(Self::NO_NEW_ARROWS, options.no_new_arrows);
+        set(
+            Self::NO_UNINITIALIZED_PRIVATE_FIELD_ACCESS,
+            options.no_uninitialized_private_field_access,
+        );
+        set(Self::NO_UNINITIALIZED_THIS, options.no_uninitialized_this);
+        set(Self::OBJECT_REST_NO_SYMBOLS, options.object_rest_no_symbols);
+        set(
+            Self::PRIVATE_FIELDS_AS_SYMBOLS,
+            options.private_fields_as_symbols,
+        );
+        set(
+            Self::PRIVATE_FIELDS_AS_PROPERTIES,
+            options.private_fields_as_properties,
+        );
+        set(Self::PURE_GETTERS, options.pure_getters);
+        set(Self::SET_CLASS_METHODS, options.set_class_methods);
+        set(
+            Self::SET_COMPUTED_PROPERTIES,
+            options.set_computed_properties,
+        );
+        set(
+            Self::SET_PUBLIC_CLASS_FIELDS,
+            options.set_public_class_fields,
+        );
+        set(Self::SET_SPREAD_PROPERTIES, options.set_spread_properties);
+        set(
+            Self::SKIP_FOR_OF_ITERATOR_CLOSING,
+            options.skip_for_of_iterator_closing,
+        );
+        set(
+            Self::SUPER_IS_CALLABLE_CONSTRUCTOR,
+            options.super_is_callable_constructor,
+        );
         assumptions
     }
 }

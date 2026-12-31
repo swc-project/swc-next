@@ -2,23 +2,30 @@ use swc_next_ecma_ast::{Ast, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, Trave
 
 mod comments;
 mod container;
+mod expression;
 mod helpers;
+mod intern;
 mod semantic;
 mod statement_injector;
+mod uid;
 
 pub(crate) use comments::CommentState;
 pub(crate) use container::{Container, ContainerOwner, ContainerOwnerChild};
+pub(crate) use expression::AssignmentOrder;
 pub(crate) use semantic::BoundIdentifier;
 pub(crate) use statement_injector::StatementInjector;
 
-use crate::{helpers::Helpers, intern::StringInterner, uid::UidGenerator};
+pub(crate) use helpers::HelperKind;
+use helpers::Helpers;
+pub(crate) use intern::{StringId, StringInterner};
 use swc_next_ecma_semantic::{ScopeModel, SymbolFlags};
+pub(crate) use uid::{UidGenerator, write_u64_decimal};
 
 /// Configuration, caches and pending work for a single transform.
-/// Passes access state through the context's mutation APIs.
+/// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
     pub(crate) path: Vec<NodeId>,
-    pub(crate) scope_stack: Vec<ScopeId>,
+    pub(crate) scope_stack: Vec<(usize, ScopeId)>,
     pub(crate) semantic: ScopeModel<'a>,
     pub(crate) helpers: Helpers,
     pub(crate) statement_injector: StatementInjector,
@@ -66,8 +73,18 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         self.state
             .scope_stack
             .last()
-            .copied()
+            .map(|&(_, scope)| scope)
             .unwrap_or(ScopeId::ROOT)
+    }
+
+    /// Owner of the current lexical environment and the child we entered from it.
+    pub(crate) fn scope_path(&self) -> &[NodeId] {
+        let start = self
+            .state
+            .scope_stack
+            .last()
+            .map_or(0, |&(depth, _)| depth - 1);
+        &self.state.path[start..]
     }
 
     pub fn semantic(&self) -> &ScopeModel<'a> {

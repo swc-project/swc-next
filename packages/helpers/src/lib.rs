@@ -5,6 +5,9 @@ pub const MODULE: &str = "@swc-next/helpers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helper {
+    ObjectSpread,
+    ObjectSpreadProps,
+    ObjectWithoutProperties,
     ToPropertyKey,
     SetFunctionName,
 }
@@ -12,6 +15,9 @@ pub enum Helper {
 impl Helper {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::ObjectSpread => "_object_spread",
+            Self::ObjectSpreadProps => "_object_spread_props",
+            Self::ObjectWithoutProperties => "_object_without_properties",
             Self::ToPropertyKey => "_to_property_key",
             Self::SetFunctionName => "_set_function_name",
         }

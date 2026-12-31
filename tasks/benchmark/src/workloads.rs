@@ -13,12 +13,8 @@ use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
-    Transformer, TransformerOptions, TransformerReturn,
-    es2019::ES2019Options,
-    es2022::ES2022Options,
-    jsx::{JsxOptions, ReactRefreshOptions},
-    normalize::Normalizer,
-    typescript::TypeScriptOptions,
+    Feature, FeatureOverrides, JsxOptions, ReactRefreshOptions, Transformer, TransformerOptions,
+    TransformerReturn, TypeScriptOptions, normalize::Normalizer,
 };
 use swc_next_ecma_transformer_v1::{
     Transformer as TransformerV1, TransformerOptions as TransformerV1Options,
@@ -625,6 +621,9 @@ fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
     let mut ast = setup_program(source, lang);
     Normalizer::normalize_runtime(&mut ast);
     // Exercise the complete pipeline for every workload, including plain JavaScript.
+    let mut features = FeatureOverrides::default();
+    features.set(Feature::OptionalCatchBinding, true);
+    features.set(Feature::StaticBlocks, true);
     let options = TransformerOptions {
         filename: Some(filename.to_owned()),
         typescript: Some(TypeScriptOptions::default()),
@@ -635,12 +634,7 @@ fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
             refresh: Some(ReactRefreshOptions::default()),
             ..JsxOptions::default()
         }),
-        es2019: ES2019Options {
-            optional_catch_binding: true,
-        },
-        es2022: ES2022Options {
-            static_blocks: true,
-        },
+        features,
         ..TransformerOptions::default()
     };
     // Setup owns the leaked context so the binding can borrow it outside timing.

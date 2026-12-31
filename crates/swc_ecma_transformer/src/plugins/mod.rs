@@ -1,0 +1,9 @@
+pub(crate) mod class;
+pub(crate) mod exponentiation;
+pub(crate) mod logical_assignment;
+pub(crate) mod nullish_coalescing;
+pub(crate) mod object_rest_spread;
+pub(crate) mod optional_catch_binding;
+pub(crate) mod optional_chaining;
+pub(crate) mod react;
+pub(crate) mod typescript;

@@ -1,101 +1,177 @@
-/// Alternative for https://babeljs.io/docs/en/assumptions
-///
-/// All fields default to `false`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub struct Assumptions {
-    /// https://babeljs.io/docs/en/assumptions#arraylikeisiterable
-    pub array_like_is_iterable: bool,
+use bitflags::bitflags;
 
-    /// https://babeljs.io/docs/en/assumptions#constantreexports
-    pub constant_reexports: bool,
+bitflags! {
+    /// [Compiler assumptions](https://babeljs.io/docs/en/assumptions) shared by all plug-ins.
+    ///
+    /// `default()` uses the Babel 8 plug-in defaults. Use `empty()` to make
+    /// no assumptions. `all()` is the complete mask and includes incompatible choices.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Assumptions: u32 {
+        /// Array-like values without an iterator can be read by index.
+        ///
+        /// [`arrayLikeIsIterable`](https://babeljs.io/docs/en/assumptions#arraylikeisiterable)
+        const ARRAY_LIKE_IS_ITERABLE = 1 << 0;
 
-    /// https://babeljs.io/docs/en/assumptions#constantsuper
-    pub constant_super: bool,
+        /// Re-exported bindings keep their initial values.
+        ///
+        /// [`constantReexports`](https://babeljs.io/docs/en/assumptions#constantreexports)
+        const CONSTANT_REEXPORTS = 1 << 1;
 
-    /// https://babeljs.io/docs/en/assumptions#enumerablemodulemeta
-    pub enumerable_module_meta: bool,
+        /// Class and object prototype chains are stable.
+        ///
+        /// [`constantSuper`](https://babeljs.io/docs/en/assumptions#constantsuper)
+        const CONSTANT_SUPER = 1 << 2;
 
-    /// https://babeljs.io/docs/en/assumptions#ignorefunctionlength
-    pub ignore_function_length: bool,
+        /// The module marker can be enumerable.
+        ///
+        /// [`enumerableModuleMeta`](https://babeljs.io/docs/en/assumptions#enumerablemodulemeta)
+        const ENUMERABLE_MODULE_META = 1 << 3;
 
-    pub ignore_function_name: bool,
+        /// Callers do not observe the declared arity of functions.
+        ///
+        /// [`ignoreFunctionLength`](https://babeljs.io/docs/en/assumptions#ignorefunctionlength)
+        const IGNORE_FUNCTION_LENGTH = 1 << 4;
 
-    /// https://babeljs.io/docs/en/assumptions#ignoretoprimitivehint
-    pub ignore_to_primitive_hint: bool,
+        /// Primitive coercion is independent of the requested hint.
+        ///
+        /// [`ignoreToPrimitiveHint`](https://babeljs.io/docs/en/assumptions#ignoretoprimitivehint)
+        const IGNORE_TO_PRIMITIVE_HINT = 1 << 5;
 
-    /// https://babeljs.io/docs/en/assumptions#iterableisarray
-    pub iterable_is_array: bool,
+        /// Iterated values have array semantics.
+        ///
+        /// [`iterableIsArray`](https://babeljs.io/docs/en/assumptions#iterableisarray)
+        const ITERABLE_IS_ARRAY = 1 << 6;
 
-    /// https://babeljs.io/docs/en/assumptions#mutabletemplateobject
-    pub mutable_template_object: bool,
+        /// Template objects can be passed to tags without freezing them.
+        ///
+        /// [`mutableTemplateObject`](https://babeljs.io/docs/en/assumptions#mutabletemplateobject)
+        const MUTABLE_TEMPLATE_OBJECT = 1 << 7;
 
-    /// https://babeljs.io/docs/en/assumptions#noclasscalls
-    pub no_class_calls: bool,
+        /// Classes are only invoked with new.
+        ///
+        /// [`noClassCalls`](https://babeljs.io/docs/en/assumptions#noclasscalls)
+        const NO_CLASS_CALLS = 1 << 8;
 
-    /// https://babeljs.io/docs/en/assumptions#nodocumentall
-    pub no_document_all: bool,
+        /// The prototype property of a class is never reassigned.
+        ///
+        /// [`noClassPrototypeAssign`](https://babeljs.io/docs/en/assumptions#noclassprototypeassign)
+        const NO_CLASS_PROTOTYPE_ASSIGN = 1 << 9;
 
-    /// https://babeljs.io/docs/en/assumptions#noincompletensimportdetection
-    pub no_incomplete_ns_import_detection: bool,
+        /// Derived constructors never return non-undefined primitives.
+        ///
+        /// [`noConstructorPrimitiveReturn`](https://babeljs.io/docs/en/assumptions#noconstructorprimitivereturn)
+        const NO_CONSTRUCTOR_PRIMITIVE_RETURN = 1 << 10;
 
-    /// https://babeljs.io/docs/en/assumptions#nonewarrows
-    pub no_new_arrows: bool,
+        /// Loose null comparisons identify exactly null and undefined.
+        ///
+        /// [`noDocumentAll`](https://babeljs.io/docs/en/assumptions#nodocumentall)
+        const NO_DOCUMENT_ALL = 1 << 11;
 
-    /// https://babeljs.io/docs/en/assumptions#objectrestnosymbols
-    pub object_rest_no_symbols: bool,
+        /// Importers never inspect a partially initialized module namespace.
+        ///
+        /// [`noIncompleteNsImportDetection`](https://babeljs.io/docs/en/assumptions#noincompletensimportdetection)
+        const NO_INCOMPLETE_NS_IMPORT_DETECTION = 1 << 12;
 
-    /// https://babeljs.io/docs/en/assumptions#privatefieldsasproperties
-    pub private_fields_as_properties: bool,
+        /// Arrow functions are never called as constructors.
+        ///
+        /// [`noNewArrows`](https://babeljs.io/docs/en/assumptions#nonewarrows)
+        const NO_NEW_ARROWS = 1 << 13;
 
-    /// https://babeljs.io/docs/en/assumptions#puregetters
-    pub pure_getters: bool,
+        /// Private fields are always accessed after initialization.
+        ///
+        /// [`noUninitializedPrivateFieldAccess`](https://babeljs.io/docs/en/assumptions#nouninitializedprivatefieldaccess)
+        const NO_UNINITIALIZED_PRIVATE_FIELD_ACCESS = 1 << 14;
 
-    /// https://babeljs.io/docs/en/assumptions#setclassmethods
-    pub set_class_methods: bool,
+        /// Derived constructors only access this after calling super.
+        ///
+        /// [`noUninitializedThis`](https://babeljs.io/docs/en/assumptions#nouninitializedthis)
+        const NO_UNINITIALIZED_THIS = 1 << 15;
 
-    /// https://babeljs.io/docs/en/assumptions#setcomputedproperties
-    pub set_computed_properties: bool,
+        /// Object rest can omit enumerable symbol keys.
+        ///
+        /// [`objectRestNoSymbols`](https://babeljs.io/docs/en/assumptions#objectrestnosymbols)
+        const OBJECT_REST_NO_SYMBOLS = 1 << 16;
 
-    /// https://babeljs.io/docs/en/assumptions#setpublicclassfields
-    pub set_public_class_fields: bool,
+        /// Store private fields using symbols instead of string keys.
+        ///
+        /// [`privateFieldsAsSymbols`](https://babeljs.io/docs/en/assumptions#privatefieldsassymbols)
+        const PRIVATE_FIELDS_AS_SYMBOLS = 1 << 17;
 
-    /// https://babeljs.io/docs/en/assumptions#setspreadproperties
-    pub set_spread_properties: bool,
+        /// Store private fields using generated string keys.
+        ///
+        /// [`privateFieldsAsProperties`](https://babeljs.io/docs/en/assumptions#privatefieldsasproperties)
+        const PRIVATE_FIELDS_AS_PROPERTIES = 1 << 18;
 
-    /// https://babeljs.io/docs/en/assumptions#skipforofiteratorclosing
-    pub skip_for_of_iterator_closing: bool,
+        /// Reading a property more than once has no observable side effects.
+        ///
+        /// [`pureGetters`](https://babeljs.io/docs/en/assumptions#puregetters)
+        const PURE_GETTERS = 1 << 19;
 
-    /// https://babeljs.io/docs/en/assumptions#superiscallableconstructor
-    pub super_is_callable_constructor: bool,
+        /// Class methods can be installed by assignment.
+        ///
+        /// [`setClassMethods`](https://babeljs.io/docs/en/assumptions#setclassmethods)
+        const SET_CLASS_METHODS = 1 << 20;
+
+        /// Computed object properties can be created by assignment.
+        ///
+        /// [`setComputedProperties`](https://babeljs.io/docs/en/assumptions#setcomputedproperties)
+        const SET_COMPUTED_PROPERTIES = 1 << 21;
+
+        /// Writing a field by assignment cannot invoke an inherited setter.
+        ///
+        /// [`setPublicClassFields`](https://babeljs.io/docs/en/assumptions#setpublicclassfields)
+        const SET_PUBLIC_CLASS_FIELDS = 1 << 22;
+
+        /// Object spread can use assignment to copy properties.
+        ///
+        /// [`setSpreadProperties`](https://babeljs.io/docs/en/assumptions#setspreadproperties)
+        const SET_SPREAD_PROPERTIES = 1 << 23;
+
+        /// Closing an unfinished iterator has no observable effect.
+        ///
+        /// [`skipForOfIteratorClosing`](https://babeljs.io/docs/en/assumptions#skipforofiteratorclosing)
+        const SKIP_FOR_OF_ITERATOR_CLOSING = 1 << 24;
+
+        /// Base constructors accept ordinary calls with an explicit receiver.
+        ///
+        /// [`superIsCallableConstructor`](https://babeljs.io/docs/en/assumptions#superiscallableconstructor)
+        const SUPER_IS_CALLABLE_CONSTRUCTOR = 1 << 25;
+    }
 }
 
-#[allow(deprecated)]
+impl Default for Assumptions {
+    fn default() -> Self {
+        // The arrow, parameter and async transforms use this fallback when
+        // no explicit assumption is supplied.
+        Self::NO_NEW_ARROWS
+    }
+}
+
 impl Assumptions {
-    pub fn all() -> Self {
-        Self {
-            array_like_is_iterable: true,
-            constant_reexports: true,
-            constant_super: true,
-            enumerable_module_meta: true,
-            ignore_function_length: true,
-            ignore_function_name: true,
-            ignore_to_primitive_hint: true,
-            iterable_is_array: true,
-            mutable_template_object: true,
-            no_class_calls: true,
-            no_document_all: true,
-            no_incomplete_ns_import_detection: true,
-            no_new_arrows: true,
-            object_rest_no_symbols: true,
-            private_fields_as_properties: true,
-            pure_getters: true,
-            set_class_methods: true,
-            set_computed_properties: true,
-            set_public_class_fields: true,
-            set_spread_properties: true,
-            skip_for_of_iterator_closing: true,
-            super_is_callable_constructor: true,
-        }
+    /// Apply the [loose preset](https://babeljs.io/docs/assumptions#migrating-from-babelpreset-envs-loose-and-spec-modes)
+    /// from the Babel 8 migration guide.
+    ///
+    /// This can change observable behavior. For example, object rest omits
+    /// symbol keys. Use `set` to override individual flags.
+    pub fn loose() -> Self {
+        Self::default()
+            | Self::ARRAY_LIKE_IS_ITERABLE
+            | Self::CONSTANT_REEXPORTS
+            | Self::IGNORE_FUNCTION_LENGTH
+            | Self::IGNORE_TO_PRIMITIVE_HINT
+            | Self::MUTABLE_TEMPLATE_OBJECT
+            | Self::NO_CLASS_CALLS
+            | Self::NO_CLASS_PROTOTYPE_ASSIGN
+            | Self::NO_CONSTRUCTOR_PRIMITIVE_RETURN
+            | Self::NO_DOCUMENT_ALL
+            | Self::OBJECT_REST_NO_SYMBOLS
+            | Self::PRIVATE_FIELDS_AS_PROPERTIES
+            | Self::PURE_GETTERS
+            | Self::SET_CLASS_METHODS
+            | Self::SET_COMPUTED_PROPERTIES
+            | Self::SET_PUBLIC_CLASS_FIELDS
+            | Self::SET_SPREAD_PROPERTIES
+            | Self::SKIP_FOR_OF_ITERATOR_CLOSING
+            | Self::SUPER_IS_CALLABLE_CONSTRUCTOR
     }
 }

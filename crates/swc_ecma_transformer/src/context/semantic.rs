@@ -8,7 +8,7 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use crate::{context::TransformCtx, uid::UidGenerator};
+use super::{TransformCtx, UidGenerator};
 
 /// A generated binding keeps its declaration and symbol together
 #[derive(Clone, Copy)]

@@ -5,21 +5,21 @@ static blocks. See the [transformer API](src/lib.rs) for options.
 
 ## Usage
 
-Transform and print a file from the workspace root:
+Run an [example](examples) from the workspace root. Pass a file after `--`
+to replace the sample. Code goes to stdout and diagnostics go to stderr.
 
 ```sh
-cargo run -p swc_next_ecma_transformer --example transformer -- input.ts
+cargo run --example logical_assignment
+cargo run --example logical_assignment -- input.js > output.js
 ```
 
-The example lowers TypeScript and class static blocks while preserving JSX.
+Examples isolate one transform. [Logical assignment](examples/logical_assignment)
+lowers `??=` and leaves the resulting `??` intact.
 
 ## Testing
 
 ```sh
-cargo test -p swc_next_ecma_transformer --locked
+cargo test --locked -p swc_next_ecma_transformer
 ```
 
-Local code-output regressions use [compile tests](tests/README.md) with
-`JsTransformApiOptions` JSON.
-
-For Babel, TypeScript, and SWC fixture coverage, see [conformance testing](../../tasks/testsuite/README.md).
+See [local tests](tests/README.md) and [conformance suites](../../tasks/testsuite/README.md).

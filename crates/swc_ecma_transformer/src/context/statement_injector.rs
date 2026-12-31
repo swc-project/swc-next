@@ -49,9 +49,8 @@ impl TransformCtx<'_, '_> {
             .vars
             .entry(container_id)
             .or_default();
-        if !vars.contains(&var) {
-            vars.push(var);
-        }
+        // Every generated declaration has a fresh binding.
+        vars.push(var);
     }
 
     /// Flushes statements queued for `container_id`. Most containers have

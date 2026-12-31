@@ -1,0 +1,5 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var _obj, _key;
+(_obj = values)[_key = key()] = Math.pow(_obj[_key], power());
