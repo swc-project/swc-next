@@ -2,10 +2,10 @@
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
-    CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, Function,
-    FunctionBody, GetSpan, LogicalOperator, NodeId, NodeKindData, ObjectProperty, Program,
-    StaticBlock, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
-    TsModuleBlock,
+    CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, ForInStatement,
+    ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan, LogicalOperator, NodeId,
+    NodeKindData, ObjectPattern, ObjectProperty, Program, StaticBlock, SwitchCase, TraverseAction,
+    TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock, VariableDeclaration,
 };
 
 use crate::{
@@ -22,6 +22,7 @@ type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 pub(crate) struct Driver<'o, 'a> {
     options: &'o TransformerOptions,
     static_blocks: StaticBlocks,
+    rest: object_rest_spread::Rest,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
     #[cfg(test)]
@@ -35,6 +36,7 @@ impl<'o, 'a> Driver<'o, 'a> {
         Self {
             options,
             static_blocks: StaticBlocks::default(),
+            rest: object_rest_spread::Rest::new(options.assumptions),
             react: None,
             typescript: None,
             #[cfg(test)]
@@ -115,6 +117,89 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         }
         let popped = ctx.state.path.pop();
         debug_assert_eq!(popped, Some(node));
+    }
+
+    fn exit_object_pattern(
+        &mut self,
+        node: ObjectPattern,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ObjectPattern> {
+        if self.options.should_lower(Feature::ObjectRestSpread) {
+            self.rest.exit_object_pattern(node, &TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_variable_declaration(
+        &mut self,
+        node: VariableDeclaration,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<VariableDeclaration> {
+        if self.options.should_lower(Feature::ObjectRestSpread) {
+            self.rest
+                .exit_variable_declaration(node, &mut TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_formal_parameters(
+        &mut self,
+        node: FormalParameters,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<FormalParameters> {
+        if self.options.should_lower(Feature::ObjectRestSpread) {
+            self.rest
+                .exit_formal_parameters(node, &mut TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_catch_clause(
+        &mut self,
+        node: CatchClause,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<CatchClause> {
+        if self.options.should_lower(Feature::ObjectRestSpread) {
+            self.rest
+                .exit_catch_clause(node, &mut TransformCtx::new(ctx));
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_for_of_statement(
+        &mut self,
+        node: ForOfStatement,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ForOfStatement> {
+        if self.options.should_lower(Feature::ObjectRestSpread)
+            && let Some((left, body)) = self.rest.exit_loop(
+                node.left(ctx.ast),
+                node.body(ctx.ast),
+                &mut TransformCtx::new(ctx),
+            )
+        {
+            node.set_left(ctx.ast, left);
+            node.set_body(ctx.ast, body);
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_for_in_statement(
+        &mut self,
+        node: ForInStatement,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ForInStatement> {
+        if self.options.should_lower(Feature::ObjectRestSpread)
+            && let Some((left, body)) = self.rest.exit_loop(
+                node.left(ctx.ast),
+                node.body(ctx.ast),
+                &mut TransformCtx::new(ctx),
+            )
+        {
+            node.set_left(ctx.ast, left);
+            node.set_body(ctx.ast, body);
+        }
+        TraverseAction::Continue
     }
 
     fn exit_function(
@@ -255,6 +340,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                 | AssignmentOperator::NullishAssign => {
                     self.options.should_lower(Feature::LogicalAssignment)
                 }
+                AssignmentOperator::Assign => {
+                    self.options.should_lower(Feature::ObjectRestSpread)
+                        && !expr.left(ctx.ast).is_simple_assignment_target(ctx.ast)
+                        && ctx.needs_local_temps()
+                        && object_rest_spread::assignment_has_rest(expr, ctx.ast)
+                }
                 AssignmentOperator::ExponentAssign => {
                     self.options.should_lower(Feature::Exponentiation)
                 }
@@ -294,6 +385,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(assignment) = result.as_assignment_expression(ctx.ast)
             && self.options.should_lower(Feature::LogicalAssignment)
             && let Some(lowered) = logical_assignment::lower(assignment, &mut ctx)
+        {
+            result = lowered;
+        }
+        if let Some(assignment) = result.as_assignment_expression(ctx.ast)
+            && self.options.should_lower(Feature::ObjectRestSpread)
+            && let Some(lowered) = self.rest.assignment(assignment, &mut ctx)
         {
             result = lowered;
         }

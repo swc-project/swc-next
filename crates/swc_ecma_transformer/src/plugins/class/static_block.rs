@@ -530,46 +530,6 @@ fn inferred_name(
     None
 }
 
-fn property_key_name(key: PropertyKey, ctx: &mut TransformCtx<'_, '_>) -> Option<InferredName> {
-    if let Some(literal) = key
-        .as_expr(ctx.ast())
-        .and_then(|expr| expr.as_string_literal(ctx.ast()))
-    {
-        return Some(InferredName::String(literal.value(ctx.ast())));
-    }
-    if let Some(identifier) = key.as_identifier_name(ctx.ast()) {
-        return Some(InferredName::String(identifier.name(ctx.ast()).into()));
-    }
-    if let Some(private) = key
-        .as_expr(ctx.ast())
-        .and_then(|expr| expr.as_private_identifier(ctx.ast()))
-    {
-        let name = format!("#{}", ctx.ast().get_utf8(private.name(ctx.ast())));
-        return Some(InferredName::String(ctx.ast.add_wtf8(name.as_str().into())));
-    }
-    if let Some(number) = key
-        .as_expr(ctx.ast())
-        .and_then(|expr| expr.as_numeric_literal(ctx.ast()))
-    {
-        let value = zmij_ecma::Buffer::new()
-            .format(number.value(ctx.ast()))
-            .to_owned();
-        return Some(InferredName::String(
-            ctx.ast.add_wtf8(value.as_str().into()),
-        ));
-    }
-    if let Some(bigint) = key
-        .as_expr(ctx.ast())
-        .and_then(|expr| expr.as_big_int_literal(ctx.ast()))
-    {
-        let value = bigint.value(ctx.ast())?.to_str_radix(10);
-        return Some(InferredName::String(
-            ctx.ast.add_wtf8(value.as_str().into()),
-        ));
-    }
-    None
-}
-
 fn assignment_target_name(target: AssignmentTarget, ast: &Ast<'_>) -> Option<InferredName> {
     let target = target.as_simple_assignment_target(ast)?;
     target
@@ -596,7 +556,7 @@ fn inferred_property_key_name(
     key_scope: ScopeId,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Option<InferredName> {
-    property_key_name(key, ctx).or_else(|| {
+    ctx.static_key(key).map(InferredName::String).or_else(|| {
         computed
             .then(|| key.as_expr(ctx.ast()))
             .flatten()

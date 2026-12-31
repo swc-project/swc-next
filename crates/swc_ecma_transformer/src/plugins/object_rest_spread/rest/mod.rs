@@ -1,0 +1,189 @@
+//! Discover object rest from the actual pattern nodes. Mark only the path
+//! back to the binding or assignment root. Sibling rests share that path.
+use rustc_hash::FxHashSet;
+use swc_next_ecma_ast::{
+    AssignmentExpression, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
+    BindingPattern, BindingPatternData, DUMMY_SP, Expr, GetSpan, NodeId, NodeKindData,
+    ObjectPattern, SimpleAssignmentTarget, VariableDeclaration,
+};
+
+use crate::{Assumptions, context::TransformCtx};
+use lower::Lowerer;
+
+mod lower;
+mod parameters;
+mod statements;
+
+pub(crate) struct Rest {
+    patterns: FxHashSet<NodeId>,
+    no_symbols: bool,
+}
+
+impl Rest {
+    pub(crate) fn new(assumptions: Assumptions) -> Self {
+        Self {
+            patterns: FxHashSet::default(),
+            no_symbols: assumptions.contains(Assumptions::OBJECT_REST_NO_SYMBOLS),
+        }
+    }
+
+    pub(crate) fn exit_object_pattern(&mut self, node: ObjectPattern, ctx: &TransformCtx<'_, '_>) {
+        if node.rest(ctx.ast).is_none() {
+            return;
+        }
+        for id in ctx.ancestors() {
+            match ctx.ast.kind_data(id) {
+                NodeKindData::BindingProperty(_) => continue,
+                NodeKindData::ObjectPattern(_)
+                | NodeKindData::ArrayPattern(_)
+                | NodeKindData::BindingRestElement(_)
+                | NodeKindData::AssignmentPattern(_) => {
+                    if !self.patterns.insert(id) {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    fn contains(&self, pattern: BindingPattern) -> bool {
+        self.patterns.contains(&pattern.node_id())
+    }
+
+    pub(crate) fn exit_variable_declaration(
+        &self,
+        node: VariableDeclaration,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) {
+        if self.patterns.is_empty() {
+            return;
+        }
+        let declarators = node.declarators(ctx.ast);
+        let Some(first) = declarators.iter().position(|slot| {
+            let decl = ctx.ast.get_node_in_sub_range(slot);
+            decl.init(ctx.ast).is_some() && self.contains(decl.id(ctx.ast))
+        }) else {
+            return;
+        };
+        if let Some(parent) = ctx.parent()
+            && let NodeKindData::ExportNamedDeclaration(export) = ctx.ast.kind_data(parent)
+        {
+            ctx.separate_variable_export(export, node);
+        }
+        let mut lowered = Vec::with_capacity(declarators.len() + 2);
+        lowered.extend(
+            declarators
+                .iter()
+                .take(first)
+                .map(|slot| ctx.ast.get_node_in_sub_range(slot)),
+        );
+        for slot in declarators.iter().skip(first) {
+            let decl = ctx.ast.get_node_in_sub_range(slot);
+            let pattern = decl.id(ctx.ast);
+            if let Some(init) = decl.init(ctx.ast)
+                && self.contains(pattern)
+            {
+                let mut lowerer =
+                    Lowerer::declarations(ctx, self, node.kind(ctx.ast), &mut lowered);
+                lowerer.declare(pattern, init);
+            } else {
+                lowered.push(decl);
+            }
+        }
+        let lowered = ctx.ast.add_sub_range(lowered);
+        node.set_declarators(ctx.ast, lowered);
+    }
+
+    pub(crate) fn assignment(
+        &self,
+        expr: AssignmentExpression,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) -> Option<Expr> {
+        if self.patterns.is_empty() || expr.operator(ctx.ast) != AssignmentOperator::Assign {
+            return None;
+        }
+        let pattern = target_pattern(expr.left(ctx.ast), ctx.ast)?;
+        if !self.contains(pattern) {
+            return None;
+        }
+        let init = expr.right(ctx.ast);
+        let mut effects = Vec::new();
+        let mut lowerer = Lowerer::assignments(ctx, self, &mut effects);
+        let source = lowerer.capture(init);
+        lowerer.unpack(pattern, source);
+        // A destructuring assignment evaluates to the original RHS, including
+        // when a getter or target changed the binding that initially held it.
+        effects.push(source.read(ctx));
+        let effects = ctx.ast.add_sub_range(effects);
+        Some(ctx.add_node(|ast| ast.expr_sequence_expression(expr.span(ast), effects)))
+    }
+}
+
+fn target_pattern(target: AssignmentTarget, ast: &Ast<'_>) -> Option<BindingPattern> {
+    match ast.assignment_target_data(target) {
+        AssignmentTargetData::SimpleAssignmentTarget(_) => None,
+        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+            Some(BindingPattern::ObjectPattern(pattern))
+        }
+        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+            Some(BindingPattern::ArrayPattern(pattern))
+        }
+    }
+}
+
+fn assignment_target(pattern: BindingPattern, ctx: &mut TransformCtx<'_, '_>) -> AssignmentTarget {
+    match ctx.ast.binding_pattern_data(pattern) {
+        BindingPatternData::SimpleAssignmentTarget(target) => {
+            AssignmentTarget::SimpleAssignmentTarget(target)
+        }
+        BindingPatternData::ObjectPattern(pattern) => {
+            AssignmentTarget::ObjectAssignmentTarget(pattern)
+        }
+        BindingPatternData::ArrayPattern(pattern) => {
+            AssignmentTarget::ArrayAssignmentTarget(pattern)
+        }
+        BindingPatternData::BindingIdentifier(id) => {
+            let name = id.name(ctx.ast);
+            let reference = ctx.ast.identifier_reference(DUMMY_SP, name);
+            let symbol = ctx.semantic().symbol_of(id.node_id());
+            ctx.register_reference(
+                ctx.current_scope(),
+                reference,
+                symbol,
+                swc_next_ecma_semantic::ReferenceFlags::default().write_only(),
+            );
+            AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::IdentifierReference(
+                reference,
+            ))
+        }
+        _ => unreachable!("defaults and rest elements stay inside their enclosing pattern"),
+    }
+}
+
+/// Parameter and field initializers may need an isolated temporary scope
+/// before descent. Inspect only the pattern, never its keys or defaults.
+pub(crate) fn assignment_has_rest(expr: AssignmentExpression, ast: &Ast<'_>) -> bool {
+    fn contains(pattern: BindingPattern, ast: &Ast<'_>) -> bool {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::ObjectPattern(object) => {
+                object.rest(ast).is_some()
+                    || object
+                        .properties(ast)
+                        .iter()
+                        .any(|slot| contains(ast.get_node_in_sub_range(slot).value(ast), ast))
+            }
+            BindingPatternData::ArrayPattern(array) => {
+                array.elements(ast).iter().any(|slot| {
+                    ast.get_node_in_sub_range(slot)
+                        .is_some_and(|item| contains(item, ast))
+                }) || array
+                    .rest(ast)
+                    .is_some_and(|rest| contains(rest.argument(ast), ast))
+            }
+            BindingPatternData::AssignmentPattern(default) => contains(default.left(ast), ast),
+            _ => false,
+        }
+    }
+    target_pattern(expr.left(ast), ast).is_some_and(|pattern| contains(pattern, ast))
+}

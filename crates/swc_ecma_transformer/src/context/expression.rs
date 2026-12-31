@@ -1,9 +1,9 @@
 //! Shared expression operations for short-circuiting and compound assignments.
 use swc_next_ecma_ast::{
-    ArrowFunctionBody, AssignmentExpression, AssignmentOperator, AssignmentTarget, BinaryOperator,
-    CloneIn, DUMMY_SP, Expr, ExprData, FormalParameterKind, GetSpan, IdentifierReference,
-    LogicalOperator, NodeKindData, PropertyKey, SimpleAssignmentTarget, Span, SubRange,
-    UnaryOperator,
+    ArrowFunctionBody, AssignmentExpression, AssignmentOperator, AssignmentTarget, AstWtf8,
+    BinaryOperator, CloneIn, DUMMY_SP, Expr, ExprData, FormalParameterKind, GetSpan,
+    IdentifierReference, LogicalOperator, NodeKindData, PropertyKey, SimpleAssignmentTarget, Span,
+    SubRange, UnaryOperator,
 };
 use swc_next_ecma_semantic::{
     ReferenceFlags,
@@ -47,6 +47,28 @@ impl TransformCtx<'_, '_> {
             let zero = ast.expr_numeric_literal(DUMMY_SP, 0.0, None);
             ast.expr_unary_expression(DUMMY_SP, zero, UnaryOperator::Void)
         })
+    }
+
+    /// The string used by ToPropertyKey when no expression needs evaluation.
+    pub(crate) fn static_key(&mut self, key: PropertyKey) -> Option<AstWtf8> {
+        if let Some(id) = key.as_identifier_name(self.ast) {
+            return Some(id.name(self.ast).into());
+        }
+        let value = key.as_expr(self.ast)?;
+        let text = match self.ast.expr_data(value) {
+            ExprData::StringLiteral(literal) => return Some(literal.value(self.ast)),
+            ExprData::NumericLiteral(number) => {
+                return Some(
+                    self.ast
+                        .add_utf8(zmij_ecma::Buffer::new().format(number.value(self.ast)))
+                        .into(),
+                );
+            }
+            ExprData::BigIntLiteral(number) => number.value(self.ast)?.to_str_radix(10),
+            ExprData::PrivateIdentifier(id) => format!("#{}", self.ast.get_utf8(id.name(self.ast))),
+            _ => return None,
+        };
+        Some(self.ast.add_utf8(&text).into())
     }
 
     pub(crate) fn member(&mut self, object: Expr, name: &str) -> Expr {

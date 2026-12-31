@@ -251,3 +251,111 @@ fn jsx_runtime_imports() {
     assert!(output.contains("import.meta.h("));
     assert!(!output.contains("import React"));
 }
+
+#[test]
+fn object_rest() {
+    let input = r#"
+        const before = Symbol("before"), after = Symbol("after");
+        const key = { [Symbol.toPrimitive](hint) { console.log("convert", hint); return before; } };
+        let source = {get a() { console.log("a"); source = null; }, [before]: 2, [after]: 3, x: 4};
+        const {a = (console.log("default"), 1), [key]: b, ...rest} = source;
+        console.log(a, b, rest.x, rest[before], rest[after]);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "let obj = {a: 1, b: 2}, a; const old = obj; console.log(({a, ...obj} = obj) === old, a, obj)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "try { const {...copy} = null; } catch (e) { console.log(e.name) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input =
+        "const {2: two, 'a': alias, ...rest} = {2: 1, a: 2, b: 3}; console.log(two, alias, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "const {...copy} = {[Symbol()]: 1}; console.log(Reflect.ownKeys(copy).length)";
+    let options = json!({"target":"es2015","assumptions":{"objectRestNoSymbols":true}});
+    let output = transform(input, options);
+    assert_eq!(execute(&output), "0\n");
+
+    let input = "export const {x, ...rest} = {x: 1, y: 2}; console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("export { x, rest }"));
+}
+
+#[test]
+fn nested_object_rest() {
+    let input = r#"
+        function* items() {
+            try {
+                yield { get a() { console.log("a"); return 1 }, b: 2 };
+                console.log("next");
+                yield 3;
+                console.log("unused");
+                yield 4;
+            } finally { console.log("close"); }
+        }
+        const [{a, ...rest}, next] = items();
+        console.log(a, rest, next);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = r#"
+        const input = {get a() {console.log("a")}, get b() {console.log("b"); return 3}, c: 4};
+        const {a: {x, ...y} = { x: 1, get data() {console.log("data"); return 2} }, b, ...z} = input;
+        console.log(x, y, b, z);"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "const [{x, ...a}, y = a.n, { ...z }] = [{x: 1, n: 2}, undefined, {k: 3}]; console.log(x, a, y, z)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...a"));
+    assert!(!output.contains("...z"));
+
+    let input = "const list = [{a: 1, b: 2}]; let obj = {}; ([{a: obj.x, ...obj.y}] = list); console.log(obj)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...obj"));
+
+    let input = "const [{a, ...rest} = {a: 1, b: 2}, y = rest.b] = []; console.log(a, rest, y)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = "const [first, ...{0: x, ...rest}] = [1, 2, 3]; console.log(first, x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = "let a, rest; const read = (value = ({a, ...rest} = {a: 1, b: 2})) => [value, a, rest]; console.log(read())";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+}
+
+#[test]
+fn object_rest_bindings() {
+    let input = "const read = ({x, ...rest}, y = rest.y) => [x, rest, y]; console.log(read.length, read({x: 1, y: 2}))";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input =
+        "function f({a, ...rest} = {a: 2, b: 3}) { return [a, rest] } console.log(f.length, f())";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("...rest"));
+
+    let input = "try { throw { x: 1, y: 2 } } catch ({x, ...rest}) { console.log(x, rest) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "for (const {a, ...rest} of [{a: 1, b: 2}]) { const a = 3; console.log(a, rest) }";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "let x, rest; for ({x, ...rest} of [{x: 1, y: 2}]) console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+
+    let input = "for (const {0: x, ...rest} in {abc: null}) console.log(x, rest)";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("..."));
+}

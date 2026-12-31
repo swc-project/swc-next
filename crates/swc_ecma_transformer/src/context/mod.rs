@@ -2,6 +2,7 @@ use swc_next_ecma_ast::{
     Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, TraverseMutCtx,
 };
 
+mod bindings;
 mod comments;
 mod container;
 mod expression;
@@ -15,7 +16,7 @@ pub(crate) use comments::CommentState;
 pub(crate) use container::{Container, ContainerOwner, ContainerOwnerChild};
 pub(crate) use expression::AssignmentOrder;
 pub(crate) use semantic::BoundIdentifier;
-pub(crate) use statement_injector::StatementInjector;
+pub(crate) use statement_injector::{Anchor, StatementInjector};
 
 pub(crate) use helpers::HelperKind;
 use helpers::Helpers;

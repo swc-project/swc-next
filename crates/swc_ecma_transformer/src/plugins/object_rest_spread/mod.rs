@@ -4,6 +4,10 @@
 #![doc = include_str!("../../../examples/object_rest_spread/input.js")]
 //! ```
 
+mod rest;
+
+pub(crate) use rest::{Rest, assignment_has_rest};
+
 use swc_next_ecma_ast::{
     Argument, DUMMY_SP, Expr, GetSpan, ObjectExpression, ObjectPropertyKind,
     ObjectPropertyKindData, Span,
