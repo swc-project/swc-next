@@ -806,8 +806,77 @@ fn export_namespace_from() {
 }
 
 #[test]
+fn regexp_dot_all() {
+    let input = r#"console.log(/^.$/su.test("💡"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /^\.[.].$/s; console.log(re.test("..\n"), re.test("ab\n"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /^.(?s:.(?-s:.).).$/; console.log(re.test("a\nb\nc"), re.test("a\n\n\nc"), re.test("\n\nb\nc"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("(?s"));
+    assert!(!output.contains("(?-s"));
+
+    let input = r#"const re = /^.(?-s:.(?s-:.).).$/s; console.log(re.test("\na\nb\n"), re.test("\n\n\nb\n"))"#;
+    let output = equivalent(input, "es2024");
+    assert!(output.contains("$/s"));
+    assert!(!output.contains("(?-s"));
+
+    let output = transform(input, json!({"features":{"dotall-regex":true}}));
+    assert!(output.contains("(?-s"));
+    assert_eq!(execute(&output), execute(input));
+
+    let input = r#"console.log(/^[[x].].$/sv.test(".\n"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+    assert!(output.contains(r#""v""#));
+
+    let input = r#"const re = /(?-s:.)a$/su; console.log(re.test("💡a"), re.test("\na"))"#;
+    let output = equivalent(input, "es2024");
+    assert!(!output.contains("new RegExp("));
+}
+
+#[test]
+fn regexp_modifiers() {
+    let input = r#"console.log(/(?ims:^a.)/s.test("A\n"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(?m:^a)$/; console.log(re.test("\na"), re.test("\na\n"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("(?<="));
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /^x|(?m:^a$)/; console.log(re.test("\nx"), re.test("\ra\u2029"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+
+    let output = transform(input, json!({"target":"es2018"}));
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(?i:ks)(?-i:X)/u; console.log(re.test("KſX"), re.test("Kſx"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(?-i:a)b/i; console.log(re.test("aB"), re.test("Ab"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(?i:[a-z0-9_]+)X/u; console.log(re.test("KſX"), re.test("A1_X"), re.test("ax"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(a)(?i:\1)/; console.log(re.test("aA"), re.test("Aa"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+}
+
+#[test]
 fn regexp() {
-    let input = r#"const RegExp = null, globalThis = {}; console.log(/a.b/s.test("a\nb"))"#;
+    let input = r#"const RegExp = null, globalThis = {}; console.log(/a(?<x>.)b/s.test("a\nb"))"#;
     let output = equivalent(input, "es2015");
     assert!(output.contains(".RegExp("));
 

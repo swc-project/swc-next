@@ -94,7 +94,8 @@ fn resolve_env(
                 | JsFeature::BigInt
                 | JsFeature::NestedRestBinding
                 | JsFeature::TemplateLiteralRevision
-                | JsFeature::ExplicitResourceManagement => {
+                | JsFeature::ExplicitResourceManagement
+                | JsFeature::RegexpModifiers => {
                     if enabled {
                         return Err(Diagnostic::error(
                             "This transform requires transformer v2",

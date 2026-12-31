@@ -511,11 +511,11 @@ pub enum JsFeature {
     ExplicitResourceManagement,
     /// Rewrite RegExp literals with the `s` flag (`dotall-regex`).
     DotallRegex,
-    // NamedCapturingGroupsRegex,
-    // DuplicateNamedCapturingGroupsRegex,
+    /// Lower scoped RegExp flags.
+    #[cfg(feature = "js_transformer_v2")]
+    RegexpModifiers,
     /// Rewrite RegExp literals with the `y` flag (`sticky-regex`).
     StickyRegex,
-    // UnicodePropertyRegex,
     /// Rewrite RegExp literals with the `u` flag (`unicode-regex`).
     UnicodeRegex,
     /// Rewrite RegExp literals with the `v` flag (`unicode-sets-regex`).

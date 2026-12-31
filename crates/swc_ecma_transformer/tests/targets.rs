@@ -86,13 +86,13 @@ fn feature_switch(feature: Feature) -> Option<&'static str> {
         StickyRegex => "sticky-regex",
         UnicodeRegex => "unicode-regex",
         UnicodeSetsRegex => "unicode-sets-regex",
+        RegexpModifiers => "regexp-modifiers",
         HasIndicesRegex
         | LookbehindAssertion
         | NamedCapturingGroupsRegex
         | UnicodeGroupNamesRegex
         | DuplicateNamedCapturingGroupsRegex
-        | UnicodePropertyRegex
-        | RegexpModifiers => return None,
+        | UnicodePropertyRegex => return None,
     })
 }
 

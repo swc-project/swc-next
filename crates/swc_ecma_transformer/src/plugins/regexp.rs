@@ -1,5 +1,6 @@
-//! The constructor keeps unsupported syntax out of the parser. Evaluating
-//! the expression still requires runtime support for the pattern and flags.
+//! Lower scoped flags and dotAll for matching with the literal's own flags.
+//! `.source` and `.flags` describe the rewritten expression. Other unsupported
+//! syntax uses the constructor and still needs runtime support.
 //!
 //! `cargo run --example dotall_regex`
 //!
@@ -25,6 +26,11 @@
 #![doc = include_str!("../../examples/unicode_sets_regex/input.js")]
 //! ```
 
+mod case_fold;
+mod modifiers;
+
+use modifiers::Modifiers;
+
 use std::borrow::Cow;
 
 use rustc_hash::FxHashSet;
@@ -47,8 +53,8 @@ pub(crate) fn checks(checks: &mut crate::checks::Checks<'_>) {
             };
             let flags = ast.get_utf8(regex.flags(ast));
             let pattern = ast.get_utf8(regex.pattern(ast));
-            flag_features(flags).any(|feature| options.should_lower(feature))
-                || unsupported_pattern(pattern, flags, options)
+            let plan = inspect(pattern, flags, options);
+            plan.constructor || plan.modifiers.needed()
         },
     );
 }
@@ -93,11 +99,12 @@ pub(crate) fn lower(
 ) -> Option<Expr> {
     let flags = ctx.ast.get_utf8(regex.flags(ctx.ast));
     let pattern = ctx.ast.get_utf8(regex.pattern(ctx.ast));
-    if !flag_features(flags).any(|feature| options.should_lower(feature))
-        && !unsupported_pattern(pattern, flags, options)
-    {
+    let plan = inspect(pattern, flags, options);
+    let lookbehind = !options.should_lower(Feature::LookbehindAssertion);
+    if plan.modifiers.apply(regex, lookbehind, ctx.ast) && !plan.constructor {
         return None;
     }
+    let flags = ctx.ast.get_utf8(regex.flags(ctx.ast));
     let callee = ctx.intrinsic("RegExp");
     Some(ctx.add_node(|ast| {
         let pattern =
@@ -139,11 +146,44 @@ fn requires_unicode_name(name: &[u8]) -> bool {
         })
 }
 
-fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions) -> bool {
-    let mut bytes = pattern.as_bytes();
+struct Plan {
+    modifiers: Modifiers,
+    constructor: bool,
+}
+
+fn inspect(pattern: &str, flags: &str, options: &TransformerOptions) -> Plan {
+    let mut remove_s = false;
+    let mut constructor = false;
+    for feature in flag_features(flags).filter(|&feature| options.should_lower(feature)) {
+        if feature == Feature::DotAllRegex {
+            remove_s = true;
+        } else {
+            constructor = true;
+        }
+    }
     let sets = flags.contains('v');
     let unicode = sets || flags.contains('u');
-    let properties = unicode && options.should_lower(Feature::UnicodePropertyRegex);
+    let properties =
+        unicode && options.should_lower(Feature::UnicodePropertyRegex) && pattern.contains('\\');
+    // Most patterns have no special groups. Only collect mode-sensitive
+    // atoms when the quick scan finds a possible modifier.
+    let mut candidates = pattern.match_indices("(?").peekable();
+    let groups = candidates.peek().is_some();
+    let strip_groups = options.should_lower(Feature::RegexpModifiers)
+        && candidates.any(|(i, _)| {
+            matches!(
+                pattern.as_bytes()[i + 2..].first(),
+                Some(b'i' | b'm' | b's' | b'-')
+            )
+        });
+    let mut plan = Plan {
+        modifiers: Modifiers::new(flags, remove_s, strip_groups),
+        constructor,
+    };
+    if !remove_s && !groups && !properties {
+        return plan;
+    }
+
     let check_names = !unicode && options.should_lower(Feature::UnicodeGroupNamesRegex);
     let duplicates = options.should_lower(Feature::DuplicateNamedCapturingGroupsRegex);
     let mut names = FxHashSet::default();
@@ -151,58 +191,77 @@ fn unsupported_pattern(pattern: &str, flags: &str, options: &TransformerOptions)
     let mut reference_start = None;
     let mut unicode_reference = false;
     let mut depth = 0_u32;
+    let mut class_start = 0;
+    let mut bytes = pattern.as_bytes();
     while let Some((&head, tail)) = bytes.split_first() {
         bytes = tail;
+        let offset = pattern.len() - tail.len() - 1;
         match head {
             b'\\' => {
                 if properties && matches!(bytes, [b'p' | b'P', b'{', ..]) {
-                    return true;
+                    plan.constructor = true;
                 }
-                if check_names && depth == 0 && bytes.starts_with(b"k<") {
-                    reference_start = Some(pattern.len() - bytes.len() + 2);
+                if depth == 0 {
+                    plan.modifiers.atom(offset, head);
+                    if check_names && bytes.starts_with(b"k<") {
+                        reference_start = Some(offset + 3);
+                    }
                 }
                 bytes = bytes.get(1..).unwrap_or_default();
             }
             b'>' if let Some(start) = reference_start.take() => {
-                let end = pattern.len() - bytes.len() - 1;
-                unicode_reference |= requires_unicode_name(&pattern.as_bytes()[start..end]);
+                unicode_reference |= requires_unicode_name(&pattern.as_bytes()[start..offset]);
             }
-            b'[' if depth == 0 || sets => depth += 1,
-            b']' => depth = depth.saturating_sub(1),
-            b'(' if depth == 0 => match bytes {
-                [b'?', b'<', b'=' | b'!', ..] => {
-                    if options.should_lower(Feature::LookbehindAssertion) {
-                        return true;
-                    }
+            b'[' if depth == 0 || sets => {
+                if depth == 0 {
+                    class_start = offset + 1;
                 }
-                [b'?', b'<', rest @ ..] => {
-                    if options.should_lower(Feature::NamedCapturingGroupsRegex) {
-                        return true;
-                    }
-                    let Some(end) = memchr::memchr(b'>', rest) else {
-                        break;
-                    };
-                    if check_names && requires_unicode_name(&rest[..end]) {
-                        return true;
-                    }
-                    has_named_group = true;
-                    let start = pattern.len() - rest.len();
-                    if duplicates && !names.insert(capture_name(&pattern[start..start + end])) {
-                        return true;
-                    }
-                    bytes = &rest[end + 1..];
+                depth += 1;
+            }
+            b']' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    plan.modifiers
+                        .class(offset, &pattern.as_bytes()[class_start..offset]);
                 }
-                [b'?', b'i' | b'm' | b's' | b'-', ..]
-                    if options.should_lower(Feature::RegexpModifiers) =>
-                {
-                    return true;
+            }
+            _ if depth != 0 => {}
+            b'(' => {
+                plan.modifiers.open();
+                match bytes {
+                    [b'?', b'<', b'=' | b'!', ..] => {
+                        plan.constructor |= options.should_lower(Feature::LookbehindAssertion);
+                    }
+                    [b'?', b'<', rest @ ..] => {
+                        let Some(end) = memchr::memchr(b'>', rest) else {
+                            break;
+                        };
+                        has_named_group = true;
+                        let start = offset + 3;
+                        plan.constructor |= options
+                            .should_lower(Feature::NamedCapturingGroupsRegex)
+                            || check_names && requires_unicode_name(&rest[..end])
+                            || duplicates
+                                && !names.insert(capture_name(&pattern[start..start + end]));
+                        bytes = &rest[end + 1..];
+                    }
+                    [b'?', b'i' | b'm' | b's' | b'-', ..] => {
+                        let Some(end) = bytes.iter().take(6).position(|&b| b == b':') else {
+                            plan.constructor = true;
+                            break;
+                        };
+                        plan.modifiers.set(offset, &bytes[1..end]);
+                        bytes = &bytes[end + 1..];
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
-            _ => {}
+            }
+            b')' => plan.modifiers.close(),
+            _ => plan.modifiers.atom(offset, head),
         }
     }
     // A reference may precede its group. Without any named capture, \k
     // in a non-Unicode pattern is just an identity escape.
-    has_named_group && unicode_reference
+    plan.constructor |= has_named_group && unicode_reference;
+    plan
 }

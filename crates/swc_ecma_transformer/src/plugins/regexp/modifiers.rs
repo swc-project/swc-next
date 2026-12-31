@@ -1,0 +1,271 @@
+//! Resolve flags from their lexical scopes before emitting changes. A target
+//! without lookbehind can still handle a scoped start anchor by promoting m
+//! to the whole pattern when every start anchor uses the same mode.
+//!
+//! `cargo run --example regexp_modifiers`
+//!
+//! ```js
+#![doc = include_str!("../../../examples/regexp_modifiers/input.js")]
+//! ```
+
+use swc_next_ecma_ast::{Ast, RegExpLiteral};
+
+use super::case_fold;
+
+#[derive(Clone, Copy, Default)]
+struct Flags {
+    insensitive: bool,
+    multiline: bool,
+    dot_all: bool,
+}
+
+impl Flags {
+    fn parse(mut self, flags: &[u8]) -> Self {
+        let mut enable = true;
+        for flag in flags {
+            match flag {
+                b'-' => enable = false,
+                b'i' => self.insensitive = enable,
+                b'm' => self.multiline = enable,
+                b's' => self.dot_all = enable,
+                _ => {}
+            }
+        }
+        self
+    }
+}
+
+#[derive(Default)]
+struct Uses {
+    enabled: bool,
+    disabled: bool,
+}
+
+impl Uses {
+    fn record(&mut self, enabled: bool) {
+        self.enabled |= enabled;
+        self.disabled |= !enabled;
+    }
+
+    fn mixed(&self) -> bool {
+        self.enabled && self.disabled
+    }
+
+    fn preferred(&self, default: bool) -> bool {
+        if self.enabled == self.disabled {
+            default
+        } else {
+            self.enabled
+        }
+    }
+}
+
+enum Change {
+    Modifiers(usize),
+    Dot(bool),
+    Anchor(bool),
+    FoldLetter,
+    FoldClass(String),
+}
+
+#[derive(Default)]
+pub(super) struct Modifiers {
+    global: Flags,
+    scope: Flags,
+    parents: Vec<(usize, Flags)>,
+    depth: usize,
+    changes: Vec<(usize, Change)>,
+    insensitive: Uses,
+    starts: Uses,
+    ends: Uses,
+    remove_s: bool,
+    strip_groups: bool,
+    found: bool,
+    unicode: bool,
+    unsupported: bool,
+}
+
+impl Modifiers {
+    pub(super) fn new(flags: &str, remove_s: bool, strip_groups: bool) -> Self {
+        let global = Flags::default().parse(flags.as_bytes());
+        Self {
+            global,
+            scope: global,
+            remove_s,
+            strip_groups,
+            unicode: flags.contains(['u', 'v']),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn needed(&self) -> bool {
+        self.remove_s || self.found
+    }
+
+    pub(super) fn open(&mut self) {
+        self.depth += 1;
+    }
+
+    pub(super) fn set(&mut self, offset: usize, flags: &[u8]) {
+        if flags == b"-"
+            || flags.iter().enumerate().any(|(i, flag)| {
+                !matches!(flag, b'i' | b'm' | b's' | b'-') || flags[..i].contains(flag)
+            })
+        {
+            self.unsupported = true;
+            return;
+        }
+        self.parents.push((self.depth, self.scope));
+        self.scope = self.scope.parse(flags);
+        if self.strip_groups {
+            self.found = true;
+            self.changes.push((offset, Change::Modifiers(flags.len())));
+        } else if flags.contains(&b's') {
+            // A native modifier overrides the removed global flag.
+            self.scope.dot_all = false;
+        }
+    }
+
+    pub(super) fn close(&mut self) {
+        if let Some((_, parent)) = self.parents.pop_if(|(depth, _)| *depth == self.depth) {
+            self.scope = parent;
+        }
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    pub(super) fn class(&mut self, end: usize, body: &[u8]) {
+        if !self.strip_groups {
+            return;
+        }
+        if let Some(extra) = case_fold::class(body, self.unicode) {
+            if extra.is_empty() {
+                return;
+            }
+            if self.scope.insensitive {
+                self.changes.push((end, Change::FoldClass(extra)));
+                return;
+            }
+        }
+        self.opaque();
+    }
+
+    // Escapes, non-ASCII text and complex classes can depend on Unicode
+    // canonicalization or backreference matching. Keep their original mode.
+    fn opaque(&mut self) {
+        self.insensitive.record(self.scope.insensitive);
+        self.unsupported |= self.scope.insensitive && !self.global.insensitive;
+    }
+
+    pub(super) fn atom(&mut self, offset: usize, byte: u8) {
+        let change = match byte {
+            b'.' if self.scope.dot_all != (self.global.dot_all && !self.remove_s) => {
+                Change::Dot(self.scope.dot_all)
+            }
+            _ if !self.strip_groups => return,
+            b'^' => {
+                self.starts.record(self.scope.multiline);
+                Change::Anchor(self.scope.multiline)
+            }
+            b'$' => {
+                self.ends.record(self.scope.multiline);
+                Change::Anchor(self.scope.multiline)
+            }
+            b'a'..=b'z' | b'A'..=b'Z' if self.scope.insensitive => Change::FoldLetter,
+            b'a'..=b'z' | b'A'..=b'Z' => {
+                self.insensitive.record(false);
+                return;
+            }
+            b'\\' | 128.. => {
+                self.opaque();
+                return;
+            }
+            _ => return,
+        };
+        self.changes.push((offset, change));
+    }
+
+    /// A failed rewrite keeps the original pattern and flags together.
+    pub(super) fn apply(self, regex: RegExpLiteral, lookbehind: bool, ast: &mut Ast<'_>) -> bool {
+        if !self.needed() {
+            return true;
+        }
+        if self.unsupported || self.insensitive.mixed() || self.starts.mixed() && !lookbehind {
+            return false;
+        }
+
+        let mut global = self.global;
+        global.dot_all &= !self.remove_s;
+        global.insensitive = self.insensitive.preferred(global.insensitive);
+        global.multiline = self.starts.preferred(self.ends.preferred(global.multiline));
+
+        let pattern = ast.get_utf8(regex.pattern(ast));
+        let flags = ast.get_utf8(regex.flags(ast));
+        let mut output = String::new();
+        let mut copied = 0;
+        for (offset, change) in self.changes {
+            let (start, end, replacement) = match change {
+                // Retain the non-capturing group and any quantifier.
+                Change::Modifiers(len) => (offset + 2, offset + 2 + len, ""),
+                Change::Dot(enabled) => {
+                    // A negated empty class consumes one code point with u
+                    // or v and one UTF-16 code unit otherwise, just like dot.
+                    let class = if enabled {
+                        "[^]"
+                    } else if self.unicode {
+                        // Retain a Unicode dot for astral characters. Some
+                        // engines count a negated class before $ in code units.
+                        r"(?:(?![\n\r\u2028\u2029]).)"
+                    } else {
+                        r"[^\n\r\u2028\u2029]"
+                    };
+                    (offset, offset + 1, class)
+                }
+                Change::Anchor(enabled) if enabled != global.multiline => {
+                    let anchor = match (pattern.as_bytes()[offset], enabled) {
+                        (b'^', true) => r"(?<=^|[\n\r\u2028\u2029])",
+                        (b'^', false) => "(?<![^])",
+                        (_, true) => r"(?=$|[\n\r\u2028\u2029])",
+                        (_, false) => "(?![^])",
+                    };
+                    (offset, offset + 1, anchor)
+                }
+                Change::FoldLetter if !global.insensitive => {
+                    output.push_str(&pattern[copied..offset]);
+                    case_fold::letter(&mut output, pattern.as_bytes()[offset], self.unicode);
+                    copied = offset + 1;
+                    continue;
+                }
+                Change::FoldClass(ref extra) if !global.insensitive => {
+                    (offset, offset, extra.as_str())
+                }
+                _ => continue,
+            };
+            output.push_str(&pattern[copied..start]);
+            output.push_str(replacement);
+            copied = end;
+        }
+        if copied != 0 {
+            output.push_str(&pattern[copied..]);
+            let pattern = ast.add_utf8(&output);
+            regex.set_pattern(ast, pattern);
+        }
+        if self.remove_s
+            || global.insensitive != self.global.insensitive
+            || global.multiline != self.global.multiline
+        {
+            let mut flags = flags.replace(['i', 'm', 's'], "");
+            if global.insensitive {
+                flags.push('i');
+            }
+            if global.multiline {
+                flags.push('m');
+            }
+            if global.dot_all {
+                flags.push('s');
+            }
+            let flags = ast.add_utf8(&flags);
+            regex.set_flags(ast, flags);
+        }
+        true
+    }
+}
