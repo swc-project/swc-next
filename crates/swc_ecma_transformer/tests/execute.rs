@@ -285,6 +285,51 @@ fn object_spread() {
 }
 
 #[test]
+fn object_spread_super() {
+    let input = "const o = { ...{}, get value(){ return super.x } }; Object.setPrototypeOf(o, {x:42}); console.log(o.value)";
+    let output = equivalent(input, "es2017");
+    assert!(output.contains("_object_spread_home"));
+
+    let input = "const o = { ...{}, m(){ return super.x }, ...{}, __proto__:{x:42} }; console.log(o.m(), o.m.name)";
+    equivalent(input, "es2015");
+
+    let input = "const o = { get x(){ return super.x }, ...{}, set x(v){ super.x = v } }; Object.setPrototypeOf(o, {get x(){return this.y}, set x(v){this.y=v}}); o.x = 42; console.log(o.x, Object.getOwnPropertyDescriptor(o, 'x').set.name)";
+    equivalent(input, "es2015");
+
+    let input = "const key = { toString(){ console.log('key'); return 'm' } }; const o = { ...{get x(){console.log('spread')}}, [key](){return super.x}, z:console.log('end') }; console.log(Object.keys(o), o.m.name)";
+    equivalent(input, "es2015");
+
+    let input = "const k = Symbol('tag'); const o = { ...{}, [k](){ return () => super.x } }; const read = o[k](); Object.setPrototypeOf(o, {x:42}); console.log(o[k].name, read())";
+    equivalent(input, "es2015");
+
+    let input = "const a = [1,2].map(x => ({ ...{}, m(){return super.x}, __proto__:{x} })); console.log(a[0].m.call(a[1]), a[1].m())";
+    equivalent(input, "es2015");
+
+    let input = "const o = { ...{}, async f(){ return super.x } }; Object.setPrototypeOf(o, {x:42}); o.f().then(console.log)";
+    equivalent(input, "es2015");
+
+    let input = "const o = { x(){return super.x}, ...{}, f(){return this.x()} }; Object.setPrototypeOf(o, {x:42}); console.log(o.f())";
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("_object_spread_home"));
+
+    let input = "const o = { ...{}, m(){return eval('super.x')} }; Object.setPrototypeOf(o, {x:42}); console.log(o.m())";
+    equivalent(input, "es2015");
+}
+
+#[test]
+fn object_spread_accessors() {
+    let input = "const k = 'x'; const o = { get x(){ return 1 }, ...{}, [k]: 2, set x(v){} }; console.log(o.x)";
+    equivalent(input, "es2015");
+
+    let pure = json!({"target":"es2015", "assumptions":{"pureGetters":true}});
+    let output = transform(input, pure);
+    assert_eq!(execute(&output), execute(input));
+
+    let input = "const o = { ...{}, get x(){return super.x}, ...{}, x:1, set x(v){} }; Object.setPrototypeOf(o, {x:42}); console.log(o.x)";
+    equivalent(input, "es2015");
+}
+
+#[test]
 fn jsx_props() {
     let options = json!({"filename": "input.tsx", "parser":{"sourceType":"module"}, "transformer": {"target": "es2017", "jsx": {"runtime": "classic"}}});
     let input = "const view = <Card {...props} title={user?.name as string} />";

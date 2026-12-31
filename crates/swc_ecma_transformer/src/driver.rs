@@ -35,6 +35,7 @@ pub(crate) struct Driver<'o, 'a> {
     defines: Option<Box<Defines<'o>>>,
     polyfills: Option<polyfill::Usage>,
     rest: object_rest_spread::Rest,
+    homes: object_rest_spread::HomeObjects,
     resources: Resources,
     react: Option<react::React<'o>>,
     typescript: Option<Box<typescript::TypeScript<'a>>>,
@@ -57,6 +58,7 @@ impl<'o, 'a> Driver<'o, 'a> {
                 .as_ref()
                 .and_then(polyfill::PolyfillOptions::usage),
             rest: object_rest_spread::Rest::new(options),
+            homes: object_rest_spread::HomeObjects::default(),
             resources: Resources::default(),
             react: None,
             typescript: None,
@@ -372,6 +374,11 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: MemberExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<MemberExpression> {
+        if node.object(ctx.ast).is_super(ctx.ast)
+            && self.options.should_lower(Feature::ObjectRestSpread)
+        {
+            self.homes.record(&TransformCtx::new(ctx));
+        }
         if let Some(usage) = &mut self.polyfills {
             usage.member(node, &TransformCtx::new(ctx));
         }
@@ -708,7 +715,7 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         if let Some(object) = result.as_object_expression(ctx.ast)
             && self.options.should_lower(Feature::ObjectRestSpread)
             && let Some(lowered) =
-                object_rest_spread::spread(object, self.options.assumptions, &mut ctx)
+                object_rest_spread::spread(object, &self.homes, self.options.assumptions, &mut ctx)
         {
             result = lowered;
         }
@@ -724,6 +731,14 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         node: CallExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<CallExpression> {
+        // Direct eval in a method can read super through the same home object.
+        if self.options.should_lower(Feature::ObjectRestSpread)
+            && !node.optional(ctx.ast)
+            && let Some(id) = node.callee(ctx.ast).as_identifier_reference(ctx.ast)
+            && ctx.ast.get_utf8(id.name(ctx.ast)) == "eval"
+        {
+            self.homes.record(&TransformCtx::new(ctx));
+        }
         if let Some(react) = &self.react {
             react.exit_call_expression(node, &mut TransformCtx::new(ctx));
         }

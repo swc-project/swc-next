@@ -22,6 +22,7 @@ export { _module_meta } from "./_module_meta.js";
 export { _module_namespace } from "./_module_namespace.js";
 export { _object_spread } from "./_object_spread.js";
 export { _object_spread_groups } from "./_object_spread_groups.js";
+export { _object_spread_home } from "./_object_spread_home.js";
 export { _object_spread_props } from "./_object_spread_props.js";
 export { _object_without_properties } from "./_object_without_properties.js";
 export { _pow } from "./_pow.js";
