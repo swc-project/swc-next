@@ -3,6 +3,20 @@ use swc_next_simd::prelude::*;
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
+/// Before ES2019 these separators are only valid in a string as part of
+/// a line continuation. Preserve escaped directives in their original form.
+pub(crate) fn has_unescaped_line_separator(raw: &str) -> bool {
+    raw.match_indices(['\u{2028}', '\u{2029}'])
+        .any(|(index, _)| {
+            raw.as_bytes()[..index]
+                .iter()
+                .rev()
+                .take_while(|&&byte| byte == b'\\')
+                .count()
+                .is_multiple_of(2)
+        })
+}
+
 const CLASS_ALWAYS: u8 = 1 << 0;
 const CLASS_DOUBLE_QUOTE: u8 = 1 << 1;
 const CLASS_SINGLE_QUOTE: u8 = 1 << 2;

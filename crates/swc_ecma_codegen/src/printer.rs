@@ -7,8 +7,8 @@ use swc_next_ecma_ast::{brand::Brand, *};
 
 use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
 use crate::util::{
-    next_code_point, push_code_point_escape, push_u16_escape, quote_into, quote_template_body_into,
-    try_push_clean_double_quoted,
+    has_unescaped_line_separator, next_code_point, push_code_point_escape, push_u16_escape,
+    quote_into, quote_template_body_into, try_push_clean_double_quoted,
 };
 
 use crate::{
@@ -612,6 +612,7 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         }
         for id in program.directives(self.ast).iter() {
             let directive = self.ast.get_node_in_sub_range(id);
+            self.print_comments_before(directive.span(self.ast).start, true, true);
             self.print_indent();
             self.print_directive(directive);
             self.print(";");
@@ -656,7 +657,10 @@ impl<'ast, 'a> Printer<'ast, 'a> {
                     .any(|text| text.eq_ignore_ascii_case(b"</script")));
         let has_escape = raw.as_bytes().contains(&b'\\');
         let keep_raw = !self.options.minify || has_escape;
-        if keep_raw && raw_is_safe && (!self.options.ascii_only || raw.is_ascii()) {
+        if keep_raw
+            && raw_is_safe
+            && (raw.is_ascii() || !self.options.ascii_only && !has_unescaped_line_separator(raw))
+        {
             self.print_raw_bytes(raw);
             return;
         }
