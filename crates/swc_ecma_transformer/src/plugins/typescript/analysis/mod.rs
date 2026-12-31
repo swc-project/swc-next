@@ -128,7 +128,15 @@ impl<'ast> TypeScriptAnalysis<'ast> {
         self.namespaces.has_merged_runtime_bindings()
     }
 
-    pub(super) fn has_runtime_usage(&self, symbol: SymbolId, semantic: &Semantic<'_>) -> bool {
-        self.modules.has_runtime_usage(symbol, semantic)
+    pub(super) fn has_runtime_usage(
+        &self,
+        symbol: SymbolId,
+        model: &swc_next_ecma_semantic::ScopeModel<'_>,
+    ) -> bool {
+        self.modules.has_implicit_usage(symbol)
+            || model
+                .uses(symbol)
+                .iter()
+                .any(|&id| self.modules.has_runtime_reference(model.reference(id)))
     }
 }

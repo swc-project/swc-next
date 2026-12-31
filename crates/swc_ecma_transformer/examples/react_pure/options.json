@@ -1,0 +1,11 @@
+{
+  "parser": {
+    "sourceType": "module"
+  },
+  "transformer": {
+    "typescript": false,
+    "jsx": {
+      "pure": true
+    }
+  }
+}

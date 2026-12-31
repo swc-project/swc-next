@@ -1,58 +1,88 @@
-use swc_next_ecma_ast::{Diagnostic, VisitMutWith};
-
-use crate::{MultiPassTransformer, context::UidGenerator};
-
+//! JSX, development metadata and Refresh share the same runtime configuration.
+use crate::{TransformInput, TransformerOptions, context::TransformCtx};
+use swc_next_ecma_ast::{CallExpression, Expr, NodeId, Program};
 mod display_name;
 mod jsx;
 mod options;
 pub(crate) mod pragma;
+mod pure;
 mod refresh;
 
 use jsx::RuntimeBindings;
 pub use options::{JsxOptions, JsxRuntime, ReactRefreshOptions};
 use pragma::{PragmaKind, pragmas};
 
-pub(crate) use display_name::DisplayName;
+pub(crate) struct React<'o> {
+    jsx: jsx::Jsx<'o>,
+    filename: Option<&'o str>,
+    display_name: bool,
+    pure: pure::PureCalls,
+}
 
-impl MultiPassTransformer<'_, '_> {
-    // The caller must reanalyze before the next pass or discard the pipeline.
-    pub(crate) fn jsx(
-        &mut self,
-        options: &JsxOptions,
-        source_path: Option<&str>,
-    ) -> Vec<Diagnostic> {
-        let bindings = RuntimeBindings::new(options, self.ctx.source_type());
-        let runtime_import_anchor = options
+impl<'o> React<'o> {
+    pub(crate) fn new(
+        options: &'o TransformerOptions,
+        input: &mut TransformInput<'_, '_>,
+    ) -> Option<Self> {
+        let settings = options.jsx.as_ref()?;
+        let filename = options.filename.as_deref();
+        let bindings = RuntimeBindings::new(settings, input.ctx.source_type());
+        let anchor = settings
             .refresh
             .as_ref()
-            .and_then(|refresh| self.refresh(refresh, &bindings));
-        let program = self.ctx.root_program();
-        // SAFETY: The pipeline supplies this AST's current model. Lowering
-        // obtains all handles from this AST and preserves their ownership and validity.
-        let ast = unsafe { self.ctx.ast_mut() };
-        let semantic = &self.semantic;
-        let interner = &mut self.interner;
-        let implicit_roots = bindings.implicit_roots();
-        let mut uid = UidGenerator::new();
-        for &name in semantic.symbol_names() {
-            uid.observe_wtf8(ast, interner, name);
-        }
-        for &name in semantic.reference_names() {
-            uid.observe_utf8(ast, interner, name);
-        }
-        for name in implicit_roots.into_iter().flatten() {
-            uid.observe_str(interner, name);
-        }
-        let mut lowerer = jsx::JsxLowerer::new(options, bindings, interner, uid, source_path);
-        lowerer.set_runtime_import_anchor(runtime_import_anchor);
-        {
-            let mut visitor = jsx::JsxVisitor::new(ast, &mut lowerer);
-            let _ = program.visit_mut_with(&mut visitor);
-        }
-        lowerer.finish_program(program, ast);
-        lowerer.take_diagnostics()
+            .and_then(|refresh| input.refresh(refresh, &bindings));
+        let pure = if settings.pure.unwrap_or(true) && input.ctx.is_module() {
+            // SAFETY: The semantic model describes the current input.
+            let ast = unsafe { input.ctx.ast() };
+            pure::PureCalls::collect(input.ctx.root_program(), ast, &input.semantic)
+        } else {
+            pure::PureCalls::default()
+        };
+        Some(Self {
+            pure,
+            jsx: jsx::Jsx::new(settings, bindings, filename, anchor),
+            filename,
+            display_name: settings.display_name,
+        })
     }
 
+    pub(crate) fn implicit_roots(&self) -> [Option<&'o str>; 2] {
+        self.jsx.implicit_roots()
+    }
+
+    pub(crate) fn enter_node(&mut self, node: NodeId, ast: &swc_next_ecma_ast::Ast<'_>) {
+        self.jsx.enter_node(node, ast);
+    }
+
+    pub(crate) fn exit_node(&mut self, node: NodeId) {
+        self.jsx.exit_node(node);
+    }
+
+    pub(crate) fn enter_expr(
+        &mut self,
+        node: Expr,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) -> Option<Expr> {
+        self.jsx.lower_expression(node, ctx)
+    }
+
+    pub(crate) fn exit_call_expression(
+        &self,
+        call: CallExpression,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) {
+        self.pure.annotate(call, ctx);
+        if self.display_name {
+            display_name::add(call, self.filename, ctx);
+        }
+    }
+
+    pub(crate) fn exit_program(&mut self, program: Program, ctx: &mut TransformCtx<'_, '_>) {
+        self.jsx.finish_program(program, ctx);
+    }
+}
+
+impl TransformInput<'_, '_> {
     /// Apply JSX pragma comments to the options for this program.
     pub(crate) fn jsx_pragmas(&mut self, options: &mut JsxOptions) {
         let program = self.ctx.root_program();

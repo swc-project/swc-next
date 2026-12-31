@@ -194,3 +194,60 @@ fn jsx_props() {
     let result = execute(&format!("{setup}\n{output}\nconsole.log(view);"));
     assert_eq!(result, "[1, 2, \"Ada\"]\n");
 }
+
+fn tsx(source: &str, config: Value) -> String {
+    compile(
+        source,
+        json!({"filename":"input.tsx", "parser":{"sourceType":"module"}, "transformer":config}),
+    )
+}
+
+#[test]
+fn tsx_composition() {
+    let input = "const view = <Card {...props} title={user?.name as string} />";
+    let output = tsx(input, json!({"target": "es2017"}));
+    assert_eq!(output.matches("react/jsx-runtime").count(), 1);
+    assert!(!output.contains("?."));
+    assert!(!output.contains("..."));
+    assert!(!output.contains("as string"));
+    assert!(!output.contains("<Card"));
+
+    let output = tsx(input, json!({"target": "es2017", "jsx": false}));
+    assert!(output.contains("<Card"));
+    assert!(output.contains("...props"));
+    assert!(!output.contains("?."));
+    assert!(!output.contains("as string"));
+
+    let output = tsx(input, json!({"target": "es2017", "typescript": false}));
+    assert!(output.contains("as string"));
+    assert!(!output.contains("<Card"));
+    assert!(!output.contains("?."));
+    assert!(!output.contains("..."));
+}
+
+#[test]
+fn jsx_runtime_imports() {
+    let input = "import React from 'react'; export const view = <div />";
+    let output = tsx(input, json!({"jsx": {"runtime":"classic"}}));
+    assert!(output.contains("import React"));
+    assert!(output.contains("React.createElement"));
+
+    let output = tsx(input, json!({"jsx": {"runtime":"automatic"}}));
+    assert!(!output.contains("import React"));
+    assert!(output.contains("react/jsx-runtime"));
+
+    let input =
+        "/** @jsxRuntime classic\n * @jsx h */\nimport {h} from 'ui'; export const view = <div />";
+    let output = tsx(input, json!({"jsx": {"runtime":"automatic"}}));
+    assert!(output.contains("from \"ui\""));
+    assert!(output.contains("h(\"div\""));
+    assert!(!output.contains("react/jsx-runtime"));
+
+    let input = "import React from 'react'; export const view = <div />";
+    let output = tsx(
+        input,
+        json!({"jsx":{"runtime":"classic","pragma":"import.meta.h"}}),
+    );
+    assert!(output.contains("import.meta.h("));
+    assert!(!output.contains("import React"));
+}

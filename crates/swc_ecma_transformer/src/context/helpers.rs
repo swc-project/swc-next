@@ -103,7 +103,7 @@ impl TransformCtx<'_, '_> {
             );
             let initializer =
                 self.call(Expr::IdentifierReference(require), [Argument::Expr(source)]);
-            let statement = self.helper_var(bound_identifier.identifier, initializer);
+            let statement = self.var_statement(bound_identifier.identifier, initializer);
             return PreparedHelper {
                 bound_identifier,
                 statement,
@@ -193,7 +193,7 @@ impl TransformCtx<'_, '_> {
     /// ```js
     /// var _swc_helpers = require("@swc-next/helpers");
     /// ```
-    fn helper_var(&mut self, binding: BindingIdentifier, init: Expr) -> Stmt {
+    pub(crate) fn var_statement(&mut self, binding: BindingIdentifier, init: Expr) -> Stmt {
         let declarator = self.add_node(|ast| {
             ast.variable_declarator(
                 DUMMY_SP,

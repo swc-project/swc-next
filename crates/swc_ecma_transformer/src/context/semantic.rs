@@ -8,7 +8,7 @@ use swc_next_ecma_semantic::{
     scope::{ScopeFlags, ScopeKind},
 };
 
-use super::{TransformCtx, UidGenerator};
+use super::{StringInterner, TransformCtx, UidGenerator};
 
 /// A generated binding keeps its declaration and symbol together
 #[derive(Clone, Copy)]
@@ -39,6 +39,11 @@ impl BoundIdentifier {
         let identifier = ctx.ast.binding_identifier(DUMMY_SP, name);
         let symbol = ctx.register_binding(scope, identifier, flags);
         BoundIdentifier { identifier, symbol }
+    }
+
+    /// Read a temporary or generated import in the active scope.
+    pub(crate) fn read(self, ctx: &mut TransformCtx<'_, '_>) -> Expr {
+        Expr::IdentifierReference(self.reference_read(ctx, ctx.current_scope(), DUMMY_SP))
     }
 
     /// Allocate a fresh read reference to this binding in the requested evaluation scope.
@@ -134,6 +139,18 @@ impl TransformCtx<'_, '_> {
     /// // Reserve _temp3 immediately so another allocation cannot reuse it; no binding is registered yet.
     /// ```
     pub fn generate_name(&mut self, base: &str, start_suffix: u64) -> AstUtf8 {
+        let (names, ast, interner) = self.names();
+        names.next_name(ast, interner, base, start_suffix)
+    }
+
+    pub(crate) fn reserve_name(&mut self, name: &str) {
+        let (names, _, interner) = self.names();
+        names.observe_str(interner, name);
+    }
+}
+
+impl<'a> TransformCtx<'_, 'a> {
+    fn names(&mut self) -> (&mut UidGenerator, &mut Ast<'a>, &mut StringInterner<'a>) {
         let ast = &mut *self.ast;
         let interner = &mut self.state.interner;
         let semantic = &self.state.semantic;
@@ -156,11 +173,26 @@ impl TransformCtx<'_, '_> {
             }
             names
         });
-        names.next_name(ast, interner, base, start_suffix)
+        (names, ast, interner)
     }
-}
 
-impl<'a> TransformCtx<'_, 'a> {
+    pub(crate) fn reference_symbol(&self, node: NodeId) -> Option<SymbolId> {
+        let reference = self.semantic().reference_of(node)?;
+        self.semantic().reference(reference).symbol
+    }
+
+    /// Read a name that becomes explicit during lowering, e.g. a JSX factory.
+    pub(crate) fn read_name(&mut self, name: AstUtf8, span: Span) -> Expr {
+        let text = self.ast.get_utf8(name).as_bytes();
+        let current = self.current_scope();
+        let target = self
+            .typescript()
+            .lookup_value(self.semantic(), current, text);
+        let reference = self.ast.identifier_reference(span, name);
+        self.register_reference(current, reference, target, ReferenceFlags::default());
+        Expr::IdentifierReference(reference)
+    }
+
     /// Read a binding's AST name and register pending allocations before registering its declaration and symbol.
     ///
     /// ```javascript

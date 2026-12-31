@@ -1,5 +1,5 @@
 use super::{ReactRefreshOptions, RuntimeBindings};
-use crate::{MultiPassTransformer, context::UidGenerator};
+use crate::{TransformInput, context::UidGenerator};
 use signatures::SignatureTransformer;
 use swc_next_ecma_ast::{Stmt, VisitMutWith};
 
@@ -9,7 +9,7 @@ mod hooks;
 mod registration;
 mod signatures;
 
-impl MultiPassTransformer<'_, '_> {
+impl TransformInput<'_, '_> {
     pub(super) fn refresh(
         &mut self,
         options: &ReactRefreshOptions,

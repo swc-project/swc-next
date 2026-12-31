@@ -34,15 +34,12 @@ impl JsxSelfContext {
         self.environments.is_empty()
     }
 
-    pub(super) fn enter_expression(&mut self, node: NodeId) {
-        if self.environment.field_initializer == Some(node) {
-            self.environments.push((node, self.environment));
-            self.environment.allowed = true;
-        }
-    }
-
     pub(super) fn enter_node(&mut self, node: NodeKindData, ast: &Ast<'_>) {
         let previous = self.environment;
+        let initializer = self.environment.field_initializer == Some(node.node_id());
+        if initializer {
+            self.environment.allowed = true;
+        }
         match node {
             NodeKindData::Class(class) => {
                 self.environment.derived_class = class.super_class(ast).is_some();
@@ -63,10 +60,9 @@ impl JsxSelfContext {
                     property.value(ast).map(|value| value.node_id());
             }
             NodeKindData::StaticBlock(_) => self.environment.allowed = true,
+            _ if initializer => {}
             _ => return,
         }
-        // Expression and scope entries can share a node id. Each scope owns a
-        // frame even when its environment is unchanged, so exits remain paired.
         self.environments.push((node.node_id(), previous));
     }
 

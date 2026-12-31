@@ -67,56 +67,24 @@ impl Transformer {
         analyzed: SemanticAst<'ast, &mut AstCtx<'ast>>,
         mut options: TransformerOptions,
     ) -> TransformerReturn<'ast> {
-        let mut transformer = MultiPassTransformer::new(analyzed);
-        let filename = options.filename.as_deref();
-        let mut diagnostics = Vec::new();
-
-        // JSX Transformer
-        let jsx = &mut options.jsx;
-        if let Some(jsx) = jsx {
+        let mut transformer = TransformInput::new(analyzed);
+        if let Some(jsx) = &mut options.jsx {
             transformer.jsx_pragmas(jsx);
-            let jsx_diagnostics = transformer.jsx(jsx, filename);
-            transformer.analyze();
-            diagnostics.extend(jsx_diagnostics);
         }
-
-        // TypeScript Transformer
-        if let Some(typescript) = options.typescript.as_mut() {
-            let mut jsx_automatic = false;
-            if let Some(jsx) = jsx {
-                jsx_automatic = jsx.runtime == JsxRuntime::Automatic;
-                typescript.jsx.pragma = jsx.pragma.clone();
-                typescript.jsx.pragma_frag = jsx.pragma_frag.clone();
-            }
-            transformer.typescript(typescript, jsx_automatic);
-            transformer.analyze();
-        }
-
-        let semantic = Driver::new(&options).transform(transformer);
-        TransformerReturn {
-            semantic,
-            diagnostics,
-        }
+        Driver::new(&options).transform(transformer)
     }
 }
 
-/// Hosts the JSX and TypeScript transformers as separate passes.
-///
-/// When both are enabled, the pipeline runs JSX -> reanalyze -> TypeScript ->
-/// reanalyze before handing off to [`Driver`]. These transformers
-/// should eventually move into `Driver` and share its single pass.
-///
-/// Starts with an exclusive analysis binding. JSX and TypeScript lowering may
-/// leave the model stale; callers must reanalyze before the next pass or discard
-/// the pipeline. React Refresh reanalyzes before returning to JSX lowering.
-/// This ordering is an internal safety invariant.
-struct MultiPassTransformer<'ctx, 'a> {
+/// The bound source before plug-ins start mutating the tree.
+struct TransformInput<'ctx, 'a> {
     ctx: &'ctx mut AstCtx<'a>,
     semantic: Semantic<'a>,
     interner: context::StringInterner<'a>,
+    #[cfg(test)]
+    reanalyses: usize,
 }
 
-impl<'ctx, 'a> MultiPassTransformer<'ctx, 'a> {
+impl<'ctx, 'a> TransformInput<'ctx, 'a> {
     fn new(analyzed: SemanticAst<'a, &'ctx mut AstCtx<'a>>) -> Self {
         let (ctx, semantic) = analyzed.into_parts();
         // SAFETY: Only reads arena allocator and source length.
@@ -126,6 +94,8 @@ impl<'ctx, 'a> MultiPassTransformer<'ctx, 'a> {
             ctx,
             semantic,
             interner,
+            #[cfg(test)]
+            reanalyses: 0,
         }
     }
 
@@ -134,5 +104,9 @@ impl<'ctx, 'a> MultiPassTransformer<'ctx, 'a> {
             .semantic
             .into_parts();
         self.semantic = semantic;
+        #[cfg(test)]
+        {
+            self.reanalyses += 1;
+        }
     }
 }

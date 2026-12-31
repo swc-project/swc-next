@@ -1,9 +1,13 @@
-use super::{TypeScriptOptions, analysis::TypeScriptAnalysis};
-use crate::context::{CommentState, StringId, StringInterner, UidGenerator};
-use rustc_hash::{FxHashMap, FxHashSet};
+//! File-wide decisions are made against the input bindings. All mutations
+//! borrow the same context as the JavaScript and React hooks.
+use super::analysis::{self, TypeScriptAnalysis};
+use crate::{
+    TransformInput,
+    context::{StringId, TransformCtx, TransformerState},
+};
+use rustc_hash::FxHashSet;
 use swc_next_allocator::IndexVec;
-use swc_next_ecma_ast::{Ast, Program, SourceType, SymbolId, VisitMut};
-use swc_next_ecma_semantic::Semantic;
+use swc_next_ecma_ast::{Ast, Lang, SubRange, SymbolId, TraverseMutCtx};
 
 mod bindings;
 mod enums;
@@ -21,65 +25,71 @@ use names::SourceNameOwner;
 use namespaces::NamespaceState;
 use statements::StatementExpansion;
 
-pub(super) struct TypeScriptLowerer<'visit, 'ast> {
-    ast: &'visit mut Ast<'ast>,
-    options: &'visit TypeScriptOptions,
-    jsx_automatic: bool,
+pub(crate) struct TypeScript<'ast> {
+    verbatim_module_syntax: bool,
+    declaration_file: bool,
     analysis: TypeScriptAnalysis<'ast>,
-    semantic: &'visit Semantic<'ast>,
-    interner: &'visit mut StringInterner<'ast>,
     semantic_node_count: usize,
-    comments: CommentState,
     runtime_binding_scopes: Vec<FxHashSet<SymbolId>>,
-    enum_member_symbols: FxHashMap<SymbolId, FxHashSet<SymbolId>>,
     namespaces: NamespaceState,
-    // Lazy dense index keyed by StringId.
     source_name_owners: Option<IndexVec<StringId, SourceNameOwner>>,
-    uid_generator: Option<UidGenerator>,
 }
 
-impl<'visit, 'ast> TypeScriptLowerer<'visit, 'ast> {
-    pub(super) fn new(
-        options: &'visit TypeScriptOptions,
-        jsx_automatic: bool,
-        analysis: TypeScriptAnalysis<'ast>,
-        ast: &'visit mut Ast<'ast>,
-        semantic: &'visit Semantic<'ast>,
-        interner: &'visit mut StringInterner<'ast>,
+impl<'ast> TypeScript<'ast> {
+    pub(crate) fn new(
+        settings: &super::TypeScriptOptions,
+        input: &mut TransformInput<'_, 'ast>,
+        jsx_roots: Option<[Option<&str>; 2]>,
     ) -> Self {
-        let semantic_node_count = ast.node_count();
+        let program = input.ctx.root_program();
+        // SAFETY: The program belongs to the exclusive input and analysis only
+        // reads the source tree. Declaration files have no runtime content.
+        let ast = unsafe { input.ctx.ast_mut() };
+        let declaration_file = ast.lang() == Lang::Dts;
+        let analysis = if declaration_file {
+            program.set_directives(ast, SubRange::empty());
+            program.set_body(ast, SubRange::empty());
+            program.set_hashbang(ast, None);
+            ast.clear_attached_comments();
+            TypeScriptAnalysis::default()
+        } else {
+            let dependencies =
+                analysis::jsx_dependencies(program, ast, &input.semantic, &settings.jsx, jsx_roots);
+            TypeScriptAnalysis::analyze(program, ast, &input.semantic, settings, dependencies)
+        };
         Self {
-            ast,
-            options,
-            jsx_automatic,
+            verbatim_module_syntax: settings.verbatim_module_syntax,
+            declaration_file,
             analysis,
-            semantic,
-            interner,
-            semantic_node_count,
-            comments: CommentState::default(),
+            semantic_node_count: ast.node_count(),
             runtime_binding_scopes: Vec::new(),
-            enum_member_symbols: FxHashMap::default(),
             namespaces: NamespaceState::default(),
             source_name_owners: None,
-            uid_generator: None,
         }
     }
 
-    pub(super) fn lower_program(mut self, program: Program) {
-        let body = program.body(self.ast());
-        if let Some(body) = self.lower_statement_list(body) {
-            program.set_body(self.ast(), body);
+    pub(crate) fn with<'v>(
+        &'v mut self,
+        ctx: &'v mut TraverseMutCtx<'_, 'ast, TransformerState<'ast>>,
+    ) -> TypeScriptLowerer<'v, 'ast> {
+        TypeScriptLowerer {
+            state: self,
+            ctx: TransformCtx::new(ctx),
         }
-        if self.ast_ref().source_type() == SourceType::Module
-            && !self.has_module_indicator(program.body(self.ast_ref()))
-        {
-            self.append_esm_marker(program);
-        }
+    }
+}
 
-        self.comments.flush(self.ast);
+pub(crate) struct TypeScriptLowerer<'visit, 'ast> {
+    state: &'visit mut TypeScript<'ast>,
+    ctx: TransformCtx<'visit, 'ast>,
+}
+
+impl<'ast> TypeScriptLowerer<'_, 'ast> {
+    fn ast(&mut self) -> &mut Ast<'ast> {
+        self.ctx.ast
     }
 
-    pub(super) fn ast_ref(&self) -> &Ast<'ast> {
-        self.ast
+    fn ast_ref(&self) -> &Ast<'ast> {
+        self.ctx.ast
     }
 }

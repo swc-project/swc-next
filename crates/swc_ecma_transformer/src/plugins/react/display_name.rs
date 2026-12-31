@@ -5,67 +5,43 @@ use swc_next_ecma_ast::{
     PropertyKey, PropertyKind, SimpleAssignmentTargetData,
 };
 
-use crate::{TransformerOptions, context::TransformCtx};
+use crate::context::TransformCtx;
 
-pub(crate) struct DisplayName {
-    enabled: bool,
-    filename: Option<String>,
-}
-
-impl DisplayName {
-    pub(crate) fn new(options: &TransformerOptions, filename: Option<String>) -> Self {
-        let enabled = options
-            .jsx
-            .as_ref()
-            .map(|jsx| jsx.display_name)
-            .unwrap_or(false);
-        Self { enabled, filename }
+pub(super) fn add(call: CallExpression, filename: Option<&str>, ctx: &mut TransformCtx<'_, '_>) {
+    let Some(object) = create_class_object(call, ctx.ast) else {
+        return;
+    };
+    if has_display_name(object, ctx.ast) {
+        return;
     }
-
-    pub(crate) fn exit_call_expression(
-        &self,
-        call: CallExpression,
-        ctx: &mut TransformCtx<'_, '_>,
-    ) {
-        if !self.enabled {
-            return;
-        }
-
-        let Some(object) = create_class_object(call, ctx.ast) else {
-            return;
-        };
-        if has_display_name(object, ctx.ast) {
-            return;
-        }
-        let Some(name) = infer_name(ctx, self.filename.as_deref()) else {
-            return;
-        };
-        let name = ctx.ast.add_utf8(name);
-        let value = swc_next_ecma_ast::Expr::StringLiteral(
-            ctx.add_node(|ast| ast.string_literal(DUMMY_SP, name.into(), AstUtf8::EMPTY)),
-        );
-        let display_name = ctx.ast.add_utf8("displayName");
-        let key = PropertyKey::IdentifierName(
-            ctx.add_node(|ast| ast.identifier_name(DUMMY_SP, display_name)),
-        );
-        let property = ObjectPropertyKind::ObjectProperty(ctx.add_node(|ast| {
-            ast.object_property(
-                DUMMY_SP,
-                key,
-                value,
-                PropertyKind::Init,
-                false,
-                false,
-                false,
-            )
-        }));
-        let existing = object.properties(ctx.ast);
-        let mut properties = Vec::with_capacity(existing.len() + 1);
-        properties.push(property);
-        properties.extend(existing.iter().map(|id| ctx.ast.get_node_in_sub_range(id)));
-        let properties = ctx.ast.add_sub_range(properties);
-        object.set_properties(ctx.ast, properties);
-    }
+    let Some(name) = infer_name(ctx, filename) else {
+        return;
+    };
+    let name = ctx.ast.add_utf8(name);
+    let value = swc_next_ecma_ast::Expr::StringLiteral(
+        ctx.add_node(|ast| ast.string_literal(DUMMY_SP, name.into(), AstUtf8::EMPTY)),
+    );
+    let display_name = ctx.ast.add_utf8("displayName");
+    let key = PropertyKey::IdentifierName(
+        ctx.add_node(|ast| ast.identifier_name(DUMMY_SP, display_name)),
+    );
+    let property = ObjectPropertyKind::ObjectProperty(ctx.add_node(|ast| {
+        ast.object_property(
+            DUMMY_SP,
+            key,
+            value,
+            PropertyKind::Init,
+            false,
+            false,
+            false,
+        )
+    }));
+    let existing = object.properties(ctx.ast);
+    let mut properties = Vec::with_capacity(existing.len() + 1);
+    properties.push(property);
+    properties.extend(existing.iter().map(|id| ctx.ast.get_node_in_sub_range(id)));
+    let properties = ctx.ast.add_sub_range(properties);
+    object.set_properties(ctx.ast, properties);
 }
 
 fn create_class_object(

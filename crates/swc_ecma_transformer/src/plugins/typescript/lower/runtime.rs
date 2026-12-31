@@ -1,10 +1,14 @@
 use swc_next_ecma_ast::{
     Argument, AssignmentOperator, AssignmentTarget, AstUtf8, DUMMY_SP, Directive, Expr,
     FormalParameterItem, FormalParameterKind, FormalParameterPattern, FunctionType,
-    LogicalOperator, PropertyKey, SimpleAssignmentTarget, Span, Stmt, SubRange, VisitMut,
+    LogicalOperator, PropertyKey, SimpleAssignmentTarget, Span, Stmt, SubRange,
 };
 
-use super::TypeScriptLowerer;
+use super::{TypeScriptLowerer, namespaces::NamespaceContext};
+use swc_next_ecma_semantic::{
+    SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum RuntimeTarget {
@@ -26,14 +30,15 @@ enum RuntimeReference {
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(super) fn object_iife_statement(
         &mut self,
-        parameter: AstUtf8,
+        context: NamespaceContext,
+        scope_owner: Option<swc_next_ecma_ast::NodeId>,
         directives: SubRange<Directive>,
         statements: SubRange<Stmt>,
         target: RuntimeTarget,
         span: Span,
     ) -> Stmt {
         let body = self.ast().function_body(DUMMY_SP, directives, statements);
-        let parameter_binding = self.ast().binding_identifier(DUMMY_SP, parameter);
+        let parameter_binding = self.ast().binding_identifier(DUMMY_SP, context.parameter);
         let parameter = self.ast().formal_parameter(
             DUMMY_SP,
             SubRange::empty(),
@@ -63,6 +68,26 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             false,
             false,
         );
+        let scope = if let Some(scope) =
+            scope_owner.and_then(|owner| self.ctx.semantic().scope_of(owner))
+        {
+            let flags = self.ctx.semantic().scope(scope).flags | ScopeFlags::ARGUMENTS_BARRIER;
+            self.ctx
+                .convert_scope(scope, function.node_id(), ScopeKind::Function, flags);
+            scope
+        } else {
+            let parent = self.ctx.current_scope();
+            let flags = (self.ctx.semantic().scope(parent).flags & ScopeFlags::STRICT)
+                | ScopeFlags::ARGUMENTS_BARRIER;
+            self.ctx
+                .create_child_scope(parent, function.node_id(), ScopeKind::Function, flags)
+        };
+        self.ctx.register_binding(
+            scope,
+            parameter_binding,
+            SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER,
+        );
+        self.state.namespaces.stage(function.node_id(), context);
         let argument = self.runtime_target_argument(target);
         let arguments = self.ast().add_sub_range([Argument::Expr(argument)]);
         let call =

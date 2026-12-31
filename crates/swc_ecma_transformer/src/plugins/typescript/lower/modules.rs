@@ -3,7 +3,6 @@ use swc_next_ecma_ast::{
     ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, PropertyKey, Stmt,
     SubRange, TsImportEqualsDeclaration, TsModuleReferenceData, TsQualifiedName,
     TsQualifiedNameLeft, TsQualifiedNameLeftData, TsTypeName, TsTypeNameData, VariableKind,
-    VisitMut, VisitMutWith,
 };
 
 use super::TypeScriptLowerer;
@@ -32,7 +31,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 }
             };
             let keep = !explicit_type
-                && (self.options.verbatim_module_syntax || self.binding_has_runtime_usage(local));
+                && (self.state.verbatim_module_syntax || self.binding_has_runtime_usage(local));
             if keep {
                 if let ImportDeclarationSpecifierData::ImportSpecifier(specifier) = data {
                     specifier.set_import_kind(self.ast(), ImportOrExportKind::Value);
@@ -55,7 +54,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
 
         if let Some(lowered) = lowered {
-            if lowered.is_empty() && !self.options.verbatim_module_syntax {
+            if lowered.is_empty() && !self.state.verbatim_module_syntax {
                 return false;
             }
             let specifiers = self.ast().add_sub_range(lowered);
@@ -78,7 +77,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         for (index, specifier_id) in specifiers.iter().enumerate() {
             let specifier = self.ast_ref().get_node_in_sub_range(specifier_id);
             let explicit_type = specifier.export_kind(self.ast_ref()) == ImportOrExportKind::Type;
-            let inferred_erasure = !self.options.verbatim_module_syntax
+            let inferred_erasure = !self.state.verbatim_module_syntax
                 && declaration.source(self.ast_ref()).is_none()
                 && self.export_local_is_erased(specifier.local(self.ast_ref()));
             if !explicit_type && !inferred_erasure {
@@ -101,7 +100,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
 
         if let Some(lowered) = lowered {
-            if lowered.is_empty() && !self.options.verbatim_module_syntax {
+            if lowered.is_empty() && !self.state.verbatim_module_syntax {
                 return false;
             }
             let specifiers = self.ast().add_sub_range(lowered);
@@ -122,7 +121,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         &self,
         declaration: swc_next_ecma_ast::ExportDefaultDeclaration,
     ) -> bool {
-        if self.options.verbatim_module_syntax {
+        if self.state.verbatim_module_syntax {
             return false;
         }
         let Some(mut expression) = declaration
@@ -143,24 +142,32 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     }
 
     fn export_reference_is_erased(&self, node: swc_next_ecma_ast::NodeId) -> bool {
-        let Some(id) = self.semantic.reference_of(node) else {
+        let Some(id) = self.ctx.semantic().reference_of(node) else {
             return false;
         };
-        self.semantic.reference(id).symbol.is_some()
+        self.ctx.semantic().reference(id).symbol.is_some()
             && self
-                .semantic
-                .reference_value_target(id)
-                .is_none_or(|symbol| self.analysis.value_is_erased(symbol))
+                .ctx
+                .typescript()
+                .reference_value_target(self.ctx.semantic(), id)
+                .is_none_or(|symbol| self.state.analysis.value_is_erased(symbol))
     }
 
     fn binding_has_runtime_usage(&self, binding: BindingIdentifier) -> bool {
-        self.semantic
+        self.ctx
+            .semantic()
             .symbol_of(binding.node_id())
-            .is_none_or(|symbol| self.analysis.has_runtime_usage(symbol, self.semantic))
+            .is_none_or(|symbol| {
+                self.state
+                    .analysis
+                    .has_runtime_usage(symbol, self.ctx.semantic())
+            })
     }
 
     pub(super) fn import_equals_is_erased(&self, declaration: TsImportEqualsDeclaration) -> bool {
-        self.analysis.import_equals_is_erased(declaration.node_id())
+        self.state
+            .analysis
+            .import_equals_is_erased(declaration.node_id())
     }
 
     pub(super) fn lower_import_equals(
@@ -173,7 +180,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
         let binding = declaration.id(self.ast_ref());
         if !exported
-            && !self.options.verbatim_module_syntax
+            && !self.state.verbatim_module_syntax
             && !self.binding_has_runtime_usage(binding)
         {
             return None;
@@ -185,7 +192,6 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             TsModuleReferenceData::TsExternalModuleReference(_) => VariableKind::Const,
         };
         let initializer = self.lower_import_equals_initializer(declaration);
-        let initializer = initializer.visit_mut_with(self).unwrap_or(initializer);
         let span = declaration.span(self.ast_ref());
         let declarator = self.ast().variable_declarator(
             span,

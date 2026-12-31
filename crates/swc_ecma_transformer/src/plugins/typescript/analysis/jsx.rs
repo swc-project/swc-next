@@ -9,12 +9,17 @@ pub(in crate::plugins::typescript) fn dependencies(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     options: &JsxImportOptions,
-    jsx_automatic: bool,
+    roots: Option<[Option<&str>; 2]>,
 ) -> FxHashSet<SymbolId> {
     if semantic.jsx_usages().is_empty() {
         return FxHashSet::default();
     }
-    let mut automatic = jsx_automatic;
+    // When JSX is lowered, consume exactly the factories the runtime will emit.
+    // Preserved JSX instead uses the configured factories and file pragmas.
+    if let Some(roots) = roots {
+        return resolved_dependencies(semantic, roots);
+    }
+    let mut automatic = false;
     let mut pragma = options.pragma.as_deref().unwrap_or("React.createElement");
     let mut fragment = options.pragma_frag.as_deref().unwrap_or("React.Fragment");
     for (kind, value) in pragmas(program, ast) {
@@ -29,32 +34,32 @@ pub(in crate::plugins::typescript) fn dependencies(
             PragmaKind::ImportSource => {}
         }
     }
-    resolved_dependencies(semantic, automatic, pragma, fragment)
+    if automatic {
+        return FxHashSet::default();
+    }
+    fn root(name: &str) -> Option<&str> {
+        name.split('.').next()
+    }
+    resolved_dependencies(semantic, [root(pragma), root(fragment)])
 }
 
-pub(in crate::plugins::typescript) fn resolved_dependencies(
+fn resolved_dependencies(
     semantic: &Semantic<'_>,
-    automatic: bool,
-    pragma: &str,
-    fragment: &str,
+    [factory, fragment]: [Option<&str>; 2],
 ) -> FxHashSet<SymbolId> {
     let mut dependencies = FxHashSet::default();
-    if automatic {
+    if factory.is_none() && fragment.is_none() {
         return dependencies;
     }
-    fn root(name: &str) -> &[u8] {
-        name.split_once('.')
-            .map_or(name, |(root, _)| root)
-            .as_bytes()
-    }
-    let factory = root(pragma);
-    let fragment = root(fragment);
     for (scope, usages) in semantic.jsx_usage_groups() {
-        if let Some(symbol) = semantic.lookup(scope, factory, ReferenceSpace::Value) {
+        if let Some(factory) = factory
+            && let Some(symbol) = semantic.lookup(scope, factory.as_bytes(), ReferenceSpace::Value)
+        {
             dependencies.insert(symbol);
         }
-        if usages.iter().any(|usage| usage.is_fragment)
-            && let Some(symbol) = semantic.lookup(scope, fragment, ReferenceSpace::Value)
+        if let Some(fragment) = fragment
+            && usages.iter().any(|usage| usage.is_fragment)
+            && let Some(symbol) = semantic.lookup(scope, fragment.as_bytes(), ReferenceSpace::Value)
         {
             dependencies.insert(symbol);
         }

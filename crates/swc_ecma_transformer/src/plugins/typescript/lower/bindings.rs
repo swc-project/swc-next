@@ -3,7 +3,7 @@ use super::TypeScriptLowerer;
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     BindingPattern, Decl, DeclData, ImportOrExportKind, Stmt, StmtData, SubRange, SymbolId,
-    VariableKind, VisitMut,
+    VariableKind,
 };
 use swc_next_ecma_semantic::SymbolFlags;
 
@@ -42,8 +42,10 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     }
 
     pub(super) fn register_runtime_binding(&mut self, owner: SymbolId) -> Option<VariableKind> {
-        let lexical = self.runtime_binding_scopes.len() > 1;
+        let lexical = self.ctx.current_scope() != self.ctx.program_scope()
+            || self.state.runtime_binding_scopes.len() > 1;
         let scope = self
+            .state
             .runtime_binding_scopes
             .last_mut()
             .expect("a runtime declaration is lowered from a statement list");
@@ -58,9 +60,10 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     }
 
     pub(super) fn register_scope_runtime_bindings(&mut self, statements: SubRange<Stmt>) {
-        let ast = &*self.ast;
-        let semantic = self.semantic;
+        let ast = &*self.ctx.ast;
+        let semantic = self.ctx.semantic();
         let scope = self
+            .state
             .runtime_binding_scopes
             .last_mut()
             .expect("runtime declarations belong to an active statement-list scope");
@@ -98,11 +101,12 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     }
 
     pub(super) fn enter_binding_scope(&mut self) {
-        self.runtime_binding_scopes.push(FxHashSet::default());
+        self.state.runtime_binding_scopes.push(FxHashSet::default());
     }
 
     pub(super) fn exit_binding_scope(&mut self) {
-        self.runtime_binding_scopes
+        self.state
+            .runtime_binding_scopes
             .pop()
             .expect("a statement-list runtime binding scope exists");
     }

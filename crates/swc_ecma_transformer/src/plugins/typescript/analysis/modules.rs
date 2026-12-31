@@ -212,11 +212,22 @@ impl ModuleAnalysis {
             || self.has_direct_runtime_usage(symbol, semantic)
     }
 
+    pub(super) fn has_runtime_reference(
+        &self,
+        reference: swc_next_ecma_semantic::Reference,
+    ) -> bool {
+        !self.ignored_references.contains(&reference.node)
+            && (reference.flags.is_read() || reference.flags.is_write())
+    }
+
+    pub(super) fn has_implicit_usage(&self, symbol: SymbolId) -> bool {
+        self.propagated_runtime_usage.contains(&symbol)
+    }
+
     fn has_direct_runtime_usage(&self, symbol: SymbolId, semantic: &Semantic<'_>) -> bool {
-        semantic.uses(symbol).iter().any(|&reference| {
-            let reference = semantic.reference(reference);
-            !self.ignored_references.contains(&reference.node)
-                && (reference.flags.is_read() || reference.flags.is_write())
-        })
+        semantic
+            .uses(symbol)
+            .iter()
+            .any(|&reference| self.has_runtime_reference(semantic.reference(reference)))
     }
 }

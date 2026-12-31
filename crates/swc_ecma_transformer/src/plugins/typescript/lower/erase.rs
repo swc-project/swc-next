@@ -1,14 +1,18 @@
 use super::TypeScriptLowerer;
 use swc_next_ecma_ast::{
     Ast, BindingPatternData, BindingProperty, ClassElement, Expr, ExprData, GetSpan,
-    SimpleAssignmentTarget, SubRange, VisitMut, VisitMutWith,
+    SimpleAssignmentTarget, SubRange,
 };
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(super) fn lower_typescript_expression(&mut self, expression: Expr) -> Option<Expr> {
         let inner = match self.ast_ref().expr_data(expression) {
             ExprData::MemberExpression(_) => {
-                if let Some(value) = self.analysis.inline_const_enum_use(expression.node_id()) {
+                if let Some(value) = self
+                    .state
+                    .analysis
+                    .inline_const_enum_use(expression.node_id())
+                {
                     return Some(self.inline_enum_constant(expression, value));
                 }
                 None
@@ -27,7 +31,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             let removed_span = expression.span(self.ast_ref());
             Some(self.unwrap_expression(inner, removed_span))
         } else {
-            expression.visit_mut_children_with(self)
+            None
         }
     }
 
@@ -61,7 +65,6 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 });
                 continue;
             }
-            element.visit_mut_children_with(self);
             if let Some(output) = &mut lowered {
                 output.push(element);
             }
@@ -75,12 +78,10 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         expression: Expr,
         removed_span: swc_next_ecma_ast::Span,
     ) -> Expr {
-        let replacement = expression.visit_mut_with(self).unwrap_or(expression);
-        let replacement_span = replacement.span(self.ast_ref());
-        if !self.ast_ref().comments().is_empty() {
-            self.comments.inherit(replacement_span, removed_span);
+        if !self.ctx.ast.comments().is_empty() {
+            self.ctx.inherit_span(expression, removed_span);
         }
-        replacement
+        expression
     }
 
     pub(super) fn expression_to_assignment_target(

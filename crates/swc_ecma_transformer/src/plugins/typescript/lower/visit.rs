@@ -1,268 +1,226 @@
-use super::{StatementExpansion, TypeScriptLowerer, erase::update_binding_property_shorthand};
+//! Shallow hooks for the shared traversal. Lists are expanded before descent
+//! so retained expressions, generated IIFEs and JSX all use the same hooks.
+use super::{TypeScriptLowerer, erase::update_binding_property_shorthand};
 use swc_next_ecma_ast::{
-    Accessibility, ArrowFunctionExpression, Ast, BindingProperty, CallExpression, CatchClause,
-    Class, ClassElement, DUMMY_SP, Expr, ExprData, FormalParameter, FormalParameterRest, GetSpan,
-    JsxClosingElement, JsxOpeningElement, MethodDefinition, NewExpression, ObjectProperty,
-    PropertyDefinition, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt, SubRange,
-    SwitchCase, SwitchStatement, TaggedTemplateExpression, VariableDeclaration, VariableDeclarator,
-    VisitMut, VisitMutWith,
+    Accessibility, BindingProperty, Expr, ExprData, Function, GetSpan, Lang, NodeId, NodeKindData,
+    ObjectProperty, Program, SimpleAssignmentTarget, SimpleAssignmentTargetData, SubRange,
 };
 
-impl<'ast> VisitMut<'ast> for TypeScriptLowerer<'_, 'ast> {
-    fn ast(&mut self) -> &mut Ast<'ast> {
-        self.ast
-    }
-
-    fn visit_mut_stmt(&mut self, statement: Stmt) -> Option<Stmt> {
-        match self.lower_statement(statement)? {
-            StatementExpansion::Remove => {
-                Some(Stmt::EmptyStatement(self.ast().empty_statement(DUMMY_SP)))
+impl TypeScriptLowerer<'_, '_> {
+    pub(crate) fn enter_node(&mut self, node: NodeId) {
+        match self.ctx.ast.kind_data(node) {
+            NodeKindData::Program(program) => {
+                if let Some(body) = self.lower_statement_list(program.body(self.ctx.ast)) {
+                    program.set_body(self.ctx.ast, body);
+                }
             }
-            StatementExpansion::Single(statement) => Some(statement),
-            StatementExpansion::Pair(first, second) => {
-                let body = self.ast().add_sub_range([first, second]);
-                Some(Stmt::BlockStatement(
-                    self.ast().block_statement(DUMMY_SP, body),
-                ))
+            NodeKindData::FunctionBody(function) => {
+                if let Some(body) = self.lower_statement_list(function.body(self.ctx.ast)) {
+                    function.set_body(self.ctx.ast, body);
+                }
             }
-        }
-    }
-
-    fn visit_mut_stmts(&mut self, statements: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-        self.lower_statement_list(statements)
-    }
-
-    fn visit_mut_switch_statement(
-        &mut self,
-        statement: SwitchStatement,
-    ) -> Option<SwitchStatement> {
-        let discriminant = statement.discriminant(self.ast_ref());
-        if let Some(discriminant) = discriminant.visit_mut_with(self) {
-            statement.set_discriminant(self.ast(), discriminant);
-        }
-
-        self.enter_binding_scope();
-        let cases = statement.cases(self.ast_ref());
-        if self.analysis.has_merged_runtime_bindings() {
-            for case_id in cases.iter() {
-                let case = self.ast_ref().get_node_in_sub_range(case_id);
-                self.register_scope_runtime_bindings(case.consequent(self.ast_ref()));
+            NodeKindData::BlockStatement(block) => {
+                if let Some(body) = self.lower_statement_list(block.body(self.ctx.ast)) {
+                    block.set_body(self.ctx.ast, body);
+                }
             }
+            NodeKindData::StaticBlock(block) => {
+                if let Some(body) = self.lower_statement_list(block.body(self.ctx.ast)) {
+                    block.set_body(self.ctx.ast, body);
+                }
+            }
+            NodeKindData::SwitchStatement(switch) => {
+                self.enter_binding_scope();
+                let cases = switch.cases(self.ctx.ast);
+                if self.state.analysis.has_merged_runtime_bindings() {
+                    for slot in cases.iter() {
+                        let case = self.ctx.ast.get_node_in_sub_range(slot);
+                        self.register_scope_runtime_bindings(case.consequent(self.ctx.ast));
+                    }
+                }
+                for slot in cases.iter() {
+                    let case = self.ctx.ast.get_node_in_sub_range(slot);
+                    let list = case.consequent(self.ctx.ast);
+                    if let Some(list) = self.lower_statement_list_in_current_scope(list) {
+                        case.set_consequent(self.ctx.ast, list);
+                    }
+                }
+                self.exit_binding_scope();
+            }
+            NodeKindData::Class(class) => {
+                class.set_type_parameters(self.ctx.ast, None);
+                class.set_super_type_arguments(self.ctx.ast, None);
+                class.set_implements(self.ctx.ast, SubRange::empty());
+                class.set_abstract(self.ctx.ast, false);
+                class.set_declare(self.ctx.ast, false);
+                let body = class.body(self.ctx.ast);
+                if let Some(elements) = self.lower_class_elements(body.body(self.ctx.ast)) {
+                    body.set_body(self.ctx.ast, elements);
+                }
+                self.lower_parameter_properties(class);
+            }
+            NodeKindData::JsxOpeningElement(element) => {
+                element.set_type_arguments(self.ctx.ast, None);
+                if let Some(name) = self.namespace_jsx_name(element.name(self.ctx.ast)) {
+                    element.set_name(self.ctx.ast, name);
+                }
+            }
+            NodeKindData::JsxClosingElement(element) => {
+                if let Some(name) = self.namespace_jsx_name(element.name(self.ctx.ast)) {
+                    element.set_name(self.ctx.ast, name);
+                }
+            }
+            kind => return self.erase_annotations(node, kind),
         }
-        if let Some(cases) = cases.visit_mut_with(self) {
-            statement.set_cases(self.ast(), cases);
+        self.ctx.index_allocations();
+    }
+
+    fn erase_annotations(&mut self, node: NodeId, kind: NodeKindData) {
+        match kind {
+            NodeKindData::Function(function) => {
+                self.state.namespaces.enter_function(node);
+                function.set_type_parameters(self.ctx.ast, None);
+                function.set_this_param(self.ctx.ast, None);
+                function.set_return_type(self.ctx.ast, None);
+            }
+            NodeKindData::ArrowFunctionExpression(arrow) => {
+                arrow.set_type_parameters(self.ctx.ast, None);
+                arrow.set_return_type(self.ctx.ast, None);
+            }
+            NodeKindData::FormalParameter(param) => {
+                param.set_type_annotation(self.ctx.ast, None);
+                param.set_optional(self.ctx.ast, false);
+            }
+            NodeKindData::FormalParameterRest(param) => {
+                param.set_type_annotation(self.ctx.ast, None);
+            }
+            NodeKindData::CatchClause(clause) => {
+                clause.set_type_annotation(self.ctx.ast, None);
+            }
+            NodeKindData::VariableDeclaration(decl) => {
+                decl.set_declare(self.ctx.ast, false);
+            }
+            NodeKindData::VariableDeclarator(decl) => {
+                decl.set_definite(self.ctx.ast, false);
+                decl.set_type_annotation(self.ctx.ast, None);
+            }
+            NodeKindData::MethodDefinition(method) => {
+                method.set_override(self.ctx.ast, false);
+                method.set_optional(self.ctx.ast, false);
+                method.set_abstract(self.ctx.ast, false);
+                method.set_accessibility(self.ctx.ast, Accessibility::None);
+            }
+            NodeKindData::PropertyDefinition(property) => {
+                property.set_type_annotation(self.ctx.ast, None);
+                property.set_declare(self.ctx.ast, false);
+                property.set_override(self.ctx.ast, false);
+                property.set_optional(self.ctx.ast, false);
+                property.set_definite(self.ctx.ast, false);
+                property.set_readonly(self.ctx.ast, false);
+                property.set_abstract(self.ctx.ast, false);
+                property.set_accessibility(self.ctx.ast, Accessibility::None);
+            }
+            NodeKindData::CallExpression(call) => {
+                call.set_type_arguments(self.ctx.ast, None);
+            }
+            NodeKindData::NewExpression(new) => {
+                new.set_type_arguments(self.ctx.ast, None);
+            }
+            NodeKindData::TaggedTemplateExpression(tag) => {
+                tag.set_type_arguments(self.ctx.ast, None);
+            }
+            NodeKindData::IdentifierReference(reference)
+                if node.index() >= self.state.semantic_node_count
+                    && self.ctx.semantic().reference_of(node).is_none() =>
+            {
+                let scope = self.ctx.current_scope();
+                let name = self.ctx.ast.get_utf8(reference.name(self.ctx.ast));
+                let target =
+                    self.ctx
+                        .typescript()
+                        .lookup_value(self.ctx.semantic(), scope, name.as_bytes());
+                self.ctx
+                    .register_reference(scope, reference, target, Default::default());
+            }
+            _ => {}
         }
-        self.exit_binding_scope();
-        None
     }
 
-    fn visit_mut_switch_case(&mut self, case: SwitchCase) -> Option<SwitchCase> {
-        let test = case.test(self.ast_ref());
-        if let Some(test) = test.visit_mut_with(self) {
-            case.set_test(self.ast(), test);
+    pub(crate) fn exit_function(&mut self, function: Function) {
+        self.state.namespaces.exit_function(function.node_id());
+    }
+
+    pub(crate) fn exit_object_property(&mut self, property: ObjectProperty) {
+        if property.shorthand(self.ctx.ast)
+            && !property
+                .value(self.ctx.ast)
+                .is_identifier_reference(self.ctx.ast)
+        {
+            property.set_shorthand(self.ctx.ast, false);
         }
-
-        let consequent = case.consequent(self.ast_ref());
-        if let Some(consequent) = self.lower_statement_list_in_current_scope(consequent) {
-            case.set_consequent(self.ast(), consequent);
-        }
-        None
     }
 
-    fn visit_mut_class_elements(
-        &mut self,
-        elements: SubRange<ClassElement>,
-    ) -> Option<SubRange<ClassElement>> {
-        self.lower_class_elements(elements)
+    pub(crate) fn exit_binding_property(&mut self, property: BindingProperty) {
+        update_binding_property_shorthand(self.ctx.ast, property);
     }
 
-    fn visit_mut_expr(&mut self, expression: Expr) -> Option<Expr> {
-        self.lower_typescript_expression(expression)
+    pub(crate) fn enter_expr(&mut self, expression: Expr) -> Option<Expr> {
+        let result = self.lower_typescript_expression(expression)?;
+        self.ctx.index_allocations();
+        Some(result)
     }
 
-    fn visit_mut_object_property(&mut self, property: ObjectProperty) -> Option<ObjectProperty> {
-        property.visit_mut_children_with(self);
-        let shorthand_value_is_identifier = matches!(
-            self.ast_ref().expr_data(property.value(self.ast_ref())),
-            ExprData::IdentifierReference(_)
-        );
-        if property.shorthand(self.ast_ref()) && !shorthand_value_is_identifier {
-            property.set_shorthand(self.ast(), false);
-        }
-        None
-    }
-
-    fn visit_mut_binding_property(&mut self, property: BindingProperty) -> Option<BindingProperty> {
-        property.visit_mut_children_with(self);
-        update_binding_property_shorthand(self.ast(), property);
-        None
-    }
-
-    fn visit_mut_simple_assignment_target(
+    pub(crate) fn enter_target(
         &mut self,
         target: SimpleAssignmentTarget,
     ) -> Option<SimpleAssignmentTarget> {
-        if let SimpleAssignmentTargetData::IdentifierReference(identifier) =
-            self.ast().simple_assignment_target_data(target)
-            && let Some(replacement) = self.namespace_identifier_target(identifier)
-        {
-            return Some(replacement);
-        }
-        let inner = match self.ast().simple_assignment_target_data(target) {
-            SimpleAssignmentTargetData::TsAsExpression(wrapper) => {
-                Some(wrapper.expression(self.ast()))
+        let mut expression = match self.ctx.ast.simple_assignment_target_data(target) {
+            SimpleAssignmentTargetData::IdentifierReference(id) => {
+                let result = self.namespace_identifier_target(id)?;
+                self.ctx.index_allocations();
+                return Some(result);
             }
+            SimpleAssignmentTargetData::TsAsExpression(wrapper) => wrapper.expression(self.ctx.ast),
             SimpleAssignmentTargetData::TsSatisfiesExpression(wrapper) => {
-                Some(wrapper.expression(self.ast()))
+                wrapper.expression(self.ctx.ast)
             }
             SimpleAssignmentTargetData::TsTypeAssertion(wrapper) => {
-                Some(wrapper.expression(self.ast()))
+                wrapper.expression(self.ctx.ast)
             }
             SimpleAssignmentTargetData::TsNonNullExpression(wrapper) => {
-                Some(wrapper.expression(self.ast()))
+                wrapper.expression(self.ctx.ast)
             }
-            _ => None,
+            _ => return None,
         };
-        if let Some(inner) = inner {
-            let removed_span = target.span(self.ast_ref());
-            let replacement = self.unwrap_expression(inner, removed_span);
-            Some(self.expression_to_assignment_target(replacement))
+        loop {
+            expression = match self.ctx.ast.expr_data(expression) {
+                ExprData::TsAsExpression(wrapper) => wrapper.expression(self.ctx.ast),
+                ExprData::TsSatisfiesExpression(wrapper) => wrapper.expression(self.ctx.ast),
+                ExprData::TsTypeAssertion(wrapper) => wrapper.expression(self.ctx.ast),
+                ExprData::TsNonNullExpression(wrapper) => wrapper.expression(self.ctx.ast),
+                ExprData::ParenthesizedExpression(wrapper) => wrapper.expression(self.ctx.ast),
+                _ => break,
+            };
+        }
+        let replacement = self.unwrap_expression(expression, target.span(self.ctx.ast));
+        Some(self.expression_to_assignment_target(replacement))
+    }
+
+    pub(crate) fn exit_program(&mut self, program: Program) {
+        if self.state.declaration_file {
+            return;
+        }
+        if self.ctx.ast.is_module() && !self.has_module_indicator(program.body(self.ctx.ast)) {
+            self.append_esm_marker(program);
+            self.ctx.index_allocations();
+        }
+        let lang = if self.ctx.ast.is_jsx() {
+            Lang::Jsx
         } else {
-            target.visit_mut_children_with(self)
-        }
-    }
-
-    fn visit_mut_formal_parameter(
-        &mut self,
-        parameter: FormalParameter,
-    ) -> Option<FormalParameter> {
-        parameter.set_type_annotation(self.ast(), None);
-        parameter.set_optional(self.ast(), false);
-        parameter.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_formal_parameter_rest(
-        &mut self,
-        rest: FormalParameterRest,
-    ) -> Option<FormalParameterRest> {
-        rest.set_type_annotation(self.ast(), None);
-        rest.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_catch_clause(&mut self, clause: CatchClause) -> Option<CatchClause> {
-        clause.set_type_annotation(self.ast(), None);
-        clause.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_variable_declaration(
-        &mut self,
-        declaration: VariableDeclaration,
-    ) -> Option<VariableDeclaration> {
-        declaration.set_declare(self.ast(), false);
-        declaration.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_variable_declarator(
-        &mut self,
-        declarator: VariableDeclarator,
-    ) -> Option<VariableDeclarator> {
-        declarator.set_definite(self.ast(), false);
-        declarator.set_type_annotation(self.ast(), None);
-        declarator.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_class(&mut self, class: Class) -> Option<Class> {
-        class.set_type_parameters(self.ast(), None);
-        class.set_super_type_arguments(self.ast(), None);
-        class.set_implements(self.ast(), SubRange::empty());
-        class.set_abstract(self.ast(), false);
-        class.set_declare(self.ast(), false);
-        class.visit_mut_children_with(self);
-        self.lower_parameter_properties(class);
-        None
-    }
-
-    fn visit_mut_method_definition(
-        &mut self,
-        method: MethodDefinition,
-    ) -> Option<MethodDefinition> {
-        method.set_override(self.ast(), false);
-        method.set_optional(self.ast(), false);
-        method.set_abstract(self.ast(), false);
-        method.set_accessibility(self.ast(), Accessibility::None);
-        method.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_property_definition(
-        &mut self,
-        property: PropertyDefinition,
-    ) -> Option<PropertyDefinition> {
-        property.set_type_annotation(self.ast(), None);
-        property.set_declare(self.ast(), false);
-        property.set_override(self.ast(), false);
-        property.set_optional(self.ast(), false);
-        property.set_definite(self.ast(), false);
-        property.set_readonly(self.ast(), false);
-        property.set_abstract(self.ast(), false);
-        property.set_accessibility(self.ast(), Accessibility::None);
-        property.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_function(
-        &mut self,
-        function: swc_next_ecma_ast::Function,
-    ) -> Option<swc_next_ecma_ast::Function> {
-        function.set_type_parameters(self.ast(), None);
-        function.set_this_param(self.ast(), None);
-        function.set_return_type(self.ast(), None);
-        function.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_arrow_function_expression(
-        &mut self,
-        arrow: ArrowFunctionExpression,
-    ) -> Option<ArrowFunctionExpression> {
-        arrow.set_type_parameters(self.ast(), None);
-        arrow.set_return_type(self.ast(), None);
-        arrow.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_call_expression(&mut self, call: CallExpression) -> Option<CallExpression> {
-        call.set_type_arguments(self.ast(), None);
-        call.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_new_expression(&mut self, expression: NewExpression) -> Option<NewExpression> {
-        expression.set_type_arguments(self.ast(), None);
-        expression.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_tagged_template_expression(
-        &mut self,
-        template: TaggedTemplateExpression,
-    ) -> Option<TaggedTemplateExpression> {
-        template.set_type_arguments(self.ast(), None);
-        template.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_jsx_opening_element(
-        &mut self,
-        element: JsxOpeningElement,
-    ) -> Option<JsxOpeningElement> {
-        element.set_type_arguments(self.ast(), None);
-        if let Some(name) = self.namespace_jsx_name(element.name(self.ast_ref())) {
-            element.set_name(self.ast(), name);
-        }
-        element.visit_mut_children_with(self)
-    }
-
-    fn visit_mut_jsx_closing_element(
-        &mut self,
-        element: JsxClosingElement,
-    ) -> Option<JsxClosingElement> {
-        if let Some(name) = self.namespace_jsx_name(element.name(self.ast_ref())) {
-            element.set_name(self.ast(), name);
-        }
-        element.visit_mut_children_with(self)
+            Lang::Js
+        };
+        self.ctx
+            .ast
+            .set_source_metadata(self.ctx.ast.source_type(), lang);
     }
 }

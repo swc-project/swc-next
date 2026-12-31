@@ -1,7 +1,7 @@
 use super::TypeScriptLowerer;
 use swc_next_ecma_ast::{
     DUMMY_SP, Decl, DeclData, ImportOrExportKind, Program, Stmt, StmtData, SubRange,
-    TsModuleNameData, VisitMut, VisitMutWith,
+    TsModuleNameData,
 };
 
 pub(super) enum StatementExpansion {
@@ -59,7 +59,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         statements: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
         self.enter_binding_scope();
-        if self.analysis.has_merged_runtime_bindings() {
+        if self.state.analysis.has_merged_runtime_bindings() {
             self.register_scope_runtime_bindings(statements);
         }
         let lowered = self.lower_statement_list_in_current_scope(statements);
@@ -71,7 +71,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         &mut self,
         statements: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        debug_assert!(!self.runtime_binding_scopes.is_empty());
+        debug_assert!(!self.state.runtime_binding_scopes.is_empty());
 
         let mut lowered: Option<Vec<Stmt>> = None;
         for (index, statement_id) in statements.iter().enumerate() {
@@ -174,7 +174,6 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             _ => {}
         }
 
-        statement.visit_mut_children_with(self);
         None
     }
 

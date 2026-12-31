@@ -1,71 +1,103 @@
 //! Hook order is part of the transformer. Only the hooks for the current
 //! node run, and skipping a rewrite leaves its children and scope intact.
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentOperator, BlockStatement, CallExpression, CatchClause,
-    ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, FunctionBody, GetSpan,
-    LogicalOperator, NodeId, NodeKindData, Program, StaticBlock, SwitchCase, TraverseAction,
-    TraverseMut, TraverseMutCtx, TraverseMutWith, TsModuleBlock,
+    ArrowFunctionExpression, AssignmentOperator, BindingProperty, BlockStatement, CallExpression,
+    CatchClause, ClassBody, Decl, ExportDefaultDeclarationKind, Expr, ExprData, Function,
+    FunctionBody, GetSpan, LogicalOperator, NodeId, NodeKindData, ObjectProperty, Program,
+    StaticBlock, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
+    TsModuleBlock,
 };
-use swc_next_ecma_semantic::ScopeModel;
 
 use crate::{
-    Assumptions, Feature, MultiPassTransformer, TransformerOptions,
+    Assumptions, Feature, TransformInput, TransformerOptions, TransformerReturn,
     context::{ContainerOwner, TransformCtx, TransformerState},
     plugins::{
         class::StaticBlocks, exponentiation, logical_assignment, nullish_coalescing,
-        object_rest_spread, optional_catch_binding, optional_chaining, react,
+        object_rest_spread, optional_catch_binding, optional_chaining, react, typescript,
     },
 };
 
 type Context<'c, 'a> = TraverseMutCtx<'c, 'a, TransformerState<'a>>;
 
-pub(crate) struct Driver<'o> {
+pub(crate) struct Driver<'o, 'a> {
     options: &'o TransformerOptions,
     static_blocks: StaticBlocks,
-    display_name: react::DisplayName,
+    react: Option<react::React<'o>>,
+    typescript: Option<Box<typescript::TypeScript<'a>>>,
     #[cfg(test)]
     visits: Vec<NodeId>,
+    #[cfg(test)]
+    reanalyses: usize,
 }
 
-impl<'o> Driver<'o> {
+impl<'o, 'a> Driver<'o, 'a> {
     pub(crate) fn new(options: &'o TransformerOptions) -> Self {
         Self {
             options,
             static_blocks: StaticBlocks::default(),
-            display_name: react::DisplayName::new(options, options.filename.clone()),
+            react: None,
+            typescript: None,
             #[cfg(test)]
             visits: Vec::new(),
+            #[cfg(test)]
+            reanalyses: 0,
         }
     }
 
-    pub(crate) fn transform<'a>(&mut self, input: MultiPassTransformer<'_, 'a>) -> ScopeModel<'a> {
-        let MultiPassTransformer {
+    pub(crate) fn transform(&mut self, mut input: TransformInput<'_, 'a>) -> TransformerReturn<'a> {
+        self.react = react::React::new(self.options, &mut input);
+        let jsx_roots = self.react.as_ref().map(react::React::implicit_roots);
+        self.typescript =
+            self.options.typescript.as_ref().map(|settings| {
+                Box::new(typescript::TypeScript::new(settings, &mut input, jsx_roots))
+            });
+        #[cfg(test)]
+        {
+            self.reanalyses = input.reanalyses;
+        }
+        let TransformInput {
             ctx: ast,
             semantic,
             interner,
+            ..
         } = input;
         let program = ast.root_program();
-        let state = TransformerState::new(ScopeModel::new(semantic), interner);
+        let state = TransformerState::new(semantic, interner);
         // SAFETY: The input owns the analyzed tree. All handles come from
         // this AST and the context registers new scopes and references.
         let mut ctx = TraverseMutCtx::new(unsafe { ast.ast_mut() }, state);
+        // Reserve implicit names before any statement expansion allocates a UID.
+        if let Some(roots) = jsx_roots {
+            for name in roots.into_iter().flatten() {
+                TransformCtx::new(&mut ctx).reserve_name(name);
+            }
+        }
         let _ = program.traverse_mut_with(self, &mut ctx);
         TransformCtx::new(&mut ctx).finish();
-        ctx.state.semantic
+        TransformerReturn {
+            semantic: ctx.state.semantic,
+            diagnostics: ctx.state.diagnostics,
+        }
     }
 }
 
-impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_> {
+impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
     const VISIT_TS_TYPES: bool = false;
 
     fn enter_node(&mut self, node: NodeId, ctx: &mut Context<'_, 'a>) {
         #[cfg(test)]
         self.visits.push(node);
         ctx.state.path.push(node);
+        if let Some(react) = &mut self.react {
+            react.enter_node(node, ctx.ast);
+        }
         if let Some(scope) = ctx.state.semantic.scope_of(node)
             && !matches!(ctx.ast.kind_data(node), NodeKindData::SwitchStatement(_))
         {
             ctx.state.scope_stack.push((ctx.state.path.len(), scope));
+        }
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).enter_node(node);
         }
     }
 
@@ -78,8 +110,44 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_> {
         {
             ctx.state.scope_stack.pop();
         }
+        if let Some(react) = &mut self.react {
+            react.exit_node(node);
+        }
         let popped = ctx.state.path.pop();
         debug_assert_eq!(popped, Some(node));
+    }
+
+    fn exit_function(
+        &mut self,
+        node: Function,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<Function> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).exit_function(node);
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_object_property(
+        &mut self,
+        node: ObjectProperty,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<ObjectProperty> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).exit_object_property(node);
+        }
+        TraverseAction::Continue
+    }
+
+    fn exit_binding_property(
+        &mut self,
+        node: BindingProperty,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<BindingProperty> {
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).exit_binding_property(node);
+        }
+        TraverseAction::Continue
     }
 
     fn enter_switch_case(
@@ -152,8 +220,34 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_> {
         TraverseAction::Continue
     }
 
+    fn enter_simple_assignment_target(
+        &mut self,
+        node: swc_next_ecma_ast::SimpleAssignmentTarget,
+        ctx: &mut Context<'_, 'a>,
+    ) -> TraverseAction<swc_next_ecma_ast::SimpleAssignmentTarget> {
+        if let Some(ts) = &mut self.typescript
+            && let Some(replacement) = ts.with(ctx).enter_target(node)
+        {
+            return TraverseAction::ReplaceContinue(replacement);
+        }
+        TraverseAction::Continue
+    }
+
     fn enter_expr(&mut self, node: Expr, ctx: &mut Context<'_, 'a>) -> TraverseAction<Expr> {
+        if let Some(ts) = &mut self.typescript
+            && let Some(inner) = ts.with(ctx).enter_expr(node)
+        {
+            return TraverseAction::ReplaceContinue(inner);
+        }
         let mut ctx = TransformCtx::new(ctx);
+        // JSX produces a call with unvisited attribute and child expressions.
+        // Let the ordinary expression hooks process the call and its props.
+        if let Some(react) = &mut self.react
+            && let Some(result) = react.enter_expr(node, &mut ctx)
+        {
+            ctx.index_allocations();
+            return TraverseAction::ReplaceContinue(result);
+        }
         let may_capture = match ctx.ast.expr_data(node) {
             ExprData::AssignmentExpression(expr) => match expr.operator(ctx.ast) {
                 AssignmentOperator::LogicalAndAssign
@@ -244,8 +338,9 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_> {
         node: CallExpression,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<CallExpression> {
-        self.display_name
-            .exit_call_expression(node, &mut TransformCtx::new(ctx));
+        if let Some(react) = &self.react {
+            react.exit_call_expression(node, &mut TransformCtx::new(ctx));
+        }
         TraverseAction::Continue
     }
 
@@ -254,9 +349,15 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_> {
         node: Program,
         ctx: &mut Context<'_, 'a>,
     ) -> TraverseAction<Program> {
-        let mut ctx = TransformCtx::new(ctx);
-        ctx.inject_helpers(node);
-        ctx.inject_statements_to(node.node_id());
+        if let Some(react) = &mut self.react {
+            react.exit_program(node, &mut TransformCtx::new(ctx));
+        }
+        let mut output = TransformCtx::new(ctx);
+        output.inject_helpers(node);
+        output.inject_statements_to(node.node_id());
+        if let Some(ts) = &mut self.typescript {
+            ts.with(ctx).exit_program(node);
+        }
         TraverseAction::Continue
     }
 
@@ -327,15 +428,24 @@ mod tests {
 
     fn visits(source: &str, options: &TransformerOptions) -> Vec<NodeId> {
         let allocator = Allocator::default();
-        let parsed =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let parser = Options {
+            lang: if options.typescript.is_some() {
+                swc_next_ecma_ast::Lang::Tsx
+            } else {
+                swc_next_ecma_ast::Lang::Js
+            },
+            source_type: swc_next_ecma_ast::SourceType::Module,
+            ..Options::default()
+        };
+        let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
         assert!(parsed.diagnostics.is_empty());
         let mut ast = parsed.ast;
         assert!(Normalizer::prepare(&mut ast, options));
         let analyzed = analyze(&mut ast, AnalyzeOptions::default());
         assert!(analyzed.diagnostics.is_empty());
         let mut driver = Driver::new(options);
-        driver.transform(MultiPassTransformer::new(analyzed.semantic));
+        driver.transform(TransformInput::new(analyzed.semantic));
+        assert_eq!(driver.reanalyses, 0);
         driver.visits
     }
 
@@ -346,6 +456,19 @@ mod tests {
             ..Default::default()
         };
         let input = "getObj()[key()] ??= rhs()";
+        let seen = visits(input, &options);
+        assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());
+    }
+
+    #[test]
+    fn tsx() {
+        let options = TransformerOptions {
+            supported: FeatureSet::from_edition(2017).unwrap(),
+            typescript: Some(Default::default()),
+            jsx: Some(Default::default()),
+            ..Default::default()
+        };
+        let input = "const view = <Card {...props} title={user?.name as string} />";
         let seen = visits(input, &options);
         assert_eq!(seen.len(), seen.iter().collect::<FxHashSet<_>>().len());
     }

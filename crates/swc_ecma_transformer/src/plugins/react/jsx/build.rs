@@ -1,8 +1,8 @@
+use crate::context::{BoundIdentifier, TransformCtx};
 use swc_next_ecma_ast::{
-    Argument, Ast, AstUtf8, DUMMY_SP, Decl, Expr, ExprData, ImportDeclarationSpecifier,
+    Argument, Ast, AstUtf8, DUMMY_SP, Expr, ExprData, ImportDeclarationSpecifier,
     ImportOrExportKind, ModuleExportName, ObjectExpression, ObjectPropertyKind, PropertyKey,
-    PropertyKind, Span, Stmt, SubRange, UnaryOperator, VariableDeclaration, VariableKind,
-    is_identifier,
+    PropertyKind, Span, Stmt, SubRange, UnaryOperator, is_identifier,
 };
 
 pub(super) struct QualifiedName<'options> {
@@ -67,24 +67,24 @@ impl<'options> QualifiedName<'options> {
         }
     }
 
-    pub(super) fn create_expression(&self, ast: &mut Ast<'_>) -> Expr {
+    pub(super) fn create_expression(&self, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         let mut expression = match self.root {
-            NameRoot::This => ast.expr_this_expression(DUMMY_SP),
+            NameRoot::This => ctx.ast.expr_this_expression(DUMMY_SP),
             NameRoot::ImportMeta => {
-                let import = ast.add_utf8("import");
-                let meta = ast.add_utf8("meta");
-                let import = ast.identifier_name(DUMMY_SP, import);
-                let meta = ast.identifier_name(DUMMY_SP, meta);
-                ast.expr_meta_property(DUMMY_SP, import, meta)
+                let import = ctx.ast.add_utf8("import");
+                let meta = ctx.ast.add_utf8("meta");
+                let import = ctx.ast.identifier_name(DUMMY_SP, import);
+                let meta = ctx.ast.identifier_name(DUMMY_SP, meta);
+                ctx.ast.expr_meta_property(DUMMY_SP, import, meta)
             }
             NameRoot::Identifier(root) => {
-                let name = ast.add_utf8(root);
-                ast.expr_identifier_reference(DUMMY_SP, name)
+                let name = ctx.ast.add_utf8(root);
+                ctx.read_name(name, DUMMY_SP)
             }
         };
         if let Some(properties) = self.properties {
             for part in properties.split('.') {
-                expression = static_member(ast, expression, part, DUMMY_SP);
+                expression = static_member(ctx.ast, expression, part, DUMMY_SP);
             }
         }
         expression
@@ -213,20 +213,15 @@ pub(super) fn static_member(ast: &mut Ast<'_>, object: Expr, property: &str, spa
     )
 }
 
-pub(super) fn static_member_with_name(ast: &mut Ast<'_>, object: AstUtf8, property: &str) -> Expr {
-    let object = ast.expr_identifier_reference(DUMMY_SP, object);
-    static_member(ast, object, property, DUMMY_SP)
-}
-
 pub(super) fn import_statement<I>(ast: &mut Ast<'_>, source: &str, specifiers: I) -> Stmt
 where
-    I: IntoIterator<Item = (&'static str, AstUtf8)>,
+    I: IntoIterator<Item = (&'static str, BoundIdentifier)>,
 {
     let mut lowered = Vec::new();
     for (imported, local) in specifiers {
         let imported = ast.add_utf8(imported);
         let imported = ModuleExportName::IdentifierName(ast.identifier_name(DUMMY_SP, imported));
-        let local = ast.binding_identifier(DUMMY_SP, local);
+        let local = local.identifier;
         lowered.push(ImportDeclarationSpecifier::ImportSpecifier(
             ast.import_specifier(DUMMY_SP, imported, local, ImportOrExportKind::Value),
         ));
@@ -244,28 +239,16 @@ where
     )
 }
 
-pub(super) fn require_statement(ast: &mut Ast<'_>, source: &str, local: AstUtf8) -> Stmt {
-    let require = ast.add_utf8("require");
-    let callee = ast.expr_identifier_reference(DUMMY_SP, require);
-    let source = string_expression(ast, DUMMY_SP, source);
-    let arguments = ast.add_sub_range([Argument::Expr(source)]);
-    let init = ast.expr_call_expression(DUMMY_SP, callee, None, arguments, false);
-    let id = ast.binding_pattern_binding_identifier(DUMMY_SP, local);
-    let declarator = ast.variable_declarator(DUMMY_SP, id, None, Some(init), false);
-    let declarations = ast.add_sub_range([declarator]);
-    let declaration = ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarations, false);
-    Stmt::Declaration(Decl::VariableDeclaration(declaration))
-}
-
-pub(super) fn variable_declaration(
-    ast: &mut Ast<'_>,
-    local: AstUtf8,
-    init: Expr,
-) -> VariableDeclaration {
-    let id = ast.binding_pattern_binding_identifier(DUMMY_SP, local);
-    let declarator = ast.variable_declarator(DUMMY_SP, id, None, Some(init), false);
-    let declarations = ast.add_sub_range([declarator]);
-    ast.variable_declaration(DUMMY_SP, VariableKind::Var, declarations, false)
+pub(super) fn require_statement(
+    ctx: &mut TransformCtx<'_, '_>,
+    source: &str,
+    local: BoundIdentifier,
+) -> Stmt {
+    let require = ctx.ast.add_utf8("require");
+    let callee = ctx.read_name(require, DUMMY_SP);
+    let source = string_expression(ctx.ast, DUMMY_SP, source);
+    let init = ctx.call(callee, [Argument::Expr(source)]);
+    ctx.var_statement(local.identifier, init)
 }
 
 pub(super) fn has_accessor_property(object: ObjectExpression, ast: &Ast<'_>) -> bool {
@@ -300,23 +283,16 @@ pub(super) fn has_proto_property(expression: Expr, ast: &Ast<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::QualifiedName;
-    use swc_next_allocator::Allocator;
-    use swc_next_ecma_ast::Ast;
+    use super::{NameRoot, QualifiedName};
 
     #[test]
     fn pragma_roots() {
-        let allocator = Allocator::new();
-        // SAFETY: All handles used below belong to this AST and remain valid.
-        let mut ast = unsafe { Ast::new("", &allocator) };
         let path = QualifiedName::parse(Some("import.meta.h"), "React", "createElement");
-        let expression = path.create_expression(&mut ast);
-        let member = expression.as_member_expression(&ast).unwrap();
-        assert!(member.object(&ast).is_meta_property(&ast));
+        assert!(matches!(path.root, NameRoot::ImportMeta));
+        assert_eq!(path.properties, Some("h"));
 
         let path = QualifiedName::parse(Some("this.h"), "React", "createElement");
-        let expression = path.create_expression(&mut ast);
-        let member = expression.as_member_expression(&ast).unwrap();
-        assert!(member.object(&ast).is_this_expression(&ast));
+        assert!(matches!(path.root, NameRoot::This));
+        assert_eq!(path.properties, Some("h"));
     }
 }

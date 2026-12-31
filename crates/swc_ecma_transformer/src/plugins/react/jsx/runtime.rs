@@ -1,7 +1,8 @@
 use super::super::{JsxOptions, JsxRuntime};
-use super::{JsxEmitter, JsxLowerer, build::*};
-use crate::context::{StringInterner, UidGenerator};
-use swc_next_ecma_ast::{Ast, AstUtf8, DUMMY_SP, Decl, Expr, Program, SourceType, Stmt};
+use super::{Jsx, build::*};
+use crate::context::{BoundIdentifier, TransformCtx};
+use swc_next_ecma_ast::{DUMMY_SP, Expr, Program, SourceType, Stmt};
+use swc_next_ecma_semantic::SymbolFlags;
 
 pub(crate) enum RuntimeBindings<'options> {
     Classic(ClassicBindings<'options>),
@@ -16,18 +17,18 @@ pub(crate) struct ClassicBindings<'options> {
 
 pub(crate) struct AutomaticModuleBindings<'options> {
     source: AutomaticSource<'options>,
-    jsx: Option<AstUtf8>,
-    jsxs: Option<AstUtf8>,
-    jsx_dev: Option<AstUtf8>,
-    fragment: Option<AstUtf8>,
-    create_element: Option<AstUtf8>,
-    helper_imports: Vec<(&'static str, AstUtf8)>,
+    jsx: Option<BoundIdentifier>,
+    jsxs: Option<BoundIdentifier>,
+    jsx_dev: Option<BoundIdentifier>,
+    fragment: Option<BoundIdentifier>,
+    create_element: Option<BoundIdentifier>,
+    helper_imports: Vec<(&'static str, BoundIdentifier)>,
 }
 
 pub(crate) struct AutomaticScriptBindings<'options> {
     source: AutomaticSource<'options>,
-    runtime_object: Option<AstUtf8>,
-    react_object: Option<AstUtf8>,
+    runtime_object: Option<BoundIdentifier>,
+    react_object: Option<BoundIdentifier>,
 }
 
 struct AutomaticSource<'options> {
@@ -128,30 +129,21 @@ impl<'options> RuntimeBindings<'options> {
         }
     }
 
-    fn reference<'ast>(
-        &mut self,
-        helper: RuntimeHelper,
-        ast: &mut Ast<'ast>,
-        interner: &mut StringInterner<'ast>,
-        uid: &mut UidGenerator,
-    ) -> Expr {
+    fn reference(&mut self, helper: RuntimeHelper, ctx: &mut TransformCtx<'_, '_>) -> Expr {
         match self {
             Self::Classic(bindings) => match helper {
-                RuntimeHelper::Fragment => bindings.pragma_frag.create_expression(ast),
-                _ => bindings.pragma.create_expression(ast),
+                RuntimeHelper::Fragment => bindings.pragma_frag.create_expression(ctx),
+                _ => bindings.pragma.create_expression(ctx),
             },
-            Self::AutomaticModule(bindings) => {
-                let name = bindings.helper(helper, ast, interner, uid);
-                ast.expr_identifier_reference(DUMMY_SP, name)
-            }
+            Self::AutomaticModule(bindings) => bindings.helper(helper, ctx).read(ctx),
             Self::AutomaticScript(bindings) => {
-                let object = bindings.object(helper, ast, interner, uid);
-                static_member_with_name(ast, object, helper.imported_name())
+                let object = bindings.object(helper, ctx).read(ctx);
+                ctx.member(object, helper.imported_name())
             }
         }
     }
 
-    fn statements(&self, ast: &mut Ast<'_>) -> Vec<Stmt> {
+    fn statements(&self, ctx: &mut TransformCtx<'_, '_>) -> Vec<Stmt> {
         let mut statements = Vec::new();
         match self {
             Self::Classic(_) => {}
@@ -159,14 +151,14 @@ impl<'options> RuntimeBindings<'options> {
                 if !bindings.helper_imports.is_empty() {
                     let source = bindings.source.runtime_source();
                     statements.push(import_statement(
-                        ast,
+                        ctx.ast,
                         &source,
                         bindings.helper_imports.iter().copied(),
                     ));
                 }
                 if let Some(local) = bindings.create_element {
                     statements.push(import_statement(
-                        ast,
+                        ctx.ast,
                         bindings.source.import_source,
                         [("createElement", local)],
                     ));
@@ -174,11 +166,11 @@ impl<'options> RuntimeBindings<'options> {
             }
             Self::AutomaticScript(bindings) => {
                 if let Some(local) = bindings.react_object {
-                    statements.push(require_statement(ast, bindings.source.import_source, local));
+                    statements.push(require_statement(ctx, bindings.source.import_source, local));
                 }
                 if let Some(local) = bindings.runtime_object {
                     let source = bindings.source.runtime_source();
-                    statements.push(require_statement(ast, &source, local));
+                    statements.push(require_statement(ctx, &source, local));
                 }
             }
         }
@@ -187,13 +179,7 @@ impl<'options> RuntimeBindings<'options> {
 }
 
 impl AutomaticModuleBindings<'_> {
-    fn helper<'ast>(
-        &mut self,
-        helper: RuntimeHelper,
-        ast: &mut Ast<'ast>,
-        interner: &mut StringInterner<'ast>,
-        uid: &mut UidGenerator,
-    ) -> AstUtf8 {
+    fn helper(&mut self, helper: RuntimeHelper, ctx: &mut TransformCtx<'_, '_>) -> BoundIdentifier {
         let slot = match helper {
             RuntimeHelper::Jsx => &mut self.jsx,
             RuntimeHelper::Jsxs => &mut self.jsxs,
@@ -204,7 +190,12 @@ impl AutomaticModuleBindings<'_> {
         if let Some(name) = *slot {
             return name;
         }
-        let name = uid.next_name(ast, interner, helper.local_base(), 2);
+        let name = BoundIdentifier::named(
+            ctx,
+            ctx.program_scope(),
+            helper.local_base(),
+            SymbolFlags::IMPORT,
+        );
         *slot = Some(name);
         if helper != RuntimeHelper::CreateElement {
             self.helper_imports.push((helper.imported_name(), name));
@@ -214,13 +205,7 @@ impl AutomaticModuleBindings<'_> {
 }
 
 impl AutomaticScriptBindings<'_> {
-    fn object<'ast>(
-        &mut self,
-        helper: RuntimeHelper,
-        ast: &mut Ast<'ast>,
-        interner: &mut StringInterner<'ast>,
-        uid: &mut UidGenerator,
-    ) -> AstUtf8 {
+    fn object(&mut self, helper: RuntimeHelper, ctx: &mut TransformCtx<'_, '_>) -> BoundIdentifier {
         let (slot, base) = if helper == RuntimeHelper::CreateElement {
             (&mut self.react_object, "_react")
         } else {
@@ -234,34 +219,40 @@ impl AutomaticScriptBindings<'_> {
         if let Some(name) = *slot {
             return name;
         }
-        let name = uid.next_name(ast, interner, base, 2);
+        let name = BoundIdentifier::named(
+            ctx,
+            ctx.program_scope(),
+            base,
+            SymbolFlags::FUNCTION_SCOPED_VAR,
+        );
         *slot = Some(name);
         name
     }
 }
 
-impl<'ast> JsxEmitter<'_, '_, 'ast> {
-    pub(super) fn runtime_helper(&mut self, helper: RuntimeHelper, ast: &mut Ast<'ast>) -> Expr {
-        self.state.bindings.reference(
-            helper,
-            ast,
-            self.state.interner,
-            &mut self.state.uid_generator,
-        )
+impl Jsx<'_> {
+    pub(super) fn runtime_helper(
+        &mut self,
+        helper: RuntimeHelper,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) -> Expr {
+        self.bindings.reference(helper, ctx)
     }
-}
 
-impl<'ast> JsxLowerer<'_, 'ast> {
-    pub(super) fn insert_program_bindings(&mut self, program: Program, ast: &mut Ast<'ast>) {
+    pub(super) fn insert_program_bindings(
+        &mut self,
+        program: Program,
+        ctx: &mut TransformCtx<'_, '_>,
+    ) {
         if self.bindings.is_classic() && self.filename.is_none() {
             return;
         }
-        let mut bindings = self.bindings.statements(ast);
+        let mut bindings = self.bindings.statements(ctx);
         let filename = self.filename.map(|filename| {
-            let source_path = string_expression(ast, DUMMY_SP, self.source_path);
-            let declaration = variable_declaration(ast, filename, source_path);
-            Stmt::Declaration(Decl::VariableDeclaration(declaration))
+            let source_path = string_expression(ctx.ast, DUMMY_SP, self.source_path);
+            ctx.var_statement(filename.identifier, source_path)
         });
+        let ast = &mut *ctx.ast;
         if bindings.is_empty() && filename.is_none() {
             return;
         }
@@ -304,18 +295,18 @@ impl<'ast> JsxLowerer<'_, 'ast> {
         program.set_body(ast, body);
     }
 
-    pub(super) fn source_object(&mut self, offset: u32, ast: &mut Ast<'ast>) -> Expr {
-        let filename = if let Some(filename) = self.filename {
-            filename
-        } else {
-            let filename = self
-                .uid_generator
-                .next_name(ast, self.interner, "_jsxFileName", 2);
-            self.filename = Some(filename);
-            filename
-        };
+    pub(super) fn source_object(&mut self, offset: u32, ctx: &mut TransformCtx<'_, '_>) -> Expr {
+        let filename = self.filename.get_or_insert_with(|| {
+            BoundIdentifier::named(
+                ctx,
+                ctx.program_scope(),
+                "_jsxFileName",
+                SymbolFlags::FUNCTION_SCOPED_VAR,
+            )
+        });
+        let file_name = filename.read(ctx);
+        let ast = &mut *ctx.ast;
         let (line, column) = self.source_locations.line_column(ast, offset);
-        let file_name = ast.expr_identifier_reference(DUMMY_SP, filename);
         let line_number = ast.expr_numeric_literal(DUMMY_SP, f64::from(line), None);
         let column_number = ast.expr_numeric_literal(DUMMY_SP, f64::from(column), None);
         let file_name = object_property(ast, "fileName", file_name, DUMMY_SP);

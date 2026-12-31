@@ -78,10 +78,7 @@ impl TransformCtx<'_, '_> {
     }
 
     fn copy_read(&mut self, original: IdentifierReference) -> IdentifierReference {
-        let symbol = self
-            .semantic()
-            .reference_of(original.node_id())
-            .and_then(|id| self.semantic().reference(id).symbol);
+        let symbol = self.reference_symbol(original.node_id());
         let reference = original.clone_in(self.ast);
         self.register_reference(
             self.current_scope(),

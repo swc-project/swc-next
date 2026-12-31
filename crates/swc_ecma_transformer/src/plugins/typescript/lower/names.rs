@@ -1,5 +1,5 @@
 use super::TypeScriptLowerer;
-use crate::context::{StringId, UidGenerator};
+use crate::context::StringId;
 use swc_next_allocator::IndexVec;
 use swc_next_ecma_ast::SymbolId;
 
@@ -12,30 +12,7 @@ pub(super) enum SourceNameOwner {
 
 impl<'ast> TypeScriptLowerer<'_, 'ast> {
     pub(super) fn fresh_uid(&mut self, base: &'ast str) -> swc_next_ecma_ast::AstUtf8 {
-        let ast = &mut *self.ast;
-        let interner = &mut *self.interner;
-        let semantic = self.semantic;
-        let jsx = &self.options.jsx;
-        let jsx_automatic = self.jsx_automatic;
-        let uid = self.uid_generator.get_or_insert_with(|| {
-            let mut uid = UidGenerator::new();
-            for &name in semantic.symbol_names() {
-                uid.observe_wtf8(ast, interner, name);
-            }
-            for &name in semantic.reference_names() {
-                uid.observe_utf8(ast, interner, name);
-            }
-            if !jsx_automatic {
-                for name in [
-                    jsx.pragma.as_deref().unwrap_or("React.createElement"),
-                    jsx.pragma_frag.as_deref().unwrap_or("React.Fragment"),
-                ] {
-                    uid.observe_str(interner, name.split('.').next().unwrap());
-                }
-            }
-            uid
-        });
-        uid.next_name(ast, interner, base, 2)
+        self.ctx.generate_name(base, 2)
     }
 
     fn can_reuse_source_name(
@@ -43,10 +20,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         name: swc_next_ecma_ast::AstUtf8,
         symbol: SymbolId,
     ) -> bool {
-        let ast = &*self.ast;
-        let interner = &mut *self.interner;
-        let semantic = self.semantic;
-        let owners = self.source_name_owners.get_or_insert_with(|| {
+        let (ast, semantic, interner) = self.ctx.source_names();
+        let owners = self.state.source_name_owners.get_or_insert_with(|| {
             let mut owners = IndexVec::new();
             for (id, &name) in semantic.symbol_names().iter_enumerated() {
                 let name_id = interner.intern_wtf8(ast, name);

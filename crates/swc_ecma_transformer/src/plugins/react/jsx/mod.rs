@@ -6,9 +6,9 @@
 
 use self::{self_context::JsxSelfContext, source::SourceLocations};
 use super::JsxOptions;
-use crate::context::{StringInterner, UidGenerator};
+use crate::context::{BoundIdentifier, TransformCtx};
 pub(crate) use runtime::RuntimeBindings;
-use swc_next_ecma_ast::{AstUtf8, Diagnostic, Stmt};
+use swc_next_ecma_ast::{Ast, Lang, NodeId, Program, Stmt};
 
 mod build;
 mod elements;
@@ -16,8 +16,6 @@ mod runtime;
 mod self_context;
 mod source;
 mod text;
-mod visit;
-pub(super) use visit::JsxVisitor;
 
 #[derive(Clone, Copy)]
 struct LoweringContext {
@@ -26,56 +24,68 @@ struct LoweringContext {
     can_add_self: bool,
 }
 
-struct JsxEmitter<'lowerer, 'options, 'ast> {
-    state: &'lowerer mut JsxLowerer<'options, 'ast>,
-}
-
-pub(crate) struct JsxLowerer<'options, 'ast> {
-    options: &'options JsxOptions,
+pub(super) struct Jsx<'o> {
+    options: &'o JsxOptions,
     pure: bool,
-    bindings: RuntimeBindings<'options>,
-    interner: &'options mut StringInterner<'ast>,
-    uid_generator: UidGenerator,
-    self_context: JsxSelfContext,
+    bindings: RuntimeBindings<'o>,
+    self_context: Option<JsxSelfContext>,
     source_locations: SourceLocations,
-    source_path: &'options str,
-    filename: Option<AstUtf8>,
-    diagnostics: Vec<Diagnostic>,
+    source_path: &'o str,
+    filename: Option<BoundIdentifier>,
     runtime_import_anchor: Option<Stmt>,
 }
 
-impl<'options, 'ast> JsxLowerer<'options, 'ast> {
-    pub(crate) fn new(
-        options: &'options JsxOptions,
-        bindings: RuntimeBindings<'options>,
-        interner: &'options mut StringInterner<'ast>,
-        uid_generator: UidGenerator,
-        source_path: Option<&'options str>,
+impl<'o> Jsx<'o> {
+    pub(super) fn new(
+        options: &'o JsxOptions,
+        bindings: RuntimeBindings<'o>,
+        source_path: Option<&'o str>,
+        runtime_import_anchor: Option<Stmt>,
     ) -> Self {
         let pure = options
             .pure
             .unwrap_or(options.import_source.is_none() && options.pragma.is_none());
-        let self_context = JsxSelfContext::new();
         Self {
             options,
             pure,
             bindings,
-            interner,
-            uid_generator,
-            self_context,
+            self_context: (options.development && options.source_self).then(JsxSelfContext::new),
             source_locations: SourceLocations::default(),
             source_path: source_path.unwrap_or_default(),
             filename: None,
-            diagnostics: Vec::new(),
-            runtime_import_anchor: None,
+            runtime_import_anchor,
         }
     }
 
-    pub(crate) fn set_runtime_import_anchor(&mut self, anchor: Option<Stmt>) {
-        self.runtime_import_anchor = anchor;
+    pub(super) fn implicit_roots(&self) -> [Option<&'o str>; 2] {
+        self.bindings.implicit_roots()
     }
 
-    pub(crate) fn take_diagnostics(&mut self) -> Vec<Diagnostic> {
-        std::mem::take(&mut self.diagnostics)
+    pub(super) fn enter_node(&mut self, node: NodeId, ast: &Ast<'_>) {
+        if let Some(context) = &mut self.self_context {
+            context.enter_node(ast.kind_data(node), ast);
+        }
+    }
+
+    pub(super) fn exit_node(&mut self, node: NodeId) {
+        if let Some(context) = &mut self.self_context {
+            context.leave_node(node);
+        }
+    }
+
+    pub(super) fn finish_program(&mut self, program: Program, ctx: &mut TransformCtx<'_, '_>) {
+        debug_assert!(
+            self.self_context
+                .as_ref()
+                .is_none_or(JsxSelfContext::is_empty)
+        );
+        self.insert_program_bindings(program, ctx);
+        let lang = match ctx.ast.lang() {
+            Lang::Jsx => Lang::Js,
+            Lang::Tsx => Lang::Ts,
+            lang => lang,
+        };
+        ctx.ast.set_source_metadata(ctx.ast.source_type(), lang);
+        ctx.index_allocations();
     }
 }

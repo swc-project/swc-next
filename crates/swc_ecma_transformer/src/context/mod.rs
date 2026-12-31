@@ -1,4 +1,6 @@
-use swc_next_ecma_ast::{Ast, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, TraverseMutCtx};
+use swc_next_ecma_ast::{
+    Ast, Diagnostic, GetSpan, NodeId, NodeKindData, ScopeId, Stmt, TraverseMutCtx,
+};
 
 mod comments;
 mod container;
@@ -18,15 +20,17 @@ pub(crate) use statement_injector::StatementInjector;
 pub(crate) use helpers::HelperKind;
 use helpers::Helpers;
 pub(crate) use intern::{StringId, StringInterner};
-use swc_next_ecma_semantic::{ScopeModel, SymbolFlags};
+use swc_next_ecma_semantic::{ScopeModel, Semantic, SymbolFlags, TypeScriptBindings};
 pub(crate) use uid::{UidGenerator, write_u64_decimal};
 
 /// Configuration, caches and pending work for a single transform.
 /// Plug-ins access state through the context's mutation APIs.
 pub(crate) struct TransformerState<'a> {
     pub(crate) path: Vec<NodeId>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) scope_stack: Vec<(usize, ScopeId)>,
     pub(crate) semantic: ScopeModel<'a>,
+    typescript: TypeScriptBindings<'a>,
     pub(crate) helpers: Helpers,
     pub(crate) statement_injector: StatementInjector,
     pub(crate) container: Container,
@@ -36,9 +40,12 @@ pub(crate) struct TransformerState<'a> {
 }
 
 impl<'a> TransformerState<'a> {
-    pub(crate) fn new(semantic: ScopeModel<'a>, interner: StringInterner<'a>) -> Self {
+    pub(crate) fn new(semantic: Semantic<'a>, interner: StringInterner<'a>) -> Self {
+        let (semantic, typescript) = ScopeModel::with_typescript(semantic);
         Self {
+            typescript,
             path: Vec::with_capacity(64),
+            diagnostics: Vec::new(),
             scope_stack: Vec::with_capacity(64),
             semantic,
             helpers: Helpers::default(),
@@ -65,6 +72,14 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         }
     }
 
+    pub(crate) fn report(&mut self, diagnostic: Diagnostic) {
+        self.state.diagnostics.push(diagnostic);
+    }
+
+    pub(crate) fn index_allocations(&mut self) {
+        self.state.semantic.grow_to(self.ast.node_count());
+    }
+
     pub fn ast(&self) -> &Ast<'a> {
         self.ast
     }
@@ -89,6 +104,22 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 
     pub fn semantic(&self) -> &ScopeModel<'a> {
         &self.state.semantic
+    }
+
+    pub(crate) fn typescript(&self) -> &TypeScriptBindings<'a> {
+        &self.state.typescript
+    }
+
+    pub(crate) fn typed_ast(&mut self) -> (&mut Ast<'a>, &ScopeModel<'a>, &TypeScriptBindings<'a>) {
+        (self.ast, &self.state.semantic, &self.state.typescript)
+    }
+
+    pub(crate) fn inherit_span(&mut self, child: impl GetSpan, span: swc_next_ecma_ast::Span) {
+        self.state.comments.inherit(child.span(self.ast), span);
+    }
+
+    pub(crate) fn source_names(&mut self) -> (&Ast<'a>, &ScopeModel<'a>, &mut StringInterner<'a>) {
+        (self.ast, &self.state.semantic, &mut self.state.interner)
     }
 
     pub(crate) fn parent(&self) -> Option<NodeId> {
