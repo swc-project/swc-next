@@ -202,17 +202,7 @@ impl Wrapper {
         if !member.object(ctx.ast).is_super(ctx.ast) || !self.in_environment(ctx) {
             return;
         }
-        let call = ctx
-            .parent()
-            .is_some_and(|parent| match ctx.ast.kind_data(parent) {
-                NodeKindData::CallExpression(call) => {
-                    call.callee(ctx.ast).node_id() == member.node_id()
-                }
-                NodeKindData::TaggedTemplateExpression(template) => {
-                    template.tag(ctx.ast).node_id() == member.node_id()
-                }
-                _ => false,
-            });
+        let call = ctx.is_callee();
         let key = member.property(ctx.ast);
         let key = if let Some(id) = key.as_identifier_name(ctx.ast) {
             ctx.add_node(|ast| {

@@ -11,13 +11,16 @@ use swc_next_ecma_ast::{
     NodeKindData, UnaryOperator,
 };
 
-use crate::{Assumptions, context::TransformCtx};
+use crate::{
+    Assumptions,
+    context::{HelperKind, TransformCtx},
+};
 
 pub(crate) fn chain(node: Expr, ctx: &TransformCtx<'_, '_>) -> Option<ChainExpression> {
     match ctx.ast.expr_data(node) {
         ExprData::ChainExpression(chain) => {
             // The enclosing delete owns the final reference and the result.
-            if let Some(parent) = ctx.parent()
+            if let Some((_, parent)) = ctx.reference_parent()
                 && let NodeKindData::UnaryExpression(unary) = ctx.ast.kind_data(parent)
                 && unary.operator(ctx.ast) == UnaryOperator::Delete
             {
@@ -25,9 +28,9 @@ pub(crate) fn chain(node: Expr, ctx: &TransformCtx<'_, '_>) -> Option<ChainExpre
             }
             Some(chain)
         }
-        ExprData::UnaryExpression(unary) if unary.operator(ctx.ast) == UnaryOperator::Delete => {
-            unary.argument(ctx.ast).as_chain_expression(ctx.ast)
-        }
+        ExprData::UnaryExpression(unary) if unary.operator(ctx.ast) == UnaryOperator::Delete => ctx
+            .unwrapped_reference(unary.argument(ctx.ast))
+            .as_chain_expression(ctx.ast),
         _ => None,
     }
 }
@@ -45,9 +48,13 @@ pub(crate) fn lower(
         let child = match ctx.ast.expr_data(value) {
             ExprData::MemberExpression(member) => member.object(ctx.ast),
             ExprData::CallExpression(call) => call.callee(ctx.ast),
-            ExprData::TsNonNullExpression(assertion) => assertion.expression(ctx.ast),
-            ExprData::TsInstantiationExpression(instantiation) => instantiation.expression(ctx.ast),
-            _ => break,
+            _ => {
+                let inner = ctx.unwrapped_reference(value);
+                if inner == value {
+                    break;
+                }
+                inner
+            }
         };
         links.push(value);
         value = child;
@@ -104,11 +111,9 @@ pub(crate) fn lower(
                     call.set_callee(ctx.ast, value);
                 }
             }
-            ExprData::TsNonNullExpression(assertion) => assertion.set_expression(ctx.ast, value),
-            ExprData::TsInstantiationExpression(instantiation) => {
-                instantiation.set_expression(ctx.ast, value)
-            }
-            _ => unreachable!(),
+            // Transparent wrappers point at the same member or call handle,
+            // which was updated in place when completing the preceding link.
+            _ => debug_assert_eq!(ctx.unwrapped_reference(link), value),
         }
         value = link;
     }
@@ -119,30 +124,21 @@ pub(crate) fn lower(
         ctx.add_node(|ast| ast.expr_boolean_literal(DUMMY_SP, true))
     } else {
         // A grouped chain can still supply the receiver of an outer call.
-        if is_callee(node, ctx)
+        if ctx.is_callee()
             && let Some(receiver) = capture_receiver(value, ctx)
         {
-            let bind = ctx.member(value, "bind");
-            value = ctx.call(bind, [Argument::Expr(receiver)]);
+            let bind = ctx.helper_callee(HelperKind::BindMethod, ctx.current_scope());
+            value = ctx.call(bind, [value, receiver].map(Argument::Expr));
         }
         ctx.undefined()
     };
     ctx.add_node(|ast| ast.expr_conditional_expression(node.span(ast), guard, fallback, value))
 }
 
-fn is_callee(node: Expr, ctx: &TransformCtx<'_, '_>) -> bool {
-    let Some(parent) = ctx.parent() else {
-        return false;
-    };
-    match ctx.ast.kind_data(parent) {
-        NodeKindData::CallExpression(call) => call.callee(ctx.ast) == node,
-        NodeKindData::TaggedTemplateExpression(tag) => tag.tag(ctx.ast) == node,
-        _ => false,
-    }
-}
-
 fn capture_receiver(callee: Expr, ctx: &mut TransformCtx<'_, '_>) -> Option<Expr> {
-    let member = callee.as_member_expression(ctx.ast)?;
+    let member = ctx
+        .unwrapped_reference(callee)
+        .as_member_expression(ctx.ast)?;
     let object = member.object(ctx.ast);
     if object.is_super(ctx.ast) {
         return Some(ctx.add_node(|ast| ast.expr_this_expression(DUMMY_SP)));

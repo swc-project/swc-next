@@ -39,28 +39,24 @@ impl PrivateAccess {
         ctx: &mut TransformCtx<'_, '_>,
     ) {
         let mut current = member.node_id();
-        let mut call = false;
+        let call = ctx.is_callee();
         let mut chain = None;
         for parent in ctx.ancestors().skip(1) {
             match ctx.ast.kind_data(parent) {
                 NodeKindData::CallExpression(node) if node.callee(ctx.ast).node_id() == current => {
-                    call |= chain.is_some() || current == member.node_id();
-                }
-                NodeKindData::TaggedTemplateExpression(tag)
-                    if tag.tag(ctx.ast).node_id() == current =>
-                {
-                    call |= chain.is_some() || current == member.node_id();
-                    break;
                 }
                 NodeKindData::MemberExpression(node)
                     if node.object(ctx.ast).node_id() == current => {}
                 NodeKindData::ChainExpression(_) => {
                     chain = Some(parent);
-                    if current != member.node_id() {
-                        break;
-                    }
+                    break;
                 }
-                NodeKindData::ParenthesizedExpression(_) => {}
+                NodeKindData::ParenthesizedExpression(_)
+                | NodeKindData::TsAsExpression(_)
+                | NodeKindData::TsSatisfiesExpression(_)
+                | NodeKindData::TsTypeAssertion(_)
+                | NodeKindData::TsNonNullExpression(_)
+                | NodeKindData::TsInstantiationExpression(_) => {}
                 _ => break,
             }
             current = parent;

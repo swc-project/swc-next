@@ -1,14 +1,10 @@
 //! Shared builders for expressions and assignment targets.
 use swc_next_ecma_ast::{
-    ArrowFunctionBody, AssignmentExpression, AssignmentOperator, AssignmentTarget, AstWtf8,
-    BinaryOperator, Class, ClassType, CloneIn, DUMMY_SP, Expr, ExprData, FormalParameterKind,
-    GetSpan, IdentifierReference, LogicalOperator, NodeKindData, PropertyKey,
-    SimpleAssignmentTarget, Span, SubRange, UnaryOperator,
+    AssignmentExpression, AssignmentOperator, AssignmentTarget, AstWtf8, BinaryOperator, Class,
+    ClassType, CloneIn, DUMMY_SP, Expr, ExprData, GetSpan, IdentifierReference, LogicalOperator,
+    NodeId, NodeKindData, PropertyKey, SetSpan, SimpleAssignmentTarget, UnaryOperator,
 };
-use swc_next_ecma_semantic::{
-    ReferenceFlags,
-    scope::{ScopeFlags, ScopeKind},
-};
+use swc_next_ecma_semantic::{ReferenceFlags, scope::ScopeKind};
 
 use super::{BoundIdentifier, TransformCtx};
 
@@ -47,6 +43,52 @@ impl TransformCtx<'_, '_> {
     pub(crate) fn convert_class_to_expression(&mut self, class: Class) {
         class.set_class_type(self.ast, ClassType::ClassExpression);
         class.set_abstract(self.ast, false);
+    }
+
+    /// Parentheses and type wrappers retain a member reference, including
+    /// the receiver needed for a call through that reference.
+    pub(crate) fn unwrapped_reference(&self, mut expr: Expr) -> Expr {
+        loop {
+            expr = match self.ast.expr_data(expr) {
+                ExprData::ParenthesizedExpression(node) => node.expression(self.ast),
+                ExprData::TsAsExpression(node) => node.expression(self.ast),
+                ExprData::TsSatisfiesExpression(node) => node.expression(self.ast),
+                ExprData::TsTypeAssertion(node) => node.expression(self.ast),
+                ExprData::TsNonNullExpression(node) => node.expression(self.ast),
+                ExprData::TsInstantiationExpression(node) => node.expression(self.ast),
+                _ => return expr,
+            };
+        }
+    }
+
+    /// The reference's outermost wrapper and the node consuming it.
+    pub(crate) fn reference_parent(&self) -> Option<(NodeId, NodeId)> {
+        let mut ancestors = self.ancestors();
+        let mut child = ancestors.next()?;
+        for parent in ancestors {
+            match self.ast.kind_data(parent) {
+                NodeKindData::ChainExpression(_)
+                | NodeKindData::ParenthesizedExpression(_)
+                | NodeKindData::TsAsExpression(_)
+                | NodeKindData::TsSatisfiesExpression(_)
+                | NodeKindData::TsTypeAssertion(_)
+                | NodeKindData::TsNonNullExpression(_)
+                | NodeKindData::TsInstantiationExpression(_) => child = parent,
+                _ => return Some((child, parent)),
+            }
+        }
+        None
+    }
+
+    pub(crate) fn is_callee(&self) -> bool {
+        let Some((child, parent)) = self.reference_parent() else {
+            return false;
+        };
+        match self.ast.kind_data(parent) {
+            NodeKindData::CallExpression(call) => call.callee(self.ast).node_id() == child,
+            NodeKindData::TaggedTemplateExpression(tag) => tag.tag(self.ast).node_id() == child,
+            _ => false,
+        }
     }
 
     pub(crate) fn undefined(&mut self) -> Expr {
@@ -280,28 +322,36 @@ impl TransformCtx<'_, '_> {
         false
     }
 
-    pub(crate) fn isolate_expression(&mut self, value: Expr, span: Span) -> Expr {
-        let arrow = self.add_node(|ast| {
-            let params = ast.formal_parameters(
-                DUMMY_SP,
-                SubRange::empty(),
-                None,
-                FormalParameterKind::ArrowFormalParameters,
-            );
-            ast.arrow_function_expression(
-                span,
-                true,
-                false,
-                None,
-                params,
-                None,
-                ArrowFunctionBody::Expr(value),
-            )
-        });
+    /// Enter hooks can let the main visitor move the expression's references
+    /// and attach any generated declarations as it walks the new arrow.
+    pub(crate) fn isolate_expression(&mut self, value: Expr) -> Expr {
         let parent = self.current_scope();
-        let flags = self.semantic().scope(parent).flags & ScopeFlags::STRICT;
-        let scope = self.create_child_scope(parent, arrow.node_id(), ScopeKind::Function, flags);
-        self.move_subtree_to_scope(value, parent, scope);
-        self.call(Expr::ArrowFunctionExpression(arrow), [])
+        let arrow = self.arrow([], |ctx, []| {
+            ctx.adopt_unvisited_children(parent, ctx.current_scope());
+            value
+        });
+        arrow.set_span(self.ast, value.span(self.ast));
+        self.call(arrow, [])
+    }
+
+    /// Exit hooks have already visited the children. Keep the original
+    /// reference context visible while building the replacement so a chain
+    /// used as a callee can still bind its receiver.
+    pub(crate) fn with_local_temps(
+        &mut self,
+        value: Expr,
+        build: impl FnOnce(&mut Self) -> Expr,
+    ) -> Expr {
+        if !self.needs_local_temps() {
+            return build(self);
+        }
+        let parent = self.current_scope();
+        let arrow = self.arrow([], |ctx, []| {
+            ctx.move_subtree_to_scope(value, parent, ctx.current_scope());
+            build(ctx)
+        });
+        arrow.set_span(self.ast, value.span(self.ast));
+        self.inject_statements_to(arrow.node_id());
+        self.call(arrow, [])
     }
 }

@@ -1,3 +1,5 @@
+import { _bind_method } from "./_bind_method.js";
+
 let next = 0;
 
 // The default keeps each private name off the receiver. The two explicit
@@ -41,9 +43,7 @@ export function _private_storage(mode) {
           else throw new TypeError("Private member is not writable");
         },
         get method() {
-          const fn = get(receiver);
-          if (fn === null || fn === void 0) return fn;
-          return (...args) => Reflect.apply(fn, receiver, args);
+          return _bind_method(get(receiver), receiver);
         },
       };
     },

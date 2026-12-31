@@ -4,6 +4,7 @@ export { _async_generator } from "./_async_generator.js";
 export { _async_generator_delegate } from "./_async_generator_delegate.js";
 export { _async_iterator } from "./_async_iterator.js";
 export { _await } from "./_await.js";
+export { _bind_method } from "./_bind_method.js";
 export { _class_fields } from "./_class_fields.js";
 export { _decorate_metadata } from "./_decorate_metadata.js";
 export { _decorate_param } from "./_decorate_param.js";

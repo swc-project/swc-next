@@ -5,6 +5,7 @@ pub const MODULE: &str = "@swc-next/helpers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helper {
+    BindMethod,
     ModuleMeta,
     DynamicImport,
     ExportStar,
@@ -35,6 +36,7 @@ pub enum Helper {
 impl Helper {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::BindMethod => "_bind_method",
             Self::ModuleMeta => "_module_meta",
             Self::DynamicImport => "_dynamic_import",
             Self::ExportStar => "_export_star",

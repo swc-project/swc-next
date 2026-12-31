@@ -136,6 +136,18 @@ fn optional_chaining() {
     let output = equivalent(input, "es2019");
     assert!(!output.contains("?."));
 
+    let input = "const obj = {}; console.log((obj?.missing)?.())";
+    let output = equivalent(input, "es2019");
+    assert!(!output.contains("?."));
+
+    let input = "const obj = { x: 3, m() { return this.x } }; obj.m.bind = null; const f = (x = (obj?.m)()) => x; console.log(f())";
+    let output = equivalent(input, "es2019");
+    assert!(!output.contains("?."));
+
+    let input = "const obj = { m: 0 }; let n = 0; try { (obj?.m)(++n) } catch (e) { console.log(e.name, n) }";
+    let output = equivalent(input, "es2019");
+    assert!(!output.contains("?."));
+
     let input = "for (const item of [null, {x: {y: 42}}]) console.log(delete item?.x.y, item)";
     let output = equivalent(input, "es2019");
     assert!(!output.contains("?."));
@@ -147,6 +159,19 @@ fn optional_chaining() {
     let input = "const secret = 1; console.log(eval?.('typeof secret'))";
     let output = equivalent(input, "es2019");
     assert!(!output.contains("?."));
+}
+
+#[test]
+fn private_optional_chaining() {
+    let read = "class C { #x = 42; read(get, x = get()?.#x) { return x } } const c = new C; console.log(c.read(() => c), c.read(() => null))";
+    let call = "class C { #m() { return this === c } read(o, x = (o?.value.#m)?.()) { return x } } const c = new C; console.log(c.read({value:c}), c.read(null))";
+    for target in ["es2019", "es2020", "es2021", "es2022"] {
+        let output = equivalent(read, target);
+        assert_eq!(output.contains("?.#x"), target == "es2022");
+
+        let output = equivalent(call, target);
+        assert_eq!(output.contains(".#m"), target == "es2022");
+    }
 }
 
 #[test]

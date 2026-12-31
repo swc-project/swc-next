@@ -3,7 +3,7 @@
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, AwaitExpression, BindingProperty, BlockStatement,
     CallExpression, CatchClause, Class, ClassBody, Decl, ExportDefaultDeclarationKind, Expr,
-    ExprData, ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody, GetSpan,
+    ExprData, ForInStatement, ForOfStatement, FormalParameters, Function, FunctionBody,
     LogicalOperator, MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectProperty,
     Program, StaticBlock, Stmt, SwitchCase, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, TsModuleBlock, VariableDeclaration,
@@ -525,16 +525,10 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
                 expr.operator(ctx.ast) == LogicalOperator::NullishCoalescing
                     && self.options.should_lower(Feature::NullishCoalescing)
             }
-            ExprData::ChainExpression(_) | ExprData::UnaryExpression(_) => {
-                self.options.should_lower(Feature::OptionalChaining)
-                    && optional_chaining::chain(node, &ctx).is_some()
-            }
             _ => false,
         };
         if may_capture && ctx.needs_local_temps() {
-            return TraverseAction::ReplaceContinue(
-                ctx.isolate_expression(node, node.span(ctx.ast)),
-            );
+            return TraverseAction::ReplaceContinue(ctx.isolate_expression(node));
         }
         TraverseAction::Continue
     }
@@ -575,13 +569,18 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
             && (self.classes.access.needs_chain(chain.node_id())
                 || self.options.should_lower(Feature::OptionalChaining))
         {
-            result = optional_chaining::lower(
-                result,
-                chain,
-                self.options.assumptions,
-                &mut self.classes.access,
-                &mut ctx,
-            );
+            // Lowering a private name may require guards even when the
+            // platform supports optional chaining. Decide the scope here,
+            // once we know whether this chain actually needs rewriting.
+            result = ctx.with_local_temps(result, |ctx| {
+                optional_chaining::lower(
+                    result,
+                    chain,
+                    self.options.assumptions,
+                    &mut self.classes.access,
+                    ctx,
+                )
+            });
         }
         if let Some(assignment) = result.as_assignment_expression(ctx.ast)
             && self.options.should_lower(Feature::LogicalAssignment)

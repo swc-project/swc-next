@@ -1,3 +1,5 @@
+import { _bind_method } from "./_bind_method.js";
+
 // Keep super reads and writes in their lexical method. The call accessor
 // captures a method before its arguments run and preserves the receiver.
 export function _super_reference(read, write, receiver, key) {
@@ -9,10 +11,7 @@ export function _super_reference(read, write, receiver, key) {
       write(key, value);
     },
     get method() {
-      const fn = read(key);
-      if (fn === null || fn === void 0) return fn;
-      const self = receiver();
-      return (...args) => Reflect.apply(fn, self, args);
+      return _bind_method(read(key), receiver());
     },
   };
 }
