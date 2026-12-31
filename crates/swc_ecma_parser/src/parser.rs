@@ -1184,30 +1184,36 @@ impl From<MethodDefinitionKind> for PropertyOrMethodKind {
 }
 
 /// Parser state and typed AST writer.
+///
+/// `#[repr(C)]` packs the hottest fields (`current_token`, `source`, 1-byte
+/// mode/context flags, `ast`, and `lexer`) into the leading offsets so hot
+/// parser paths use compact displacements and fewer cache lines rather than
+/// scattering small flags past cold maps.
+#[repr(C)]
 pub struct Parser<'a, C: ParserConfig = NoTokenParserConfig> {
-    ast: Ast<'a>,
+    current_token: Token,
     source: &'a str,
-    source_type: SourceType,
     lang: Lang,
+    source_type: SourceType,
     preserve_parens: bool,
     comment_mode: CommentMode,
     boundary_context: BoundaryContext,
+    context: Context,
+    statement_context: StatementContext,
+    ts_context: TsContext,
+    ast: Ast<'a>,
     lexer: Lexer<'a, C>,
-    diagnostics: ParserDiagnostics,
-    current_token: Token,
     scratch_statements: ScratchBuffer,
-    scratch_decorators: ScratchBuffer,
     /// General-purpose scratch buffers used when two extra-data lists are
     /// assembled at the same time.
     scratch_a: ScratchBuffer,
     scratch_b: ScratchBuffer,
+    scratch_decorators: ScratchBuffer,
+    cover: CoverState,
+    diagnostics: ParserDiagnostics,
     scratch_string: Wtf8Buf,
     export_specifier_tags: Vec<TokenTag>,
-    context: Context,
-    statement_context: StatementContext,
-    ts_context: TsContext,
     module_detection: ModuleDetection,
-    cover: CoverState,
     /// TypeScript grammar alternatives rejected in a particular parse context.
     ///
     /// Failures survive [`Checkpoint`] rollback so enclosing speculation can
