@@ -380,3 +380,56 @@ fn export_namespace_from() {
     let output = transform(input, json!({"target": "es2015"}));
     assert!(!output.contains("import"));
 }
+
+#[test]
+fn regexp() {
+    let input = r#"const RegExp = null; console.log(/a.b/s.test("a\nb"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new globalThis.RegExp("));
+
+    let input = r#"console.log(/(?<=x)\d+/.exec("x42")[0])"#;
+    let output = equivalent(input, "es2017");
+    assert!(output.contains("new RegExp("));
+
+    let output = transform(input, json!({"target":{"safari":"16.4"}}));
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"console.log(/\p{Letter}/u.test("λ"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<letter>x)/d.exec("x").indices.groups.letter)"#;
+    let output = equivalent(input, "es2021");
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/[(?<=)]/.test("("), /\(\?<x>/.test("(?<x>"))"#;
+    let output = equivalent(input, "es2015");
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<x>a)|(?<x>b)/.exec("b").groups.x)"#;
+    let output = transform(input, json!({"target":"es2024"}));
+    assert!(output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?<x>a)|(?<\u0078>b)/.exec("b").groups.x)"#;
+    let output = transform(input, json!({"target":"es2024"}));
+    assert!(output.contains("new RegExp("));
+
+    let output = transform(input, json!({"target":"es2025"}));
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"const re = /(?<x>a)|(?<\u{79}>b)/u"#;
+    let output = transform(input, json!({"target":"es2018"}));
+    assert!(!output.contains("new RegExp("));
+
+    let input = r#"console.log(/(?i:abc)/.test("ABC"))"#;
+    let output = transform(input, json!({"target":"es2025"}));
+    assert!(!output.contains("new RegExp("));
+
+    let input = "const re = /abc/uy";
+    let output = transform(input, json!({"target":"es2015"}));
+    assert!(!output.contains("new RegExp("));
+
+    let options = json!({"features":{"unicode-regex":false,"sticky-regex":true}});
+    let output = transform(input, options);
+    assert!(output.contains("new RegExp("));
+}

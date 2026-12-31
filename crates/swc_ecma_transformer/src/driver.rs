@@ -15,7 +15,7 @@ use crate::{
     plugins::{
         class::StaticBlocks, exponentiation, export_namespace_from, logical_assignment,
         nullish_coalescing, object_rest_spread, optional_catch_binding, optional_chaining, react,
-        typescript,
+        regexp, typescript,
     },
 };
 
@@ -385,6 +385,12 @@ impl<'a> TraverseMut<'a, TransformerState<'a>> for Driver<'_, 'a> {
         let mut ctx = TransformCtx::new(ctx);
         if let Some(class) = node.as_class(ctx.ast) {
             return self.static_blocks.exit_class(class, &mut ctx);
+        }
+        if let Some(literal) = node.as_reg_exp_literal(ctx.ast) {
+            return match regexp::lower(literal, self.options, &mut ctx) {
+                Some(expression) => TraverseAction::ReplaceSkip(expression),
+                None => TraverseAction::Continue,
+            };
         }
         // Children are complete. Later hooks consume the replacement root
         // directly, including a nullish expression produced by logical assignment.

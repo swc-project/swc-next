@@ -354,11 +354,8 @@ impl<'ast, const NORMALIZE_TYPES: bool> VisitMut<'ast>
                 self.present.insert(Feature::NullishCoalescing)
             }
             ExprData::ChainExpression(_) => self.present.insert(Feature::OptionalChaining),
-            ExprData::RegExpLiteral(_) => {
-                self.present.insert(Feature::DotAllRegex);
-                self.present.insert(Feature::StickyRegex);
-                self.present.insert(Feature::UnicodeRegex);
-                self.present.insert(Feature::UnicodeSetsRegex);
+            ExprData::RegExpLiteral(regex) => {
+                crate::plugins::regexp::record(regex, self.ast, &mut self.present);
             }
             _ => {}
         }

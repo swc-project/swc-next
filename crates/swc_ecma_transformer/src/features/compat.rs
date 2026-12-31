@@ -24,6 +24,13 @@ impl Feature {
                 Self::DotAllRegex => Some(Version(62, 0, 0)),
                 Self::StickyRegex => Some(Version(49, 0, 0)),
                 Self::UnicodeRegex => Some(Version(50, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(90, 0, 0)),
+                Self::LookbehindAssertion => Some(Version(62, 0, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(64, 0, 0))
+                }
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(126, 0, 0)),
+                Self::RegexpModifiers => Some(Version(125, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "edge" => match self {
@@ -41,6 +48,12 @@ impl Feature {
                 Self::PrivateMethods => Some(Version(84, 0, 0)),
                 Self::StaticBlocks => Some(Version(94, 0, 0)),
                 Self::StickyRegex | Self::UnicodeRegex => Some(Version(13, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(90, 0, 0)),
+                Self::LookbehindAssertion
+                | Self::NamedCapturingGroupsRegex
+                | Self::UnicodePropertyRegex => Some(Version(79, 0, 0)),
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(126, 0, 0)),
+                Self::RegexpModifiers => Some(Version(125, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(112, 0, 0)),
             },
             "firefox" => match self {
@@ -59,6 +72,12 @@ impl Feature {
                 Self::DotAllRegex => Some(Version(78, 0, 0)),
                 Self::StickyRegex => Some(Version(3, 0, 0)),
                 Self::UnicodeRegex => Some(Version(46, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(88, 0, 0)),
+                Self::LookbehindAssertion
+                | Self::NamedCapturingGroupsRegex
+                | Self::UnicodePropertyRegex => Some(Version(78, 0, 0)),
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(129, 0, 0)),
+                Self::RegexpModifiers => Some(Version(132, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(116, 0, 0)),
             },
             "safari" => match self {
@@ -74,6 +93,13 @@ impl Feature {
                 Self::PrivateMethods | Self::PrivateInObject => Some(Version(15, 0, 0)),
                 Self::StaticBlocks => Some(Version(16, 4, 0)),
                 Self::StickyRegex => Some(Version(10, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(15, 0, 0)),
+                Self::LookbehindAssertion => Some(Version(16, 4, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(11, 1, 0))
+                }
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(17, 4, 0)),
+                Self::RegexpModifiers => Some(Version(26, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "ios" => match self {
@@ -89,6 +115,13 @@ impl Feature {
                 Self::PrivateMethods | Self::PrivateInObject => Some(Version(15, 0, 0)),
                 Self::StaticBlocks => Some(Version(16, 4, 0)),
                 Self::StickyRegex => Some(Version(10, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(15, 0, 0)),
+                Self::LookbehindAssertion => Some(Version(16, 4, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(11, 3, 0))
+                }
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(17, 4, 0)),
+                Self::RegexpModifiers => Some(Version(26, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(17, 0, 0)),
             },
             "opera" => match self {
@@ -107,6 +140,13 @@ impl Feature {
                 Self::DotAllRegex => Some(Version(49, 0, 0)),
                 Self::StickyRegex => Some(Version(36, 0, 0)),
                 Self::UnicodeRegex => Some(Version(37, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(76, 0, 0)),
+                Self::LookbehindAssertion => Some(Version(49, 0, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(51, 0, 0))
+                }
+                Self::DuplicateNamedCapturingGroupsRegex => Some(Version(112, 0, 0)),
+                Self::RegexpModifiers => Some(Version(111, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(98, 0, 0)),
             },
             "samsung" => match self {
@@ -121,6 +161,12 @@ impl Feature {
                 Self::LogicalAssignment | Self::PrivateMethods => Some(Version(14, 0, 0)),
                 Self::StaticBlocks => Some(Version(17, 0, 0)),
                 Self::StickyRegex | Self::UnicodeRegex => Some(Version(5, 0, 0)),
+                Self::HasIndicesRegex | Self::DuplicateNamedCapturingGroupsRegex => None,
+                Self::LookbehindAssertion => Some(Version(8, 0, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(9, 0, 0))
+                }
+                Self::RegexpModifiers => Some(Version(27, 0, 0)),
                 Self::UnicodeSetsRegex => Some(Version(23, 0, 0)),
             },
             "node" => match self {
@@ -137,6 +183,14 @@ impl Feature {
                 Self::StaticBlocks => Some(Version(16, 11, 0)),
                 Self::DotAllRegex => Some(Version(8, 10, 0)),
                 Self::StickyRegex | Self::UnicodeRegex => Some(Version(6, 0, 0)),
+                Self::HasIndicesRegex => Some(Version(16, 0, 0)),
+                Self::LookbehindAssertion => Some(Version(8, 10, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(10, 0, 0))
+                }
+                Self::DuplicateNamedCapturingGroupsRegex | Self::RegexpModifiers => {
+                    Some(Version(23, 0, 0))
+                }
                 Self::UnicodeSetsRegex => Some(Version(20, 0, 0)),
             },
             "deno" => match self {
@@ -155,6 +209,11 @@ impl Feature {
                 Self::OptionalChaining | Self::PrivateInObject => Some(Version(1, 9, 0)),
                 Self::LogicalAssignment => Some(Version(1, 2, 0)),
                 Self::StaticBlocks => Some(Version(1, 14, 0)),
+                Self::HasIndicesRegex => Some(Version(1, 8, 0)),
+                Self::LookbehindAssertion
+                | Self::NamedCapturingGroupsRegex
+                | Self::UnicodePropertyRegex => Some(Version(1, 0, 0)),
+                Self::DuplicateNamedCapturingGroupsRegex | Self::RegexpModifiers => None,
                 Self::UnicodeSetsRegex => Some(Version(1, 32, 0)),
             },
             "electron" => match self {
@@ -172,6 +231,13 @@ impl Feature {
                 Self::StaticBlocks => Some(Version(15, 0, 0)),
                 Self::StickyRegex => Some(Version(0, 37, 0)),
                 Self::UnicodeRegex => Some(Version(1, 1, 0)),
+                Self::HasIndicesRegex => Some(Version(13, 0, 0)),
+                Self::LookbehindAssertion
+                | Self::NamedCapturingGroupsRegex
+                | Self::UnicodePropertyRegex => Some(Version(3, 0, 0)),
+                Self::DuplicateNamedCapturingGroupsRegex | Self::RegexpModifiers => {
+                    Some(Version(31, 0, 0))
+                }
                 Self::UnicodeSetsRegex => Some(Version(24, 0, 0)),
             },
             "opera_mobile" => match self {
@@ -188,6 +254,13 @@ impl Feature {
                 Self::StaticBlocks => Some(Version(66, 0, 0)),
                 Self::StickyRegex => Some(Version(36, 0, 0)),
                 Self::UnicodeRegex => Some(Version(37, 0, 0)),
+                Self::HasIndicesRegex
+                | Self::DuplicateNamedCapturingGroupsRegex
+                | Self::RegexpModifiers => None,
+                Self::LookbehindAssertion => Some(Version(46, 0, 0)),
+                Self::NamedCapturingGroupsRegex | Self::UnicodePropertyRegex => {
+                    Some(Version(47, 0, 0))
+                }
                 Self::UnicodeSetsRegex => Some(Version(75, 0, 0)),
             },
             _ => None,

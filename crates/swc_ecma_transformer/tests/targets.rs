@@ -120,6 +120,10 @@ fn skip_lowering() {
         &TransformerOptions::default()
     ));
 
+    assert!(!needs_transform("const re = /plain/g", &es2018));
+    assert!(!needs_transform("const re = /dot/s", &es2018));
+    assert!(needs_transform("const re = /index/d", &es2018));
+
     let source = "let same; let same;";
     let options = serde_json::from_value(json!({"parser": {"semanticErrors": true}})).unwrap();
     let result = transform_js_v2(source, options);
